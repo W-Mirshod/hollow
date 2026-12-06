@@ -8,7 +8,7 @@
   // Mirrors HollowSystems.PLAYER, used when it is missing or incomplete.
   const DEFAULTS = Object.freeze({
     walk: 3, run: 6.8, crouch: 1.5, aimWalk: 2.1, sprintAccel: .45,
-    staminaDrain: 1 / 7, staminaRegenIdle: 1 / 5, staminaRegenMove: 1 / 8,
+    staminaDrain: 1 / 14, staminaRegenIdle: 1 / 5, staminaRegenMove: 1 / 8,
     exhaustedRecover: .35, exhaustedSpeed: .85, jumpCost: .08, slideCost: .16, slideSpeed: 7.5, slideTime: .65
   });
   const TUNING = Object.freeze({
@@ -33,10 +33,10 @@
     Object.freeze(P);
     const s = { speed: P.walk, running: false, sprint: 0, stamina: 1, exhausted: false, sliding: false, slideT: 0,
       crouching: false, moving: false, events: 0, noise: NOISE.idle };
-    let ramp = 0, regenWait = 0, pending = 0, onGround = true;
+    let ramp = 0, regenWait = 0, pending = 0, onGround = true, lastAhead = 1;
 
     function reset() {
-      ramp = regenWait = pending = 0; onGround = true;
+      ramp = regenWait = pending = 0; onGround = true; lastAhead = 1;
       s.speed = P.walk; s.running = false; s.sprint = 0; s.stamina = 1; s.exhausted = false; s.sliding = false;
       s.slideT = 0; s.crouching = false; s.moving = false; s.events = 0; s.noise = NOISE.idle;
     }
@@ -56,9 +56,11 @@
         if (s.slideT <= 0) { s.slideT = 0; s.sliding = false; events |= EVENTS.SLIDE_END; }
       }
       const crouching = !!i.crouch || s.sliding;
-      // Cosine between the input and straight ahead: 1 forward, 0 pure strafe, -1 backpedal.
+      // Cosine between the input and straight ahead: 1 forward, 0 pure strafe, -1 backpedal. Mostly-forward and
+      // mostly-backward input both sprint (backwards at the backpedal share of the run speed); a sideways strafe does not.
       const ahead = m > 1e-6 ? forward / m : 1;
-      let running = !!i.sprint && moving && m > 1e-6 && ahead >= TUNING.sprintForward && !crouching && !aiming &&
+      lastAhead = ahead;
+      let running = !!i.sprint && moving && m > 1e-6 && (ahead >= TUNING.sprintForward || ahead <= -TUNING.sprintForward) && !crouching && !aiming &&
         !s.exhausted && s.stamina > 0;
       if (running) {
         s.stamina -= P.staminaDrain * dt; regenWait = TUNING.regenDelay;
@@ -92,7 +94,8 @@
       return true;
     }
     function slide() {
-      if (s.sliding || !s.running || !onGround || !(s.stamina > TUNING.slideMinStamina)) return false;
+      // A slide is a forward dive: sprinting backwards, crouch just crouches.
+      if (s.sliding || !s.running || lastAhead < TUNING.sprintForward || !onGround || !(s.stamina > TUNING.slideMinStamina)) return false;
       s.stamina -= P.slideCost; regenWait = TUNING.regenDelay; pending |= EVENTS.SLIDE_START;
       s.sliding = true; s.slideT = P.slideTime; s.crouching = true;
       return true;

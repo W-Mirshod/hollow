@@ -38,7 +38,7 @@
   // sprintAccel seconds; at zero stamina the player is exhausted until exhaustedRecover.
   const PLAYER = Object.freeze({
     walk:3, run:6.8, crouch:1.5, aimWalk:2.1, sprintAccel:.45,
-    staminaDrain:1/7, staminaRegenIdle:1/5, staminaRegenMove:1/8,
+    staminaDrain:1/14, staminaRegenIdle:1/5, staminaRegenMove:1/8,
     exhaustedRecover:.35, exhaustedSpeed:.85, jumpCost:.08, slideCost:.16, slideSpeed:7.5, slideTime:.65
   });
   // The campaign: three floors below and two above, each with three objective items behind one exit. active: monsters awake on arrival;

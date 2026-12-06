@@ -77,18 +77,18 @@ test('sprint starts on the first eligible frame, eases out to full speed over sp
   }
 });
 
-test('a full bar sprints for about seven seconds, then exhaustion means a 2.55 m/s walk until stamina reaches .35', () => {
+test('a full bar sprints for about fourteen seconds, then exhaustion means a 2.55 m/s walk until stamina reaches .35', () => {
   for (const fps of [30, 60, 144]) {
     const loco = fresh(), dt = 1 / fps;
-    const log = sim(loco, 7.5, fps, SPRINT);
+    const log = sim(loco, 14.5, fps, SPRINT);
     const start = log.find(e => e.name === 'SPRINT_START'), tired = log.find(e => e.name === 'EXHAUSTED');
     assert.ok(start && tired, `${fps} fps`);
-    near(tired.t - start.t + dt, 7, .3, `${fps} fps: sustained sprint including the ramp`);
+    near(tired.t - start.t + dt, 14, .3, `${fps} fps: sustained sprint including the ramp`);
     assert.deepEqual(log.filter(e => e.t === tired.t).map(e => e.name).sort(), ['EXHAUSTED', 'SPRINT_STOP']);
     const state = loco.snapshot();
     assert.deepEqual([state.exhausted, state.running, state.stamina], [true, false, 0], 'regeneration waits before refilling');
     const walking = [];
-    const recovery = sim(loco, 5, fps, SPRINT, s => { if (s.exhausted) walking.push({ running: s.running, speed: s.speed }); }, 7.5);
+    const recovery = sim(loco, 5, fps, SPRINT, s => { if (s.exhausted) walking.push({ running: s.running, speed: s.speed }); }, 14.5);
     for (const s of walking) assert.equal(s.running, false, 'exhaustion blocks sprinting even with sprint held');
     near(walking[walking.length - 1].speed, PL.walk * PL.exhaustedSpeed, 1e-9, 'exhausted walk');
     near(PL.walk * PL.exhaustedSpeed, 2.55, 1e-9, 'design number');
@@ -98,12 +98,12 @@ test('a full bar sprints for about seven seconds, then exhaustion means a 2.55 m
     assert.ok(recovery.some(e => e.name === 'SPRINT_START' && Math.abs(e.t - recovered.t) <= dt + 1e-9), 'held sprint resumes on recovery');
 
     const idle = fresh();
-    const spent = sim(idle, 7.5, fps, SPRINT).find(e => e.name === 'EXHAUSTED');
-    const back = sim(idle, 4, fps, IDLE, null, 7.5).find(e => e.name === 'RECOVERED');
+    const spent = sim(idle, 14.5, fps, SPRINT).find(e => e.name === 'EXHAUSTED');
+    const back = sim(idle, 4, fps, IDLE, null, 14.5).find(e => e.name === 'RECOVERED');
     near(back.t - spent.t, TUNING.regenDelay + PL.exhaustedRecover / PL.staminaRegenIdle, 2 * dt, `${fps} fps: idle recovery`);
   }
   const loco = fresh();
-  sim(loco, 7.2, 60, SPRINT);
+  sim(loco, 14.2, 60, SPRINT);
   assert.equal(loco.snapshot().exhausted, true);
   sim(loco, .3, 60, { ...WALK, aiming: true });
   near(loco.update(1 / 60, { ...WALK, aiming: true }).speed, PL.aimWalk * PL.exhaustedSpeed, 1e-9, 'aiming while exhausted');
@@ -116,9 +116,9 @@ test('stamina waits .6 s after exertion, then refills in about 5 s idle or 8 s w
     const dt = 1 / fps;
     for (const [input, rate] of [[IDLE, PL.staminaRegenIdle], [WALK, PL.staminaRegenMove], [{ ...IDLE, strafe: 1 }, PL.staminaRegenMove]]) {
       const loco = fresh();
-      sim(loco, 3.5, fps, SPRINT);
+      sim(loco, 7, fps, SPRINT);
       const low = loco.snapshot().stamina;
-      near(low, .5, .02, 'half a bar after 3.5 s');
+      near(low, .5, .02, 'half a bar after 7 s');
       let flatUntil = null, fullAt = null;
       sim(loco, 10, fps, input, (s, t) => {
         if (flatUntil === null && s.stamina > low + 1e-12) flatUntil = t - dt;
@@ -132,7 +132,7 @@ test('stamina waits .6 s after exertion, then refills in about 5 s idle or 8 s w
   near(1 / PL.staminaRegenMove, 8, 1e-9, 'moving refill');
 });
 
-test('direction scales speed and only mostly-forward input sprints; aiming and crouching gate sprint', () => {
+test('direction scales speed and mostly-forward or mostly-backward input sprints; aiming and crouching gate sprint', () => {
   const diagonal = Math.SQRT1_2;
   const walking = [
     [{ forward: 1 }, PL.walk], [{ forward: 0, strafe: 1 }, PL.walk * .9], [{ forward: 0, strafe: -1 }, PL.walk * .9],
@@ -148,7 +148,8 @@ test('direction scales speed and only mostly-forward input sprints; aiming and c
   }
   const sprinting = [
     [{ forward: 1 }, true], [{ forward: 2 }, true], [{ forward: .7071, strafe: .7071 }, true], [{ forward: .5, strafe: .866 }, true],
-    [{ forward: .45, strafe: .893 }, false], [{ forward: 0, strafe: 1 }, false], [{ forward: -1 }, false], [{ forward: .05 }, false],
+    [{ forward: .45, strafe: .893 }, false], [{ forward: 0, strafe: 1 }, false], [{ forward: -1 }, true], [{ forward: -.7071, strafe: .7071 }, true],
+    [{ forward: -.45, strafe: .893 }, false], [{ forward: .05 }, false], [{ forward: -1, aiming: true }, false], [{ forward: -1, crouch: true }, false],
     [{ forward: 1, aiming: true }, false], [{ forward: 1, crouch: true }, false], [{ forward: 1, moving: false }, false]
   ];
   for (const [input, sprints] of sprinting) {
@@ -156,12 +157,23 @@ test('direction scales speed and only mostly-forward input sprints; aiming and c
     assert.equal(s.running, sprints, JSON.stringify(input));
     if (!sprints) assert.equal(s.sprint, 0);
   }
-  for (const input of [{ aiming: true }, { crouch: true }, { forward: -1 }, { forward: 0, strafe: 1 }]) {
+  for (const input of [{ aiming: true }, { crouch: true }, { forward: 0, strafe: 1 }]) {
     const loco = fresh();
     sim(loco, 1, 60, SPRINT);
     const s = loco.update(1 / 60, { ...SPRINT, ...input });
     assert.equal(s.running, false, JSON.stringify(input));
     assert.deepEqual(names(s.events), ['SPRINT_STOP']);
+  }
+  {
+    // Sprinting backwards: up to the backpedal share of the run speed, and crouch does not slide.
+    const back = fresh();
+    sim(back, 1, 60, { ...SPRINT, forward: -1 });
+    const s = back.update(1 / 60, { ...SPRINT, forward: -1 });
+    assert.equal(s.running, true);
+    near(s.speed, PL.run * TUNING.backpedal, 1e-6, 'full backward sprint');
+    assert.equal(back.slide(), false, 'no slide while sprinting backwards');
+    back.update(1 / 60, SPRINT);
+    assert.equal(back.slide(), true, 'a forward sprint still slides');
   }
   const loco = fresh();
   for (const [input, noise] of [[IDLE, .02], [WALK, .3], [{ ...WALK, crouch: true }, .09], [SPRINT, .8], [{ ...IDLE, crouch: true }, .02]]) {
@@ -178,7 +190,7 @@ test('slides: gated on running, ground and stamina, cost .16, decay smoothly to 
   assert.equal(airborne.snapshot().running, true);
   assert.equal(airborne.slide(), false, 'no slide in the air');
   const tired = fresh();
-  sim(tired, 5.75, 60, SPRINT);
+  sim(tired, 11.5, 60, SPRINT);
   assert.ok(tired.snapshot().stamina <= .2 && tired.snapshot().running);
   assert.equal(tired.slide(), false, 'needs more than .2 stamina');
   for (const fps of [30, 60, 144]) {
@@ -239,7 +251,7 @@ test('jumps cost .08, need the stamina, are blocked while crouching or sliding a
   leaping.update(1 / 60, SPRINT);
   assert.equal(leaping.slide(), true, 'grounded again');
   const empty = fresh();
-  sim(empty, 6.9, 60, SPRINT);
+  sim(empty, 13.8, 60, SPRINT);
   sim(empty, .05, 60, IDLE);
   const left = empty.snapshot().stamina;
   assert.ok(left > 0 && left < PL.jumpCost);
@@ -340,7 +352,7 @@ function pursuit(fps, seconds, chase, onFrame) {
 test('escape: one stamina bar out-runs a crawler by over 3 m and a warden never closes in over 20 s', () => {
   for (const fps of [30, 60, 144]) {
     for (const [kind, m] of Object.entries(rules.MONSTERS)) {
-      const { exhaustedAt } = pursuit(fps, 8, m.chase);
+      const { exhaustedAt } = pursuit(fps, 15, m.chase);
       assert.ok(exhaustedAt > 3, `${fps} fps ${kind}: lead at exhaustion ${exhaustedAt.toFixed(2)} m`);
     }
     let lowest = Infinity, closing = 0;
@@ -352,7 +364,7 @@ test('escape: one stamina bar out-runs a crawler by over 3 m and a warden never 
     assert.ok(closing > 0, 'the run includes exhausted stretches where the warden gains');
   }
   const loco = fresh();
-  sim(loco, 7.5, 60, SPRINT);
+  sim(loco, 14.5, 60, SPRINT);
   const exhausted = loco.update(1 / 60, SPRINT).speed;
   for (const [kind, m] of Object.entries(rules.MONSTERS)) assert.ok(exhausted < m.chase, `${kind}: exhaustion is deadly`);
 });

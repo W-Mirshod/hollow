@@ -27,7 +27,7 @@ async function start(page,motion=true){
 const advance=(page,seconds)=>page.evaluate(seconds=>{HollowTest.advance(seconds);return HollowGame.snapshot();},seconds);
 const repose=page=>page.evaluate(()=>{const s=HollowGame.snapshot();HollowTest.pose({x:45,z:55,yaw:0});return s;});
 
-test('walk 3.0 m/s, sprint ramps to 6.8 m/s, exhaustion after ~7 s slows to 2.55 until stamina recovers',async({page})=>{
+test('walk 3.0 m/s, sprint ramps to 6.8 m/s, exhaustion after ~14 s slows to 2.55 until stamina recovers',async({page})=>{
   await start(page);
   await page.keyboard.down('w');
   const walk=await advance(page,1);
@@ -41,11 +41,11 @@ test('walk 3.0 m/s, sprint ramps to 6.8 m/s, exhaustion after ~7 s slows to 2.55
   expect(sprint.player.speed,'full sprint is RULES.PLAYER.run').toBeCloseTo(6.8,1);
   expect(sprint.player.sprint).toBeGreaterThan(.99);
   let s=sprint;
-  for(let i=0;i<5;i++){await repose(page);s=await advance(page,1);}
-  expect(s.player.exhausted,'still sprinting at ~6 s').toBe(false);
+  for(let i=0;i<12;i++){await repose(page);s=await advance(page,1);}
+  expect(s.player.exhausted,'still sprinting at ~13 s').toBe(false);
   expect(s.stamina).toBeLessThan(.25);
   await repose(page);s=await advance(page,2);
-  expect(s.player.exhausted,'a full stamina bar lasts ~7 s of sprint').toBe(true);
+  expect(s.player.exhausted,'a full stamina bar lasts ~14 s of sprint').toBe(true);
   expect(s.running).toBe(false);
   expect(s.player.speed,'exhausted walk is walk x .85').toBeCloseTo(2.55,1);
   await page.keyboard.up('Shift');

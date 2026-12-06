@@ -98,7 +98,7 @@ test('sprinting into exhaustion makes no breathing or gasp sounds, but the heart
   try{
     const spent=await page.evaluate(()=>{
       const kinds=new Set();
-      for(let i=0;i<240&&!HollowGame.snapshot().player.exhausted;i++){HollowTest.advance(.05);for(const v of HollowGame.snapshot().playerAudio.voices)kinds.add(v.kind);}
+      for(let i=0;i<400&&!HollowGame.snapshot().player.exhausted;i++){HollowTest.advance(.05);for(const v of HollowGame.snapshot().playerAudio.voices)kinds.add(v.kind);}
       return {s:HollowGame.snapshot(),kinds:[...kinds]};
     });
     expect(spent.s.player.exhausted).toBe(true);

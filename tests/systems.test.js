@@ -375,7 +375,7 @@ test('player movement constants are frozen, finite and describe a coherent stami
   for (const key of keys) assert.ok(Number.isFinite(player[key]) && player[key] > 0, key);
   assert.ok(player.crouch < player.aimWalk && player.aimWalk < player.walk && player.walk < player.run);
   assert.ok(player.sprintAccel >= .3 && player.sprintAccel <= .6, 'sprint builds up in about half a second');
-  assert.ok(Math.abs(1 / player.staminaDrain - 7) < .01, 'a full bar sprints for about seven seconds');
+  assert.ok(Math.abs(1 / player.staminaDrain - 14) < .01, 'a full bar sprints for about fourteen seconds');
   assert.ok(Math.abs(1 / player.staminaRegenIdle - 5) < .01, 'standing still refills in about five seconds');
   assert.ok(Math.abs(1 / player.staminaRegenMove - 8) < .01, 'walking refills in about eight seconds');
   assert.ok(player.staminaRegenIdle > player.staminaRegenMove);
