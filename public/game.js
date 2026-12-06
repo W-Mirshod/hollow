@@ -2639,10 +2639,10 @@ function drawMap(){
     let seen=false;for(let dz=-1;dz<=1&&!seen;dz++)for(let dx=-1;dx<=1;dx++){const nx=x+dx,nz=z+dz;if(nx>=0&&nz>=0&&nx<W&&nz<W&&visited[nz*W+nx]){seen=true;break;}}
     if(seen){c.fillStyle='rgba(120,40,28,.85)';c.fillRect(x*k,z*k,k+0.5,k+0.5);}
   }
-  for(const b of ammoBoxes){if(b.taken)continue;const bx=Math.floor(b.x/S),bz=Math.floor(b.z/S);if(visited[bz*W+bx]){c.fillStyle='#d8c35a';c.fillRect(b.x/S*k-1.5,b.z/S*k-1.5,3,3);}}
+  for(const b of ammoBoxes){if(b.taken)continue;const bx=Math.floor(b.x/S),bz=Math.floor(b.z/S);if(visited[bz*W+bx]){c.fillStyle='#d8c35a';c.fillRect(b.x/S*k-2,b.z/S*k-2,4,4);}}
   for(const r of specialRooms){const x=(r.x+r.w/2)*k,z=(r.z+r.d/2)*k;
-    if(r.shelter){c.strokeStyle='#89c7b7';c.lineWidth=1;c.strokeRect(x-2,z-2,4,4);}
-    if(r.fuse&&!roomLoot.find(l=>l.room===r&&l.type==='fuse')?.taken){c.fillStyle='#e6b979';c.beginPath();c.moveTo(x,z-3);c.lineTo(x+3,z);c.lineTo(x,z+3);c.lineTo(x-3,z);c.fill();}
+    if(r.shelter){c.strokeStyle='#89c7b7';c.lineWidth=1.5;c.strokeRect(x-3,z-3,6,6);}
+    if(r.fuse&&!roomLoot.find(l=>l.room===r&&l.type==='fuse')?.taken){c.fillStyle='#e6b979';c.beginPath();c.moveTo(x,z-4.5);c.lineTo(x+4.5,z);c.lineTo(x,z+4.5);c.lineTo(x-4.5,z);c.fill();}
   }
   for(const l of laserPickups)if(!l.taken)laserGlyph(c,l.x/S*k,l.z/S*k);
   // Guns not taken yet: a silhouette of each.
@@ -2650,9 +2650,10 @@ function drawMap(){
   c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
   if(visited[(W-2)*W+(W-1)]){c.fillStyle='#ff3322';c.fillRect((W-1)*k,(W-2)*k,k,k);}
   const px=P.pos.x/S*k,pz=P.pos.z/S*k,fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
-  c.strokeStyle='#e0402e';c.lineWidth=1.5;c.beginPath();c.moveTo(px,pz);c.lineTo(px+fx*7,pz+fz*7);c.stroke();
-  c.fillStyle='#fff';c.beginPath();c.arc(px,pz,2.2,0,7);c.fill();
-  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)){c.fillStyle='#7fb2ff';c.beginPath();c.arc(R.pos.x/S*k,R.pos.z/S*k,2.2,0,7);c.fill();}
+  // You: a white dot with a red view cone.
+  {const a=Math.atan2(fz,fx);c.fillStyle='rgba(224,64,46,.55)';c.beginPath();c.moveTo(px,pz);c.arc(px,pz,11,a-.45,a+.45);c.closePath();c.fill();}
+  c.fillStyle='#fff';c.strokeStyle='rgba(0,0,0,.7)';c.lineWidth=1;c.beginPath();c.arc(px,pz,3.2,0,7);c.fill();c.stroke();
+  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)){c.fillStyle='#7fb2ff';c.beginPath();c.arc(R.pos.x/S*k,R.pos.z/S*k,3,0,7);c.fill();}
     else if(inRound(R)&&!R.al&&!R.out){const x=R.pos.x/S*k,z=R.pos.z/S*k;c.strokeStyle='#ff4a3a';c.lineWidth=1.6;c.beginPath();c.moveTo(x,z-3);c.lineTo(x,z+3);c.moveTo(x-2,z-1.2);c.lineTo(x+2,z-1.2);c.stroke();}
 }
 function updatePickups(){
@@ -2903,13 +2904,15 @@ function updateHUD(){
   if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded});
   if(!active)return;
   aboveGroundHUD();
-  $('batBar').style.width=(battery*100).toFixed(1)+'%';$('batBar').style.background=battery<.2?'var(--ember)':'var(--bone)';
-  $('stamBar').style.width=(P.stamina*100).toFixed(1)+'%';$('stamBar').style.background=P.exhausted?'var(--ember)':'var(--bone)';$('stamRow').style.opacity=1;
-  $('healthBar').style.width=P.health+'%';$('healthBar').style.background=P.health<35?'var(--critical)':'var(--bone)';$('healthText').textContent=Math.ceil(P.health)+'%';$('healthText').style.color=P.health<35?'var(--critical)':'';
+  $('batBar').style.width=(battery*100).toFixed(1)+'%';$('batBar').style.background=battery<.2?'var(--hp-bad)':'';
+  $('stamBar').style.width=(P.stamina*100).toFixed(1)+'%';$('stamBar').style.background=P.exhausted?'var(--hp-bad)':'';$('stamRow').style.opacity=1;
+  // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
+  {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';$('healthBar').style.width=P.health+'%';$('healthBar').style.background=hp;$('healthText').textContent=Math.ceil(P.health)+'%';$('healthText').style.color=hp;$('healthText').closest('.vital').style.color=hp;}
   $('noiseBar').style.width=Math.round(P.noise*100)+'%';$('stanceText').textContent=P.hidden?'CONCEALED':slideT>0?'SLIDING':P.crouching?'CROUCHED':P.running?'SPRINTING':P.onGround?'STANDING':'AIRBORNE';
   const remaining=roomLoot.filter(l=>l.type==='fuse'&&!l.taken).sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z));
   const nearest=remaining[0];
   $('objectiveText').textContent=exitOpen?T.go:bossHolds()?'KILL THE GRAVEKEEPER · then run for the gate':exitPowered?'THE ALARM IS DRAWING THEM HERE':fuses===3?T.ready:`${fuses} / 3 ${T.tags} · ${nearest?nearest.room.name.slice(5):'search marked rooms'}`;
+  {const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);$('objectivePips').hidden=exitOpen||bossHolds();$('legendObj').textContent=T.one;}
   $('floorText').textContent=FLOOR().code+' · '+FLOOR().name.toUpperCase();$('wingText').textContent=T.wing;
   $('fpsText').textContent=Math.round(1000/frameAverage)+' FPS · '+qualityLevel.toUpperCase()+(renderScale<1?' '+Math.round(renderScale*100)+'%':'');
   $('laserTxt').textContent=`LASER ×${lasers}`+(touch?'':' · G');$('laserTxt').classList.toggle('empty',!lasers);
@@ -2929,7 +2932,6 @@ function updateHUD(){
   else if(laserPickups.some(l=>!l.taken&&pickupReach(l,P.pos,2.4)))prompt=lasers>=LZ.max?`LASER CHARGES FULL · ${LZ.max} carried`:'WALK OVER · laser burst charge';
   else if(P.hidden)prompt='CONCEALED · Stay quiet. Listen for footsteps to fade.';
   else if(currentShelter())prompt='SHELTER · Close and lock the door. Crouch. Torch off.';
-  else if(simulationTime<15)prompt=`MAP · amber diamonds = ${T.many} · gun icons = weapons · red stars = laser charges · green squares = shelters · red = exit`;
   $('interactionPrompt').textContent=prompt;
   $('controlsHint').textContent=touch?'Left stick: move · Drag right: look · USE: interact':
     P.hidden?'E unlock & leave · Keep your torch off until the footsteps fade':
@@ -4172,6 +4174,8 @@ function snapshot(){return {
   input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y}
 };}
 window.HollowGame=Object.freeze({snapshot});
+// For liveupdate.js: whether a reload now would interrupt anything.
+window.HollowLive=Object.freeze({state:()=>state,inRoom:()=>!!(NET.g||NET.inGame||NET.joining)});
 if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('qa')==='1'){
   window.HollowTest=Object.freeze({
     snapshot,maze:()=>grid.map(row=>row.slice()),

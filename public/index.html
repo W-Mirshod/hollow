@@ -64,18 +64,16 @@
 <div id="hud" hidden>
   <div class="hud-brief">
   <div class="mission-panel">
-    <span class="overline"><i class="signal-dot" aria-hidden="true"></i> Evacuation objective</span>
-    <div id="floorText"></div>
-    <div id="locationText"></div>
+    <div class="mission-where"><span id="floorText"></span><span id="locationText"></span></div>
     <div id="objectiveText">Find the fuses. Restore exit power. Get out.</div>
+    <div id="objectivePips" aria-hidden="true"><i></i><i></i><i></i></div>
     <div id="escapeStatus" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
   <div class="vitals-panel">
-    <div class="vitals-heading"><span class="overline">Condition</span><span id="stanceText">Standing</span></div>
-    <div class="meter health-meter"><span>Health</span><div class="bar"><i id="healthBar"></i></div><b id="healthText">100</b></div>
-    <div class="meter"><span>Torch</span><div class="bar"><i id="batBar"></i></div></div>
-    <div class="meter" id="stamRow"><span>Breath</span><div class="bar"><i id="stamBar"></i></div></div>
-    <div class="meter noise-meter"><span>Noise</span><div class="bar"><i id="noiseBar"></i></div></div>
+    <div class="vital vital-health"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><div class="vital-body"><div class="vital-top"><span>Health</span><b id="healthText">100</b></div><div class="bar"><i id="healthBar"></i></div></div></div>
+    <div class="vital" id="stamRow"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v4M7 11l3-3.5 4 1.5 2 3 3 1M11 15l-1-5"/></svg><div class="vital-body"><div class="vital-top"><span>Stamina</span></div><div class="bar"><i id="stamBar"></i></div></div></div>
+    <div class="vital"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h9l5-3v12l-5-3H5z"/><path d="M8 9v6"/></svg><div class="vital-body"><div class="vital-top"><span>Torch</span></div><div class="bar"><i id="batBar"></i></div></div></div>
+    <div class="vital vital-noise"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><div class="vital-body"><div class="vital-top"><span>Noise</span><em id="stanceText">Standing</em></div><div class="bar"><i id="noiseBar"></i></div></div></div>
   </div>
   </div>
   <div id="bossBar" class="boss-bar" hidden><span class="boss-name">The Gravekeeper</span><div class="boss-track"><i id="bossFill"></i></div></div>
@@ -90,11 +88,15 @@
   </div>
 </div>
 <div id="ammo" hidden>
-  <div class="map-frame"><span class="map-caption">Floor plan / <kbd>M</kbd></span><canvas id="map" width="150" height="150" aria-label="Ward evacuation map"></canvas></div>
+  <div class="map-frame">
+    <span class="map-caption">Map <kbd>M</kbd></span>
+    <canvas id="map" width="150" height="150" aria-label="Ward evacuation map"></canvas>
+    <div class="map-legend" aria-hidden="true"><span><i class="lg-you"></i>You</span><span><i class="lg-obj"></i><b id="legendObj">Fuse</b></span><span><i class="lg-laser"></i>Laser</span><span><i class="lg-shelter"></i>Shelter</span><span><i class="lg-exit"></i>Exit</span></div>
+  </div>
   <div class="weapon-panel">
+    <div class="weapon-top"><span id="weaponName">Assault rifle</span><span id="ammoLbl">Ready</span></div>
+    <div class="ammoRow"><b id="magTxt">30</b><span id="resTxt">/ 0</span></div>
     <div id="weaponSlots" aria-label="Available weapons"><span class="selected">1</span><span>2</span><span>3</span></div>
-    <div id="weaponName">Assault rifle</div>
-    <div class="weapon-readout"><div id="ammoLbl">Ready</div><div class="ammoRow"><b id="magTxt">30</b><span id="resTxt">/ 0</span></div></div>
     <div id="laserTxt" class="laser-count" title="Laser burst charges">LASER ×1 · G</div>
   </div>
 </div>
@@ -276,6 +278,7 @@
 <script src="prepaint.js"></script>
 <script src="menu.js"></script>
 <script src="bridge.js"></script>
+<script src="liveupdate.js"></script>
 <script type="module" src="boot.mjs"></script>
 </body>
 </html>
