@@ -3153,6 +3153,7 @@ async function joinRoom(code,role){
   catch(e){if(joinToken===NET.joinToken){NET.g=null;coopErr(e&&e.code==='limit_reached'?'That game is full.':e&&e.code==='not_permitted'?'The game server refused the connection.':'Couldn’t connect. Try again in a moment.');}return false;}
   finally{if(joinToken===NET.joinToken){NET.joining=false;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;}}
   NET.code=code;NET.role=role;NET.gen=0;NET.inGame=false;NET.joinT=performance.now();dropRemotes();
+  if(role==='guest')saveCoop(code);
   NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
@@ -3162,6 +3163,7 @@ async function joinRoom(code,role){
   return true;
 }
 async function leaveRoom(){
+  saveCoop(null);
   NET.joinToken++;NET.joining=false;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;
   NET.unsubs.forEach(u=>{try{u();}catch(e){}});NET.unsubs=[];
   const oldRoom=NET.g;
@@ -3357,6 +3359,7 @@ function coopFinish(){
 }
 function coopShowEnd(title,text,hostGone){
   state='coopEnd';NET.over=true;stopAudio();coopRecord();
+  if(hostGone)saveCoop(null);
   if(droneGain)fadeTo(droneGain,0,2);
   $('ceTitle').textContent=title;$('ceTitle').className='title'+(title.startsWith('It found')||title.startsWith('Left')?' red':'');
   $('ceText').textContent=text;
@@ -4239,7 +4242,16 @@ floor=0;resetSurvivor(freshKit());setHell();P.pos.set(PED.x-.85,0,PED.z);P.yaw=M
 hideMonsters();state='menu';$('msg').style.opacity=0;msgTimer=0;
 applyQuality(qualityLevel);if(autoStart)applyQuality(autoStart[0],autoStart[1]);
 if(playerName){$('whoName').textContent=playerName;openMenu();}else openNameScreen();
-initBoard();initNet();renderBoards();
+// A guest's room, kept for this tab only (sessionStorage): a refresh puts the guest back in the same game.
+const LS_COOP='hollow.coop';
+function saveCoop(code){try{if(code)sessionStorage.setItem(LS_COOP,JSON.stringify({code}));else sessionStorage.removeItem(LS_COOP);}catch(e){}}
+function resumeCoop(){
+  let saved=null;try{saved=JSON.parse(sessionStorage.getItem(LS_COOP)||'null');}catch(e){}
+  if(!saved||typeof saved.code!=='string'||!/^[a-z0-9]{4,}$/.test(saved.code)||!playerName||NET.g||NET.joining||NET.roomState!=='ok')return;
+  showScreen('coop');coopErr('Rejoining the game…');
+  joinRoom(saved.code,'guest').then(ok=>{if(!ok&&!NET.g)saveCoop(null);});
+}
+initBoard();initNet().then(resumeCoop);renderBoards();
 loop();
 // menu.js lights the title and replays a Play/Multiplay click made while the game was loading.
 window.HollowReady=true;try{performance.mark('hollow:ready');}catch(e){}window.dispatchEvent(new Event('hollow:ready'));
