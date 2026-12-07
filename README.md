@@ -56,7 +56,7 @@ B3 is open sky and a graveyard one kilometre square, with bare grass beyond it (
 - In co-op the host runs the creatures and anyone can take the kit; everyone gets health and armour.
 - Opening the game with `?eclipse=0` keeps the earlier underground B3, which the older browser specs use.
 
-The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.txt`](public/models/eclipse/CREDITS.txt), which the pause screen links to. Keep that file when copying the models.
+The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the pause screen links to. Keep that file when copying the models.
 
 ## Atmosphere and case notes
 
