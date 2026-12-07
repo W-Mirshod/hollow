@@ -1662,6 +1662,31 @@ function newGame(){
   prebuiltSeed=0;startFloor(freshKit());
   if(droneGain)droneGain.gain.value=0.07;
 }
+// A run started on a later floor (the level picker): the starting kit plus every gun the floors before it hold.
+function startKit(index){
+  const kit=freshKit();
+  for(let i=0;i<index&&i<FLOOR_LIST.length;i++)for(const id of Object.keys(FLOOR_LIST[i].weapons||{})){
+    const w=weaponDefs.findIndex(d=>d.id===id);
+    if(w>=0&&!kit.owned[w]){kit.owned[w]=true;kit.weapons[w]={mag:weaponDefs[w].capacity,reserve:weaponDefs[w].reserve};}
+  }
+  return kit;
+}
+const startCarry=index=>index?{kit:startKit(index),score:{points:0,kills:0},elapsed:0}:null;
+function pickedFloor(id){return Math.floor(finiteNumber(Number($(id)?.value),0,0,FLOOR_LIST.length-1));}
+function fillFloorPickers(){
+  for(const id of ['startFloor','coopFloor']){const sel=$(id);if(!sel||sel.options.length)continue;
+    FLOOR_LIST.forEach((f,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=`${i+1} · ${f.code} ${f.name}`;sel.appendChild(o);});
+    sel.addEventListener('change',()=>{for(const other of ['startFloor','coopFloor'])if($(other)&&other!==id)$(other).value=sel.value;});}
+}
+fillFloorPickers();
+// Play: B1 as ever, or straight onto the picked floor with the guns found above it.
+function newGameAt(index){
+  if(!index){newGame();return;}
+  if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;prebuiltSeed=0;
+  scoreBase={points:0,kills:0};elapsed=0;
+  enterFloor(index,startKit(index));
+  if(droneGain)droneGain.gain.value=0.07;
+}
 // Everything after a floor's world is built: the kit, the survivor at the lobby pedestal, the creatures, a checkpoint.
 function startFloor(kit){
   resetSurvivor(kit);
@@ -1903,7 +1928,7 @@ function showScreen(id){renderRequested=true;['name','menu','pause','dead','win'
   const f=document.activeElement;if(f&&f!==document.body&&f.closest('[hidden]')&&f.blur)f.blur();}
 function resume(){initAudio();state=prevState;showScreen(null);lock();resumeAudio();}
 
-$('startDarkBtn')?.addEventListener('click',()=>{initAudio();newGame();showScreen(null);lock();});
+$('startDarkBtn')?.addEventListener('click',()=>{initAudio();newGameAt(pickedFloor('startFloor'));showScreen(null);lock();});
 $('changeName').addEventListener('click',()=>openNameScreen());
 $('winCopy').addEventListener('click',()=>copyCode($('winCode'),$('winCopy')));
 $('menuCopy').addEventListener('click',()=>copyCode($('menuCode'),$('menuCopy')));
@@ -3501,7 +3526,9 @@ function readRemote(peer,pr){
     const remoteFloor=Math.floor(finiteNumber(pr.fl,0,0,FLOOR_LIST.length-1));
     if(pr.ph==='play'&&r.gn>NET.gen&&remoteSeed&&NET.myPeer&&NET.pts.includes(NET.myPeer)){
       const retry=NET.retry&&NET.retry.floor&&remoteFloor===NET.retry.floor&&(state==='coopEnd'||state==='descend')?retryCarry(NET.retry):null;
-      const carry=retry||(remoteFloor&&NET.inGame&&state!=='coopEnd'&&remoteFloor===floor+1?coopCarry():null);
+      // sf: the floor the host started this run on (the level picker); anyone may join a run there with a fresh kit.
+      const fresh=remoteFloor&&finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1)===remoteFloor?startCarry(remoteFloor):null;
+      const carry=retry||(remoteFloor&&NET.inGame&&state!=='coopEnd'&&remoteFloor===floor+1?coopCarry():null)||fresh;
       // Only someone who came up through the floors before may enter a later one. A late join or a refresh on a
       // later floor waits in the lobby for the next run, which starts on the first floor.
       if(!remoteFloor||carry)startCoopRound(remoteSeed,r.gn,remoteFloor,carry);
@@ -3549,7 +3576,9 @@ function hostStart(){
   const seed=1+Math.floor(Math.random()*2e9),c=NET.retry;
   // Everyone fell: back to the start of that floor, each with what they carried onto it. Otherwise a new run from B1.
   if(c&&c.floor){const f=FLOOR_LIST[c.floor];transition(f.code,f.name,'Back to the start of the floor, with what you carried down.',()=>startCoopRound(seed,NET.gen+1,c.floor,retryCarry(c)));return;}
-  startCoopRound(seed,NET.gen+1,0,null);
+  // A new run: B1, or the floor the host picked, everyone with the guns found above it.
+  const fl=pickedFloor('coopFloor');NET.startFl=fl;
+  startCoopRound(seed,NET.gen+1,fl,startCarry(fl));
 }
 // The floor's checkpoint as a carry: the kit, score and time each survivor had on arriving.
 function retryCarry(c){return {kit:copyKit(c.kit),score:{...c.score},elapsed:c.elapsed};}
@@ -3714,7 +3743,7 @@ function sendNet(force){
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
   if(live&&NET.rvPeer){pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/REVIVE_TIME*10));}
   if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}
-  if(NET.role==='host'){pk.seed=NET.seed;pk.fl=floor;pk.mc=monCount;pk.pts=NET.pts;
+  if(NET.role==='host'){pk.seed=NET.seed;pk.fl=floor;pk.sf=NET.startFl||0;pk.mc=monCount;pk.pts=NET.pts;
     pk.doors=roomDoors.map(d=>[d.open?1:0,d.locked?1:0,Math.round(d.health)]);pk.fuses=roomLoot.filter(l=>l.type==='fuse'&&l.taken).map(l=>l.id);pk.power=exitPowered?1:0;pk.exitOpen=exitOpen?1:0;
     pk.loot=roomLoot.filter(l=>l.taken&&l.type!=='weapon').map(l=>l.id);
     // per guest: the last action handled and the pickups granted that the guest has not yet confirmed

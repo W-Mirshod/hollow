@@ -139,6 +139,7 @@
         <button type="button" id="coopBtn">Multiplay</button>
         <button type="button" id="howToBtn" aria-haspopup="dialog" aria-controls="howTo">How to play</button>
       </nav>
+      <label class="floor-pick" for="startFloor">Start at level <select id="startFloor"></select></label>
       <button type="button" class="menu-continue" id="continueBtn" hidden>Continue</button>
     </div>
     <aside class="menu-board scores-detail" aria-labelledby="boardTitle1">
@@ -203,7 +204,7 @@
         <p class="coop-label">Room code. Share it with your partner.</p>
         <div class="coop-code"><span class="bigcode" id="coopCode"></span><button type="button" id="coopCopy">Copy</button></div>
         <ul class="plist" id="coopPlayers"></ul>
-        <div class="entry-actions" id="coopStartRow"><button type="button" class="primary" id="coopStart" disabled>Enter together</button></div>
+        <div class="entry-actions" id="coopStartRow"><label class="floor-pick" for="coopFloor">Start at level <select id="coopFloor"></select></label><button type="button" class="primary" id="coopStart" disabled>Enter together</button></div>
       </div>
       <p class="err" id="coopErr" aria-live="polite"></p>
     </div>
