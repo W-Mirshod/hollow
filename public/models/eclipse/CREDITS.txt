@@ -1,0 +1,57 @@
+The Hollow · B3 The Eclipse · 3D model credits
+
+These models were made by the artists below and are used under the Creative Commons Attribution 4.0 licence
+(https://creativecommons.org/licenses/by/4.0/). Files came from the Objaverse collection
+(https://huggingface.co/datasets/allenai/objaverse). Changes: parts split out or removed, rescaled and recentred,
+meshes simplified, textures reduced and re-encoded, animations cut into clips.
+
+tombs.glb: "Night cemetery. Tombstones" by Ayouloo
+    https://sketchfab.com/3d-models/none-52f1ab1c58994bbc946f28df5232ce3b
+stones.glb: "Tombstones" by Tiago Lopes
+    https://sketchfab.com/3d-models/none-047c28dfd28f4f9eb630bfd42dfeb910
+stones2.glb: "Grave Stone Collection" by Kigha
+    https://sketchfab.com/3d-models/none-216711532d5a4078b9c0d5020af01eb1
+celtic.glb: "Celtic Cross" by Magicmix
+    https://sketchfab.com/3d-models/none-9e48ffd35a9c44c1a42a1d49c49e1757
+laurenz.glb: "Tombstone Familie Laurenz" by 3dhdscan
+    https://sketchfab.com/3d-models/none-805187f02f8e424cb11b4f7c3a63a1c3
+headstone.glb: "Marble headstone - Rookwood Cemetery  Sydney." by rookwoodgothica
+    https://sketchfab.com/3d-models/none-40524358a8c84360a748723596fef12f
+crypt.glb: "Night cemetery. Crypt" by Ayouloo
+    https://sketchfab.com/3d-models/none-c5e8d9ef05ae4bfd9f2defbad7264b4c
+fence.glb: "Night cemetery. Fence" by Ayouloo
+    https://sketchfab.com/3d-models/none-ed2d34841a124da1b503c788591f0ce3
+gate.glb: "Graveyard Entrance" by Reydara
+    https://sketchfab.com/3d-models/none-e0aa0d480159465fa26795c26546a3b6
+tree.glb: "Old tree" by evolveduk
+    https://sketchfab.com/3d-models/none-3cb4d59eb4844dc4802480e9ee53785e
+tree2.glb: "Low Poly: Dead Tree" by ClintonAbbott.Art
+    https://sketchfab.com/3d-models/none-addc2aef9e534a93a8798320fea440ef
+angel.glb: "Angel (old marble version)" by SebastianSosnowski
+    https://sketchfab.com/3d-models/none-2c879fc654b44f5e8d12527948535b51
+angels.glb: "Statue retopology" by pasquill
+    https://sketchfab.com/3d-models/none-3e2b4b2578ae417fb4b211a0617b52df
+ruin.glb: "Windleshaw Chantry/'Abbey' (c.1415) - St.Helens" by Adam Appleton
+    https://sketchfab.com/3d-models/none-5b5f40d76f8644188712d8b3595dc947
+gargoyle.glb: "Gargoyle  (8.5K Tris)" by adamvfc
+    https://sketchfab.com/3d-models/none-6ee63765c42642928c61510dac7b3df4
+hell.glb: "Hell Monster" by Abimael Gonzalez
+    https://sketchfab.com/3d-models/none-b3cbec1332294a5f8d90754f8b8f18df
+lich.glb: "Lich" by pigruy
+    https://sketchfab.com/3d-models/none-164430e3ff18462eac550f26e70e0c05
+scythe.glb: "Grim reaper weapon" by Sanjiro77
+    https://sketchfab.com/3d-models/none-fa7f0900503d4438aa773e8d5cc9c327
+wingdemon.glb: "Winged Demon" by GinoM
+    https://sketchfab.com/3d-models/none-21fad8df900c4fe8ac3bf266b2b16c37
+wingskull.glb: "Winged Skull (Photogrammetry)" by pigfinite
+    https://sketchfab.com/3d-models/none-cf881e934b974618a266a6012ccf9525
+zombie.glb: "Zombie" by DJMaesen
+    https://sketchfab.com/3d-models/none-25c230a1e2f2462fa3de298fc8bca30a
+ghoul.glb: "Ghoul" by DJMaesen
+    https://sketchfab.com/3d-models/none-f37f43b23fd541df8a2926571acfce70
+burnt.glb: "Zombie: The Burnt" by CatBYTE Studio
+    https://sketchfab.com/3d-models/none-263514e15f3c4ef792796399876ca8a8
+crawler.glb: "Zombie Crawl" by Beer Game Maker
+    https://sketchfab.com/3d-models/none-988d07afce1a4d7895efe9abee3c0f1b
+flint.glb: "Flint Maw" by Spinnee
+    https://sketchfab.com/3d-models/none-f301bd397cd6492b9df719313ecc51fe

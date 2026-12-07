@@ -30,6 +30,7 @@
   <link rel="modulepreload" href="vendor/three/addons/tsl/display/BloomNode.js">
   <link rel="modulepreload" href="vendor/three/addons/tsl/display/FXAANode.js">
   <link rel="preload" href="systems.js" as="script">
+  <link rel="preload" href="eclipse.js" as="script">
   <link rel="preload" href="locomotion.js" as="script">
   <link rel="preload" href="camerafx.js" as="script">
   <link rel="preload" href="monster-anim.js" as="script">
@@ -61,6 +62,9 @@
 <div id="danger" aria-hidden="true"></div>
 <div id="healthVignette" aria-hidden="true"></div>
 <div id="flash" aria-hidden="true"></div>
+<div id="helmet" aria-hidden="true"></div>
+<div id="armorBreak" aria-hidden="true"></div>
+<div id="cineBars" aria-hidden="true"></div>
 
 <div id="hud" hidden>
   <div class="hud-brief">
@@ -71,6 +75,7 @@
     <div id="escapeStatus" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
   <div class="vitals-panel">
+    <div class="vital vital-armor" id="armorRow" hidden><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/></svg><div class="vital-body"><div class="vital-top"><span>Armour</span><b id="armorText">100</b></div><div class="bar"><i id="armorBar"></i></div></div></div>
     <div class="vital vital-health"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><div class="vital-body"><div class="vital-top"><span>Health</span><b id="healthText">100</b></div><div class="bar"><i id="healthBar"></i></div></div></div>
     <div class="vital" id="stamRow"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v4M7 11l3-3.5 4 1.5 2 3 3 1M11 15l-1-5"/></svg><div class="vital-body"><div class="vital-top"><span>Stamina</span></div><div class="bar"><i id="stamBar"></i></div></div></div>
     <div class="vital"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h9l5-3v12l-5-3H5z"/><path d="M8 9v6"/></svg><div class="vital-body"><div class="vital-top"><span>Torch</span></div><div class="bar"><i id="batBar"></i></div></div></div>
@@ -239,7 +244,7 @@
     </div>
     <p class="rules">A slow step is a quiet step. Lock a shelter from inside, crouch, then turn your torch off to hide. Watch the noise meter. The Warden is slow, but a stand-up fight costs precious ammunition.</p>
     <div class="btns"><button type="button" class="primary" id="resumeBtn">Return to the dark <span aria-hidden="true">↗</span></button><button type="button" class="quiet" id="pauseMenuBtn">Main menu</button></div>
-    <div class="note">Settings are saved on this device. Reduced motion is respected on first launch.</div>
+    <div class="note">Settings are saved on this device. Reduced motion is respected on first launch. <a class="link" href="models/eclipse/CREDITS.txt" target="_blank" rel="noopener">3D model credits</a></div>
   </div>
 </div>
 

@@ -17,7 +17,7 @@ async function ready(page,name='Campaign QA'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&eclipse=0');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());

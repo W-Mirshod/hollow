@@ -50,6 +50,8 @@
       active:8, sleepers:5, ammo:16, lasers:2, release:10, weapons:Object.freeze({rifle:'armory', smg:'stores'})}),
     Object.freeze({id:'b2', code:'B2', name:'Records & Morgue', item:'lift keycard', items:'lift keycards', exit:'freight lift',
       active:6, sleepers:12, ammo:18, lasers:2, release:15, weapons:Object.freeze({shotgun:'m-security', rifle:'m-intake', magnum:'m-chapel', smg:'m-boiler'})}),
+    // B3 is played as The Eclipse (public/eclipse.js), an open graveyard with its own rules; the rooms and counts here
+    // are the underground B3 the campaign falls back to when that level is switched off (?eclipse=0).
     Object.freeze({id:'b3', code:'B3', name:'The Hollow', item:'floodgate key', items:'floodgate keys', exit:'surface floodgate',
       active:10, sleepers:9, ammo:20, lasers:2, release:25, weapons:Object.freeze({rifle:'h-guard', shotgun:'h-cell-a', marksman:'h-control', lmg:'h-cistern', magnum:'h-store', smg:'h-cell-b'})}),
     // Above ground (outdoor: a night sky, hedges or churchyard walls). S2's gate opens only once its boss is dead: the

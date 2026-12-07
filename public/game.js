@@ -302,11 +302,16 @@ if(window.HollowVisuals){
 let grid=[],specialRooms=[],roomDoors=[],roomProps=[],roomLoot=[],fuses=0,decoys=3,decoyEvents=[],exitPowered=false,mazeNavigator=null;
 let interaction=null,interactionT=0,hideTime=0,hitMarkerT=0,damageT=0,noticeT=0,worldSeed=0;
 let horror=HollowHorror.create(0),caseNotes=[],readNotes=new Set(),captionText='',captionT=0,exitRelease=0,exitOpen=false,alarmT=0,simulationTime=0;
-// The campaign: floor indexes RULES.FLOORS. owned[i]: the survivor carries weaponDefs[i]. checkpoint: the kit, time and
+// The campaign: floor indexes FLOOR_LIST (RULES.FLOORS). owned[i]: the survivor carries weaponDefs[i]. checkpoint: the kit, time and
 // banked score carried onto this floor (retry and Continue start from it). scoreBase: kills and points from floors
 // already cleared (the streak restarts on every floor).
 let floor=0,checkpoint=null,scoreBase={points:0,kills:0},owned=[],sleepHint=false,wakeBannerT=-99,wakeStingT=-99,howlAt=-99;
-const FLOOR=()=>RULES.FLOORS[floor]||RULES.FLOORS[0];
+// B3 is The Eclipse (eclipse.js): an open graveyard with its own world, creatures and way out. ?eclipse=0 keeps the
+// underground B3 instead.
+const ECLIPSE_ON=!!window.HollowEclipse&&new URLSearchParams(location.search).get('eclipse')!=='0';
+const FLOOR_LIST=RULES.FLOORS.map((f,i)=>i===2&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f);
+const FLOOR=()=>FLOOR_LIST[floor]||FLOOR_LIST[0];
+const isEclipse=()=>!!FLOOR().eclipse;
 // Each floor's objective wording. B1's lines are the ward's original ones.
 const FLOOR_TEXT=[
   {tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',need:n=>`Exit needs ${n} more power ${n===1?'fuse':'fuses'}`,label:'POWER FUSE',sign:'POWER OFFLINE / 3 FUSES',take:'Recover power fuse',start:'Start emergency release',locked:'Power is offline.',
@@ -354,7 +359,9 @@ const FLOOR_TEXT=[
 const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT[4],locked:'The cemetery gate is chained shut.',power:'THE GATE IS UNCHAINING',powerKick:'The bell is ringing',
   powered:'The chain runs up to the bell, and the bell begins to toll. The gate is unchaining. Hold out until it opens.',
   intro:'S2 · BLACKWATER GRAVEYARD · Three crypt keys unchain the cemetery gate, the last way out.'});
-const TEXT=()=>floor===4&&NET.inGame?COOP_GATE_TEXT:FLOOR_TEXT[floor]||FLOOR_TEXT[0];
+const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT[2],wing:'BW / THE GREAT CEMETERY',
+  intro:'B3 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
+const TEXT=()=>isEclipse()?ECLIPSE_TEXT:floor===4&&NET.inGame?COOP_GATE_TEXT:FLOOR_TEXT[floor]||FLOOR_TEXT[0];
 const more=n=>`${n} more ${n===1?TEXT().one:TEXT().many}`;
 const dynamicWorld=new THREE.Group();scene.add(dynamicWorld);
 dynamicWorld.matrixAutoUpdate=false;
@@ -374,6 +381,7 @@ function doorAtCell(cx,cz){return roomDoors.find(d=>d.room.door.x===cx&&d.room.d
 function center(cx,cz){return [cx*S+S/2,cz*S+S/2];}
 const obstacles=[];   // {x,z,r}
 function resolve(p,r){
+  if(isEclipse()){eclipseLevel().resolve(p,r);return;}
   const circ=o=>{const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz),limit=o.r+r;if(d<limit&&d>1e-6){p.x=o.x+dx/d*limit;p.z=o.z+dz/d*limit;}};
   // Recheck world solids after furniture/door corrections. Living actors are
   // handled as movement constraints, never as forces on the player's position.
@@ -396,8 +404,8 @@ function movePlayer(dx,dz){
   // rollback point world-valid even when a creature blocks that correction.
   resolve(P.pos,PR);
   const from={x:P.pos.x,z:P.pos.z};
-  const blocked=()=>state==='play'&&monsters.some(m=>!m.dead&&!m.dormant&&!m.hang&&P.pos.y<m.stats.height&&
-    RULES.blocksCircleMove(from,P.pos,PR,{x:m.pos.x,z:m.pos.z,r:m.stats.radius}));
+  const blocked=()=>state==='play'&&(isEclipse()?eclipseLevel().bodyBlocks(from,P.pos,PR):monsters.some(m=>!m.dead&&!m.dormant&&!m.hang&&P.pos.y<m.stats.height&&
+    RULES.blocksCircleMove(from,P.pos,PR,{x:m.pos.x,z:m.pos.z,r:m.stats.radius})));
   P.pos.x=from.x+dx;P.pos.z=from.z+dz;resolve(P.pos,PR);
   if(!blocked())return;
   // Try sliding along either axis instead of depenetrating through a wall.
@@ -410,6 +418,7 @@ function movePlayer(dx,dz){
 // Above ground there is sky over the hedges and walls (they stand a little over H): a shot or a glance can pass over.
 let outdoorNow=false;
 function blocksRay(x,y,z,props=roomProps){
+  if(isEclipse())return eclipseLevel().blocks(x,y,z);
   if(outdoorNow){if(y<0||y<H+.4&&wallAt(x,z))return true;}
   else if(y<0||y>H||wallAt(x,z))return true;
     if(!exitOpen&&Math.abs(x-((W-1)*S-.02))<.12&&Math.abs(z-((W-2)*S+S/2))<S/2)return true;
@@ -572,11 +581,15 @@ function setOutdoor(on){
   }
   if(aboveGroundPlane)aboveGroundPlane.visible=on;
   const tone=on?SKY_NIGHT[kind]:SKY_WARD;skyU.top.value.copy(tone.top);skyU.hor.value.copy(tone.hor);sky.material=on?skyNightMat:skyMat;
+  moon.color.setHex(0xb4c4f0,THREE.LinearSRGBColorSpace);moon.position.copy(MOON_DIR).multiplyScalar(60);
   setLight(moon,on?ENV[kind].moon:0);moon.visible=on;
 }
 function buildMaze(){
   maze.traverse(o=>{if(o.isInstancedMesh&&o.dispose)o.dispose();if(o.geometry&&o.geometry!==boxGeo&&o.geometry!==lidGeo)o.geometry.dispose();if(o.material&&o.userData.own){if(o.material.map)o.material.map.dispose();o.material.dispose();}});
   scene.remove(maze);maze.clear();scene.add(maze);
+  hall.visible=!isEclipse();
+  if(isEclipse()){buildEclipse();return;}
+  eclipseWorld?.hide();
   grid=genMaze();outdoorNow=!!FLOOR().outdoor;
   const manor=!outdoorNow&&floor===0?manorMats():null;
   if(hallFloor){hallFloor.material=manor?manor.floor:floorMat;hallCeil.material=manor?manor.ceil:ceilMat;}
@@ -633,6 +646,153 @@ function buildMaze(){
   maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
 }
 
+/* ---------- B3 · The Eclipse ---------- */
+// The level itself is eclipse.js. Here: what it needs from the game, and the pieces the game keeps (guns, ammunition,
+// laser charges, damage and armour, score, the map and the co-op wire).
+let eclipseWorld=null;
+function eclipseLevel(){
+  if(eclipseWorld)return eclipseWorld;
+  const from=new THREE.Vector3();
+  eclipseWorld=HollowEclipse.create({
+    THREE,TSL:window.TSL,scene,sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
+    quality:()=>qualityLevel,
+    audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
+    voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
+    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z}),
+    banner:(title,options)=>hud.banner(title,options),
+    msg:showMsg,
+    shake:k=>{if(preferences.motion&&state==='play'&&k>0)camFX.addTrauma(Math.min(1,k)*.6);},
+    flash:()=>{if(preferences.effects)fxFlash=Math.max(fxFlash,.9);},
+    debris:(x,y,z)=>{if(atm)atm.debris(x,y,z,{dir:_atmNd.set(0,1,0),color:0x3a2a1c,sparks:0});},
+    blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
+    onKit:takeEclipseKit,
+    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
+    hurt:eclipseHurt
+  });
+  return eclipseWorld;
+}
+function buildEclipse(){
+  const E=HollowEclipse,world=eclipseLevel();
+  grid=Array.from({length:W},()=>new Array(W).fill(0));outdoorNow=true;specialRooms=[];ammoBoxes=[];
+  clearRooms();mazeNavigator=null;dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
+  world.build(worldSeed);
+  // This floor's guns stand on their cases in a ring round the light, to be taken while it is still day.
+  Object.keys(FLOOR().weapons).forEach((kind,i,list)=>{
+    const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2;
+    if(index>=0)roomLoot.push(makeWeaponLoot(index,E.CENTRE.x+Math.sin(a)*5.8,E.CENTRE.z+Math.cos(a)*5.8,{id:'eclipse'}));
+  });
+  const box=(x,z)=>{const g=new THREE.Group();
+    const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
+    const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
+    g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
+  for(let i=0;i<10;i++){const a=(i+.3)/10*Math.PI*2;box(E.CENTRE.x+Math.sin(a)*12.5,E.CENTRE.z+Math.cos(a)*12.5);}
+  for(const d of [28,48,70,96])box(E.CENTRE.x+(d%3-1),E.CENTRE.z+d);
+  for(const [dx,dz] of [[-30,0],[30,0],[0,-34],[-45,-43],[45,-43],[-45,47],[45,47]])box(E.CENTRE.x+dx,E.CENTRE.z+dz);
+  for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
+  laserPickups=[[0,26],[-21,-2],[21,-2]].map(([dx,dz],i)=>{
+    const x=E.CENTRE.x+dx,z=E.CENTRE.z+dz,g=laserFX.pickup();g.position.set(x,0,z);
+    const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
+    laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
+  maze.updateMatrix();maze.matrixAutoUpdate=false;
+  maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
+}
+// The kit at the heart of the graves: full health, then helmet and protective clothing as a second bar of 100 that
+// takes every blow first. Once broken it is gone for the run; nothing refills it.
+function takeEclipseKit(){
+  const alive=state!=='dead'&&state!=='spect'&&state!=='coopEnd';if(!alive)return;
+  P.health=100;damageT=0;grace=Math.max(grace,HollowEclipse.RITUAL+2);torchOn=true;aiming=false;mouseDown=false;fireQueued=false;
+  if(!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;}
+  weapons[weaponIndex]={mag,reserve};
+  weaponDefs.forEach((w,i)=>{if(owned[i]){weapons[i].mag=w.capacity;weapons[i].reserve=Math.max(weapons[i].reserve,w.capacity*3);}});
+  mag=weapons[weaponIndex].mag;reserve=weapons[weaponIndex].reserve;reloadT=0;
+  playStinger('pickup','weapon');
+}
+// Every blow lands on the armour first.
+function takeDamage(damage){
+  const [armor,through,broke]=window.HollowEclipse?HollowEclipse.absorb(P.armor,damage):[0,damage,false];
+  P.armor=armor;P.health=Math.max(0,P.health-through);
+  if(broke){
+    sMetal(0,170,.34);sMetal(.07,96,.28);camFX.addTrauma(.6);
+    hud.banner('ARMOUR BROKEN',{tone:'danger',kicker:'It will not come back',duration:2.8});
+    const el=$('armorBreak');if(el){el.classList.remove('go');void el.offsetWidth;el.classList.add('go');}
+  }
+}
+function eclipseHurt(m,damage){
+  if(!localInDanger()||damageT>0||grace>0||eclipseWorld.cinematic)return;
+  takeDamage(damage);damageT=1.05;
+  if(P.health>0)hurtHit(m);
+  else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
+  sThud(P.pos.x,1,P.pos.z,.16,90);dopaHurt(m);
+  // The new dead have no skeleton for the other kills' grips: each takes the survivor face to face.
+  if(P.health<=0){killKind='shrieker';caught(m);killKind=null;return;}
+  playerAudio?.hurt(damage);
+}
+function eclipseStep(dt){
+  const world=eclipseLevel(),mine=localInDanger();
+  const targets=[];
+  if(mine&&!P.hidden)targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
+  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
+  world.update(dt,{viewer:camera.position,targets,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z}:null,
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1});
+  const s=world.status(P.pos);nearestD=s.nearest;
+  const target=s.alive?Math.max(0,1-s.nearest/18):0;danger+=(target-danger)*Math.min(1,dt*2);
+  // Ammunition taken during the fight is dropped again a while later, so no one runs dry.
+  if(s.phase==='night'&&(!NET.inGame||NET.role==='host'))for(let i=0;i<ammoBoxes.length;i++){const b=ammoBoxes[i];
+    if(!b.taken)continue;b.back=(b.back||0)+dt;if(b.back>40&&!NET.inGame){b.back=0;b.taken=false;b.g.visible=true;}}
+}
+function takeKit(){
+  const world=eclipseLevel();
+  if(!world.loaded){showMsg('The ground is still waking. Give it a moment.',2);world.load();return;}
+  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('k',[NET.gen]);return;}
+  world.activate();
+}
+// Sideways limits of a survivor's position on this floor (what a partner's snapshot may say).
+const spanX=()=>isEclipse()?[-30,1030]:[-110,W*S+60],spanZ=()=>isEclipse()?[-30,1030]:[-70,W*S+70];
+function drawEclipseMap(){
+  const E=HollowEclipse,c=mapCtx,range=mapExpanded?170:75,k=75/range,at=(x,z)=>[75+(x-P.pos.x)*k,75+(z-P.pos.z)*k];
+  const dot=(x,z,r,color)=>{const [px,pz]=at(x,z);c.fillStyle=color;c.beginPath();c.arc(px,pz,r,0,7);c.fill();};
+  c.clearRect(0,0,150,150);c.fillStyle='rgba(20,16,12,.55)';c.fillRect(0,0,150,150);
+  // The goal stays on the rim while it is out of range.
+  const mark=(x,z,color,r)=>{let [px,pz]=at(x,z);const dx=px-75,dz=pz-75,d=Math.hypot(dx,dz);if(d>68){px=75+dx/d*68;pz=75+dz/d*68;}c.fillStyle=color;c.beginPath();c.moveTo(px,pz-r);c.lineTo(px+r,pz);c.lineTo(px,pz+r);c.lineTo(px-r,pz);c.fill();};
+  for(const l of eclipseMarks()){const [px,pz]=at(l.x,l.z);if(px>0&&px<150&&pz>0&&pz<150){c.fillStyle='rgba(150,140,128,.7)';c.fillRect(px-2,pz-2,4,4);}}
+  for(const b of ammoBoxes)if(!b.taken){const [px,pz]=at(b.x,b.z);c.fillStyle='#d8c35a';c.fillRect(px-1.5,pz-1.5,3,3);}
+  for(const l of laserPickups)if(!l.taken){const [px,pz]=at(l.x,l.z);laserGlyph(c,px,pz);}
+  for(const l of roomLoot)if(!l.taken&&l.type==='weapon')dot(l.x,l.z,2,'#e7d9a2');
+  for(const e of eclipseWorld.enemies())if(!e.dead)dot(e.pos.x,e.pos.z,e.type==='colossus'?5:2.2,e.K.fly?'#ff9a3a':'#ff3a2a');
+  if(eclipseWorld.phase==='day')mark(E.CENTRE.x,E.CENTRE.z,'#ffd36a',5);
+  else if(eclipseWorld.phase==='dawn')mark(E.GATE.x,E.GATE.z,'#96eac5',5);
+  const a=Math.atan2(-Math.cos(P.yaw),-Math.sin(P.yaw));
+  c.fillStyle='rgba(224,64,46,.55)';c.beginPath();c.moveTo(75,75);c.arc(75,75,13,a-.45,a+.45);c.closePath();c.fill();
+  c.fillStyle='#fff';c.beginPath();c.arc(75,75,3.2,0,7);c.fill();
+  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R))mark(R.pos.x,R.pos.z,'#7fb2ff',4);
+}
+let eclipseMarkCache={seed:0,list:[]};
+function eclipseMarks(){if(eclipseMarkCache.seed!==worldSeed)eclipseMarkCache={seed:worldSeed,list:HollowEclipse.layout(worldSeed).marks};return eclipseMarkCache.list;}
+function eclipseHUD(){
+  const s=eclipseWorld.status(P.pos),north=P.pos.z>HollowEclipse.GATE.z?'north':'south';
+  $('objectivePips').hidden=true;
+  $('locationText').textContent=s.phase==='day'?'THE GREAT CEMETERY':s.phase==='dawn'?'THE LONG NIGHT ENDS':'THE ECLIPSE';
+  $('objectiveText').textContent=s.phase==='day'?`WALK INTO THE LIGHT · ${Math.round(s.toKit)} m`:s.phase==='ritual'?'THE SUN IS BEING EATEN':
+    s.phase==='dawn'?(s.gateOpen?`LEAVE BY THE GATE · ${Math.round(s.toGate)} m ${north}`:'THE GATE IS OPENING'):
+    s.boss?'KILL THE COLOSSUS':s.wave===3?'SURVIVE · THE LAST WAVE':`SURVIVE · WAVE ${s.wave} OF 3 · ${s.left}s`;
+  $('escapeStatus').textContent=!s.loaded?'Waking the graves…':'';
+  const bar=$('bossBar'),show=!!s.boss;if(bar.hidden===show)bar.hidden=!show;
+  const name=bar.querySelector('.boss-name'),title=show?'The Colossus':'The Gravekeeper';if(name.textContent!==title)name.textContent=title;
+  if(show){$('bossFill').style.width=(s.boss.hp/s.boss.max*100).toFixed(1)+'%';bar.classList.remove('enraged');}
+}
+// Co-op: the host sends the level's creatures ten times a second; guests send back the damage they have done.
+let eclipseSentAt=0;
+function eclipseNet(){
+  if(!NET.g||!NET.inGame||NET.over||!isEclipse())return;
+  const now=performance.now();if(now-eclipseSentAt<100)return;eclipseSentAt=now;
+  if(NET.role==='host')NET.g.emit('e',[NET.gen,eclipseWorld.frame()]);
+  else{const list=eclipseWorld.report();if(list)NET.g.emit('h',[NET.gen,list]);}
+}
+const eclipseFrom=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isEclipse()?REMOTES.get(peer):null;
+function onEclipseFrame(d,peer){const r=eclipseFrom(d,peer);if(r&&r.role==='host'&&NET.role==='guest')eclipseWorld.apply(d[1]);}
+function onEclipseKit(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host'&&eclipseWorld.canTake({x:r.raw.x,z:r.raw.z},8))eclipseWorld.activate();}
+function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host')eclipseWorld.applyHits(peer,d[1]);}
+
 /* ---------- rooms, supplies, powered exit and real lockable doors ---------- */
 function worldLabel(text,color,width){
   const [c,x]=cv(512,128);x.fillStyle='#111b21';x.fillRect(0,0,512,128);
@@ -658,12 +818,16 @@ function isolationDoorMaterial(){
   }
   return new THREE.MeshStandardMaterial({map:tex(isolationDoorMaps.surface),normalMap:isolationDoorMaps.normal,roughnessMap:isolationDoorMaps.roughness,metalness:.2,roughness:1});
 }
-function buildRooms(){
+// Everything a floor's rooms held goes, and its counters start over.
+function clearRooms(){
   const oldDecorations=[];dynamicWorld.traverse(o=>{if(o.userData.decoration)oldDecorations.push(o);});
   if(window.HollowVisuals)oldDecorations.forEach(o=>HollowVisuals.disposeGroup(o));
   dynamicWorld.traverse(o=>{if(o.userData.own){if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}}});
   dynamicWorld.clear();roomDoors=[];roomProps=[];roomLoot=[];roomLights.length=0;fuses=0;exitPowered=false;exitRelease=0;exitOpen=false;alarmT=0;decoys=3;decoyEvents=[];hideTime=0;
     horror=HollowHorror.create(worldSeed);caseNotes=[];readNotes=new Set();captionText='';captionT=0;simulationTime=0;wakeBannerT=wakeStingT=-99;
+}
+function buildRooms(){
+  clearRooms();
     const ward=outdoorNow?HollowVisuals.decorateGrounds(THREE,groundsOptions()):HollowVisuals.decorateWard(THREE,{grid,cellSize:S,height:H,rooms:specialRooms,seed:worldSeed});
     dynamicWorld.add(ward);roomLights.push(...ward.userData.practicals.map(p=>({...p,color:floorLamp(p.color)})));
     chaosWorldBuilt(ward);
@@ -856,7 +1020,8 @@ function findInteraction(){
   for(const d of roomDoors){const distance=Math.hypot(P.pos.x-d.box.x,P.pos.z-d.box.z);if(distance<best&&d.health>0){best=distance;found={type:'door',item:d};}}
   for(const l of roomLoot){const distance=Math.hypot(P.pos.x-l.x,P.pos.z-l.z);if(!l.taken&&!automaticLoot(l.type)&&distance<2.2&&distance<best&&los(P.pos.x,P.pos.z,l.x,l.z)){best=distance;found={type:'loot',item:l};}}
   for(const note of caseNotes){const distance=Math.hypot(P.pos.x-note.x,P.pos.z-note.z);if(distance<2.1&&distance<best&&los(P.pos.x,P.pos.z,note.x,note.z)){best=distance;found={type:'record',item:note};}}
-    if(Math.hypot(P.pos.x-(W-1)*S,P.pos.z-((W-2)*S+S/2))<3&&!exitPowered)found={type:'exit'};
+    if(isEclipse()){if(eclipseWorld.canTake(P.pos))found={type:'kit'};}
+    else if(Math.hypot(P.pos.x-(W-1)*S,P.pos.z-((W-2)*S+S/2))<3&&!exitPowered)found={type:'exit'};
   const fallen=graveNear();if(fallen)found={type:'revive',item:fallen};
   return found;
 }
@@ -899,6 +1064,7 @@ function queueAction(action){
 }
 function interact(){
   if(state!=='play')return;interaction=findInteraction();if(!interaction||interaction.type==='revive')return;
+  if(interaction.type==='kit'){takeKit();return;}
   if(interaction.type==='door'){
     const d=interaction.item;
     if(NET.inGame&&NET.role==='guest'){
@@ -968,6 +1134,7 @@ function laserBlast(x,y,z,owner){
   laserLast={x:r2(x),z:r2(z),mine:!owner,kills:0,hit:[],boss:0};
   laserBlasts.push({x,y,z,t:0,mine:!owner,blocks,view,hit:new Set(),kills:0,cuts:0,boss:0,report:laserLast});
   sLaser(x,y+1.15,z,!owner);
+  if(isEclipse()&&(!owner||!NET.inGame||NET.role==='host'))for(const e of eclipseWorld.laser(x,z,LZ.range))if(!owner)dopaKill(e,false,Math.hypot(e.pos.x-x,e.pos.z-z));
   const k=owner?Math.max(0,1-Math.hypot(P.pos.x-x,P.pos.z-z)/24):1;
   if(state==='play'&&k>0){camFX.addTrauma(.55*k);if(preferences.effects)fxFlash=Math.max(fxFlash,.5*k);}
   if(!NET.inGame||NET.role==='host')alertMonsters(LZ.noise,x,z,LZ.wake);
@@ -1360,7 +1527,7 @@ for(let i=0;i<MAX_MON;i++){const kind=MONSTER_ORDER[i],g=makeMonster(kind);g.vis
 
 /* ---------- state ---------- */
 const keys={};
-const P={pos:new THREE.Vector3(),vel:new THREE.Vector3(),velY:0,onGround:true,yaw:-Math.PI/2,pitch:0,stamina:1,exhausted:false,running:false,sprint:0,strafe:0,moving:false,health:100,crouching:false,eye:EYE,hidden:false,noise:0,groundY:0,jumpBuffer:0,coyote:0,slide:0};
+const P={pos:new THREE.Vector3(),vel:new THREE.Vector3(),velY:0,onGround:true,yaw:-Math.PI/2,pitch:0,stamina:1,exhausted:false,running:false,sprint:0,strafe:0,moving:false,health:100,armor:0,armorUsed:false,crouching:false,eye:EYE,hidden:false,noise:0,groundY:0,jumpBuffer:0,coyote:0,slide:0};
 let aiming=false,semiFired=false,fireQueued=false,crouchHeld=false,sprintHeld=false,slideT=0,mapExpanded=false;
 // CoD-style camera rig: pose is visual only (never moves P.pos). camIn is reused every frame.
 const camFX=window.HollowCameraFX.create({seed:1337});
@@ -1376,9 +1543,11 @@ let visited=new Uint8Array(W*W),ammoBoxes=[];
 // The ward's look: the dark hemisphere/fog, the torch on and the rifle out.
 function setHell(){
   dynamicWorld.visible=true;
-  applyEnv([window.HollowManor?ENV.manor:ENV.hell,ENV.morgue,ENV.hollow,ENV.garden,ENV.graveyard][floor]||ENV.hell);document.body.dataset.floor=FLOOR().code;setOutdoor(!!FLOOR().outdoor);
+  applyEnv([window.HollowManor?ENV.manor:ENV.hell,ENV.morgue,ENV.hollow,ENV.garden,ENV.graveyard][floor]||ENV.hell);document.body.dataset.floor=FLOOR().code;setOutdoor(!!FLOOR().outdoor&&!isEclipse());
+  document.body.classList.toggle('eclipse-floor',isEclipse());
+  if(isEclipse()){eclipseLevel().show();eclipseWorld.keepSky();}else eclipseWorld?.hide();
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
-  torchOn=true;torch.visible=false;gunOut=true;gun.visible=true;
+  torchOn=!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
 }
 // count: creatures awake on arrival (slots [0,count)); sleepers: bodies on the floor in the slots after them.
 function spawnMonsters(count,sleepers=0){
@@ -1457,16 +1626,16 @@ function hideMonsters(){monsters.forEach(m=>{m.g.visible=false;m.spawned=false;m
 const infiniteAmmo=()=>weaponDefs[weaponIndex].id==='pistol';
 function freshKit(){
   const has=weaponDefs.map(w=>RULES.STARTING_WEAPONS.includes(w.id));
-  return {health:100,owned:has,weapons:weaponDefs.map((w,i)=>has[i]?{mag:w.capacity,reserve:w.reserve}:{mag:0,reserve:0}),weapon:Math.max(0,has.indexOf(true)),decoys:3,lasers:LZ.start,battery:1};
+  return {health:100,armor:0,armorUsed:false,owned:has,weapons:weaponDefs.map((w,i)=>has[i]?{mag:w.capacity,reserve:w.reserve}:{mag:0,reserve:0}),weapon:Math.max(0,has.indexOf(true)),decoys:3,lasers:LZ.start,battery:1};
 }
 function currentKit(){
   weapons[weaponIndex]={mag,reserve};
-  return {health:Math.max(1,P.health),owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:weaponIndex,decoys,lasers,battery};
+  return {health:Math.max(1,P.health),armor:P.armor,armorUsed:P.armorUsed,owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:weaponIndex,decoys,lasers,battery};
 }
 function resetSurvivor(kit){
   kit=kit||freshKit();
   stopAudio();
-  P.health=kit.health;P.crouching=false;P.eye=EYE;P.hidden=false;P.noise=0;P.groundY=0;P.jumpBuffer=0;P.coyote=0;slideT=0;LOCO.reset();P.sprint=0;P.strafe=0;if(atm)atm.clear();fxKill=fxFlash=0;damageT=0;stingerCD=0;aiming=false;semiFired=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;
+  P.health=kit.health;P.armor=finiteNumber(kit.armor,0,0,100);P.armorUsed=!!kit.armorUsed;P.crouching=false;P.eye=EYE;P.hidden=false;P.noise=0;P.groundY=0;P.jumpBuffer=0;P.coyote=0;slideT=0;LOCO.reset();P.sprint=0;P.strafe=0;if(atm)atm.clear();fxKill=fxFlash=0;damageT=0;stingerCD=0;aiming=false;semiFired=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;
   for(const k in keys)keys[k]=false;
   weaponModels.forEach(g=>g.visible=false);owned=kit.owned.slice();weapons=kit.weapons.map(w=>({mag:w.mag,reserve:w.reserve}));weaponIndex=owned[kit.weapon]?kit.weapon:Math.max(0,owned.indexOf(true));
   gun=weaponModels[weaponIndex];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;decoys=kit.decoys;battery=kit.battery;
@@ -1499,7 +1668,11 @@ function startFloor(kit){
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
   danger=0;ambientT=14;$('flash').style.opacity=0;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
   visited=new Uint8Array(W*W);
-  setHell();P.pos.set(PED.x-.85,0,PED.z);P.yaw=Math.PI/2;P.pitch=0;spawnMonsters(FLOOR().active,FLOOR().sleepers);grace=10;state='play';
+  setHell();P.pos.set(PED.x-.85,0,PED.z);P.yaw=Math.PI/2;P.pitch=0;
+  if(isEclipse()){const at=HollowEclipse.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}else spawnMonsters(FLOOR().active,FLOOR().sleepers);
+  // The graveyard's models are fetched while the floor above it is played.
+  if(floor===1&&ECLIPSE_ON)eclipseLevel().load();
+  grace=10;state='play';
   setupBoss();checkpointBanner=!!FLOOR().outdoor;
   checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase}};
   if(floor>0)saveCampaign();
@@ -1508,11 +1681,11 @@ function startFloor(kit){
 }
 // Builds floor `index` with a new layout and carries `kit` onto it (descending, a retry, Continue, QA).
 function enterFloor(index,kit,seed){
-  floor=Math.max(0,Math.min(RULES.FLOORS.length-1,index|0));
+  floor=Math.max(0,Math.min(FLOOR_LIST.length-1,index|0));
   worldSeed=seed||1+Math.floor(Math.random()*2e9);buildMazeSeeded(worldSeed);
   startFloor(kit);
 }
-function copyKit(k){return {health:k.health,owned:k.owned.slice(),weapons:k.weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:k.weapon,decoys:k.decoys,lasers:k.lasers,battery:k.battery};}
+function copyKit(k){return {health:k.health,armor:k.armor||0,armorUsed:!!k.armorUsed,owned:k.owned.slice(),weapons:k.weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:k.weapon,decoys:k.decoys,lasers:k.lasers,battery:k.battery};}
 // The score of the whole run: floors already cleared plus this floor's streak.
 function runScore(){const own=streak.snapshot();return {kills:scoreBase.kills+own.kills,points:scoreBase.points+own.points};}
 // Between floors: a black title card. It paints before the build holds the main thread, then stays up long enough to
@@ -1521,7 +1694,7 @@ const CARD_MS=1600,CARD_AFTER_MS=700;
 function transition(code,name,note,build){
   state='descend';releaseInput();stopAudio();
   $('descendCode').textContent=code;$('descendName').textContent=name;$('descendNote').textContent=note;
-  $('descendWay').textContent=RULES.FLOORS.find(f=>f.code===code)?.outdoor?'Above ground':'Going down';
+  $('descendWay').textContent=FLOOR_LIST.find(f=>f.code===code)?.outdoor?'Above ground':'Going down';
   showScreen('descend');const shown=performance.now();
   const run=()=>{
     if(state!=='descend')return;
@@ -1535,10 +1708,10 @@ function transition(code,name,note,build){
   setTimeout(run,90);
 }
 function descend(){
-  if(state!=='play'||NET.inGame||floor>=RULES.FLOORS.length-1)return;
-  scoreBase=runScore();const kit=currentKit(),next=RULES.FLOORS[floor+1],from=FLOOR().exit;
+  if(state!=='play'||NET.inGame||floor>=FLOOR_LIST.length-1)return;
+  scoreBase=runScore();const kit=currentKit(),next=FLOOR_LIST[floor+1],from=FLOOR().exit;
   sThud(P.pos.x,1,P.pos.z,.7,50);
-  const way=!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
+  const way=isEclipse()?`Through the ${from}, into the old garden.`:!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
   transition(next.code,next.name,`${way} Everything you carry comes with you.`,()=>enterFloor(floor+1,kit));
 }
 // Death below B1 goes back to the start of the floor with what the survivor carried down.
@@ -1557,9 +1730,9 @@ function clearCampaign(){try{localStorage.removeItem(LS_CAMPAIGN);}catch(e){}che
 function savedCampaign(){
   let s=null;try{s=JSON.parse(localStorage.getItem(LS_CAMPAIGN)||'null');}catch(e){return null;}
   if(!s||typeof s!=='object'||!s.kit||typeof s.kit!=='object')return null;
-  const fl=Math.floor(finiteNumber(s.floor,0,0,RULES.FLOORS.length-1));if(!fl)return null;
+  const fl=Math.floor(finiteNumber(s.floor,0,0,FLOOR_LIST.length-1));if(!fl)return null;
   const k=s.kit,has=weaponDefs.map((w,i)=>!!(Array.isArray(k.owned)&&k.owned[i])||RULES.STARTING_WEAPONS.includes(w.id));
-  const kit={health:finiteNumber(k.health,100,1,100),owned:has,
+  const kit={health:finiteNumber(k.health,100,1,100),armor:finiteNumber(k.armor,0,0,100),armorUsed:!!k.armorUsed,owned:has,
     weapons:weaponDefs.map((w,i)=>{const v=Array.isArray(k.weapons)&&k.weapons[i]||{};return {mag:Math.floor(finiteNumber(v.mag,0,0,w.capacity)),reserve:Math.floor(finiteNumber(v.reserve,0,0,999))};}),
     weapon:Math.floor(finiteNumber(k.weapon,1,0,weaponDefs.length-1)),decoys:Math.floor(finiteNumber(k.decoys,3,0,5)),lasers:Math.floor(finiteNumber(k.lasers,LZ.start,0,LZ.max)),battery:finiteNumber(k.battery,1,0,1)};
   const score=s.score&&typeof s.score==='object'?s.score:{};
@@ -1567,7 +1740,7 @@ function savedCampaign(){
 }
 function updateContinue(){
   const b=$('continueBtn'),s=savedCampaign();if(!b)return;
-  b.hidden=!s;if(s)b.textContent=`Continue · ${RULES.FLOORS[s.floor].code} ${RULES.FLOORS[s.floor].name}`;
+  b.hidden=!s;if(s)b.textContent=`Continue · ${FLOOR_LIST[s.floor].code} ${FLOOR_LIST[s.floor].name}`;
 }
 
 /* ---------- audio ---------- */
@@ -1653,6 +1826,7 @@ const OUTDOOR_CAPTIONS=[
   {steps:'[Footsteps between the graves.]',scrape:'[Stone scrapes on stone, somewhere behind the wall.]',pipe:'[The bell rope creaks.]',breath:'[Breathing, under the ground.]',relay:'[A key turns. Something under the graves stirs.]'}];
 function updateHorror(dt){
   captionT=Math.max(0,captionT-dt);if(captionT===0)captionText='';
+  if(isEclipse())return;
   const events=horror.update(dt,{active:state==='play',threat:danger,sheltered:!!currentShelter(),fuses,powered:exitPowered,effects:preferences.effects});
   for(const event of events){
     const x=P.pos.x+Math.cos(event.bearing||P.yaw)*(event.distance||3),z=P.pos.z+Math.sin(event.bearing||P.yaw)*(event.distance||3);
@@ -1842,6 +2016,7 @@ function updatePlayer(dt){
   if(keys.ArrowLeft)P.yaw+=1.9*dt;if(keys.ArrowRight)P.yaw-=1.9*dt;
   if(keys.ArrowUp)P.pitch=Math.min(1.35,P.pitch+1.2*dt);if(keys.ArrowDown)P.pitch=Math.max(-1.35,P.pitch-1.2*dt);
   let ix=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,iz=(keys.KeyW?1:0)-(keys.KeyS?1:0)+touchMove.y;
+  if(isEclipse()&&eclipseWorld?.cinematic){ix=0;iz=0;}
   const inputLength=Math.hypot(ix,iz);if(inputLength>1){ix/=inputLength;iz/=inputLength;}
   const mv=LOCO.update(dt,{forward:iz,strafe:ix,sprint:sprintHeld||keys.AltLeft||keys.AltRight||keys.ShiftLeft||keys.ShiftRight,crouch:crouchHeld,aiming,onGround:P.onGround});
   slideT=mv.slideT;P.crouching=mv.crouching;P.running=mv.running;P.stamina=mv.stamina;P.exhausted=mv.exhausted;P.sprint=mv.sprint;P.strafe=ix;
@@ -1870,7 +2045,7 @@ function updatePlayer(dt){
       if(!P.onGround&&P.velY<-1){camFX.land(-P.velY);sStep(Math.min(.4,-P.velY*.035),stepKind());}
       P.pos.y=ground;P.groundY=ground;P.velY=0;P.onGround=true;
     }else P.onGround=false;
-    if(P.pos.x>0&&P.pos.x<W*S&&P.pos.z>0&&P.pos.z<W*S&&P.pos.y+P.eye+.16>H){
+    if(!isEclipse()&&P.pos.x>0&&P.pos.x<W*S&&P.pos.z>0&&P.pos.z<W*S&&P.pos.y+P.eye+.16>H){
       P.pos.y=H-P.eye-.16;P.velY=Math.min(0,P.velY);
     }
   }
@@ -2018,7 +2193,7 @@ function sleeperVoice(m,dt){
 function sleepSound(m,cue,volume){if(sVoice(m.kind,cue,m.pos.x,.35,m.pos.z,volume)!=null)vox(m).said[cue]=t;}
 function damagePlayer(m){
   if(!localInDanger()||damageT>0||grace>0||P.hidden)return;
-  P.health=Math.max(0,P.health-m.stats.damage);damageT=1.05;m.lungeT=.3;m.anim.attack();
+  takeDamage(m.stats.damage);damageT=1.05;m.lungeT=.3;m.anim.attack();
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
   sCreature(m,'attack');sThud(P.pos.x,1,P.pos.z,.16,90);
@@ -2197,6 +2372,7 @@ function updateMonster(m,dt){
 }
 function updateThreats(dt){
   grace=Math.max(0,grace-dt);stingerCD=Math.max(0,stingerCD-dt);
+  if(isEclipse()){eclipseStep(dt);return;}
   if(!NET.inGame||NET.role==='host')updateMonsters(dt);else guestMonsters(dt);
 }
 function updateMonsters(dt){
@@ -2251,7 +2427,7 @@ function rayCircle(x,z,r){
   const sq=Math.sqrt(disc);let at=(-b-sq)/(2*a);if(at<0)at=(-b+sq)/(2*a);return at;
 }
 function fire(){
-  if(reloadT>0||P.hidden)return;
+  if(reloadT>0||P.hidden||isEclipse()&&eclipseWorld.cinematic)return;
   fireQueued=false;
   const w=weaponDefs[weaponIndex];
   if(mag<=0){sDry();fireT=.3;semiFired=true;if(reserve>0||infiniteAmmo())startReload();else showMsg('Weapon empty. Switch weapons or find supplies.',2);return;}
@@ -2263,7 +2439,7 @@ function fire(){
   dopaShotBegin();shotWakes=[];shotStamp++;
   let didHit=false,hitPartner=false;
   // Phase 1 traces every pellet (regions, damage, a running tally per creature); phase 2 plays what they did.
-  const struck=[],targets=[];
+  const struck=[],targets=[],foes=new Map();
   if(atm&&gun.userData.muzzlePosition)_atmMz.copy(gun.userData.muzzlePosition).applyEuler(gun.rotation).add(gun.position);
   if(w.pellets>1)fxFlash=.55;
   for(let pellet=0;pellet<w.pellets;pellet++){
@@ -2287,6 +2463,7 @@ function fire(){
       if(a>.00001&&c>0&&disc>=0){const at=(-b-Math.sqrt(disc))/(2*a),y=_o.y+_d.y*at-(R.raw.y||0),top=R.raw.crouch?1.2:1.8;
         if(at>0&&at<distance&&y>.06&&y<top){distance=at;best={mate:R,y,head:y>top-.26};}}
     }
+    if(isEclipse()){const foe=eclipseWorld.trace(_o,_d,distance);if(foe){distance=foe.distance;best={foe};}}
     const hit=_o.clone().addScaledVector(_d,Math.max(0,distance-.04));
     const streak=w.pellets===1||pellet%3===0;
     if(atm&&streak)atm.tracer(_o.x,_o.y,_o.z,hit.x,hit.y,hit.z,gun.userData.muzzlePosition?{muzzle:_atmMz}:undefined);
@@ -2295,6 +2472,11 @@ function fire(){
       const R=best.mate;NET.ff[R.peer]=(NET.ff[R.peer]||0)+RULES.weaponDamage(w.id,best.head,distance,'partner')*FRIENDLY_FIRE;
       R.rig.avatar.userData.flinch(_d.x*Math.cos(R.yaw)-_d.z*Math.sin(R.yaw));
       if(!hitPartner)showMsg(`You hit ${R.nm}! Friendly fire is on.`,1.6);hitPartner=true;
+    }else if(best&&best.foe){
+      didHit=true;const {e,head}=best.foe,f=foes.get(e)||{damage:0,head:false,distance,dir:_d.clone()};
+      f.damage+=RULES.weaponDamage(w.id,head,distance,'stalker');f.head=f.head||head;foes.set(e,f);
+      dopaShotHit(e,head,distance);
+      continue;
     }else if(best){
       didHit=true;
       if(best.m.hitStamp!==shotStamp)targets.push(best.m);
@@ -2320,6 +2502,7 @@ function fire(){
       gib:r.killed&&v.gib,jaw:r.killed&&v.jaw,sever:r.killed?v.sever:'',chunks:v.chunks,kneel:!r.killed&&v.kneel&&!m.dormant&&!m.boss,deathForce:v.deathForce,
       knock:m.boss?0:Math.hypot(s.knockX,s.knockZ),strength:Math.min(2,s.strength)});
   }
+  for(const [e,f] of foes){const killed=eclipseWorld.hit(e,f.damage,f.dir);killedAny=killedAny||killed;heavyHead=heavyHead||killed&&f.head;}
   if(struck.length)lastShot=shotLog;
   shotHit.heavy=heavy;
   const woken=shotWakes;shotWakes=null;
@@ -2709,6 +2892,7 @@ function drawGunIcons(c,css,size){
 }
 function drawMap(){
   const {css,size}=mapBacking();
+  if(isEclipse()){drawEclipseMap();return;}
   const c=mapCtx,sz=150,k=sz/W;c.clearRect(0,0,sz,sz);
   for(let z=0;z<W;z++)for(let x=0;x<W;x++){
     if(visited[z*W+x]){c.fillStyle='rgba(216,208,194,.42)';c.fillRect(x*k,z*k,k+0.5,k+0.5);continue;}
@@ -2831,9 +3015,9 @@ function updateCaught(dt,force){
   $('flash').style.opacity=0;danger=1;
   if(!p.done)return;
   if(NET.inGame){killEnd();coopLocalDone('dead');return;}
-  state='dead';hideMonsters();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
+  state='dead';hideMonsters();eclipseWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
   const lasted=Math.round(elapsed*10)/10,m=Math.floor(lasted/60),s=Math.floor(lasted%60),own=runScore();
-  $('deadText').textContent=`${p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
+  $('deadText').textContent=`${caughtBy?.eclipse?`${caughtBy.stats.name} dragged you down among the graves.`:p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
   $('retryDark').textContent=checkpoint&&checkpoint.floor?`Retry ${FLOOR().code} · ${FLOOR().name}`:'Re-enter the ward';
   showScreen('dead');recordRun({mode:'solo',escaped:false,time:elapsed,kills:own.kills,score:own.points},'deadRank');try{document.exitPointerLock();}catch(e){}
 }
@@ -2885,6 +3069,8 @@ function killEnd(){
 function killSkip(){if(state==='caught'&&kill.on&&killCam.skip())killEvents(killCam.pose);}
 addEventListener('pointerdown',()=>{if(state==='caught')killSkip();});
 addEventListener('keydown',e=>{if(state==='caught'&&!e.repeat&&['Space','Enter','Escape'].includes(e.code))killSkip();});
+// Enter cuts the eclipse short on a replay (not in co-op, where everyone watches it together).
+addEventListener('keydown',e=>{if(e.code==='Enter'&&!e.repeat&&state==='play'&&!NET.inGame&&isEclipse()&&eclipseWorld.cinematic)eclipseWorld.skip(100);});
 function killSnapshot(){
   const s=killCam.snapshot(),g=caughtBy&&caughtBy.g;
   return {...s,on:kill.on,hold:kill.hold,line:killCam.pose.line,face:kill.faceSeen?{x:kill.face.x,y:kill.face.y,f:kill.face.f}:null,
@@ -2981,6 +3167,8 @@ function updateHUD(){
   if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded});
   if(!active)return;
   aboveGroundHUD();
+  if(isEclipse())eclipseHUD();
+  $('armorRow').hidden=!(P.armor>0);if(P.armor>0){$('armorBar').style.width=P.armor+'%';$('armorText').textContent=Math.ceil(P.armor);}
   $('batBar').style.width=(battery*100).toFixed(1)+'%';$('batBar').style.background=battery<.2?'var(--hp-bad)':'';
   $('stamBar').style.width=(P.stamina*100).toFixed(1)+'%';$('stamBar').style.background=P.exhausted?'var(--hp-bad)':'';$('stamRow').style.opacity=1;
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
@@ -2988,8 +3176,8 @@ function updateHUD(){
   $('noiseBar').style.width=Math.round(P.noise*100)+'%';$('stanceText').textContent=P.hidden?'CONCEALED':slideT>0?'SLIDING':P.crouching?'CROUCHED':P.running?'SPRINTING':P.onGround?'STANDING':'AIRBORNE';
   const remaining=roomLoot.filter(l=>l.type==='fuse'&&!l.taken).sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z));
   const nearest=remaining[0];
-  $('objectiveText').textContent=exitOpen?T.go:bossHolds()?'KILL THE GRAVEKEEPER · then run for the gate':exitPowered?'THE ALARM IS DRAWING THEM HERE':fuses===3?T.ready:`${fuses} / 3 ${T.tags} · ${nearest?nearest.room.name.slice(5):'search marked rooms'}`;
-  {const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);$('objectivePips').hidden=exitOpen||bossHolds();if($('legendObj').textContent!==T.one)$('legendObj').textContent=T.one;}
+  if(!isEclipse())$('objectiveText').textContent=exitOpen?T.go:bossHolds()?'KILL THE GRAVEKEEPER · then run for the gate':exitPowered?'THE ALARM IS DRAWING THEM HERE':fuses===3?T.ready:`${fuses} / 3 ${T.tags} · ${nearest?nearest.room.name.slice(5):'search marked rooms'}`;
+  if(!isEclipse()){const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);$('objectivePips').hidden=exitOpen||bossHolds();if($('legendObj').textContent!==T.one)$('legendObj').textContent=T.one;}
   $('floorText').textContent=FLOOR().code+' · '+FLOOR().name.toUpperCase();$('wingText').textContent=T.wing;
   $('fpsText').textContent=Math.round(1000/frameAverage)+' FPS · '+qualityLevel.toUpperCase()+(renderScale<1?' '+Math.round(renderScale*100)+'%':'');
   $('laserTxt').textContent=`LASER ×${lasers}`+(touch?'':' · G');$('laserTxt').classList.toggle('empty',!lasers);
@@ -3002,6 +3190,7 @@ function updateHUD(){
   if(interaction){
     if(interaction.type==='door'){const d=interaction.item,inside=RULES.insideRoom(d.room,P.pos.x,P.pos.z);prompt=d.open?`${key} Close isolation door`:d.locked?(inside?`${key} Unlock & open · lock integrity ${Math.ceil(d.health)}%`:'Door locked from inside'):inside?`${key} Lock door · crouch + torch OFF to hide`:`${key} Open isolation door`;}
     if(interaction.type==='loot'){const type=interaction.item.type;prompt=`${key} ${type==='fuse'?T.take:type==='medical'?'Use field dressing · +45 health':type==='weapon'?'Take the '+weaponDefs[interaction.item.weapon].name:'Collect ammunition, battery & decoy'}`;}
+    if(interaction.type==='kit')prompt=`${key} Press to continue`;
     if(interaction.type==='record')prompt=captionT>6?'':`${key} Read ${readNotes.has(interaction.item.id)?'case note again':'case note'}`;
     if(interaction.type==='revive'){const R=interaction.item;prompt=NET.rvPeer===R.peer?`REVIVING ${R.nm.toUpperCase()} · ${Math.min(99,Math.floor(NET.rvT/REVIVE_TIME*100))}% · keep holding`:`Hold ${key} for ${REVIVE_TIME}s · revive ${R.nm}`;}
         if(interaction.type==='exit')prompt=fuses===3?`${key} ${T.start} · ${FLOOR().boss?'the bell will toll':'alarm will sound'}`:T.need(3-fuses);
@@ -3019,7 +3208,7 @@ function updateHUD(){
 function stepSurvival(dt){
   simulationTime+=dt;updatePlayer(dt);updateRooms(dt);updateHorror(dt);updateThreats(dt);hitsStep(dt);
   updateTorch(dt);updatePickups();markVisited();laserStep(dt);
-  chaosStep(dt);
+  if(!isEclipse())chaosStep(dt);
 }
 function loop(){
   requestAnimationFrame(loop);
@@ -3030,8 +3219,9 @@ function loop(){
   if(NET.inGame)netClocks();
   if(state==='play'){
     elapsed+=rawDt;stepSurvival(sdt);
-    if(exitOpen&&NET.inGame&&P.pos.x>W*S+.6){coopLocalDone('out');}
-    else if(exitOpen&&P.pos.x>W*S+.6&&floor<RULES.FLOORS.length-1)descend();
+    if(isEclipse()){if(eclipseWorld.escaped(P.pos)){if(NET.inGame)coopLocalDone('out');else descend();}}
+    else if(exitOpen&&NET.inGame&&P.pos.x>W*S+.6){coopLocalDone('out');}
+    else if(exitOpen&&P.pos.x>W*S+.6&&floor<FLOOR_LIST.length-1)descend();
     else if(exitOpen&&P.pos.x>W*S+.6){
       state='win';const m=Math.floor(elapsed/60),s=Math.floor(elapsed%60);
       const kills=monsters.filter((o,i)=>i<monCount&&o.dead).length;
@@ -3042,7 +3232,7 @@ function loop(){
       stopAudio();if(droneGain)fadeTo(droneGain,0,2);mouseDown=false;
     }
     if(droneGain){const target=preferences.effects?.025+fuses*.006:.014;droneGain.gain.setTargetAtTime(target,AC.currentTime,1.2);}
-  }else if(state==='caught')updateCaught(Math.min(.25,rawDt));
+  }else if(state==='caught'){if(isEclipse()){eclipseStep(dt);if(kill.on&&caughtBy?.eclipse){eclipseWorld.frameHead(caughtBy);killPlace(caughtBy);}}updateCaught(Math.min(.25,rawDt));}
   if(NET.inGame){
     if(state!=='play'&&state!=='caught'&&state!=='coopEnd'){elapsed+=rawDt;simulationTime+=dt;updateRooms(dt);updateThreats(dt);}
     netTick(dt);
@@ -3063,6 +3253,11 @@ function loop(){
     camera.translateX(cam.pos.x);camera.translateY(cam.pos.y);camera.translateZ(cam.pos.z);
     if(state==='caught'&&kill.on)killView(cam);
   }
+  // The eclipse takes the camera while the sun goes out.
+  const cine=state==='play'&&isEclipse()?eclipseWorld.camera():null;
+  if(cine&&preferences.motion){camera.position.lerp(cine.position,cine.weight);camera.quaternion.slerp(cine.quaternion,cine.weight);}
+  fpRig.visible=!(cine&&cine.weight>.05&&preferences.motion);
+  {const bars=cine?cine.bars:0,el=$('cineBars');if(el&&el.dataset.k!==bars.toFixed(2)){el.dataset.k=bars.toFixed(2);el.style.setProperty('--bars',bars.toFixed(2));document.body.classList.toggle('cinematic',bars>.05);}}
   baseFov=lerp(baseFov,aiming&&!reloadT&&!P.running?55:72,1-Math.exp(-dt*10));
   const fov=baseFov+(spectating?0:cam.fov);
   if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
@@ -3234,6 +3429,7 @@ async function joinRoom(code,role){
   NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
+  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits));
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
   renderLobby();
   if(role==='guest')setTimeout(()=>{if(joinToken===NET.joinToken&&NET.g&&NET.role==='guest'&&!hostRemote())coopErr('No game found with that code yet. Check the code, or wait for the host to open it.');},7000);
@@ -3278,7 +3474,7 @@ function readRemote(peer,pr){
   // read only if it is the newer one. A partner on an older build sends no ts, and its arrival time stands in.
   const fresh=pr!==r.lastPr;r.lastPr=pr;
   const pts=Number.isFinite(pr.ts)?pr.ts/1000:fresh?performance.now()/1000:-1;
-  if(Array.isArray(pr.p)&&pts>r.ts){q.x=finiteNumber(pr.p[0],q.x,-110,W*S+60);q.z=finiteNumber(pr.p[1],q.z,-70,W*S+70);q.yaw=finiteNumber(pr.p[2],q.yaw);q.pitch=finiteNumber(pr.p[3],q.pitch,-1.35,1.35);q.torch=!!pr.p[4];q.run=!!pr.p[5];q.y=finiteNumber(pr.p[6],0,0,H);q.crouch=!!pr.p[7];q.hidden=!!pr.p[8];q.health=finiteNumber(pr.p[9],100,0,100);q.weapon=Math.floor(finiteNumber(pr.p[10],0,0,weaponDefs.length-1));q.reload=!!pr.p[11];q.aim=!!pr.p[12];
+  if(Array.isArray(pr.p)&&pts>r.ts){q.x=finiteNumber(pr.p[0],q.x,...spanX());q.z=finiteNumber(pr.p[1],q.z,...spanZ());q.yaw=finiteNumber(pr.p[2],q.yaw);q.pitch=finiteNumber(pr.p[3],q.pitch,-1.35,1.35);q.torch=!!pr.p[4];q.run=!!pr.p[5];q.y=finiteNumber(pr.p[6],0,0,H);q.crouch=!!pr.p[7];q.hidden=!!pr.p[8];q.health=finiteNumber(pr.p[9],100,0,100);q.weapon=Math.floor(finiteNumber(pr.p[10],0,0,weaponDefs.length-1));q.reload=!!pr.p[11];q.aim=!!pr.p[12];
     r.sh=finiteNumber(pr.sh,0,0);notePose(r,pts);}
   // ff: the damage this partner's shots have done to each of the others, keyed by peer
   r.ff=pr.ff&&typeof pr.ff==='object'&&NET.myPeer?finiteNumber(pr.ff[NET.myPeer],0,0):0;r.tk=Array.isArray(pr.tk)?pr.tk.filter(i=>Number.isInteger(i)&&i>=0&&i<ammoBoxes.length):[];
@@ -3295,14 +3491,14 @@ function readRemote(peer,pr){
     // Wait for the host to admit this guest before starting, so late joiners
     // receive their own spawn slot instead of overlapping the first guest.
     // fl: the host's floor. A guest still in the run (on the floor before, or waiting on its card) carries their kit down.
-    const remoteFloor=Math.floor(finiteNumber(pr.fl,0,0,RULES.FLOORS.length-1));
+    const remoteFloor=Math.floor(finiteNumber(pr.fl,0,0,FLOOR_LIST.length-1));
     if(pr.ph==='play'&&r.gn>NET.gen&&remoteSeed&&NET.myPeer&&NET.pts.includes(NET.myPeer)){
       const retry=NET.retry&&NET.retry.floor&&remoteFloor===NET.retry.floor&&(state==='coopEnd'||state==='descend')?retryCarry(NET.retry):null;
       const carry=retry||(remoteFloor&&NET.inGame&&state!=='coopEnd'&&remoteFloor===floor+1?coopCarry():null);
       // Only someone who came up through the floors before may enter a later one. A late join or a refresh on a
       // later floor waits in the lobby for the next run, which starts on the first floor.
       if(!remoteFloor||carry)startCoopRound(remoteSeed,r.gn,remoteFloor,carry);
-      else coopErr(`The run is on ${RULES.FLOORS[remoteFloor].code} · ${RULES.FLOORS[remoteFloor].name}. You join at the start of the next run.`);}
+      else coopErr(`The run is on ${FLOOR_LIST[remoteFloor].code} · ${FLOOR_LIST[remoteFloor].name}. You join at the start of the next run.`);}
     if(r.gn===NET.gen&&NET.inGame){
       const ack=pr.acks&&typeof pr.acks==='object'&&NET.myPeer?Number(pr.acks[NET.myPeer])||0:0;
       if(Array.isArray(pr.doors))pr.doors.forEach((v,i)=>{const d=roomDoors[i];if(!d||!Array.isArray(v))return;d.health=Math.max(0,Math.min(100,Number(v[2])||0));
@@ -3345,7 +3541,7 @@ function hostStart(){
   if(NET.role!=='host'||!anyPartner())return;
   const seed=1+Math.floor(Math.random()*2e9),c=NET.retry;
   // Everyone fell: back to the start of that floor, each with what they carried onto it. Otherwise a new run from B1.
-  if(c&&c.floor){const f=RULES.FLOORS[c.floor];transition(f.code,f.name,'Back to the start of the floor, with what you carried down.',()=>startCoopRound(seed,NET.gen+1,c.floor,retryCarry(c)));return;}
+  if(c&&c.floor){const f=FLOOR_LIST[c.floor];transition(f.code,f.name,'Back to the start of the floor, with what you carried down.',()=>startCoopRound(seed,NET.gen+1,c.floor,retryCarry(c)));return;}
   startCoopRound(seed,NET.gen+1,0,null);
 }
 // The floor's checkpoint as a carry: the kit, score and time each survivor had on arriving.
@@ -3358,8 +3554,8 @@ function coopCarry(){
   return NET.carry;
 }
 function coopAdvance(){
-  NET.over=true;const carry=coopCarry(),next=RULES.FLOORS[floor+1],from=FLOOR().exit;
-  const way=!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
+  NET.over=true;const carry=coopCarry(),next=FLOOR_LIST[floor+1],from=FLOOR().exit;
+  const way=isEclipse()?`Through the ${from}, into the old garden.`:!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
   const note=`${way} ${NET.myOut?'Everything you carry comes with you.':'You come round with what you carried.'}`;
   if(NET.role==='host'){const seed=1+Math.floor(Math.random()*2e9),gen=NET.gen+1,to=floor+1;transition(next.code,next.name,note,()=>startCoopRound(seed,gen,to,carry));return;}
   // A guest waits on the card for the host's next floor (readRemote starts it when the host's new round arrives).
@@ -3376,7 +3572,7 @@ function startCoopRound(seed,gen,fl=0,carry=null){
   for(const r of REMOTES.values()){r.rvApplied=r.gn===gen?r.rv:0;r.actions=[];r.actionAck=0;r.grants=[];r.gk=0;r.dmApplied=new Array(MAX_MON).fill(0);r.lastSh=r.gn===gen?r.sh:0;r.lastLb=r.gn===gen?r.lb[0]:0;r.ffApplied=r.gn===gen?r.ff:0;r.seen=false;r.track.reset();if(r.monTracks)for(const tr of r.monTracks)tr.reset();}
   NET.monSig.fill('');NET.monSame.fill(0);NET.slowKey='';
   // A new co-op run starts on B1 with the starting kit; each floor after it is entered with what was carried out.
-  floor=Math.max(0,Math.min(RULES.FLOORS.length-1,fl|0));if(!floor)carry=null;
+  floor=Math.max(0,Math.min(FLOOR_LIST.length-1,fl|0));if(!floor)carry=null;
   scoreBase=carry?{...carry.score}:{points:0,kills:0};NET.carry=null;checkpoint=null;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
   buildMazeSeeded(seed);resetSurvivor(carry?carry.kit:null);
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
@@ -3386,7 +3582,9 @@ function startCoopRound(seed,gen,fl=0,carry=null){
   const slot=NET.role==='host'?0:1+Math.max(0,NET.pts.indexOf(NET.myPeer)),at=[[-.85,-.8],[-.85,.8],[-1.65,-.4],[-1.65,.4]][Math.min(3,slot)];
   setHell();P.pos.set(PED.x+at[0],0,PED.z+at[1]);P.yaw=Math.PI/2;P.pitch=0;grace=10;
   const hunters=coopHunters(1+partners().length);
-  if(NET.role==='host')spawnMonsters(hunters,FLOOR().sleepers);else{hideMonsters();monCount=hunters;}
+  if(isEclipse()){const to=HollowEclipse.START;P.pos.set(to.x+at[1]*2,0,to.z-at[0]);P.yaw=to.yaw;hideMonsters();monCount=0;}
+  else if(NET.role==='host')spawnMonsters(hunters,FLOOR().sleepers);else{hideMonsters();monCount=hunters;}
+  if(floor===1&&ECLIPSE_ON)eclipseLevel().load();
   // This floor's checkpoint: if everyone falls on it, the group tries it again from here.
   NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed};NET.retry=null;
   // The Gravekeeper fight is solo only: in co-op S2's gate opens on its crypt keys and release alone.
@@ -3395,15 +3593,15 @@ function startCoopRound(seed,gen,fl=0,carry=null){
   if(droneGain)fadeTo(droneGain,0.07,1);
   state='play';showScreen(null);lock();
   sendNet(true);
-  const goal=floor?`${FLOOR().code} · ${FLOOR().name}. Find the three ${TEXT().many} together.`:'Recover the fuses together.';
-  showMsg(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas?`${floor?FLOOR().code+' · '+FLOOR().name+'. ':''}Click the screen to take control.`:`${goal} ${HUNTER_WORDS[hunters]||hunters} threats are hunting, and more lie sleeping.`,5);
+  const goal=isEclipse()?TEXT().intro:floor?`${FLOOR().code} · ${FLOOR().name}. Find the three ${TEXT().many} together.`:'Recover the fuses together.';
+  showMsg(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas?`${floor?FLOOR().code+' · '+FLOOR().name+'. ':''}Click the screen to take control.`:isEclipse()?goal:`${goal} ${HUNTER_WORDS[hunters]||hunters} threats are hunting, and more lie sleeping.`,5);
 }
 // Each survivor records their own result once a run, when it ends: everyone fell, the last floor was escaped, or the
 // host left. escaped means out through the last floor's gate.
 function coopRecord(){
   if(NET.recorded)return;NET.recorded=true;
   const own=runScore(),mates=partners().filter(r=>r.gn===NET.gen);
-  recordRun({mode:'coop',escaped:!!NET.myOut&&floor>=RULES.FLOORS.length-1,time:elapsed,kills:own.kills,score:own.points,partner:(nameList(mates)||'Partner').slice(0,18)},'ceRank');
+  recordRun({mode:'coop',escaped:!!NET.myOut&&floor>=FLOOR_LIST.length-1,time:elapsed,kills:own.kills,score:own.points,partner:(nameList(mates)||'Partner').slice(0,18)},'ceRank');
 }
 function coopLocalDone(how){
   NET.myAl=how!=='dead';NET.myOut=how==='out';
@@ -3412,13 +3610,13 @@ function coopLocalDone(how){
   sendNet(true);
   const mate=spectRemote();
   if(mate){state='spect';const more=partners().filter(liveRemote).length>1?' Press Space to switch.':'';
-    const next=RULES.FLOORS[floor+1],on=next?` Once everyone is out or down, ${how==='out'?'you all go':'anyone who got out takes you'} on to ${next.code}.`:'';
+    const next=FLOOR_LIST[floor+1],on=next?` Once everyone is out or down, ${how==='out'?'you all go':'anyone who got out takes you'} on to ${next.code}.`:'';
     showMsg((how==='out'?`You’re out. Watching ${mate.nm} through their eyes.`:`You’re down. A partner can bring you back by holding ${controls&&controls.touch?'USE':'E'} over your grave for ${REVIVE_TIME} seconds. Watching ${mate.nm}.`)+on+more,7);}
   else coopFinish();
 }
 function hurtByPartner(d,r){
   if(!localInDanger()||P.hidden)return;
-  P.health=Math.max(0,P.health-d);damageT=Math.max(damageT,.9);
+  takeDamage(d);damageT=Math.max(damageT,.9);
   {const dx=r.pos.x-P.pos.x,dz=r.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.4);camFX.addTrauma(.35);}
   if(P.health<=0){mouseDown=false;stopAudio();if(state==='pause')showScreen(null);state='play';coopLocalDone('dead');
     if(state==='spect')showMsg(`${r.nm} shot you down. A partner can revive you at your grave. Watching ${watched().nm}.`,5);return;}
@@ -3427,7 +3625,7 @@ function hurtByPartner(d,r){
 function coopFinish(){
   if(NET.over)return;
   const meOut=!!NET.myOut,mates=partners().filter(r=>r.gn===NET.gen),outs=mates.filter(r=>r.out),lost=mates.filter(r=>!r.out);
-  if((meOut||outs.length)&&floor<RULES.FLOORS.length-1){coopAdvance();return;}
+  if((meOut||outs.length)&&floor<FLOOR_LIST.length-1){coopAdvance();return;}
   NET.over=true;
   // Everyone fell and nobody got out: the next round retries this floor (on B1 that is a new run anyway).
   NET.retry=!meOut&&!outs.length&&NET.cp&&NET.cp.floor===floor?NET.cp:null;
@@ -3446,7 +3644,7 @@ function coopShowEnd(title,text,hostGone){
   $('ceText').textContent=text;
   $('ceAgain').hidden=NET.role!=='host'||hostGone;
   if(hostGone)NET.retry=null;
-  $('ceAgain').textContent=NET.retry&&NET.retry.floor?`Retry ${RULES.FLOORS[NET.retry.floor].code} · ${RULES.FLOORS[NET.retry.floor].name}`:'Play again';
+  $('ceAgain').textContent=NET.retry&&NET.retry.floor?`Retry ${FLOOR_LIST[NET.retry.floor].code} · ${FLOOR_LIST[NET.retry.floor].name}`:'Play again';
   const host=hostRemote();
   $('ceWait').textContent=hostGone?'':NET.role==='host'?(anyPartner()?'':'Everyone else left.'):`Waiting for ${host?host.nm:'the host'} to start another round.`;
   showScreen('coopEnd');try{document.exitPointerLock();}catch(e){}
@@ -3478,7 +3676,7 @@ function onFast(d,peer){
   const r=REMOTES.get(peer);if(!r||!r.present||!Array.isArray(d)||d.length<11)return;
   const ts=Number(d[0])/1000;if(!Number.isFinite(ts)||ts<=r.ts||d[1]!==r.gn)return;
   const q=r.raw,b=d[7]|0;
-  q.x=finiteNumber(d[2],q.x,-110,W*S+60);q.z=finiteNumber(d[3],q.z,-70,W*S+70);q.yaw=finiteNumber(d[4],q.yaw);q.pitch=finiteNumber(d[5],q.pitch,-1.35,1.35);q.y=finiteNumber(d[6],0,0,H);
+  q.x=finiteNumber(d[2],q.x,...spanX());q.z=finiteNumber(d[3],q.z,...spanZ());q.yaw=finiteNumber(d[4],q.yaw);q.pitch=finiteNumber(d[5],q.pitch,-1.35,1.35);q.y=finiteNumber(d[6],0,0,H);
   q.torch=!!(b&1);q.run=!!(b&2);q.crouch=!!(b&4);q.hidden=!!(b&8);q.reload=!!(b&16);q.aim=!!(b&32);
   q.health=finiteNumber(d[8],100,0,100);q.weapon=Math.floor(finiteNumber(d[9],0,0,weaponDefs.length-1));r.sh=finiteNumber(d[10],0,0);
   notePose(r,ts);
@@ -3630,7 +3828,7 @@ function netTick(dt){
     const othersDone=partners().every(r=>r.gn===NET.gen&&(!r.al||r.out));
     if(meDone&&othersDone)coopFinish();
   }
-  sendNet(false);
+  sendNet(false);eclipseNet();
 }
 $('coopBtn').addEventListener('click',()=>{initAudio();openCoop();});
 $('coopBack').addEventListener('click',async()=>{await leaveRoom();openMenu();});
@@ -4134,6 +4332,7 @@ function audioFrame(dt){
 }
 // keepTails lets the death screen hear the last laugh and the scare hit ring out.
 function stopAudio(keepTails){
+  eclipseWorld?.stopSound();
   if(weaponAudio)weaponAudio.stop();
   if(keepTails)return;
   if(creatureAudio)creatureAudio.stop();if(playerAudio)playerAudio.stop();audioLater.length=0;
@@ -4293,6 +4492,9 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // Jumps straight onto floor `index` (a new layout, or `seed`'s), carrying the current kit.
     floor:(index,seed)=>{if(NET.inGame)return;scoreBase=runScore();enterFloor(index,currentKit(),seed);showScreen(null);return floor;},
     freezeAI:value=>{aiFrozen=!!value;},
+    eclipse:()=>eclipseWorld,
+    // The host takes a co-op round straight to floor `index`; the guests follow it there.
+    coopFloor:index=>{if(!NET.inGame||NET.role!=='host')return false;startCoopRound(1+Math.floor(Math.random()*2e9),NET.gen+1,index,{kit:currentKit(),score:{...scoreBase},elapsed});return floor;},
     // Feed the auto-quality governor `count` frames of `ms` each, starting a fresh window with no settle time.
     autoQualityFrames:(ms,count)=>{const n=finiteNumber(count,0,0,2000),dt=finiteNumber(ms,16,1,1000)/1000;autoMs=autoFrames=autoSettle=0;for(let i=0;i<n;i++)autoQuality(dt);return {quality:qualityLevel,renderScale,wardDetail:wardDetail.value,autoBest};},
     health:value=>{P.health=finiteNumber(value,100,0,100);damageT=0;},torch:value=>{torchOn=value;},
@@ -4306,7 +4508,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     kill:(index,o={})=>{const m=monsters[index];if(state!=='play'||!m)return state;if(Number.isFinite(o.x))window.HollowTest.enemy(index,{x:o.x,z:o.z,state:'chase',yaw:o.yaw||0});
       kill.hold=false;killKind=o.kind||null;P.health=0;damageT=0;grace=0;caught(m);killKind=null;kill.hold=!!o.hold;return state;},
     killHold:value=>{kill.hold=!!value;},killSkip,
-    advanceCaught:seconds=>{let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='caught'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;updateCaught(dt,true);if(caughtBy)animateMonster(caughtBy,dt);}return killSnapshot();},
+    advanceCaught:seconds=>{let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='caught'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;updateCaught(dt,true);if(caughtBy){if(!caughtBy.eclipse)animateMonster(caughtBy,dt);else if(kill.on){eclipseWorld.frameHead(caughtBy);killPlace(caughtBy);}}}return killSnapshot();},
     action:inputAction,pause,quality:applyQuality,pickupReach,
     path:(index,x,z)=>{setPathTo(monsters[index],x,z);return monsters[index].path.map(cell=>cell.slice());},
     navClear:(ax,az,bx,bz,radius)=>movementClear(ax,az,bx,bz,radius),

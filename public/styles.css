@@ -723,3 +723,25 @@ body:has(#settingsEffects:not(:checked)) #danger { visibility: hidden; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   #grain, #flash, #danger { visibility: hidden; }
 }
+
+/* B3 · The Eclipse: the armour bar, the helmet's rim, the crack when it gives, and the cinematic's black bars. */
+.vital-armor { color: #a9c6e8; }
+.vital-armor .vital-top span { color: var(--bone); font-weight: 600; font-size: 12px; }
+.vital-armor .bar { height: 9px; border-radius: 5px; }
+#armorText { font: 700 16px/1 var(--font-ui); font-variant-numeric: tabular-nums; color: #a9c6e8; }
+#armorBar { background: linear-gradient(90deg, #5d82ad, #b9d6f5); }
+#helmet, #armorBreak, #cineBars { position: fixed; inset: 0; pointer-events: none; }
+#helmet { z-index: 2; opacity: 0; transition: opacity .6s;
+  background: radial-gradient(150% 78% at 50% 62%, transparent 62%, rgba(14, 18, 20, .55) 66%, rgba(6, 8, 10, .92) 74%) top / 100% 34% no-repeat,
+    radial-gradient(120% 130% at 50% 50%, transparent 66%, rgba(6, 9, 12, .6) 100%); }
+body:has(#hud:not([hidden]) #armorRow:not([hidden])) #helmet { opacity: .9; }
+#armorBreak { z-index: 3; opacity: 0; background: radial-gradient(circle at 50% 50%, transparent 30%, rgba(190, 220, 255, .55) 100%); }
+#armorBreak.go { animation: armor-break .75s ease-out; }
+@keyframes armor-break { 0% { opacity: 1; } 100% { opacity: 0; } }
+#cineBars { z-index: 4; --bars: 0; }
+#cineBars::before, #cineBars::after { content: ""; position: absolute; left: 0; right: 0; height: calc(var(--bars) * 11vh); background: #000; }
+#cineBars::before { top: 0; }
+#cineBars::after { bottom: 0; }
+body.cinematic #hud, body.cinematic #ammo, body.cinematic .feedback-stack, body.cinematic #cross, body.cinematic #helmet, body.cinematic .touch-button { visibility: hidden; }
+body.eclipse-floor .map-legend, body.eclipse-floor #floorTint { display: none; }
+@media (prefers-reduced-motion: reduce) { #armorBreak.go { animation: none; } }

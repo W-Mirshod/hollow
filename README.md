@@ -33,11 +33,11 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 |---|---|---|---|---|---|
 | B1 · Blackwater Ward (10 rooms) | 3 power fuses | 8 / up to 5 | 16 | 10 s | AR-27 carbine (Armory); KV-9 SMG (Supply store) |
 | B2 · Records & Morgue (12 rooms) | 3 lift keycards | 6 / up to 12 | 18 | 15 s | SG-8 shotgun (Security); carbine (Intake); .44 revolver (Chapel of rest); KV-9 (Boiler room) |
-| B3 · The Hollow (13 rooms) | 3 floodgate keys | 10 / up to 9 | 20 | 25 s | carbine (Guard post); shotgun (Cell block A); M24 marksman rifle (Floodgate control); M249 LMG (Cistern); .44 (Flood store); KV-9 (Cell block B) |
+| B3 · The Eclipse (1 km open graveyard) | take the kit, survive 3 waves, kill the Colossus | rise during the fight | respawning | when the Colossus falls | carbine, shotgun, M24, M249, .44 and KV-9 round the altar |
 | S1 · The Overgrown Garden (12 rooms) | 3 gate keys | 9 / up to 11 | 22 | 30 s | M24 (Potting shed); carbine (Orangery); .44 (Rose walk) |
 | S2 · Blackwater Graveyard (13 rooms) | 3 crypt keys, then the Gravekeeper | 8 / up to 9, plus the boss | 24 | once the Gravekeeper is dead | M249 (Gravedigger's hut); shotgun (Vestry); M24 (Columbarium) |
 
-- **Above ground.** B3's floodgate opens onto S1, a hedged night garden around a fountain lawn (glasshouse, orangery, ice house, summerhouse, the folly). Its gate leads into S2, a walled churchyard of graves, chapels and crypts; the crypts are its lockable shelters. Both are lit by the moon and lanterns instead of ceiling lamps.
+- **Above ground.** B3's north gate opens onto S1, a hedged night garden around a fountain lawn (glasshouse, orangery, ice house, summerhouse, the folly). Its gate leads into S2, a walled churchyard of graves, chapels and crypts; the crypts are its lockable shelters. Both are lit by the moon and lanterns instead of ceiling lamps.
 - **The Gravekeeper.** Using the cemetery gate with all three crypt keys tolls the bell, and the Gravekeeper (3.6 m, 90 health) claws up out of a grave in front of the gate. The gate stays shut while it lives. It chases relentlessly, rears back before a charge, and raises its arms before a ground slam that hits everything within 4.5 m (jump it). At half health it screams, speeds up and calls three bodies up out of their graves. It shrugs off stagger and beats down crypt doors. Its health bar sits at the bottom of the screen; the gate opens within a few seconds of its death, and the run is won outside it. The M9's unlimited ammunition means it can always be killed; the M249 and the arena's supply packs make it quicker.
 
 - A run starts with the M9 sidearm alone; it has unlimited ammunition (it still needs reloading). Other guns lie on gun cases in rooms; press **E** to take one. A gun you missed turns up again on a later floor. Ammunition picked up for a gun you have not found yet is kept for it.
@@ -46,6 +46,18 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 - Taking an objective item wakes sleepers within 5 m and decoys wake those within 6 m. A Shrieker's scream wakes sleepers within 18 m of it. Starting the B1 shutter wakes sleepers within 18 m of the exit; calling the B2 lift or opening the B3 floodgate wakes them within 45 m. While the exit opens, its alarm keeps waking sleepers within 18 m of it.
 - Hunting creatures howl across the floor when they lose your trail and snarl at arm's length. As they charge, Wardens and Shriekers scream; Stalkers and Crawlers growl.
 
+## B3 · The Eclipse
+
+B3 is open sky and a graveyard one kilometre square, with bare grass beyond it (`public/eclipse.js`). It begins bright and empty. Walk north to the pillar of light, arm yourself from the gun cases round it, and press **E** (touch **USE**) at the kit.
+
+- **The kit** restores health to 100% and puts on a helmet and protective clothing: a second bar of 100 that takes every blow first. When it is used up it breaks off and cannot be refilled. What is left of it carries on to later floors; it is given once a run.
+- **The eclipse.** A ring of fire races round the altar, the sun is eaten and the camera watches it (about 14 seconds; **Enter** skips it in solo play).
+- **Three waves** follow: the risen, ghouls, crawlers and the Burnt climb out of the graves, while reaper wraiths, winged fiends and skulls, flint maws and gargoyles circle and dive (each shrieks first). The third wave brings the Colossus; when it falls, the north gate opens and leads on to S1.
+- In co-op the host runs the creatures and anyone can take the kit; everyone gets health and armour.
+- Opening the game with `?eclipse=0` keeps the earlier underground B3, which the older browser specs use.
+
+The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.txt`](public/models/eclipse/CREDITS.txt), which the pause screen links to. Keep that file when copying the models.
+
 ## Atmosphere and case notes
 
 - Procedural monsters have angular, asymmetric bodies, recessed non-glowing eyes, hooked fingers, distorted jaws, and torn clinical remnants. The Warden is hunched and restrained; Stalkers have mismatched elongated limbs, Crawlers move on contorted low limbs, and Shriekers have hanging split jaws. Room detail includes stained bedding, privacy curtains, water damage, discarded records, and abandoned belongings; corridor detail adds worn surfaces, rails, overhead services, and wayfinding signs.
@@ -53,7 +65,7 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 - **Five wall-mounted case notes** are placed in the Infirmary, Records, Generator, Treatment, and Isolation B. Approach a note and press **E** (touch **USE**) to show its readable title and text; notes can be read again.
 - A seeded atmospheric director schedules captioned footsteps, scrapes, pipe knocks, ventilation breaths, and smooth six-second power dips. It holds back ambient events during high threat, in shelters, and after exit power is restored. It never spawns or teleports monsters and never damages the player. Fuse noise and the exit alarm are separate gameplay alerts, not director-spawned threats.
 
-Models, surface textures, and atmospheric audio are generated procedurally. This is a grounded visual overhaul, not photorealistic scanned assets or a photogrammetry asset pack.
+Apart from B3's models, the models, surface textures, and atmospheric audio are generated procedurally. This is a grounded visual overhaul, not photorealistic scanned assets or a photogrammetry asset pack.
 
 ## Survival systems
 
