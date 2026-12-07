@@ -100,6 +100,8 @@ catch(e){console.warn('[The Hollow] atmosphere disabled:',e);atm=null;}
 /* ---------- environments ---------- */
 const ENV={
   hell:{sky:lin(0x889796),gnd:lin(0x24221f),hi:0.23,fog:untone(0x0b100f),fd:0.024},
+  // B1 as the dark manor (manor.js): low amber light, warm black beyond it.
+  manor:{sky:lin(0x9a7c66),gnd:lin(0x1c110b),hi:0.17,fog:untone(0x0a0504),fd:0.027},
   // B2 runs cold and blue, B3 bleeds red; both sit a little darker in thicker fog.
   morgue:{sky:lin(0x7c95ad),gnd:lin(0x1a2129),hi:0.2,fog:untone(0x081019),fd:0.028},
   hollow:{sky:lin(0xa07a70),gnd:lin(0x2b1915),hi:0.19,fog:untone(0x150706),fd:0.03},
@@ -284,6 +286,14 @@ const ceilMat=wardMat(wardCeilS,[W,W],{},{cells:'ceiling',macro:'ceiling'});
 const runnerMat=wardMat(hellRunner,[7,1]);
 const doorMat=wardMat(hellDoor,null,{metalness:0.1});
 const pedMat=wardMat(hellPed);
+// B1's manor surfaces (manor.js), painted the first time that floor is built.
+let manorMaps=null;
+function manorMats(){
+  if(manorMaps||!window.HollowManor)return manorMaps;
+  const s=HollowManor.surfaces(wardLow?256:512),set=k=>painted(s[k].canvas,s[k].rough,s[k].depth);
+  return manorMaps={wall:wardMat(set('wall'),null,{},{ao:'wall',macro:'wall'}),floor:wardMat(set('floor'),[W,W],{},{ao:'floor',macro:'floor'}),
+    ceil:wardMat(set('ceiling'),[W,W],{},{macro:'ceiling'})};
+}
 if(window.HollowVisuals){
   scene.environment=HollowVisuals.createEnvironment(THREE,renderer);
 }
@@ -351,7 +361,7 @@ dynamicWorld.matrixAutoUpdate=false;
 const roomLights=[];
 // Lamp colour per floor: B1 keeps its fixtures, B2's run cold blue, B3's burn red, S1's lanterns warm amber, S2's
 // a pale grave-light. Shelter lamps keep their green.
-const FLOOR_LAMPS=[null,{tint:lin(0x8fb8e8),mix:.6},{tint:lin(0xd2503a),mix:.6},{tint:lin(0xe0a060),mix:.45},{tint:lin(0xa9c2b0),mix:.5}],lampMix=new THREE.Color();
+const FLOOR_LAMPS=[window.HollowManor?{tint:lin(0xffa45a),mix:.55}:null,{tint:lin(0x8fb8e8),mix:.6},{tint:lin(0xd2503a),mix:.6},{tint:lin(0xe0a060),mix:.45},{tint:lin(0xa9c2b0),mix:.5}],lampMix=new THREE.Color();
 function floorLamp(hex,shelter){const f=FLOOR_LAMPS[floor];if(!f||shelter)return hex;
   return lampMix.setHex(hex,THREE.LinearSRGBColorSpace).lerp(f.tint,f.mix).getHex(THREE.LinearSRGBColorSpace);}
 function genMaze(){
@@ -439,7 +449,7 @@ const maze=new THREE.Group();scene.add(maze);
 const hall=new THREE.Group();scene.add(hall);
 let doorL,doorR,chandelier,button,plaque,bulbMat;
 // The ward's ceiling, carpet, fittings and red exit lamp: hidden above ground (setOutdoor), where the floor is lawn or soil.
-const hallIndoor=[];let hallRed=null;
+const hallIndoor=[];let hallRed=null,hallFloor=null,hallCeil=null;
 function buildStatic(){
   const L=W*S;
   const floor=new THREE.Mesh(new THREE.PlaneGeometry(L,L),floorMat);floor.rotation.x=-Math.PI/2;floor.position.set(L/2,0,L/2);floor.receiveShadow=true;hall.add(floor);
@@ -486,7 +496,7 @@ function buildStatic(){
   const stex=new THREE.CanvasTexture(scv);stex.colorSpace=THREE.SRGBColorSpace;
   const sign=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.34),new THREE.MeshBasicMaterial({map:stex}));sign.rotation.y=-Math.PI/2;sign.position.set(ex+0.02,H-0.35,ez);hall.add(sign);
   const red=physical(new THREE.PointLight(0xff2010,1.3,9),4,1);red.position.set(ex-0.5,H-0.5,ez);hall.add(red);
-  hallIndoor.push(floor,ceil,run,top,button,plaque,chandelier,sign);hallRed=red;
+  hallIndoor.push(floor,ceil,run,top,button,plaque,chandelier,sign);hallRed=red;hallFloor=floor;hallCeil=ceil;
 }
 const boxGeo=new THREE.BoxGeometry(0.56,0.3,0.32),lidGeo=new THREE.PlaneGeometry(0.4,0.14);
 const boxMat=new THREE.MeshStandardMaterial({color:lin(0x4b5230),roughness:0.75,metalness:0.2});
@@ -568,12 +578,15 @@ function buildMaze(){
   maze.traverse(o=>{if(o.isInstancedMesh&&o.dispose)o.dispose();if(o.geometry&&o.geometry!==boxGeo&&o.geometry!==lidGeo)o.geometry.dispose();if(o.material&&o.userData.own){if(o.material.map)o.material.map.dispose();o.material.dispose();}});
   scene.remove(maze);maze.clear();scene.add(maze);
   grid=genMaze();outdoorNow=!!FLOOR().outdoor;
+  const manor=!outdoorNow&&floor===0?manorMats():null;
+  if(hallFloor){hallFloor.material=manor?manor.floor:floorMat;hallCeil.material=manor?manor.ceil:ceilMat;}
   if(outdoorNow)maze.add(outdoorWalls());else{
   let count=0;for(let z=0;z<W;z++)for(let x=0;x<W;x++)if(grid[z][x]===1)count++;
-  const walls=new THREE.InstancedMesh(new THREE.BoxGeometry(S,H,S),wallMat,count);
+  const walls=new THREE.InstancedMesh(new THREE.BoxGeometry(S,H,S),manor?manor.wall:wallMat,count);
   const m=new THREE.Matrix4();let i=0;
   for(let z=0;z<W;z++)for(let x=0;x<W;x++)if(grid[z][x]===1){m.makeTranslation(x*S+S/2,H/2,z*S+S/2);walls.setMatrixAt(i++,m);}
   walls.instanceMatrix.needsUpdate=true;walls.castShadow=walls.receiveShadow=true;maze.add(walls);
+  if(manor)maze.add(HollowManor.portraits(THREE,{grid,cellSize:S,seed:worldSeed,count:qualityLevel==='low'?16:34}));
   }
   // The removed manor sconces drew from the seeded random stream here; the same draws keep seeded wards unchanged.
   for(let z=0;z<W;z++)for(let x=0;x<W;x++){if(!openCell(x,z)||Math.random()<.45)continue;
@@ -722,6 +735,8 @@ function buildGrounds(ward){
   for(const c of ward.userData.colliders)roomProps.push({...c,room:'grounds'});
   bossBell=ward.userData.bell||null;bellSwing=0;
   dynamicWorld.add(HollowVisuals.decorateHorizon(THREE,{kind:FLOOR().boss?'graveyard':'garden',seed:worldSeed,size:W*S}));
+  // The ruined city round the grounds and the house beyond the gate.
+  if(window.HollowManor)dynamicWorld.add(HollowManor.skyline(THREE,{size:W*S,seed:worldSeed,gate:[W*S,(W-2)*S+S/2]}));
 }
 // The nearest spot to (x, z) within `reach` m where a body of radius r stands clear of walls and furniture, or null.
 function clearSpotNear(x,z,r,reach,avoid=[]){
@@ -1361,7 +1376,7 @@ let visited=new Uint8Array(W*W),ammoBoxes=[];
 // The ward's look: the dark hemisphere/fog, the torch on and the rifle out.
 function setHell(){
   dynamicWorld.visible=true;
-  applyEnv([ENV.hell,ENV.morgue,ENV.hollow,ENV.garden,ENV.graveyard][floor]||ENV.hell);document.body.dataset.floor=FLOOR().code;setOutdoor(!!FLOOR().outdoor);
+  applyEnv([window.HollowManor?ENV.manor:ENV.hell,ENV.morgue,ENV.hollow,ENV.garden,ENV.graveyard][floor]||ENV.hell);document.body.dataset.floor=FLOOR().code;setOutdoor(!!FLOOR().outdoor);
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   torchOn=true;torch.visible=false;gunOut=true;gun.visible=true;
 }
