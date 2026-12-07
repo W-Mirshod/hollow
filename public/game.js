@@ -22,7 +22,11 @@ const finiteNumber=(value,fallback,min=-1e6,max=1e6)=>{const n=Number(value);ret
 preferences.quality=['auto','low','medium','high'].includes(preferences.quality)?preferences.quality:'auto';
 preferences.sensitivity=finiteNumber(preferences.sensitivity,1,.4,2.5);preferences.volume=finiteNumber(preferences.volume,.7,0,1);preferences.motion=preferences.motion!==false;preferences.effects=preferences.effects!==false;
 const qualityProfiles={low:{ratio:.8,shadows:false,shadowSize:512},medium:{ratio:1,shadows:true,shadowSize:512},high:{ratio:1.25,shadows:true,shadowSize:1024}};
-let qualityLevel=preferences.quality==='auto'?(IS_TOUCH?'low':'high'):preferences.quality;
+// Auto's starting tier. Desktop Safari on a Retina screen drops frames badly at high, so it starts at medium and
+// climbs only if frames come quickly.
+const IS_SAFARI=/^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
+const AUTO_TOP=IS_TOUCH?'low':IS_SAFARI?'medium':'high';
+let qualityLevel=preferences.quality==='auto'?AUTO_TOP:preferences.quality;
 if(!qualityProfiles[qualityLevel])qualityLevel='medium';
 let renderScale=qualityProfiles[qualityLevel].ratio,frameAverage=16.7,renderCalls=0,renderedFrames=0,renderRequested=true,lastRenderedState='';
 // Auto quality walks these rungs (tier, render scale), best first. Each tier's default ratio is one of them.
@@ -1803,7 +1807,7 @@ function autoQuality(rawDt){
 for(const [id,key] of [['settingsQuality','quality'],['settingsSensitivity','sensitivity'],['settingsVolume','volume'],['settingsMotion','motion'],['settingsEffects','effects']]){
   const el=$(id);if(!el)continue;if(el.type==='checkbox')el.checked=preferences[key];else el.value=preferences[key];
   el.addEventListener('input',()=>{preferences[key]=el.type==='checkbox'?el.checked:key==='quality'?el.value:Number(el.value);try{localStorage.setItem('hollow.settings',JSON.stringify(preferences));}catch(e){}
-    if(key==='quality'){try{localStorage.removeItem('hollow.autoRung');}catch(e){}applyQuality(preferences.quality==='auto'?(IS_TOUCH?'low':'high'):preferences.quality);}
+    if(key==='quality'){try{localStorage.removeItem('hollow.autoRung');}catch(e){}applyQuality(preferences.quality==='auto'?AUTO_TOP:preferences.quality);}
     if(key==='volume'&&master)master.gain.value=preferences.volume;
     if((key==='effects'||key==='motion')&&fx)fx.setOptions({effects:preferences.effects,motion:preferences.motion});
     if(key==='effects'&&atm)atm.setPreferences({effects:preferences.effects});
@@ -2254,7 +2258,7 @@ function fire(){
     let best=null,distance=wallDistance;
     for(const m of monsters){if(m.dead||m.hitStamp===shotStamp&&m.shot.hp<=0)continue;
       // Up on the ceiling (or on its way) it is hit where its mesh is.
-      if(m.hang>.3){if(meshHit(m,_o,_d,distance,_meshHit)){distance=_meshHit.distance;best={m,y:m.stats.height*.5};}continue;}
+      if(m.hang>.3){if(rayCircle(m.pos.x,m.pos.z,1.8)>=0&&meshHit(m,_o,_d,distance,_meshHit)){distance=_meshHit.distance;best={m,y:m.stats.height*.5};}continue;}
       // A body on the floor is three low cylinders along it; a hit there is never a headshot.
       if(m.dormant){for(let k=0;k<6;k+=2){const at=rayCircle(m.lay[k],m.lay[k+1],m.layR);if(at<0||at>=distance)continue;const y=_o.y+_d.y*at;if(y<.02||y>.6)continue;distance=at;best={m,y:Math.min(y,m.stats.head-.01),lay:k/2};}continue;}
       const ox=_o.x-m.pos.x,oz=_o.z-m.pos.z,a=_d.x*_d.x+_d.z*_d.z;if(a<.00001)continue;
@@ -2965,12 +2969,12 @@ function updateHUD(){
   $('batBar').style.width=(battery*100).toFixed(1)+'%';$('batBar').style.background=battery<.2?'var(--hp-bad)':'';
   $('stamBar').style.width=(P.stamina*100).toFixed(1)+'%';$('stamBar').style.background=P.exhausted?'var(--hp-bad)':'';$('stamRow').style.opacity=1;
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
-  {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';$('healthBar').style.width=P.health+'%';$('healthBar').style.background=hp;$('healthText').textContent=Math.ceil(P.health)+'%';$('healthText').style.color=hp;$('healthText').closest('.vital').style.color=hp;}
+  {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';$('healthBar').style.width=P.health+'%';$('healthBar').style.background=hp;$('healthText').textContent=Math.ceil(P.health)+'%';$('healthText').style.color=hp;const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}
   $('noiseBar').style.width=Math.round(P.noise*100)+'%';$('stanceText').textContent=P.hidden?'CONCEALED':slideT>0?'SLIDING':P.crouching?'CROUCHED':P.running?'SPRINTING':P.onGround?'STANDING':'AIRBORNE';
   const remaining=roomLoot.filter(l=>l.type==='fuse'&&!l.taken).sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z));
   const nearest=remaining[0];
   $('objectiveText').textContent=exitOpen?T.go:bossHolds()?'KILL THE GRAVEKEEPER · then run for the gate':exitPowered?'THE ALARM IS DRAWING THEM HERE':fuses===3?T.ready:`${fuses} / 3 ${T.tags} · ${nearest?nearest.room.name.slice(5):'search marked rooms'}`;
-  {const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);$('objectivePips').hidden=exitOpen||bossHolds();$('legendObj').textContent=T.one;}
+  {const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);$('objectivePips').hidden=exitOpen||bossHolds();if($('legendObj').textContent!==T.one)$('legendObj').textContent=T.one;}
   $('floorText').textContent=FLOOR().code+' · '+FLOOR().name.toUpperCase();$('wingText').textContent=T.wing;
   $('fpsText').textContent=Math.round(1000/frameAverage)+' FPS · '+qualityLevel.toUpperCase()+(renderScale<1?' '+Math.round(renderScale*100)+'%':'');
   $('laserTxt').textContent=`LASER ×${lasers}`+(touch?'':' · G');$('laserTxt').classList.toggle('empty',!lasers);
