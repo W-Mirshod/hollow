@@ -208,7 +208,7 @@
     burnt: { name: 'The Burnt', model: 'burnt', size: 1.8, src: 2.3, r: .4, hp: 4, speed: 5.1, dmg: 20, voice: 'shrieker', rise: 1.6 },
     colossus: { name: 'The Colossus', model: 'hell', node: 'demon', size: 8.5, src: 11, r: 1.6, hp: 100, speed: 2.4, dmg: 45, voice: 'warden', rise: 6, boss: true, turn: Math.PI },
     wraith: { name: 'Reaper wraith', model: 'lich', node: 'wraith', size: 2.5, src: 2.4, r: .75, hp: 3.5, speed: 10, dmg: 16, voice: 'shrieker', fly: true },
-    fiend: { name: 'Winged fiend', model: 'wingdemon', node: 'wingdemon', size: 1.9, src: 2.4, r: .95, hp: 4, speed: 11, dmg: 15, voice: 'stalker', fly: true, turn: Math.PI, flap: .42 },
+    fiend: { name: 'Winged fiend', model: 'wingdemon', node: 'wingdemon', size: 1.9, src: 2.4, r: .95, hp: 4, speed: 11, dmg: 15, voice: 'stalker', fly: true, turn: Math.PI, flap: .42, shoulder: .22 },
     skull: { name: 'Winged skull', model: 'wingskull', node: 'wingskull', size: .9, src: 1.1, r: .6, hp: 1.6, speed: 13, dmg: 8, voice: 'crawler', fly: true, flap: .3 },
     maw: { name: 'Flint maw', model: 'flint', size: 2.8, src: 1.6, r: 1.3, hp: 10, speed: 9, dmg: 26, voice: 'warden', fly: true, skinned: true },
     stonewing: { name: 'Waking gargoyle', model: 'gargoyle', node: 'gargoyle', size: 1.7, src: 1.7, r: .7, hp: 6, speed: 8, dmg: 18, voice: 'stalker', fly: true }
@@ -233,7 +233,7 @@
   function create(env) {
     const THREE = env.THREE, TSL = env.TSL, scene = env.scene;
     const { uv, time, mx_noise_float, positionWorld, positionLocal, vec2, vec3, float, mix, smoothstep, uniform, texture,
-      abs, sin, dot, atan, length, exp, clamp, max, pow, cross, normalize } = TSL;
+      abs, sin, cos, sign, dot, atan, length, exp, clamp, max, pow, cross, normalize, normalView, positionViewDirection } = TSL;
     const lin = env.lin, untone = env.untone;
     const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
     const ramp = (a, b, v) => { const k = clamp01((v - a) / (b - a)); return k * k * (3 - 2 * k); };
@@ -323,9 +323,10 @@
 
     function tuftGeometry() {
       const pos = [], index = [];
-      for (let i = 0; i < 9; i++) {
-        const a = i * 2.4, ox = Math.cos(a) * .13 * (i % 3), oz = Math.sin(a) * .13 * (i % 3);
-        const w = .022, h = .11 + (i * 37 % 11) * .017, lx = Math.cos(a + 1) * .08, lz = Math.sin(a + 1) * .08, n = pos.length / 3;
+      // Thin bent blades of different heights: thick wedges read as black thorns against the fire.
+      for (let i = 0; i < 16; i++) {
+        const a = i * 2.4, ring = (i % 4) * .055, ox = Math.cos(a) * ring, oz = Math.sin(a) * ring;
+        const w = .009, h = .1 + (i * 37 % 13) * .016, lx = Math.cos(a + 1) * (.04 + (i % 3) * .03), lz = Math.sin(a + 1) * (.04 + (i % 3) * .03), n = pos.length / 3;
         pos.push(ox - Math.cos(a) * w, 0, oz - Math.sin(a) * w, ox + Math.cos(a) * w, 0, oz + Math.sin(a) * w, ox + lx, h, oz + lz);
         index.push(n, n + 1, n + 2);
       }
@@ -336,7 +337,10 @@
       g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3));
       return g;
     }
-    const grassMat = new THREE.MeshStandardNodeMaterial({ color: lin(0x232c10), roughness: .95, side: THREE.DoubleSide });
+    const grassMat = new THREE.MeshStandardNodeMaterial({ roughness: .9, side: THREE.DoubleSide });
+    // Dark at the root, dry straw at the tips, patchy across the field.
+    grassMat.colorNode = mix(C(0x141a08), mix(C(0x4a5222), C(0x6b5a32), smoothstep(-.3, .5, mx_noise_float(vec3(positionWorld.xz.mul(.08), 5)))),
+      smoothstep(0, .3, positionLocal.y));
     grassMat.positionNode = positionLocal.add(vec3(sin(time.mul(1.7).add(positionLocal.x.mul(9))).mul(positionLocal.y).mul(.18), 0, 0));
     const GRASS_MAX = 5200;
     const grass = new THREE.InstancedMesh(tuftGeometry(), grassMat, GRASS_MAX);
@@ -387,6 +391,19 @@
     const embers = new THREE.InstancedMesh(new THREE.PlaneGeometry(.035, .06), emberMat, EMBERS);
     embers.frustumCulled = false; embers.count = 0; group.add(embers);
     const emberAt = Array.from({ length: EMBERS }, () => ({ x: rand(-22, 22), y: rand(0, 9), z: rand(-22, 22), v: rand(.4, 1.7), s: rand(.5, 1.6), p: rand(0, 6) }));
+
+    // Smoke: dark billows over the ring and the pyres, lit orange from below, thinning as it climbs.
+    const smokeMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    {
+      const u = uv(), w = positionWorld;
+      const n = mx_noise_float(vec3(u.x.mul(2.6).add(w.x.mul(.07)), u.y.mul(2.6).sub(time.mul(.22)), w.z.mul(.07)))
+        .add(mx_noise_float(vec3(u.mul(6.5), time.mul(.15))).mul(.5));
+      const soft = float(1).sub(smoothstep(.12, .5, length(u.sub(vec2(.5, .5)))));
+      smokeMat.colorNode = mix(vec3(.5, .12, .02), vec3(.022, .016, .014), smoothstep(.4, 4.5, w.y));
+      smokeMat.opacityNode = soft.mul(smoothstep(-.3, .55, n)).mul(fall(5, 17, w.y)).mul(smoothstep(.2, 1.4, w.y)).mul(.5);
+    }
+    const SMOKE = 84, smoke = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), smokeMat, SMOKE);
+    smoke.frustumCulled = false; smoke.count = 0; smoke.renderOrder = 2; group.add(smoke);
 
     /* ---------- the altar and the kit ---------- */
     const altar = new THREE.Group(); altar.position.set(CENTRE.x, 0, CENTRE.z); group.add(altar);
@@ -478,7 +495,8 @@
     // One take, cut into a clip: sampled at 30 a second, with the walk's travel taken out of the hips (the game moves
     // the body itself). `travel` keeps it, for the death fall.
     function cut(rig, clip, name, from, to, travel) {
-      const tracks = [], up = new THREE.Vector3(), q = new THREE.Quaternion(), v = new THREE.Vector3(), base = new THREE.Vector3();
+      const tracks = [], up = new THREE.Vector3(), q = new THREE.Quaternion(), v = new THREE.Vector3(), base = new THREE.Vector3(), scale = new THREE.Vector3();
+      let speed = 0;                     // how fast the take walks, in the file's metres a second (0: on the spot)
       for (const track of clip.tracks) {
         const size = track.getValueSize(), interpolant = track.createInterpolant();
         const count = Math.max(2, Math.round((to - from) * 30) + 1), times = new Float32Array(count), values = new Float32Array(count * size);
@@ -492,6 +510,9 @@
           const node = rig.getObjectByName(parsed.nodeName);
           if (node && node.parent) {
             node.parent.getWorldQuaternion(q); up.set(0, 1, 0).applyQuaternion(q.invert()).normalize(); base.copy(node.position);
+            v.fromArray(values, (count - 1) * 3).sub(base.fromArray(values, 0)); v.addScaledVector(up, -v.dot(up));
+            speed = v.length() * node.parent.getWorldScale(scale).x / (to - from);
+            base.copy(node.position);
             for (let i = 0; i < count; i++) {
               v.fromArray(values, i * 3).sub(base);
               const lift = v.dot(up); v.copy(up).multiplyScalar(lift).add(base).toArray(values, i * 3);
@@ -500,7 +521,9 @@
         }
         tracks.push(new track.constructor(track.name, times, values));
       }
-      return new THREE.AnimationClip(name, to - from, tracks);
+      const out = new THREE.AnimationClip(name, to - from, tracks);
+      out.userData = { speed };
+      return out;
     }
 
     function load() {
@@ -518,8 +541,9 @@
             if (SKINNED.has(name)) {
               const clips = {};
               for (const [clipName, [a, b]] of Object.entries(CLIPS[name])) clips[clipName] = cut(gltf.scene, gltf.animations[0], clipName, a, b, clipName === 'death');
-              // Grave-grey skin: the torch at arm's length would otherwise bleach them.
-              gltf.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; if (name === 'flint') o.material.color.multiplyScalar(.75); else o.material.color.multiply(lin(0x5e6158)); o.material.roughness = 1; } });
+              // Dead skin, wet and dark, lit at the edges by the red sky (clones share these materials).
+              const kind = KIND_IDS.find(k => KINDS[k].model === name);
+              gltf.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.material = skin(o.material, kind); } });
               rigs.set(name, { scene: gltf.scene, clips });
             } else for (const child of gltf.scene.children) statics.set(name + '/' + child.name, bakeParts(child));
             loadedCount++;
@@ -663,26 +687,59 @@
     }
 
     /* ---------- creatures ---------- */
-    const flapMats = new Map();
-    function flapMaterial(src, kind, variant) {
-      const key = src.uuid + kind + variant;
-      let m = flapMats.get(key);
-      if (!m) {
-        const K = KINDS[kind];
-        m = new THREE.MeshStandardNodeMaterial({ map: src.map || null, normalMap: src.normalMap || null, color: src.color, roughness: src.roughness, metalness: 0, side: THREE.DoubleSide });
-        const p = positionLocal, offset = variant * 2.1;
-        if (K.flap) {
-          // Wings beat: the further out from the spine, the further it swings.
-          const reach = abs(p.x).sub(.16).max(0);
-          m.positionNode = p.add(vec3(0, reach.mul(sin(time.mul(kind === 'skull' ? 15 : 8.5).add(offset))).mul(K.flap * 1.7), 0));
-        } else if (kind === 'wraith') {
-          // The ragged hem streams behind it.
-          const hem = float(1.3).sub(p.y).max(0);
-          m.positionNode = p.add(vec3(sin(time.mul(3.1).add(p.y.mul(5)).add(offset)).mul(hem).mul(.17), 0, sin(time.mul(2.3).add(p.y.mul(4))).mul(hem).mul(.2).sub(hem.mul(hem).mul(.22))));
-          m.transparent = true; m.opacity = .86; m.emissive = lin(0x071819);
-        }
-        flapMats.set(key, m);
+    // How each kind is dressed. tint: multiplies the texture; grey: how much colour is drained; wet: roughness kept;
+    // rim: share of the backlight; glow: embers in the cracks (the burnt).
+    const LOOK = {
+      zombie: { tint: [.48, .46, .4], grey: .6, wet: .62, rim: 1 },
+      ghoul: { tint: [.7, .66, .62], grey: .3, wet: .55, rim: 1 },
+      crawler: { tint: [.6, .56, .52], grey: .45, wet: .6, rim: 1 },
+      burnt: { tint: [.32, .28, .26], grey: .5, wet: .8, rim: .8, glow: 1 },
+      colossus: { tint: [.62, .55, .52], grey: .25, wet: .55, rim: 1.4 },
+      wraith: { tint: [.2, .2, .22], grey: .85, wet: .9, rim: 1.6, ghost: 1 },
+      fiend: { tint: [.6, .55, .55], grey: .3, wet: .6, rim: 1.2 },
+      skull: { tint: [.75, .7, .62], grey: .35, wet: .7, rim: 1.2 },
+      maw: { tint: [.6, .56, .55], grey: .2, wet: .55, rim: 1.2 },
+      stonewing: { tint: [.62, .62, .64], grey: .5, wet: .95, rim: 1.2 }
+    };
+    // The red sky and the fire behind each silhouette; it is black at noon. One per object: how far the wings are raised.
+    const RIM = uniform(new THREE.Color(0, 0, 0));
+    const WING = uniform(0).onObjectUpdate(({ object }) => object.userData.wing || 0);
+    const skins = new Map();
+    function skin(src, kind) {
+      const key = src.uuid + kind;
+      let m = skins.get(key);
+      if (m) return m;
+      const K = KINDS[kind], L = LOOK[kind] || LOOK.zombie;
+      m = new THREE.MeshStandardNodeMaterial({ map: src.map || null, normalMap: src.normalMap || null, roughnessMap: src.roughnessMap || null,
+        aoMap: src.aoMap || null, color: src.color, roughness: .7, metalness: 0, side: K.fly ? THREE.DoubleSide : src.side });
+      if (src.normalMap) m.normalScale.copy(src.normalScale);
+      const raw = src.map ? texture(src.map).rgb.mul(vec3(src.color.r, src.color.g, src.color.b)) : vec3(src.color.r, src.color.g, src.color.b);
+      const grey = dot(raw, vec3(.2126, .7152, .0722));
+      m.colorNode = mix(raw, vec3(grey), L.grey).mul(vec3(...L.tint));
+      // Flesh and stone are never metal; a map's glossiest spots stay a damp sheen, not chrome.
+      if (src.roughnessMap) m.roughnessNode = clamp(texture(src.roughnessMap).g, .5, 1).mul(Math.min(1, L.wet + .25));
+      else m.roughness = L.wet;
+      const facing = clamp(dot(normalView, positionViewDirection), 0, 1), rim = pow(float(1).sub(facing), 3.2).mul(L.rim);
+      let glow = RIM.mul(rim);
+      if (L.glow) {
+        // Cinders still alight in the deepest cracks, breathing.
+        const hot = smoothstep(.32, .7, raw.r.sub(raw.g.mul(.7)));
+        glow = glow.add(vec3(1.6, .38, .06).mul(hot).mul(sin(time.mul(2.7).add(positionLocal.y.mul(9))).mul(.35).add(.65)));
       }
+      if (L.ghost) glow = glow.add(vec3(.16, .2, .22).mul(pow(float(1).sub(facing), 2)));
+      m.emissiveNode = glow;
+      const p = positionLocal;
+      if (K.flap) {
+        // Wings hinge at the shoulders and bend toward the tips; the angle comes from the creature's own flight.
+        const sh = float(K.shoulder || .16), reach = abs(p.x).sub(sh).max(0), a = WING.mul(float(1).add(reach.mul(.6)));
+        m.positionNode = vec3(p.x.add(sign(p.x).mul(reach.mul(cos(a).sub(1)))), p.y.add(reach.mul(sin(a))), p.z.sub(reach.mul(reach).mul(.12)));
+      } else if (kind === 'wraith') {
+        // The ragged hem streams behind it.
+        const hem = float(1.3).sub(p.y).max(0);
+        m.positionNode = p.add(vec3(sin(time.mul(3.1).add(p.y.mul(5))).mul(hem).mul(.17), 0, sin(time.mul(2.3).add(p.y.mul(4))).mul(hem).mul(.2).sub(hem.mul(hem).mul(.22))));
+        m.transparent = true; m.opacity = .9; m.depthWrite = true;
+      }
+      skins.set(key, m);
       return m;
     }
 
@@ -698,10 +755,11 @@
         if (kind === 'maw') model.position.y = .6;
       } else {
         const parts = statics.get(K.model + '/' + K.node); if (!parts) return body;
-        const variant = Math.floor(Math.random() * 3);
+        body.wings = [];
         for (const p of parts) {
-          const m = new THREE.Mesh(p.geometry, K.flap || kind === 'wraith' ? flapMaterial(p.material, kind, variant) : p.material);
+          const m = new THREE.Mesh(p.geometry, skin(p.material, kind));
           m.frustumCulled = false; inner.add(m);
+          if (K.flap) body.wings.push(m);
         }
         inner.scale.setScalar(K.size / K.src);
         inner.rotation.y = K.turn || 0;
@@ -751,7 +809,10 @@
         stats: { name: K.name, damage: K.dmg, head: K.fly ? 0 : K.size * .88, radius: K.r, height: K.size },
         pos: new THREE.Vector3(x, y, z), yaw: 0, hp: K.hp * (K.boss ? 1 + .55 * (players - 1) : 1), maxHp: 0, state: K.fly ? 'circle' : 'rise', t: 0,
         dead: false, attackN: 0, seenAttack: 0, cooldown: rand(.2, 1), struck: false, flinch: 0, voiceT: rand(1, 5), stuckT: 0, side: Math.random() < .5 ? -1 : 1,
-        orbit: rand(0, 6.28), orbitR: rand(11, 20), height: rand(5, 10), wait: rand(3, 8), vel: new THREE.Vector3(), tx: x, tz: z, ty: y, tyaw: 0, hitAt: -99, sheeted: false };
+        orbit: rand(0, 6.28), orbitR: rand(11, 20), height: rand(5, 10), wait: rand(3, 8), vel: new THREE.Vector3(), tx: x, tz: z, ty: y, tyaw: 0, hitAt: -99, sheeted: false,
+        // Presentation only: measured speed, gait variety, hit springs, wings, banking, the fall.
+        spd: 0, px: x, py: y, pz: z, pyaw: 0, gait: rand(.88, 1.12), kp: 0, kv: 0, kr: 0, kvr: 0, wing: rand(0, 6), wingA: 0, bank: 0, tilt: 0,
+        fallA: 0, fallV: 0, fallDir: -1, fallRoll: rand(-.35, .35), lastDir: null, step: 0 };
       e.maxHp = e.hp;
       enemies.set(id, e);
       if (!K.fly) {
@@ -761,59 +822,156 @@
         if (e.sheeted) { const s = new THREE.Mesh(sheetGeo, sheetMat); s.position.set(x, -1.8, z); group.add(s); body.sheet = s; }
         play(body, body.actions.idle ? 'idle' : 'walk', 0, false, K.boss ? .5 : 1);
       } else { e.g.position.copy(e.pos); play(body, 'walk', 0, false, 1.5); }
+      // No two in step.
+      if (body.current) body.current.time = rand(0, body.current.getClip().duration);
       return e;
     }
 
     function die(e, quiet) {
       if (e.dead) return;
       e.dead = true; e.state = 'dead'; e.t = 0; e.hp = 0;
+      // Shot from behind, it pitches onto its face; otherwise over backwards.
+      const d = e.lastDir;
+      e.fallDir = d && d.x * Math.sin(e.yaw) + d.z * Math.cos(e.yaw) > .2 ? 1 : -1;
+      e.fallA = 0; e.fallV = 0;
       if (e.body.actions.death) play(e.body, 'death', .1, true, 1);
       if (!quiet) env.voice(e.kind, 'death', e.pos.x, e.K.fly ? e.pos.y : e.K.size * .8, e.pos.z, 1);
       if (e === boss) { boss = null; bossDone = true; }
+    }
+
+    // Walk clips' own pace at the size each kind is drawn, for creatures whose take walks on the spot (m/s).
+    const PACE = { zombie: 1.4, ghoul: 1.85, burnt: 3.4, crawler: 1.38 };
+    const _hq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _wq = new THREE.Quaternion(), _ax = new THREE.Vector3(), _hp = new THREE.Vector3();
+    let watcher = null;                  // the local survivor: who creatures without a host's target turn their heads to
+
+    // The head turns toward its prey on top of whatever the clip is doing, within what a neck allows.
+    function lookHead(e, weight) {
+      const bone = e.body.headBone, at = e.prey || watcher;
+      if (!bone || !at || weight <= .01) return;
+      e.g.updateMatrixWorld(true);
+      bone.getWorldPosition(_hp);
+      const dx = at.x - _hp.x, dy = (at.y || 0) + 1.5 - _hp.y, dz = at.z - _hp.z, flat = Math.hypot(dx, dz);
+      if (flat < .3 || flat > 40) return;
+      let turn = Math.atan2(dx, dz) - e.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      turn = Math.max(-.75, Math.min(.75, turn)) * weight;
+      const nod = Math.max(-.45, Math.min(.45, Math.atan2(dy, flat))) * weight;
+      _hq.setFromAxisAngle(_ax.set(0, 1, 0), turn);
+      _wq.setFromAxisAngle(_ax.set(-Math.cos(e.yaw + turn), 0, Math.sin(e.yaw + turn)), nod);
+      _hq.premultiply(_wq);
+      bone.getWorldQuaternion(_wq).premultiply(_hq);
+      bone.parent.getWorldQuaternion(_pq);
+      bone.quaternion.copy(_pq.invert().multiply(_wq));
     }
 
     // Presentation of one creature, the same for host and guest: pose, rise, topple, fall.
     function animate(e, dt) {
       const K = e.K, g = e.g, b = e.body;
       e.t += dt; e.flinch = Math.max(0, e.flinch - dt);
+      // Hit springs: a blow throws the body back and to a side, then it recovers with a sway.
+      e.kv += (-95 * e.kp - 10 * e.kv) * dt; e.kp += e.kv * dt;
+      e.kvr += (-80 * e.kr - 9 * e.kvr) * dt; e.kr += e.kvr * dt;
+      // Measured speed (a guest's creatures move by the host's word).
+      const moved = Math.hypot(e.pos.x - e.px, e.pos.z - e.pz) / Math.max(dt, 1e-3), climb = (e.pos.y - e.py) / Math.max(dt, 1e-3);
+      let turned = e.yaw - e.pyaw; turned = Math.atan2(Math.sin(turned), Math.cos(turned)) / Math.max(dt, 1e-3);
+      e.px = e.pos.x; e.pz = e.pos.z; e.py = e.pos.y; e.pyaw = e.yaw;
+      const k6 = 1 - Math.exp(-dt * 6);
+      e.spd += (Math.min(moved, K.speed * 2) - e.spd) * k6;
       if (K.fly) {
         if (e.dead) {
           e.vel.y -= 14 * dt; e.pos.addScaledVector(e.vel, dt);
           if (e.pos.y < .25) { e.pos.y = .25; e.vel.set(0, 0, 0); } else { g.rotation.z += dt * 5; g.rotation.x += dt * 3; }
-          g.position.copy(e.pos); g.scale.setScalar(Math.max(.01, 1 - ramp(1.2, 2.6, e.t)));
+          g.position.copy(e.pos); g.scale.setScalar(Math.max(.01, 1 - ramp(1.6, 3, e.t)));
+          if (b.wings) for (const m of b.wings) m.userData.wing = -.4;
           if (b.mixer) b.mixer.update(dt * .2);
-          return e.t < 2.6;
+          return e.t < 3;
         }
         g.scale.setScalar(1);
-        g.position.copy(e.pos); g.position.y += Math.sin(clockAll * 3 + e.id) * .18;
-        g.rotation.set(e.state === 'dive' ? .45 : .08, e.yaw, Math.sin(clockAll * 1.7 + e.id) * .12);
-        if (b.mixer) b.mixer.update(dt);
+        // Wings: slow beats and long glides while circling, frantic before the dive, folded back in it, hard strokes
+        // climbing away.
+        const glide = e.state === 'circle' && Math.sin(clockAll * .6 + e.id * 1.7) > .35;
+        const hz = (e.type === 'skull' ? 11 : 5.5) * (e.state === 'warn' ? 1.7 : e.state === 'retreat' ? 1.45 : 1);
+        if (e.state === 'dive' || glide) {
+          e.wingA += ((e.state === 'dive' ? .95 : .12) - e.wingA) * (1 - Math.exp(-dt * 7));
+        } else {
+          e.wing += dt * hz * Math.PI * 2;
+          const beat = Math.sin(e.wing);
+          // A beat comes down hard and goes up slower.
+          e.wingA += (.15 + (beat > 0 ? beat : beat * .75) * (e.state === 'warn' ? .9 : .65) - e.wingA) * (1 - Math.exp(-dt * 30));
+        }
+        if (b.wings) for (const m of b.wings) m.userData.wing = e.wingA;
+        // Bank into turns, nose down when falling on its prey, up when climbing.
+        const bankTo = Math.max(-.75, Math.min(.75, -turned * .32)), tiltTo = Math.max(-.6, Math.min(.85, Math.atan2(-climb, Math.max(2, moved))));
+        e.bank += (bankTo - e.bank) * (1 - Math.exp(-dt * 3)); e.tilt += (tiltTo - e.tilt) * (1 - Math.exp(-dt * 4));
+        // Each wingbeat lifts the body a little.
+        const lift = K.flap && e.state !== 'dive' && !glide ? -Math.sin(e.wing) * .09 * K.size : Math.sin(clockAll * 2.2 + e.id) * .14;
+        g.position.copy(e.pos); g.position.y += lift;
+        g.rotation.set(e.tilt + e.kp, e.yaw, e.bank + e.kr, 'YXZ');
+        if (b.mixer) { if (b.current) b.current.timeScale = e.state === 'dive' ? 1.9 : 1.3; b.mixer.update(dt); }
         return true;
       }
-      let y = 0, pitch = 0, roll = 0;
+      let y = 0, pitch = 0, roll = 0, look = 0;
       if (e.dead) {
-        if (!b.actions.death) pitch = -ramp(0, .8, e.t) * 1.5;       // topple backwards
-        y = -ramp(3, 5.5, e.t) * K.size * .7;
-        if (b.mixer) b.mixer.update(b.actions.death ? dt : 0);
-        g.position.set(e.pos.x, y, e.pos.z); g.rotation.set(pitch, e.yaw, 0, 'YXZ');
+        if (!b.actions.death) {
+          // The legs go first, then it falls like a felled post and bounces once off the ground.
+          const buckle = ramp(0, .3, e.t);
+          y = -buckle * K.size * .08;
+          if (e.t > .15) {
+            e.fallV += (16 / K.size) * Math.sin(Math.max(.1, e.fallA)) * dt; e.fallA += e.fallV * dt;
+            if (e.fallA > 1.5) { e.fallA = 1.5; e.fallV = Math.abs(e.fallV) > .8 ? -e.fallV * .22 : 0; }
+          }
+          pitch = e.fallDir * e.fallA + e.kp; roll = e.fallRoll * ramp(0, 1.5, e.fallA);
+        }
+        y -= ramp(5, 7.5, e.t) * K.size * .7;
+        // The clip that was playing winds down rather than stopping dead.
+        if (b.mixer) b.mixer.update(b.actions.death ? dt : dt * Math.max(0, 1 - e.t * 1.6));
+        g.position.set(e.pos.x, y, e.pos.z); g.rotation.set(pitch, e.yaw, roll, 'YXZ');
         if (b.sheet) b.sheet.visible = false;
-        return e.t < 5.5;
+        return e.t < 7.5;
       }
       if (e.state === 'rise') {
-        const k = clamp01(e.t / K.rise), s = k * k * (3 - 2 * k);
+        // It drags itself up in heaves, bent over the grave's edge, then straightens with a shudder.
+        const k = clamp01(e.t / K.rise), heave = k + Math.sin(k * Math.PI * 5) * .045 * (1 - k), s = heave * heave * (3 - 2 * heave);
         y = -K.size * (1 - s) * (e.type === 'crawler' ? 1.1 : .96);
-        pitch = (1 - s) * .5; roll = Math.sin(e.t * 9) * .07 * (1 - k);
-        if (k < .95 && Math.random() < dt * 7) env.debris(e.pos.x + rand(-.5, .5), .12, e.pos.z + rand(-.5, .5));
+        pitch = (1 - s) * (e.type === 'crawler' ? .3 : .95) - Math.sin(ramp(.75, 1, k) * Math.PI) * .12;
+        roll = Math.sin(e.t * 11) * .06 * (1 - k) + Math.sin(e.t * 2.3) * .08 * (1 - s);
+        if (k < .95 && Math.random() < dt * 9) env.debris(e.pos.x + rand(-.6, .6), .12, e.pos.z + rand(-.6, .6));
         play(b, b.actions.idle ? 'idle' : 'walk', .1, false, .45);
+        look = ramp(.6, 1, k) * .8;
       } else if (e.state === 'attack') {
         if (b.actions.attack) play(b, e.id % 2 ? 'attack' : 'attack2', .12, true, 1.15);
-        else { pitch = Math.sin(clamp01(e.t / .8) * Math.PI) * .55; play(b, 'walk', .1, false, 1.8); }
+        else {
+          // Lunge: rears back, then throws its weight forward.
+          const a = clamp01(e.t / .9);
+          pitch = a < .4 ? -ramp(0, .4, a) * .18 : -.18 + ramp(.4, .6, a) * .78 - ramp(.7, 1, a) * .6;
+          play(b, 'walk', .1, false, 1.9);
+        }
         if (K.boss) pitch = e.t < .8 ? -ramp(0, .8, e.t) * .3 : .42 * (1 - ramp(1, 1.7, e.t));
-      } else play(b, 'walk', .2, false, e.type === 'zombie' ? 1 : e.type === 'ghoul' ? 1.35 : e.type === 'burnt' ? 1.5 : e.type === 'crawler' ? 1.6 : 1);
-      if (K.boss && e.state === 'walk') { roll = Math.sin(e.t * 3.1) * .07; y = Math.abs(Math.sin(e.t * 3.1)) * .22; }
-      if (e.flinch > 0) pitch -= e.flinch * (K.boss ? .25 : 1.2);
+        look = .5;
+      } else {
+        // The feet keep pace with the ground: the clip runs as fast as the body moves.
+        const clip = b.actions.walk && b.actions.walk.getClip(), own = clip && clip.userData && clip.userData.speed * (K.size / K.src);
+        const pace = own > .2 ? own : PACE[e.type] || K.speed;
+        play(b, 'walk', .25, false, Math.max(.3, Math.min(2.4, (e.spd + .15) / pace)) * e.gait);
+        // Leaning into the walk, more the faster it goes.
+        pitch = Math.min(.18, e.spd / K.speed * .08) * (e.type === 'crawler' ? 0 : 1);
+        roll = -Math.max(-.12, Math.min(.12, turned * .05));
+        look = .75;
+      }
+      if (K.boss && e.state === 'walk') {
+        // The Colossus: every footfall shakes the ground under the survivor.
+        const stride = Math.sin(e.t * 3.1);
+        roll = stride * .07; y = Math.abs(stride) * .22; pitch += .06;
+        if (Math.sign(stride) !== e.step) {
+          e.step = Math.sign(stride);
+          const d = watcher ? Math.hypot(watcher.x - e.pos.x, watcher.z - e.pos.z) : 99;
+          if (d < 40) { env.shake(.32 * (1 - d / 40)); tone('sine', 58, 32, .5, .16 * (1 - d / 40)); }
+          env.debris(e.pos.x + Math.cos(e.yaw) * stride * 1.2, .15, e.pos.z - Math.sin(e.yaw) * stride * 1.2);
+        }
+      }
+      pitch += e.kp * (K.boss ? .2 : 1); roll += e.kr * (K.boss ? .2 : 1);
       g.position.set(e.pos.x, y, e.pos.z); g.rotation.set(pitch, e.yaw, roll, 'YXZ');
       if (b.mixer) b.mixer.update(dt);
+      if (look > 0) lookHead(e, look * (e.flinch > 0 ? .3 : 1));
       if (b.sheet) {
         // The shroud comes up with it, then slides off.
         const off = ramp(K.rise * .8, K.rise + 1.2, e.state === 'rise' ? e.t : K.rise + e.t);
@@ -830,6 +988,7 @@
       let tg = null, best = 1e9;
       for (const p of targets) { const d = Math.hypot(p.x - e.pos.x, p.z - e.pos.z); if (d < best) { best = d; tg = p; } }
       if (!tg) return;
+      e.prey = tg;
       const to = Math.atan2(tg.x - e.pos.x, tg.z - e.pos.z);
       e.cooldown = Math.max(0, e.cooldown - dt);
       e.voiceT -= dt;
@@ -977,6 +1136,7 @@
       players = Math.max(1, ctx.players || 1);
       clockAll += dt;
       const me = ctx.viewer;
+      watcher = ctx.local || me;
       if (dirty || tier !== env.quality() || Math.hypot(me.x - view.x, me.z - view.z) > 5) { tier = env.quality(); refill(me.x, me.z); }
 
       if (phase === 'ritual') {
@@ -1032,6 +1192,7 @@
     }
 
     const _fog = new THREE.Color();
+    const GRADE = { contrast: 0, saturation: 1, grain: 0, vignette: 0, bloom: 0, shadow: [1, 1, 1], high: [1, 1, 1] };
     function show_frame(dt, me, ctx) {
       // How far gone the sun is: 0 afternoon, 1 totality.
       const goal = phase === 'day' ? 0 : phase === 'ritual' ? ramp(2.5, 8.2, clock) : phase === 'night' ? 1 : 1 - .42 * ramp(0, 9, dawn);
@@ -1041,14 +1202,17 @@
       U.glow.value = ramp(.82, 1, k) * (.92 + .08 * Math.sin(clockAll * 2.3));
       U.moon.value.set(-3.4 * (1 - ramp(0, .96, k)), .5 * (1 - ramp(0, .96, k)));
       const e = env.lights;
-      e.hemi.color.copy(lin(0xbcd4f4)).lerp(lin(0x8a4a48), k); e.hemi.groundColor.copy(lin(0x4f4a2c)).lerp(lin(0x1a0806), k);
-      env.setLight(e.hemi, .55 - .22 * k);
-      e.sun.color.copy(lin(0xffe9c4)).lerp(lin(0xff3a22), ramp(.3, 1, k));
+      // Night: almost no fill, so the fire, the torch and the red backlight do the drawing; the far graves are black
+      // shapes against a blood horizon rather than everything washed in red.
+      e.hemi.color.copy(lin(0xb8cbe6)).lerp(lin(0x5a2420), k); e.hemi.groundColor.copy(lin(0x4a4430)).lerp(lin(0x080302), k);
+      env.setLight(e.hemi, .5 - .36 * k);
+      e.sun.color.copy(lin(0xffe6c0)).lerp(lin(0xff2c18), ramp(.3, 1, k));
       e.sun.position.copy(SUN).multiplyScalar(60); e.sun.position.y = Math.max(e.sun.position.y, 22);
-      env.setLight(e.sun, .68 - .42 * ramp(0, .75, k) + .24 * ramp(.85, 1, k));
-      _fog.copy(untone(0xaebdc4)).lerp(untone(0x2a0503), ramp(.1, .9, k));
-      scene.fog.color.copy(_fog); scene.fog.density = .0036 + .0136 * k;
-      farMat.color.copy(lin(0x55544c)).lerp(lin(0x2a1412), k);
+      env.setLight(e.sun, .7 - .45 * ramp(0, .75, k) + .3 * ramp(.85, 1, k));
+      _fog.copy(untone(0xa9b6bc)).lerp(untone(0x1c0302), ramp(.1, .9, k));
+      scene.fog.color.copy(_fog); scene.fog.density = .0036 + .0108 * k;
+      farMat.color.copy(lin(0x55544c)).lerp(lin(0x140908), k);
+      RIM.value.setRGB(1.1, .12, .035).multiplyScalar(ramp(.55, 1, k));
       mistMat.opacity = .16 * ramp(.5, 1, k);
       for (const s of mists) {
         s.position.x += s.userData.drift * dt;
@@ -1081,7 +1245,7 @@
 
     // Fire: a ring racing outward round the altar, then pyres burning here and there across the graves.
     function drawFire(dt, me) {
-      if (phase === 'day') { flames.count = 0; embers.count = 0; for (const l of fireLights) env.setLight(l, 0); return; }
+      if (phase === 'day') { flames.count = 0; embers.count = 0; smoke.count = 0; for (const l of fireLights) env.setLight(l, 0); return; }
       const since = phase === 'ritual' ? clock - 1 : 99, grow = ramp(0, 2.6, since), radius = 3.5 + 11.8 * grow, height = ramp(0, .8, since) * (phase === 'dawn' ? 1 - .7 * ramp(0, 8, dawn) : 1);
       const low = env.quality() === 'low';
       let n = 0;
@@ -1108,6 +1272,19 @@
         }
       }
       flames.count = n; flames.instanceMatrix.needsUpdate = true;
+      // Columns of smoke: eight round the ring, then the nearest pyres, each a train of billows.
+      let m = 0;
+      if (height > 0 && env.quality() !== 'low') {
+        const sources = [];
+        for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + .3; sources.push([CENTRE.x + Math.sin(a) * radius, CENTRE.z + Math.cos(a) * radius]); }
+        for (const p of pyres.slice(0, 6)) sources.push([p.x, p.z]);
+        for (let i = 0; i < sources.length && m < SMOKE; i++) for (let j = 0; j < 6 && m < SMOKE; j++) {
+          const t = (clockAll * .07 + j / 6 + i * .37) % 1, x = sources[i][0] + t * t * 7, z = sources[i][1] + t * 2.5, y = .6 + t * 15;
+          place(x, y, z, Math.atan2(me.x - x, me.z - z), 1, 0, i + j * 1.3); _s.set(2.2 + t * 9, 2.2 + t * 9, 1).multiplyScalar(height); _m.compose(_p, _q, _s);
+          smoke.setMatrixAt(m++, _m);
+        }
+      }
+      smoke.count = m; smoke.instanceMatrix.needsUpdate = true;
       // Four lights: the ring's near side, its far sides, and the nearest pyre.
       const toMe = Math.atan2(me.x - CENTRE.x, me.z - CENTRE.z), flick = () => .85 + Math.random() * .3;
       [0, 2.1, -2.1].forEach((off, i) => {
@@ -1209,6 +1386,12 @@
       if (e.dead) return false;
       e.flinch = Math.min(.22, e.flinch + damage * .05);
       e.hitAt = clockAll;
+      // The round's push: along the body pitches it, across it twists it over.
+      const push = Math.min(6, 1.6 + damage * 1.3);
+      if (dir) {
+        const along = dir.x * Math.sin(e.yaw) + dir.z * Math.cos(e.yaw), across = dir.x * Math.cos(e.yaw) - dir.z * Math.sin(e.yaw);
+        e.kv += along * push; e.kvr -= across * push * .6; e.lastDir = { x: dir.x, z: dir.z };
+      } else e.kv -= push * .7;
       const y = e.K.fly ? e.pos.y : e.K.size * .62;
       env.blood(e.pos.x, y, e.pos.z, dir, Math.min(2, damage * .5));
       if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; }
@@ -1288,7 +1471,7 @@
         if (extra <= 0) continue;
         done.set(v[0], total);
         if (!e || e.dead) continue;
-        e.hp -= extra; e.flinch = Math.min(.22, e.flinch + extra * .05);
+        e.hp -= extra; e.flinch = Math.min(.22, e.flinch + extra * .05); e.kv -= Math.min(4, 1 + extra);
         if (e.hp <= 0) die(e);
       }
     }
@@ -1329,6 +1512,14 @@
       get cinematic() { return phase === 'ritual'; },
       get gateOpen() { return gateOpen; },
       enemies: () => enemies.values(),
+      // The film look for the post pipeline: a cleaner afternoon, then a hard, drained, grainy night.
+      grade() {
+        const k = eclipse, g = GRADE;
+        g.contrast = .27 + .17 * k; g.saturation = .92 - .1 * k; g.grain = .32 + .2 * k; g.vignette = .48 + .26 * k; g.bloom = .55 + .35 * k;
+        g.shadow[0] = .93 - .07 * k; g.shadow[1] = .97 - .08 * k; g.shadow[2] = 1.05 - .03 * k;
+        g.high[0] = 1.07 + .05 * k; g.high[1] = 1 - .05 * k; g.high[2] = .88 - .06 * k;
+        return g;
+      },
       status(p) {
         let alive = 0, nearest = 99;
         for (const e of enemies.values()) if (!e.dead) { alive++; nearest = Math.min(nearest, Math.hypot(e.pos.x - p.x, e.pos.z - p.z)); }

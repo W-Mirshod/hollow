@@ -3145,6 +3145,13 @@ function updatePostFX(dt){
   u.health.value=1;
   u.grain.value=hell?.35:.1;u.vignette.value=hell?.5:.3;
   u.saturation.value=hell?1:1.06;
+  // The Eclipse grades its own film (eclipse.js grade()); every other floor keeps the pipeline's defaults.
+  const t=fx.tuning,g=hell&&isEclipse()&&eclipseWorld?eclipseWorld.grade():null;
+  if(t){
+    t.contrast.value=g?g.contrast:.22;t.bloomStrength.value=g?g.bloom:.55;
+    t.shadowTint.value.set(...(g?g.shadow:[.92,.98,1.08]));t.highlightTint.value.set(...(g?g.high:[1.08,1,.86]));
+    if(g){u.saturation.value=g.saturation;u.grain.value=g.grain;u.vignette.value=g.vignette;}
+  }
   u.killFlash.value=fxKill;u.flash.value=fxFlash;
   if(kill.on)killPost(u);
 }
