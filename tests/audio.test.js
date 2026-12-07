@@ -10,12 +10,12 @@ const KINDS = ['warden', 'stalker', 'crawler', 'shrieker'];
 const CUES = ['breath', 'notice', 'attack', 'death', 'step'];
 const VOCALS = ['whisper', 'moan', 'growl', 'laugh', 'scream'];
 // Hunting cues: a sleeper waking, a howl that carries across a floor, a close snarl and chattering teeth.
-const HUNTS = ['wake', 'howl', 'snarl', 'chatter'];
+const HUNTS = ['wake', 'howl', 'snarl', 'chatter', 'cry'];
 const RANGES = { whisper: [1.2, 2.6], moan: [1.5, 3], growl: [.6, 1.4], laugh: [.6, 2.2], scream: [.8, 2.5],
-  wake: [.85, 2.1], howl: [1.25, 2.15], snarl: [.45, 1.05], chatter: [.7, 1.45] };
+  wake: [.85, 2.1], howl: [1.25, 2.15], snarl: [.45, 1.05], chatter: [.7, 1.45], cry: [1.7, 3.1] };
 // Tiers mirror the module: breath < step < ambient voices < engagement < violence.
 const TIERS = { breath: 0, step: 1, whisper: 2, moan: 2, chatter: 2, notice: 3, growl: 3, laugh: 3, howl: 3, snarl: 3,
-  attack: 4, death: 4, scream: 4, wake: 4 };
+  attack: 4, death: 4, scream: 4, wake: 4, cry: 4 };
 
 class FakeParam {
   constructor(value, context) { this.value = value; this.events = []; this.context = context; }

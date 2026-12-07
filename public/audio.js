@@ -37,7 +37,9 @@
     wake: { gain: .44, priority: 4, ref: 3, rolloff: 1.05 },
     howl: { gain: .4, priority: 3, ref: 4.5, rolloff: .9 },
     snarl: { gain: .38, priority: 3, ref: 2, rolloff: 1.3 },
-    chatter: { gain: .25, priority: 2, ref: 1.6, rolloff: 1.4 }
+    chatter: { gain: .25, priority: 2, ref: 1.6, rolloff: 1.4 },
+    // Something that has found you, weeping as it comes: carries well down a corridor.
+    cry: { gain: .44, priority: 4, ref: 3.5, rolloff: .95 }
   };
   // Uneven openings/closures replace steady buzzes and metronomic tremolo.
   const ENVELOPES = {
@@ -123,6 +125,13 @@
     shrieker: { trim: 1.1, span: [.6, .85], pitch: .7, drive: 6, flutter: [36, 44], hiss: .55, sub: 0 }
   };
   // clicks: teeth per cue; gap: seconds between them; trill: the wet tremolo under them (Hz).
+  // Weeping: sob count and length; pitch over the throat's own, how far the second voice sits out of tune.
+  const CRIES = {
+    warden: { trim: .9, span: [2.2, 2.7], sobs: [3, 3], pitch: 3.4, detune: 1.031, tract: 1.1, breath: .4 },
+    stalker: { trim: .95, span: [2.2, 2.8], sobs: [3, 4], pitch: 4.4, detune: 1.045, tract: 1.15, breath: .35 },
+    crawler: { trim: .75, span: [1.9, 2.5], sobs: [4, 5], pitch: 3.9, detune: .962, tract: 1.05, breath: .3 },
+    shrieker: { trim: .75, span: [2, 2.6], sobs: [3, 4], pitch: 1.9, detune: 1.06, tract: .95, breath: .35 }
+  };
   const CHATTERS = {
     warden: { trim: 1.8, span: [1, 1.3], clicks: [9, 13], gap: [.05, .11], pitch: .9, trill: [18, 24] },
     stalker: { trim: 1.9, span: [.9, 1.25], clicks: [12, 17], gap: [.035, .08], pitch: 1.1, trill: [24, 30] },
@@ -232,7 +241,7 @@
       gain.connect(wall); wall.connect(panner); panner.connect(bus.input);
       // Static makeup levels each synthesized vocal so the CUES table alone sets relative loudness.
       const vocal = { whisper: WHISPERS, moan: MOANS, growl: GROWLS, laugh: LAUGHS, scream: SCREAMS,
-        wake: WAKES, howl: HOWLS, snarl: SNARLS, chatter: CHATTERS }[voice.cue];
+        wake: WAKES, howl: HOWLS, snarl: SNARLS, chatter: CHATTERS, cry: CRIES }[voice.cue];
       const mixdown = vocal ? vca(vocal[voice.style].trim, gain) : gain;
 
       // One automated gain per source; `shape` is a named or generated [phase, amount] list.
@@ -689,6 +698,27 @@
         chirps(.05, span - .1, integer([5, 8]), .3, 900, 2400);
       }
 
+      // Creepy weeping: a thin, high wail broken into sobs that each climb and sag, a second voice just out of tune
+      // beside it, and wet ragged breaths dragged in between.
+      function cry() {
+        const setting = CRIES[voice.style], span = random(...setting.span), sobs = integer(setting.sobs);
+        const pitch = profile.pitch * setting.pitch, contour = [], voiceShape = [], breaths = [];
+        for (let index = 0; index < sobs; index++) {
+          const a = index / sobs, size = 1 / sobs, last = index === sobs - 1, top = pitch * random(1.08, 1.3) * (1 - index * .04);
+          contour.push([a, top * .82, true], [a + size * .28, top], [a + size * .55, top * .9], [a + size * .86, top * (last ? .55 : .72)]);
+          voiceShape.push([a, 0], [a + size * .1, random(.8, 1)], [a + size * .45, random(.45, .7)], [a + size * .6, random(.7, .95)], [a + size * (last ? .98 : .76), 0]);
+          breaths.push([a + size * .74, 0], [a + size * .86, random(.5, .9)], [a + size * .97, 0]);
+        }
+        contour.push([1, pitch * .6]); voiceShape.push([1, 0]); breaths.push([1, 0]);
+        const mouth = tract(span, [[0, 'u'], [.2, 'a'], [.45, 'e'], [.7, 'a'], [1, 'u']], [6, 9, 11], [1, .65, .4], profile.tract * setting.tract);
+        const tremble = vca(.7, mouth);
+        voiced(0, span, .85, contour, tremble, voiceShape, 7, .055);
+        voiced(0, span, .5, contour.map(([phase, value, jump]) => [phase, value * setting.detune, jump]), tremble, voiceShape, 5, .07);
+        modulator(0, span, .3, [[0, random(5, 7)], [.5, random(8, 11)], [1, random(4, 6)]], tremble.gain, 'roughen');
+        air(0, span, setting.breath, mouth, voiceShape);
+        air(0, span, .7, band(profile.air * .8, 1.3), breaths);
+      }
+
       if (voice.cue === 'breath') {
         noise(0, profile.breath, .78, [profile.air], 'breath', .65, .62);
         const grains = voice.style === 'stalker' || voice.style === 'crawler' ? 5 : 3;
@@ -737,6 +767,7 @@
       else if (voice.cue === 'howl') howl();
       else if (voice.cue === 'snarl') snarl();
       else if (voice.cue === 'chatter') chatter();
+      else if (voice.cue === 'cry') cry();
     }
 
     // Returns a voice id, or null for a muted/invalid cue, inactive realtime context
