@@ -519,6 +519,10 @@ body.touch-mode .laser-count { margin-top: 7px; font-size: 10px; }
 .screen.end .board li .kl { font-size: 0; }
 .screen.end .board li .kl::after { content: attr(data-n); font-size: 14px; color: #bdb8bd; }
 .screen.end .board .foot { padding: 4px 10px 0; font-size: 11.5px; color: #7d7780; }
+/* Clean: the title, the three numbers, the buttons and the board; the descriptive sentences are not drawn. */
+.screen.end .overline, .screen.end .lede, .screen.end .result-rank, .screen.end .boardMine, .screen.end .board .foot, .screen.end .boardScope { display: none; }
+.screen.end .board-cols { margin-top: 4px; }
+
 @media (max-width: 960px) {
   .screen.end:not(#menu) .panel { grid-template-columns: minmax(0, 36rem); justify-content: center; gap: 16px; }
 }
