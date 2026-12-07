@@ -52,6 +52,7 @@
   <link rel="preload" href="laser.js" as="script">
   <link rel="preload" href="netsmooth.js" as="script">
   <link rel="preload" href="manor.js" as="script">
+  <link rel="preload" href="voice.js" as="script">
   <link rel="preload" href="game.js" as="script">
 </head>
 <body>
@@ -180,6 +181,7 @@
         <dt><kbd>F</kbd></dt><dd>Toggle shoulder torch</dd>
         <dt><kbd>V</kbd> / <kbd>M</kbd></dt><dd>Throw decoy / expand map</dd>
         <dt><kbd>G</kbd></dt><dd>Laser burst: beams on every side cut down everything within 8.5 m</dd>
+        <dt><kbd>T</kbd> / <kbd>Y</kbd></dt><dd>Co-op voice: your mic on or off / hear your partners</dd>
         <dt><kbd>Esc</kbd></dt><dd>Pause &amp; settings</dd>
       </dl>
       <p class="touch-instructions">Touch: left stick to move, drag right to look. Use the labeled buttons.</p>
@@ -204,6 +206,7 @@
         <p class="coop-label">Room code. Share it with your partner.</p>
         <div class="coop-code"><span class="bigcode" id="coopCode"></span><button type="button" id="coopCopy">Copy</button></div>
         <ul class="plist" id="coopPlayers"></ul>
+        <p class="coop-label">Voice chat: turn your mic on with the microphone button (or T). Set each player’s volume beside it.</p>
         <div class="entry-actions" id="coopStartRow"><label class="floor-pick" for="coopFloor">Start at level <select id="coopFloor"></select></label><button type="button" class="primary" id="coopStart" disabled>Enter together</button></div>
       </div>
       <p class="err" id="coopErr" aria-live="polite"></p>

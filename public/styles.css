@@ -749,3 +749,49 @@ body:has(#hud:not([hidden]) #armorRow:not([hidden])) #helmet { opacity: .9; }
 body.cinematic #hud, body.cinematic #ammo, body.cinematic .feedback-stack, body.cinematic #cross, body.cinematic #helmet, body.cinematic .touch-button { visibility: hidden; }
 body.eclipse-floor .map-legend, body.eclipse-floor #floorTint { display: none; }
 @media (prefers-reduced-motion: reduce) { #armorBreak.go { animation: none; } }
+
+/* Co-op voice chat (voice.js): mic, speaker and each player's volume, over the game and over the screens. */
+#voice { position: fixed; z-index: 9; left: var(--safe-left); top: 38%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; font-family: var(--font-ui); color: #f0ece9; }
+.voice-bar { display: flex; gap: 6px; }
+.voice-bar button { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 50%; border: 1px solid rgba(236, 229, 216, .22); background: rgba(8, 12, 11, .78); color: #d8d3cc; pointer-events: auto; }
+#voice svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.voice-slash { display: none; }
+.voice-bar button[aria-pressed="false"] { color: #8f898c; }
+.voice-bar button[aria-pressed="false"] .voice-slash { display: inline; }
+.voice-mic[aria-pressed="true"] { color: #8fe3a8; border-color: rgba(143, 227, 168, .6); }
+.voice-mic.talking { background: rgba(38, 110, 68, .88); color: #fff; box-shadow: 0 0 0 3px rgba(143, 227, 168, .3); }
+.voice-open[aria-expanded="true"] { background: rgba(236, 229, 216, .18); }
+.voice-talking { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.voice-talking li { display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 10px 4px 7px; border-radius: 20px; background: rgba(8, 12, 11, .78); color: #8fe3a8; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#voice .voice-talking svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.voice-panel { position: fixed; left: var(--safe-left); top: 50%; transform: translateY(-50%); width: min(320px, calc(100vw - var(--safe-left) - var(--safe-right))); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(236, 229, 216, .18); background: rgba(14, 15, 17, .96); box-shadow: 0 12px 40px rgba(0, 0, 0, .6); pointer-events: auto; }
+.voice-head { display: flex; align-items: center; justify-content: space-between; }
+.voice-head h2 { margin: 0; font: 700 15px/1.2 var(--font-ui); }
+.voice-close { width: 36px; height: 36px; border: 0; background: none; color: #aaa3a5; font-size: 22px; line-height: 1; }
+.voice-players { list-style: none; margin: 4px 0 0; padding: 0; }
+.voice-players li { padding: 9px 0; border-top: 1px solid rgba(236, 229, 216, .1); }
+.voice-who { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.voice-who b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-who small { flex: 0 0 auto; font-size: 11px; color: #8d878e; }
+.voice-players li.speaking .voice-who b, .voice-players li.speaking .voice-who small { color: #8fe3a8; }
+.voice-set { display: flex; align-items: center; gap: 10px; }
+.voice-set input { flex: 1; min-width: 0; height: 36px; accent-color: #8fb8ff; touch-action: none; }
+.voice-set output { width: 40px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.voice-mute { min-width: 66px; min-height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid rgba(236, 229, 216, .22); background: none; color: #f0ece9; font-size: 12px; }
+.voice-mute[aria-pressed="true"] { background: #8e2631; border-color: #c8404f; }
+.voice-players li.muted input, .voice-players li.muted output { opacity: .4; }
+.voice-empty { font-size: 12px; color: #8d878e; }
+.voice-note { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: #8d878e; }
+/* Screens (lobby, pause, report): out of the way in a corner. */
+body:has(#hud[hidden]) #voice { left: auto; right: var(--safe-right); top: var(--safe-top); align-items: flex-end; }
+body:has(#hud[hidden]) .voice-panel { left: auto; right: var(--safe-right); }
+/* Phones and tablets in play: under the map, as the thumbs have both lower corners. Portrait: under the left buttons. */
+body.touch-mode:not(:has(#hud[hidden])) #voice { left: 0; right: 0; top: calc(var(--safe-top) + 116px); align-items: center; }
+body.touch-mode .voice-bar button { width: 40px; height: 40px; }
+@media (max-height: 520px) and (orientation: landscape) {
+  body:has(#hud[hidden]) #voice { top: auto; bottom: var(--safe-bottom); flex-direction: column-reverse; }
+  body.touch-mode:not(:has(#hud[hidden])) #voice { top: calc(var(--safe-top) + 90px); }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  body.touch-mode:not(:has(#hud[hidden])) #voice { left: var(--safe-left); right: auto; top: calc(var(--safe-top) + 216px); align-items: flex-start; }
+}

@@ -1881,6 +1881,8 @@ addEventListener('keydown',e=>{
     if(state==='play'&&/^Digit[1-9]$/.test(e.code)&&Number(e.code.slice(-1))<=weaponDefs.length){const i=Number(e.code.slice(-1))-1;if(owned[i])selectWeapon(i);else showMsg(`No ${weaponDefs[i].name} yet. Guns lie where their owners fell.`,2.2);}
     if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
+    if(NET.g&&e.code==='KeyT')voiceChat?.toggleMic();
+    if(NET.g&&e.code==='KeyY')voiceChat?.toggleSpeaker();
   }
 },{passive:false});
 addEventListener('keyup',e=>{if(e.code==='AltLeft'||e.code==='AltRight')e.preventDefault();keys[e.code]=false;if(e.code==='KeyE')inputAction('interact',false);if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',false);},{passive:false});
@@ -3434,6 +3436,8 @@ const myGrave=makeGrave(myGraveLabel.labelTex);let myGraveName='';
 function sStepAt(x,z,vol){if(!AC)return;const n=AC.currentTime,p=makePanner(1.8,1.2);setPos(p,x,0.1,z);const s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();
   f.type='lowpass';f.frequency.value=rnd(380,700);s.connect(f);f.connect(g);g.connect(p);env(g,n,0.006,vol,0.13);s.start(n,Math.random());s.stop(n+0.2);}
 
+// Voice chat for the room (voice.js): it lives as long as the room does, through lobby, floors, pause and spectating.
+const voiceChat=window.HollowVoice?HollowVoice.create({notify:t=>{showMsg(t,3.5);if(state==='menu')coopErr(t);}}):null;
 async function initNet(){
   try{NET.room=await claude.use('room');}catch(e){NET.room=null;}
   NET.roomState=NET.room?'ok':'none';
@@ -3462,6 +3466,7 @@ async function joinRoom(code,role){
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
   NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits));
+  voiceChat?.attach(NET.g);
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
   renderLobby();
   if(role==='guest')setTimeout(()=>{if(joinToken===NET.joinToken&&NET.g&&NET.role==='guest'&&!hostRemote())coopErr('No game found with that code yet. Check the code, or wait for the host to open it.');},7000);
@@ -3470,6 +3475,7 @@ async function joinRoom(code,role){
 async function leaveRoom(){
   saveCoop(null);
   NET.joinToken++;NET.joining=false;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;
+  voiceChat?.detach();
   NET.unsubs.forEach(u=>{try{u();}catch(e){}});NET.unsubs=[];
   const oldRoom=NET.g;
   NET.g=null;NET.inGame=false;NET.role=null;dropRemotes();rigLights(false);
@@ -3494,6 +3500,7 @@ function onPeers(ch){
   const ids=new Set(list.map(p=>p.peer));
   for(const r of [...REMOTES.values()])if(!ids.has(r.peer)){const was=r.present;r.present=false;releaseRig(r);REMOTES.delete(r.peer);if(NET.spect===r.peer)NET.spect=null;if(was)partnerLeft(r);}
   for(const p of list)readRemote(p.peer,p.presence);
+  voiceChat?.roster(partners().map(r=>({peer:r.peer,name:r.nm})));
   if(!NET.inGame)renderLobby();
 }
 function readRemote(peer,pr){
