@@ -209,15 +209,18 @@
   <div class="torchlight" aria-hidden="true"></div>
 </div>
 
-<div class="screen form" id="coopEnd" hidden aria-labelledby="ceTitle">
+<div class="screen form end coop-end" id="coopEnd" hidden aria-labelledby="ceTitle">
   <div class="panel wide">
+    <div class="end-result">
     <div class="overline">Evacuation report / Co-op</div>
     <h1 class="title" id="ceTitle">Outside.</h1>
     <p class="lede" id="ceText"></p>
+    <dl class="end-stats"><div><dt>Score</dt><dd data-stat="score">0</dd></div><div><dt>Time</dt><dd data-stat="time">0:00.0</dd></div><div><dt>Kills</dt><dd data-stat="kills">0</dd></div></dl>
     <p class="err result-rank" id="ceRank"></p>
     <p class="err muted" id="ceWait" aria-live="polite"></p>
     <div class="btns"><button type="button" class="primary" id="ceAgain">Play again</button><button type="button" id="ceLeave">Leave the game</button></div>
-    <section class="board" aria-labelledby="boardTitle4"><div class="boardHead"><h2 id="boardTitle4">Scoreboard</h2><span class="boardScope">Loading</span></div><p class="boardMine"></p><ol class="boardList"></ol><p class="foot boardFoot"></p></section>
+    </div>
+    <section class="board" aria-labelledby="boardTitle4"><div class="boardHead"><h2 id="boardTitle4">Scoreboard</h2><span class="boardScope">Loading</span></div><p class="boardMine"></p><div class="board-cols" aria-hidden="true"><span>#</span><span>Player</span><span>Score</span><span>Time</span><span>Kills</span></div><ol class="boardList"></ol><p class="foot boardFoot"></p></section>
   </div>
 </div>
 
@@ -239,15 +242,18 @@
   </div>
 </div>
 
-<div class="screen form" id="dead" hidden aria-labelledby="deadTitle">
+<div class="screen form end lost" id="dead" hidden aria-labelledby="deadTitle">
   <div class="panel wide">
+    <div class="end-result">
     <div class="overline danger-label">Evacuation failed / Record closed</div>
     <h1 class="title red" id="deadTitle">It found you.</h1>
     <p class="lede" id="deadText">The corridors are quiet again.</p>
+    <dl class="end-stats"><div><dt>Score</dt><dd data-stat="score">0</dd></div><div><dt>Time</dt><dd data-stat="time">0:00.0</dd></div><div><dt>Kills</dt><dd data-stat="kills">0</dd></div></dl>
     <p class="err result-rank" id="deadRank"></p>
-    <p class="rules">Every attempt leaves you wiser. Use corners to break sight, keep an escape route, and save a shelter for when fighting is no longer an option.</p>
     <div class="btns"><button type="button" class="primary" id="retryDark">Re-enter the ward</button><button type="button" id="deadMenuBtn">Main menu</button></div>
-    <section class="board" aria-labelledby="boardTitle3"><div class="boardHead"><h2 id="boardTitle3">Scoreboard</h2><span class="boardScope">Loading</span></div><p class="boardMine"></p><ol class="boardList"></ol><p class="foot boardFoot"></p></section>
+    <p class="rules">Tip: break their sight at corners, keep a way out, and save a shelter for when fighting is no longer an option.</p>
+    </div>
+    <section class="board" aria-labelledby="boardTitle3"><div class="boardHead"><h2 id="boardTitle3">Scoreboard</h2><span class="boardScope">Loading</span></div><p class="boardMine"></p><div class="board-cols" aria-hidden="true"><span>#</span><span>Player</span><span>Score</span><span>Time</span><span>Kills</span></div><ol class="boardList"></ol><p class="foot boardFoot"></p></section>
   </div>
 </div>
 
@@ -259,18 +265,21 @@
   </div>
 </div>
 
-<div class="screen form" id="win" hidden aria-labelledby="winTitle">
+<div class="screen form end won" id="win" hidden aria-labelledby="winTitle">
   <div class="panel wide">
+    <div class="end-result">
     <div class="overline">Evacuation complete / Record closed</div>
     <h1 class="title" id="winTitle">Outside.</h1>
     <p class="lede" id="winText">Cold air. You made it.</p>
+    <dl class="end-stats"><div><dt>Score</dt><dd data-stat="score">0</dd></div><div><dt>Time</dt><dd data-stat="time">0:00.0</dd></div><div><dt>Kills</dt><dd data-stat="kills">0</dd></div></dl>
     <p class="err result-rank" id="winRank"></p>
     <div class="share" id="winShare" hidden>
       <p>Your escape is saved here. To add it to the shared board, send this code to the game’s owner.</p>
       <div class="codeRow"><code id="winCode"></code><button type="button" id="winCopy">Copy code</button></div>
     </div>
     <div class="btns"><button type="button" class="primary" id="againBtn">Play again</button><button type="button" id="menuBtn">Main menu</button></div>
-    <section class="board" aria-labelledby="boardTitle2"><div class="boardHead"><h2 id="boardTitle2">Scoreboard</h2><span class="boardScope">Loading</span></div><p class="boardMine"></p><ol class="boardList"></ol><p class="foot boardFoot"></p></section>
+    </div>
+    <section class="board" aria-labelledby="boardTitle2"><div class="boardHead"><h2 id="boardTitle2">Scoreboard</h2><span class="boardScope">Loading</span></div><p class="boardMine"></p><div class="board-cols" aria-hidden="true"><span>#</span><span>Player</span><span>Score</span><span>Time</span><span>Kills</span></div><ol class="boardList"></ol><p class="foot boardFoot"></p></section>
   </div>
 </div>
 

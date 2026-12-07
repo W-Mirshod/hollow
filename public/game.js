@@ -4138,7 +4138,8 @@ function renderBoards(){
     li.title=r.name+': '+runSummary(r);
     const cells=[['rk',String(rank)],['nm',r.name],['tg',[r.mode==='coop'?'co-op':'',r.escaped?'':'fell'].filter(Boolean).join(' · ')],
       ['sc',fmtScore(r.score)],['tm',fmtTime(r.time)],['kl',r.kills?r.kills+(r.kills===1?' kill':' kills'):'no kills']];
-    for(const [c,t] of cells){const sp=document.createElement('span');sp.className=c;sp.textContent=t;li.appendChild(sp);}return li;};
+    for(const [c,t] of cells){const sp=document.createElement('span');sp.className=c;sp.textContent=t;li.appendChild(sp);}
+    li.lastChild.dataset.n=String(r.kills||0);return li;};
   document.querySelectorAll('.board').forEach(b=>{
     b.querySelector('.boardScope').textContent=sharedState==='loading'?'Loading':shared?'All players':'This browser';
     const mine=b.querySelector('.boardMine');mine.textContent='';
@@ -4185,6 +4186,8 @@ async function postRun(ref,data){
 async function recordRun(run,noteId){
   const row=cleanRow({...run,name:playerName||'Guest',time:Math.min(7200,Math.round(run.time*10)/10),at:Date.now()});if(!row)return;
   const token=++runToken,note=text=>{if(token===runToken)$(noteId).textContent=`Score ${fmtScore(row.score)}.`+(text?' '+text:'');};
+  // The end screen's three big numbers.
+  for(const [stat,value] of [['score',fmtScore(row.score)],['time',fmtTime(row.time)],['kills',String(row.kills||0)]]){const el=$(noteId).closest('.screen')?.querySelector(`[data-stat="${stat}"]`);if(el)el.textContent=value;}
   lastMine=row;localScores.push(row);localScores.sort(compareRuns);localScores=localScores.slice(0,50);lsSet(LS_SCORES,JSON.stringify(localScores));
   note('');renderBoards();
   let text='';
