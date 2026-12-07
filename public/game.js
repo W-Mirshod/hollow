@@ -3769,8 +3769,10 @@ function chaosVisuals(){
   const post=typeof fx!=='undefined'?fx:null;if(!post||!post.uniforms)return;
   const u=post.uniforms,s=dopa.snap,on=preferences.effects&&chaosLive&&state==='play';
   if(u.blackout)u.blackout.value=on?.75*s.blackoutLevel:0;
-  if(u.surge)u.surge.value=on?s.surgeLevel:0;
-  if(u.aberration)u.aberration.value=on?Math.min(1,.3*s.intensity+dopa.shock):0;
+  // No picture distortion from the director: a surge or a scare never tears, shakes or colour-splits the screen
+  // (the lights still stutter and the sounds still play). The kill camera drives these for a death only.
+  if(u.surge)u.surge.value=0;
+  if(u.aberration)u.aberration.value=0;
   if(u.slowmo)u.slowmo.value=preferences.motion&&state==='play'?Math.min(1,hitstopT/.05):0;
 }
 function dopaFrame(rawDt,dt){
