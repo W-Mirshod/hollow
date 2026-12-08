@@ -777,7 +777,7 @@ function eclipseHUD(){
   $('objectivePips').hidden=true;
   $('locationText').textContent=s.phase==='day'?'THE GREAT CEMETERY':s.phase==='dawn'?'THE LONG NIGHT ENDS':'THE ECLIPSE';
   $('objectiveText').textContent=s.phase==='day'?`WALK INTO THE LIGHT · ${Math.round(s.toKit)} m`:s.phase==='ritual'?'THE SUN IS BEING EATEN':
-    s.phase==='dawn'?(s.gateOpen?`LEAVE BY THE GATE · ${Math.round(s.toGate)} m ${north}`:'THE GATE IS OPENING'):
+    s.phase==='dawn'?(s.gateOpen?`${s.horde?`HORDE CHARGES IN ${s.horde}s · `:''}LEAVE BY THE GATE · ${Math.round(s.toGate)} m ${north}`:'THE GATE IS OPENING'):
     s.boss?'KILL THE COLOSSUS':s.wave===3?'SURVIVE · THE LAST WAVE':`SURVIVE · WAVE ${s.wave} OF 3 · ${s.left}s`;
   $('escapeStatus').textContent=!s.loaded?'Waking the graves…':'';
   const bar=$('bossBar'),show=!!s.boss;if(bar.hidden===show)bar.hidden=!show;

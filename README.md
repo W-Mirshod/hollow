@@ -63,6 +63,10 @@ The models are third-party work under Creative Commons Attribution; the artists 
 - Green health packs lie all through every floor, and across the whole of The Eclipse. Walk over one when hurt for +45. A taken pack is back after 20 seconds, and every one returns with each Eclipse wave. Packs are each survivor's own.
 - You can fire at any time, standing, walking or sprinting; the shot goes as soon as the trigger is pressed (reloading still takes its time).
 
+## The Eclipse's last stand
+
+When the Colossus falls the sun comes back, and a hundred of the dead climb out round the altar. They stand and watch for 30 seconds, then run at the survivors. The north gate opens as before.
+
 ## Atmosphere and case notes
 
 - Procedural monsters have angular, asymmetric bodies, hooked fingers, and torn clinical remnants. The Warden is hunched and restrained; Stalkers have mismatched elongated limbs, and Crawlers move on contorted low limbs.

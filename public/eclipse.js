@@ -187,6 +187,10 @@
     return [left <= 0 ? 0 : left, damage - taken, left <= 0];
   }
 
+  // When the Colossus falls the sun comes back and the horde climbs out round the altar. It stands there until CHARGE
+  // seconds into the dawn (30 s once the last of it is up), then runs at the survivors.
+  const HORDE = Object.freeze({ count: 100, from: 1.5, charge: 36, speed: 4.4, rise: ['zombie', 'ghoul', 'crawler', 'burnt'] });
+
   function waveAt(night) { return night >= WAVES[2] ? 3 : night >= WAVES[1] ? 2 : 1; }
   // Per wave: seconds between risers, ground and air caps (one survivor), and what rises.
   const PLAN = Object.freeze([
@@ -245,7 +249,7 @@
 
     let layout = null, seed = 1, shown = false, authoritative = true;
     let phase = 'day', clock = 0, night = 0, dawn = 0, gateOpen = false, eclipse = 0, boss = null, bossDone = false;
-    let spawnT = 0, airT = 8, nextId = 1, players = 1, ambientT = 3, dirty = true, clockAll = 0, taken = false;
+    let hordeUp = 0, frameN = 0, spawnT = 0, airT = 8, nextId = 1, players = 1, ambientT = 3, dirty = true, clockAll = 0, taken = false;
     const enemies = new Map(), pools = new Map();
     const dealt = new Map();             // guest: total damage this player has done to each creature id
     const applied = new Map();           // host: totals already applied, per peer
@@ -934,7 +938,7 @@
         y = -K.size * (1 - s) * (e.type === 'crawler' ? 1.1 : .96);
         pitch = (1 - s) * (e.type === 'crawler' ? .3 : .95) - Math.sin(ramp(.75, 1, k) * Math.PI) * .12;
         roll = Math.sin(e.t * 11) * .06 * (1 - k) + Math.sin(e.t * 2.3) * .08 * (1 - s);
-        if (k < .95 && Math.random() < dt * 9) env.debris(e.pos.x + rand(-.6, .6), .12, e.pos.z + rand(-.6, .6));
+        if (k < .95 && Math.random() < dt * (phase === 'dawn' ? .5 : 9)) env.debris(e.pos.x + rand(-.6, .6), .12, e.pos.z + rand(-.6, .6));
         play(b, b.actions.idle ? 'idle' : 'walk', .1, false, .45);
         look = ramp(.6, 1, k) * .8;
       } else if (e.state === 'attack') {
@@ -951,7 +955,8 @@
         // The feet keep pace with the ground: the clip runs as fast as the body moves.
         const clip = b.actions.walk && b.actions.walk.getClip(), own = clip && clip.userData && clip.userData.speed * (K.size / K.src);
         const pace = own > .2 ? own : PACE[e.type] || K.speed;
-        play(b, 'walk', .25, false, Math.max(.3, Math.min(2.4, (e.spd + .15) / pace)) * e.gait);
+        if (phase === 'dawn' && dawn < HORDE.charge && b.actions.idle) play(b, 'idle', .3, false, e.gait);
+        else play(b, 'walk', .25, false, Math.max(phase === 'dawn' && dawn < HORDE.charge ? .12 : .3, Math.min(2.4, (e.spd + .15) / pace)) * e.gait);
         // Leaning into the walk, more the faster it goes.
         pitch = Math.min(.18, e.spd / K.speed * .08) * (e.type === 'crawler' ? 0 : 1);
         roll = -Math.max(-.12, Math.min(.12, turned * .05));
@@ -992,7 +997,7 @@
       const to = Math.atan2(tg.x - e.pos.x, tg.z - e.pos.z);
       e.cooldown = Math.max(0, e.cooldown - dt);
       e.voiceT -= dt;
-      if (e.voiceT <= 0) { e.voiceT = rand(3.5, 9); env.voice(e.kind, K.fly ? 'howl' : best < 6 ? 'snarl' : 'moan', e.pos.x, K.fly ? e.pos.y : K.size * .8, e.pos.z, .8); }
+      if (e.voiceT <= 0) { e.voiceT = rand(3.5, 9) * (phase === 'dawn' ? 10 : 1); env.voice(e.kind, K.fly ? 'howl' : best < 6 ? 'snarl' : 'moan', e.pos.x, K.fly ? e.pos.y : K.size * .8, e.pos.z, .8); }
       if (K.fly) {
         e.tstate = (e.tstate || 0) + dt;
         if (e.state === 'circle') {
@@ -1019,9 +1024,11 @@
       }
       if (e.state === 'rise') {
         e.yaw = to;
-        if (e.t >= K.rise) { e.state = 'walk'; e.t = 0; env.voice(e.kind, 'wake', e.pos.x, K.size * .8, e.pos.z, 1); if (K.boss) { boom(0, .5); env.shake(.8); } }
+        if (e.t >= K.rise) { e.state = 'walk'; e.t = 0; if (phase !== 'dawn' || e.id % 10 === 0) env.voice(e.kind, 'wake', e.pos.x, K.size * .8, e.pos.z, 1); if (K.boss) { boom(0, .5); env.shake(.8); } }
         return;
       }
+      // The horde stands and watches until its time.
+      if (phase === 'dawn' && dawn < HORDE.charge) { e.yaw = angle(e.yaw, to, Math.min(1, dt * 2)); return; }
       const reach = K.r + (K.boss ? 2.2 : 1.05);
       if (e.state === 'attack') {
         const strike = K.boss ? 1 : .45, end = K.boss ? 1.9 : 1.05;
@@ -1035,7 +1042,7 @@
       // Straight at them, sliding off graves; one that stops making ground steps round for a moment.
       let heading = to;
       if (e.stuckT > .5) { heading += e.side * 1.25; if (e.stuckT > 1.5) { e.stuckT = 0; if (Math.random() < .4) e.side = -e.side; } }
-      const speed = K.speed * (e.flinch > 0 ? .25 : 1) * (best > 30 ? 1.45 : 1);
+      const speed = (phase === 'dawn' ? Math.max(K.speed, HORDE.speed) : K.speed) * (e.flinch > 0 ? .25 : 1) * (best > 30 ? 1.45 : 1);
       const ox = e.pos.x, oz = e.pos.z;
       e.pos.x += Math.sin(heading) * speed * dt; e.pos.z += Math.cos(heading) * speed * dt;
       if (!K.boss) layout.resolve(e.pos, K.r * .7);
@@ -1048,7 +1055,7 @@
       e.stuckT = e.stuckT > .5 ? e.stuckT + dt : made < speed * dt * .35 ? e.stuckT + dt : Math.max(0, e.stuckT - dt);
       e.yaw = angle(e.yaw, heading, Math.min(1, dt * 5));
       // One left far behind sinks away and comes up again nearer.
-      if (best > 60 && !K.boss) release(e);
+      if (best > 60 && !K.boss && phase !== 'dawn') release(e);
     }
 
     /* ---------- the director ---------- */
@@ -1101,6 +1108,16 @@
       }
     }
 
+    // A few each frame, spread in a spiral round the altar.
+    function raiseHorde(targets) {
+      for (let n = 0; n < 5 && hordeUp < HORDE.count; n++, hordeUp++) {
+        const a = hordeUp * 2.39996, r = 5 + 12 * Math.sqrt((hordeUp + .5) / HORDE.count);
+        const e = spawn(HORDE.rise[hordeUp % HORDE.rise.length], CENTRE.x + Math.sin(a) * r, CENTRE.z + Math.cos(a) * r, 0, nextId++);
+        e.voiceT = rand(2, 60);
+        const at = targets[0]; if (at) e.yaw = Math.atan2(at.x - e.pos.x, at.z - e.pos.z);
+      }
+    }
+
     /* ---------- phases ---------- */
     let announced = 0, ritual = null;
     function activate() {
@@ -1122,17 +1139,17 @@
       phase = 'night'; night = 0; spawnT = 1; airT = 9; announced = 0; ritual = null;
     }
     function toDawn() {
-      phase = 'dawn'; dawn = 0;
+      phase = 'dawn'; dawn = 0; hordeUp = 0;
       for (const e of enemies.values()) die(e, true);
-      boom(0, .5); bell(.8, .14); bell(3.2, .1);
-      env.banner('THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The north gate is opening', duration: 4.5 });
+      stopSound(); boom(0, .5); bell(.8, .14); bell(3.2, .1);
+      env.banner('THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The sun returns · the north gate is opening', duration: 4.5 });
     }
 
     /* ---------- stocking ---------- */
     // The first time a body is made and drawn, the engine builds its skeleton and shaders and the frame stalls: with new
     // kinds arriving each wave, everyone froze about once a minute. So the whole cast is made ahead, one body at a time,
     // drawn for two frames deep under the ground, and kept in the pools.
-    const STOCK = { zombie: 10, ghoul: 6, crawler: 6, burnt: 7, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
+    const STOCK = { zombie: 25, ghoul: 25, crawler: 25, burnt: 25, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
     const stocked = new Map();
     let staged = null;
     function stockUp(me) {
@@ -1190,10 +1207,15 @@
         }
         if (authoritative) { direct(dt, ctx.targets); if (bossDone) toDawn(); }
       } else if (phase === 'dawn') {
+        const was = dawn;
         dawn += dt;
+        if (authoritative && loaded && dawn >= HORDE.from) raiseHorde(ctx.targets);
+        if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: 'A hundred rise at the altar', duration: 4 }); }
+        if (was < HORDE.charge && dawn >= HORDE.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', CENTRE.x, 2, CENTRE.z, 1); env.banner('RUN', { tone: 'danger', kicker: 'The horde is coming', duration: 3 }); }
         if (dawn > 4 && !gateOpen) { gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('The north gate is open. Get out.', 5); }
       }
 
+      frameN++;
       for (const e of enemies.values()) {
         if (authoritative) think(e, dt, ctx.targets);
         else if (!e.dead) {
@@ -1211,7 +1233,10 @@
             if (hit) env.hurt(e, e.K.dmg);
           }
         }
-        if (!animate(e, dt)) release(e);
+        e.owed = (e.owed || 0) + dt;
+        if (enemies.size > 45 && !e.dead && e.state !== 'rise' && (frameN + e.id) % 3 && Math.hypot(e.pos.x - me.x, e.pos.z - me.z) > 14) continue;
+        const step = e.owed; e.owed = 0;
+        if (!animate(e, step)) release(e);
       }
       show_frame(dt, me, ctx);
     }
@@ -1220,7 +1245,7 @@
     const GRADE = { contrast: 0, saturation: 1, grain: 0, vignette: 0, bloom: 0, shadow: [1, 1, 1], high: [1, 1, 1] };
     function show_frame(dt, me, ctx) {
       // How far gone the sun is: 0 afternoon, 1 totality.
-      const goal = phase === 'day' ? 0 : phase === 'ritual' ? ramp(2.5, 8.2, clock) : phase === 'night' ? 1 : 1 - .42 * ramp(0, 9, dawn);
+      const goal = phase === 'day' ? 0 : phase === 'ritual' ? ramp(2.5, 8.2, clock) : phase === 'night' ? 1 : 1 - ramp(0, 5, dawn);
       eclipse += (goal - eclipse) * (1 - Math.exp(-dt * 4));
       const k = eclipse;
       U.k.value = ramp(.15, .95, k);
@@ -1256,7 +1281,7 @@
 
       drawFire(dt, me);
       // The game silences everything now and then; the choir and the fire come back while a survivor stands.
-      if (phase !== 'day' && ctx.local && !choir) { startChoir(); startCrackle(); }
+      if (phase !== 'day' && phase !== 'dawn' && ctx.local && !choir) { startChoir(); startCrackle(); }
       if (crackle) {
         const d = Math.abs(Math.hypot(me.x - CENTRE.x, me.z - CENTRE.z) - 15);
         crackle.g.gain.setTargetAtTime(Math.max(.004, .06 - d * .003) * (Math.random() < .12 ? 2.4 : 1), crackle.ac.currentTime, .04);
@@ -1271,7 +1296,7 @@
     // Fire: a ring racing outward round the altar, then pyres burning here and there across the graves.
     function drawFire(dt, me) {
       if (phase === 'day') { flames.count = 0; embers.count = 0; smoke.count = 0; for (const l of fireLights) env.setLight(l, 0); return; }
-      const since = phase === 'ritual' ? clock - 1 : 99, grow = ramp(0, 2.6, since), radius = 3.5 + 11.8 * grow, height = ramp(0, .8, since) * (phase === 'dawn' ? 1 - .7 * ramp(0, 8, dawn) : 1);
+      const since = phase === 'ritual' ? clock - 1 : 99, grow = ramp(0, 2.6, since), radius = 3.5 + 11.8 * grow, height = ramp(0, .8, since) * (phase === 'dawn' ? 1 - ramp(0, 6, dawn) : 1);
       const low = env.quality() === 'low';
       let n = 0;
       for (let i = 0; i < RING && height > 0; i += low ? 2 : 1) {
@@ -1318,7 +1343,7 @@
       });
       const p = pyres[0]; if (p) fireLights[3].position.set(p.x, 1.8, p.z);
       env.setLight(fireLights[3], p && since > 2.5 && !low ? 1.1 * flick() : 0);
-      const count = low ? 120 : EMBERS, shownK = ramp(2, 8, since + (phase === 'ritual' ? 0 : 99));
+      const count = phase === 'dawn' && dawn > 6 ? 0 : low ? 120 : EMBERS, shownK = ramp(2, 8, since + (phase === 'ritual' ? 0 : 99));
       for (let i = 0; i < count; i++) {
         const m = emberAt[i];
         m.y += m.v * dt; if (m.y > 9) { m.y = 0; m.x = rand(-22, 22); m.z = rand(-22, 22); }
@@ -1442,9 +1467,10 @@
     const PHASES = ['day', 'ritual', 'night', 'dawn'];
     function frame() {
       const list = [];
-      for (const e of enemies.values()) list.push([e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.pos.y * 10),
+      // Bodies a moment dead are left out: the guest already has them falling.
+      for (const e of enemies.values()) if (!e.dead || e.t < 1.2) list.push([e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.pos.y * 10),
         Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10)]);
-      return [PHASES.indexOf(phase), Math.round(clock * 10), Math.round(night * 10), Math.round(dawn * 10), gateOpen ? 1 : 0, bossDone ? 1 : 0, list.slice(0, 48)];
+      return [PHASES.indexOf(phase), Math.round(clock * 10), Math.round(night * 10), Math.round(dawn * 10), gateOpen ? 1 : 0, bossDone ? 1 : 0, list.slice(0, 112)];
     }
     function apply(data) {
       if (!Array.isArray(data) || !Array.isArray(data[6])) return;
@@ -1453,7 +1479,7 @@
         const was = phase; phase = next;
         if (was === 'day') { taken = true; begin(); }
         if (next === 'night') { ritual = null; announced = 0; }
-        if (next === 'dawn') { env.banner('THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The north gate is opening', duration: 4.5 }); bell(.5, .14); }
+        if (next === 'dawn') { dawn = 0; stopSound(); env.banner('THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The sun returns · the north gate is opening', duration: 4.5 }); bell(.5, .14); }
       }
       const num = v => Number.isFinite(v) ? v : 0;
       if (phase === 'ritual' && Math.abs(clock - num(data[1]) / 10) > .6) clock = num(data[1]) / 10;
@@ -1461,7 +1487,7 @@
       if (phase === 'dawn') dawn = Math.max(dawn, num(data[3]) / 10);
       gateOpen = !!data[4]; bossDone = !!data[5];
       const seen = new Set();
-      for (const v of data[6].slice(0, 48)) {
+      for (const v of data[6].slice(0, 112)) {
         if (!Array.isArray(v) || v.length < 9 || v.some(n => !Number.isFinite(n))) continue;
         const type = KIND_IDS[v[1]]; if (!type) continue;
         const [id, , x, z, y, yaw, st, attacks, hp] = v;
@@ -1507,7 +1533,7 @@
       clearEnemies(); stopSound();
       seed = worldSeed | 0 || 1;
       layout = create_layout(seed);
-      phase = 'day'; clock = night = dawn = 0; gateOpen = false; eclipse = 0; bossDone = false; taken = false; ritual = null; nextId = 1;
+      phase = 'day'; clock = night = dawn = 0; gateOpen = false; eclipse = 0; bossDone = false; taken = false; ritual = null; nextId = 1; hordeUp = 0;
       dealt.clear(); applied.clear(); for (const m of mounds) m.visible = false;
       if (doors) doors.position.y = 0;
       view.x = view.z = 1e9; dirty = true;
@@ -1550,6 +1576,7 @@
         for (const e of enemies.values()) if (!e.dead) { alive++; nearest = Math.min(nearest, Math.hypot(e.pos.x - p.x, e.pos.z - p.z)); }
         return { phase, loaded, models: loadedCount, wave: waveAt(night), left: Math.max(0, Math.ceil((WAVES[waveAt(night)] || WAVES[2]) - night)), alive, nearest, gateOpen,
           toKit: Math.hypot(p.x - CENTRE.x, p.z - CENTRE.z), toGate: Math.hypot(p.x - GATE.x, p.z - GATE.z),
+          horde: phase === 'dawn' ? Math.max(0, Math.ceil(HORDE.charge - dawn)) : 0,
           boss: boss && !boss.dead ? { hp: Math.max(0, boss.hp), max: boss.maxHp } : null };
       },
       // QA only: jump the clock.
@@ -1558,5 +1585,5 @@
     };
   }
 
-  return { SIZE, CENTRE, START, GATE, EDGE, GRAVE, GRAVES, RITUAL, WAVES, ARMOR, KINDS, KIND_IDS, CLIPS, layout: create_layout, absorb, waveAt, caps, hash, create };
+  return { SIZE, CENTRE, START, GATE, EDGE, GRAVE, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, CLIPS, layout: create_layout, absorb, waveAt, caps, hash, create };
 });
