@@ -729,6 +729,9 @@ function eclipseHurt(m,damage){
 }
 function eclipseStep(dt){
   const world=eclipseLevel(),mine=localInDanger();
+  // One survivor's E arms everyone. Whoever could not take it at that moment (down, spectating, a missed message) gets
+  // the helmet as soon as they are standing; a broken one (armorUsed) still does not come back.
+  if(mine&&world.phase!=='day'&&!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;torchOn=true;showMsg('Armour on · +100 shield.',2.5);}
   const targets=[];
   if(mine&&!P.hidden)targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
@@ -756,6 +759,7 @@ function drawEclipseMap(){
   const mark=(x,z,color,r)=>{let [px,pz]=at(x,z);const dx=px-75,dz=pz-75,d=Math.hypot(dx,dz);if(d>68){px=75+dx/d*68;pz=75+dz/d*68;}c.fillStyle=color;c.beginPath();c.moveTo(px,pz-r);c.lineTo(px+r,pz);c.lineTo(px,pz+r);c.lineTo(px-r,pz);c.fill();};
   for(const l of eclipseMarks()){const [px,pz]=at(l.x,l.z);if(px>0&&px<150&&pz>0&&pz<150){c.fillStyle='rgba(150,140,128,.7)';c.fillRect(px-2,pz-2,4,4);}}
   for(const b of ammoBoxes)if(!b.taken){const [px,pz]=at(b.x,b.z);c.fillStyle='#d8c35a';c.fillRect(px-1.5,pz-1.5,3,3);}
+  for(const s of healthShown)dot(s.x,s.z,1.8,'#4be08c');
   for(const l of laserPickups)if(!l.taken){const [px,pz]=at(l.x,l.z);laserGlyph(c,px,pz);}
   for(const l of roomLoot)if(!l.taken&&l.type==='weapon')dot(l.x,l.z,2,'#e7d9a2');
   for(const e of eclipseWorld.enemies())if(!e.dead)dot(e.pos.x,e.pos.z,e.type==='colossus'?5:2.2,e.K.fly?'#ff9a3a':'#ff3a2a');
@@ -1317,7 +1321,7 @@ function meshHit(m,o,d,far,out){
   _hitRay.set(o,d);_hitRay.near=0;_hitRay.far=far;_hitRay.camera=camera;_hitList.length=0;
   _hitRay.intersectObject(m.g,true,_hitList);
   for(const h of _hitList){
-    if(!h.object.isMesh||!shownIn(h.object,m.g))continue;
+    if(!h.object.isMesh||h.object.userData.hollowLoose||!shownIn(h.object,m.g))continue;
     out.object=h.object;out.point.copy(h.point);out.distance=h.distance;
     if(h.face)out.normal.copy(h.face.normal).transformDirection(h.object.matrixWorld);else out.normal.copy(d).negate();
     if(out.normal.dot(d)>0)out.normal.negate();
@@ -1427,7 +1431,11 @@ function goreKill(m,v,lead){
   const u=m.g.userData,d=lead.dir,p=lead.point,f=v.deathForce,prof=HZ.profile(m.kind,m.stats);
   m.gored=true;
   if(v.gib&&u.head)gore.decapitate(m,m.g,u.head,{dir:d,force:1+f*.6,chunks:Math.max(6,v.chunks)});
-  else if(v.jaw&&u.jaw)gore.sever(m,m.g,u.jaw,{dir:d,force:.5+f*.4});
+  else if(v.jaw&&u.jaw){
+    // Under a sculpted face the old jaw's meshes are hidden: show them on the piece that is torn away.
+    const piece=gore.sever(m,m.g,u.jaw,{dir:d,force:.5+f*.4});
+    if(piece&&m.face?.attached)piece.traverse(o=>{o.visible=true;});
+  }
   if(v.sever&&u[v.sever])gore.sever(m,m.g,u[v.sever],{dir:d,force:1+f});
   if(v.chunks>0&&!v.gib)gore.chunks(p.x,p.y,p.z,d.x,d.y+.25,d.z,{count:v.chunks,speed:1.6+f,bone:.15});
   gore.bleed(m,m.g,1.2);
@@ -1464,7 +1472,7 @@ function aimAtPart(m,part){
   m.g.updateMatrixWorld(true);
   const eye=new THREE.Vector3(P.pos.x,P.pos.y+P.eye,P.pos.z),pts=[],dir=new THREE.Vector3(),v=new THREE.Vector3();
   const joints=part==='head'?[u.head]:part==='neck'?[u.neck]:part==='leg'?[u.legL,u.legR]:part==='arm'?[u.armL,u.armR]:u[part]&&part!=='torso'?[u[part]]:[m.g];
-  for(const j of joints)if(j)j.traverse(o=>{if(!o.isMesh||!shownIn(o,m.g)||!o.geometry.attributes.position)return;const pos=o.geometry.attributes.position,step=Math.max(1,Math.floor(pos.count/60));
+  for(const j of joints)if(j)j.traverse(o=>{if(!o.isMesh||o.userData.hollowLoose||!shownIn(o,m.g)||!o.geometry.attributes.position)return;const pos=o.geometry.attributes.position,step=Math.max(1,Math.floor(pos.count/60));
     for(let i=0;i<pos.count;i+=step){v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);pts.push(v.clone());}});
   if(!pts.length)return null;
   const c=pts.reduce((a,b)=>a.add(b),new THREE.Vector3()).multiplyScalar(1/pts.length);
@@ -1525,6 +1533,11 @@ const monsters=[];
 for(let i=0;i<MAX_MON;i++){const kind=MONSTER_ORDER[i],g=makeMonster(kind);g.visible=false;scene.add(g);
   monsters.push({g,kind,stats:RULES.MONSTERS[kind],pos:new THREE.Vector3(),yaw:0,state:'wander',path:[],repath:0,lastSeen:new THREE.Vector3(),lost:0,searchT:0,stepT:rnd(0,0.6),spotCD:0,hp:RULES.MONSTERS[kind].hp,dead:true,deadT:0,stagger:0,voiceT:rnd(2,6),stalkT:0,watchT:0,flank:i%2?1:-1,lungeT:0,lungeCD:0,lungeBoost:0,attackT:0,screamT:0,senseT:0,seenTarget:null,anim:HollowMonsterAnim.create(kind,{seed:i}),animYaw:0,watched:false,
     dormant:false,sleep:0,rate:0,rouser:null,wakeIn:-1,riseT:0,stirred:false,lay:[0,0,0,0,0,0],layR:.36,roost:false,hang:0,crawlT:0,calm:0});}
+// Sculpted faces (heads.js) go on once their models arrive; a failure leaves the procedural heads.
+const ASSET_QUERY=((document.currentScript&&document.currentScript.src)||'').match(/\?.*$/)?.[0]||'';
+function faceFor(m,seed){if(window.HollowHeads){m.face=HollowHeads.create(THREE,m.g,m.kind,seed);m.face.attach();}return m;}
+monsters.forEach(faceFor);
+window.HollowHeads?.load(THREE).then(()=>{for(const m of monsters)m.face?.attach();});
 
 /* ---------- state ---------- */
 const keys={};
@@ -1783,6 +1796,7 @@ function initAudio(){
   const air=noiseSrc(true),af=AC.createBiquadFilter();af.type='bandpass';af.frequency.value=260;af.Q.value=0.7;
   const ag=AC.createGain();ag.gain.value=0.25;air.connect(af);af.connect(ag);ag.connect(droneGain);air.start();
   creatureAudio=HollowAudio.create({context:AC,output:master,noiseBuffer:noiseBuf});
+  creatureAudio.loadBank(new URL('audio/creatures/',document.baseURI).href,ASSET_QUERY).catch(e=>console.warn('[The Hollow] creature voices unavailable:',e));
   playerAudio=HollowPlayerAudio.create({context:AC,output:bodyOut(),noiseBuffer:noiseBuf});
   weaponAudio=HollowWeaponAudio.create({context:AC,output:master,noiseBuffer:noiseBuf});
 }
@@ -1810,11 +1824,12 @@ function sThud(x,y,z,vol,freq){
 }
 function sCreature(m,cue,volume=1){
   const kind=m.voiceKind||m.kind,id=sVoice(kind,cue,m.pos.x,cue==='step'?.15:m.stats.head,m.pos.z,cue==='step'?volume*(STEP_LEVEL[kind]||1):volume);
-  if(id!=null)vox(m).said[cue]=t;
+  if(id!=null){vox(m).said[cue]=t;if(cue!=='step')m.voiceId=id;}
   return id;
 }
 function updateMonsterAudio(m,dt,moved){
   m.voiceT-=dt;
+  if(m.voiceId!=null&&creatureAudio)creatureAudio.move(m.voiceId,m.pos.x,m.stats.head,m.pos.z);
   monsterVoice(m,dt);
 }
 // Creature footsteps, driven by the monster animation's foot plants (pose.footstep / pose.stepIntensity).
@@ -2434,8 +2449,25 @@ function animateMonster(m,dt){
   HollowMonsterAnim.apply(m.g,pose,m.pos.x,m.pos.z,m.yaw,close);
   if(m.boss)bossPose(m,dt,close);
   if(m.hang>0&&!close)hangPose(m);
+  if(m.face)animateFace(m,dt,pose,close&&kill.on);
   if(close&&kill.on)killPlace(m);
   if(pose.footstep&&!m.dead)onMonsterFootstep(m,pose.stepIntensity);
+}
+
+// The face over the body: lip movement with its voice, the silent scream while stared at, the head that snaps round to
+// you, and the convulsions (heads.js). A convulsion close by cracks like breaking joints.
+const faceIn={voice:null,mouth:0,lunge:0,chasing:false,stalking:false,watched:false,dead:false,dormant:false,kill:false,still:false,effects:true,lookX:null,lookY:0,lookZ:0};
+let crackAt=-99;
+function animateFace(m,dt,pose,killing){
+  const f=faceIn,d=Math.hypot(camera.position.x-m.pos.x,camera.position.z-m.pos.z),alive=!m.dead&&!m.dormant;
+  f.voice=m.voiceId!=null&&creatureAudio?creatureAudio.level(m.voiceId):null;
+  f.mouth=pose.mouth;f.lunge=animIn.lunge;f.chasing=m.state==='chase';f.stalking=m.state==='stalk';
+  f.watched=alive&&state==='play'&&m.state!=='chase'&&d<10&&playerSees(m);
+  f.dead=m.dead===true;f.dormant=m.dormant===true;f.kill=killing;f.still=aiFrozen&&!killing;f.effects=preferences.effects===true;
+  // It looks at whoever is watching this screen once it has noticed anything, or when they come close.
+  const aware=alive&&state==='play'&&(m.state!=='wander'&&m.state!=='sleep'||d<8);
+  f.lookX=aware?camera.position.x:null;f.lookY=camera.position.y;f.lookZ=camera.position.z;
+  if(m.face.update(dt,f)&&alive&&state==='play'&&d<14&&t-crackAt>3){crackAt=t;sCreature(m,'chatter',.75);}
 }
 
 /* ---------- rifle ---------- */
@@ -2588,7 +2620,7 @@ function bossBody(){
   boss={g,kind,stats,boss:true,voiceKind,pos:new THREE.Vector3(),yaw:0,state:'wander',path:[],repath:0,lastSeen:new THREE.Vector3(),lost:0,searchT:0,stepT:0,spotCD:0,hp:stats.hp,dead:true,deadT:0,stagger:0,voiceT:3,stalkT:0,watchT:0,flank:1,
     lungeT:0,lungeCD:0,lungeBoost:0,attackT:0,screamT:0,senseT:0,seenTarget:null,heardTarget:null,anim,animYaw:0,watched:false,spawned:false,dormant:false,sleep:0,rate:0,rouser:null,wakeIn:-1,riseT:0,stirred:false,lay:[0,0,0,0,0,0],layR:.5,
     act:'gone',actT:0,phase:1,sink:0,chargeCD:0,slamCD:0,dirX:0,dirZ:0,chargeLeft:0,enrage:false,summoned:0,downT:0,bashT:0,pose:{up:0,rear:0,low:0}};
-  monsters.push(boss);
+  monsters.push(faceFor(boss,MAX_MON));
   return boss;
 }
 // Every start of a floor: on the boss floor the Gravekeeper lies in its grave before the gate; anywhere else it is gone.
@@ -2805,12 +2837,15 @@ function updateGun(dt){
   if(state==='pause')return;
   const w=weaponDefs[weaponIndex];fireT-=dt;
   const loaded=mag;
-  if(state==='play'&&(mouseDown||fireQueued)&&fireT<=0&&!P.running&&(w.automatic||!semiFired))fire();
+  // Sprinting does not hold fire: the gun comes straight up while the trigger is down or just after a shot.
+  const shooting=state==='play'&&(mouseDown||fireQueued||shotT<.35);
+  if(shooting)gun.userData.run=0;
+  if(state==='play'&&(mouseDown||fireQueued)&&fireT<=0&&(w.automatic||!semiFired))fire();
   shotT=mag<loaded?0:shotT+dt;
   if(reloadT>0){reloadT=Math.max(0,reloadT-dt);if(reloadT===0){const take=infiniteAmmo()?w.capacity-mag:Math.min(w.capacity-mag,reserve);mag+=take;if(!infiniteAmmo())reserve-=take;weapons[weaponIndex]={mag,reserve};}}
   gunKick*=Math.exp(-dt*15);flashT-=dt;
   const progress=reloadT>0?1-reloadT/w.reload:0,rp=reloadT>0?Math.sin(Math.PI*progress):0;
-  gun.userData.run=lerp(gun.userData.run||0,P.running?1:0,1-Math.exp(-dt*8));
+  gun.userData.run=lerp(gun.userData.run||0,P.running&&!shooting?1:0,1-Math.exp(-dt*8));
   gun.userData.aim=lerp(gun.userData.aim||0,aiming&&!P.running&&!reloadT?1:0,1-Math.exp(-dt*12));
   const rk=gun.userData.run,ak=gun.userData.aim;
   const wp=camFX.pose.weapon;
@@ -2934,6 +2969,7 @@ function drawMap(){
     if(r.fuse&&!roomLoot.find(l=>l.room===r&&l.type==='fuse')?.taken){c.fillStyle='#e6b979';c.beginPath();c.moveTo(x,z-4.5);c.lineTo(x+4.5,z);c.lineTo(x,z+4.5);c.lineTo(x-4.5,z);c.fill();}
   }
   for(const l of laserPickups)if(!l.taken)laserGlyph(c,l.x/S*k,l.z/S*k);
+  c.fillStyle='#4be08c';for(const s of healthSpots)if(healthReady(s))c.fillRect(s.x/S*k-1,s.z/S*k-1,2,2);
   // Guns not taken yet: a silhouette of each.
   drawGunIcons(c,css,size);
   c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
@@ -2947,6 +2983,7 @@ function drawMap(){
 }
 function updatePickups(){
   if(state!=='play')return;
+  updateHealthPacks();
   for(const l of roomLoot)if(!l.taken&&automaticLoot(l.type)&&pickupReach(l,P.pos))requestLoot(l);
   for(let i=0;i<ammoBoxes.length;i++){
     const b=ammoBoxes[i];if(b.taken||!pickupReach(b,P.pos))continue;
@@ -2959,6 +2996,60 @@ function updatePickups(){
     if(NET.inGame&&NET.role==='guest'){if(queueAction({type:'lpick',id:l.id}))l.pending=NET.actionSeq;continue;}
     l.taken=true;l.g.visible=false;NET.lk.push(l.id);rewardLoot('laser');sPickup('laser');
   }
+}
+
+/* ---------- health packs ---------- */
+// Plenty of health on every floor: green packs lie all through the corridors, and across The Eclipse's whole field.
+// Walk over one when hurt. A taken pack is back after HEALTH_BACK seconds, and all of them with each Eclipse wave.
+// They are each survivor's own (a partner taking one does not take yours), so co-op needs no messages for them.
+const HEALTH_BACK=20,HEALTH_MAX=40,HEALTH_GRID=14,HEALTH_RANGE=42;
+const healthTaken=new Map(),healthBody=new THREE.InstancedMesh(new THREE.BoxGeometry(.42,.22,.42),new THREE.MeshBasicMaterial({color:lin(0x1f9a5a)}),HEALTH_MAX),
+  healthCross=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.03,.09),new THREE.MeshBasicMaterial({color:lin(0xf2fff6)}),HEALTH_MAX*2);
+for(const mesh of [healthBody,healthCross]){mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);}
+const healthDummy=new THREE.Object3D();
+let healthKey='',healthSpots=[],healthShown=[],healthWave=0,healthNext=0,healthLayout=null;
+// Fixed places for this floor: spread through the maze, or (Eclipse) one in every square of a grid round the survivor.
+function healthPlaces(){
+  if(isEclipse()){
+    const E=HollowEclipse,gx=Math.floor(P.pos.x/HEALTH_GRID),gz=Math.floor(P.pos.z/HEALTH_GRID),key=`e:${worldSeed}:${gx}:${gz}`;
+    if(key===healthKey)return;
+    if(!healthLayout||healthLayout.seed!==worldSeed)healthLayout=E.layout(worldSeed);
+    healthKey=key;healthSpots=[];
+    for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
+      const p={x:(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z:(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID};
+      healthLayout.resolve(p,.6);
+      healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
+    }
+    return;
+  }
+  const key=`m:${floor}:${worldSeed}`;
+  if(key===healthKey)return;
+  healthKey=key;healthSpots=[];const cells=[];
+  for(let cz=1;cz<W-1;cz++)for(let cx=1;cx<W-1;cx++){
+    if(!openCell(cx,cz)||cells.some(([x,z])=>Math.max(Math.abs(x-cx),Math.abs(z-cz))<3))continue;
+    cells.push([cx,cz]);const [x,z]=center(cx,cz),p={x,z};resolve(p,.45);
+    healthSpots.push({id:cx+','+cz,x:p.x,z:p.z});
+  }
+}
+const healthReady=s=>{const until=healthTaken.get(s.id);return until===undefined||simulationTime>=until||until-simulationTime>HEALTH_BACK;};
+function updateHealthPacks(){
+  if(isEclipse()&&eclipseWorld){const s=eclipseWorld.status(P.pos),wave=s.phase==='night'?s.wave:0;if(wave!==healthWave){healthWave=wave;healthTaken.clear();}}
+  healthPlaces();
+  if(P.health<100)for(const s of healthSpots){
+    if(!healthReady(s)||!pickupReach(s,P.pos))continue;
+    healthTaken.set(s.id,simulationTime+HEALTH_BACK);sPickup('medical');rewardLoot('medical');healthNext=0;
+    if(P.health>=100)break;
+  }
+  if(simulationTime<healthNext&&healthNext-simulationTime<1)return;
+  healthNext=simulationTime+.25;
+  healthShown=healthSpots.filter(s=>healthReady(s)&&Math.hypot(s.x-P.pos.x,s.z-P.pos.z)<HEALTH_RANGE)
+    .sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z)).slice(0,HEALTH_MAX);
+  healthShown.forEach((s,i)=>{
+    healthDummy.position.set(s.x,.13,s.z);healthDummy.rotation.set(0,0,0);healthDummy.updateMatrix();healthBody.setMatrixAt(i,healthDummy.matrix);
+    for(let k=0;k<2;k++){healthDummy.position.y=.255;healthDummy.rotation.y=k*Math.PI/2;healthDummy.updateMatrix();healthCross.setMatrixAt(i*2+k,healthDummy.matrix);}
+  });
+  healthBody.count=healthShown.length;healthCross.count=healthShown.length*2;
+  healthBody.instanceMatrix.needsUpdate=healthCross.instanceMatrix.needsUpdate=true;
 }
 
 /* ---------- torch ---------- */
@@ -3018,7 +3109,7 @@ function killEvents(p){
   const fxOn=preferences.effects,gore=fxOn?1:.35;killEye();
   for(let i=0;i<p.eventCount;i++){const e=p.events[i];
     if(e.type==='sfx'){if(killAudio&&killAudio.play(e.cue,{level:e.a,effects:fxOn,kind:p.track})!=null)logCue('kill',e.cue,p.track);}
-    else if(e.type==='voice'){const w=kill.faceSeen?kill.faceAt:kill.eye;sVoice(kill.voice,e.cue,w.x,w.y,w.z,1);}
+    else if(e.type==='voice'){const w=kill.faceSeen?kill.faceAt:kill.eye,id=sVoice(kill.voice,e.cue,w.x,w.y,w.z,1);if(id!=null&&kill.m)kill.m.voiceId=id;}
     else if(e.type==='heart'){if(killAudio)killAudio.heart(e.a,e.b);}
     else if(e.type==='flat'||e.type==='skip'){if(killAudio){killAudio.heart(0);if(e.type==='flat')killAudio.play('flat',{effects:fxOn});}}
     else if(e.type==='blood'){if(killFX)killFX.blood(e.b,e.c,e.a*(fxOn?1:.6));}
@@ -3237,7 +3328,7 @@ function updateHUD(){
   $('controlsHint').textContent=touch?'Left stick: move · Drag right: look · USE: interact':
     P.hidden?'E unlock & leave · Keep your torch off until the footsteps fade':
     mag===0?(lasers?'R reload · Q or wheel: switch gun · G laser burst · V throw a noise decoy':'R reload · Q or wheel: switch gun · V throw a noise decoy'):
-    P.running?'C while sprinting: slide · Release SHIFT to aim and fire':
+    P.running?'C while sprinting: slide · Fire any time · Release SHIFT to aim':
     simulationTime<20?'WASD move · SHIFT sprint · C crouch · E use · F torch · G laser burst · M floor plan':'';
 }
 function stepSurvival(dt){

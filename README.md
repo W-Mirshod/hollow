@@ -58,14 +58,20 @@ B3 is open sky and a graveyard one kilometre square, with bare grass beyond it (
 
 The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the pause screen links to. Keep that file when copying the models.
 
+## Health packs and firing
+
+- Green health packs lie all through every floor, and across the whole of The Eclipse. Walk over one when hurt for +45. A taken pack is back after 20 seconds, and every one returns with each Eclipse wave. Packs are each survivor's own.
+- You can fire at any time, standing, walking or sprinting; the shot goes as soon as the trigger is pressed (reloading still takes its time).
+
 ## Atmosphere and case notes
 
-- Procedural monsters have angular, asymmetric bodies, recessed non-glowing eyes, hooked fingers, distorted jaws, and torn clinical remnants. The Warden is hunched and restrained; Stalkers have mismatched elongated limbs, Crawlers move on contorted low limbs, and Shriekers have hanging split jaws. Room detail includes stained bedding, privacy curtains, water damage, discarded records, and abandoned belongings; corridor detail adds worn surfaces, rails, overhead services, and wayfinding signs.
+- Procedural monsters have angular, asymmetric bodies, hooked fingers, and torn clinical remnants. The Warden is hunched and restrained; Stalkers have mismatched elongated limbs, and Crawlers move on contorted low limbs.
+- **Faces** (`public/heads.js`). Each of these creatures wears a sculpted or scanned head: a skull for the Warden and the Gravekeeper, a corpse for the Stalker, a cracked doll for the Crawler and a banshee for the Shrieker. The jaw unhinges, the mouth moves with the voice and opens silently while you stare, the head snaps round to find you and sometimes convulses. Most have pinpoint eyes that show in the dark. Turning off **Disturbing effects** stops the convulsions. If a model cannot load, the procedural head stays. The artists (Creative Commons Attribution) are listed in [`public/models/heads/CREDITS.html`](public/models/heads/CREDITS.html); keep that file with the models. B3's creatures keep their own faces. Room detail includes stained bedding, privacy curtains, water damage, discarded records, and abandoned belongings; corridor detail adds worn surfaces, rails, overhead services, and wayfinding signs.
 - Sparse working corridor lights leave stretches of darkness. Nearby practical lights share a small pool (up to three, one on low quality), alongside the player's torch.
 - **Five wall-mounted case notes** are placed in the Infirmary, Records, Generator, Treatment, and Isolation B. Approach a note and press **E** (touch **USE**) to show its readable title and text; notes can be read again.
 - A seeded atmospheric director schedules captioned footsteps, scrapes, pipe knocks, ventilation breaths, and smooth six-second power dips. It holds back ambient events during high threat, in shelters, and after exit power is restored. It never spawns or teleports monsters and never damages the player. Fuse noise and the exit alarm are separate gameplay alerts, not director-spawned threats.
 
-Apart from B3's models, the models, surface textures, and atmospheric audio are generated procedurally. This is a grounded visual overhaul, not photorealistic scanned assets or a photogrammetry asset pack.
+Apart from B3's models, the creature heads and the creature voices, the models, surface textures, and atmospheric audio are generated procedurally.
 
 ## Survival systems
 
@@ -83,7 +89,7 @@ Apart from B3's models, the models, surface textures, and atmospheric audio are 
 - **Gore.** Wounds stay on the joint they were shot into and move with it, exit spray paints the wall and floor behind a creature, wounded creatures leave drip trails, and corpses lie in spreading pools. A headshot kill can destroy the head and leave a pulsing neck fountain; a close blast can tear an arm or the jaw away. Chunks and severed limbs fall, bounce and stay where they land. Everything is pooled and capped, with less of it on low quality or with effects off; in co-op, guests see the wounds of their own shots but not the kill gore.
 - **Deaths** carry the killing blow: a blast throws the body back, a destroyed head drops it where it stood, a body shot through the legs pitches forward, and with effects on it twitches once it is down. Flesh impacts sound wetter on the body, crack on a headshot and thud under a shotgun; a headshot or a gib gets a heavier hit marker and, in solo, a short hitstop.
 - **Getting hit.** A creature's blow jolts the view toward where it came from and slows your legs for a moment, throws blood onto the screen on that side (raking gashes from Stalkers and Shriekers, a bite from below from a Crawler, heavy blunt splats from the Warden and the Gravekeeper) and, after a heavy blow, leaves your ears ringing and the world briefly dull.
-- Directional creature audio uses irregular whispers, claw scrapes, guttural bursts, heavy creaks, and Shrieker wails. Quiet stalks avoid an immediate warning roar. Walls muffle the sounds, with a bounded, volume-limited mix rather than a continuous breathing loop for every monster.
+- Directional creature audio uses irregular whispers, claw scrapes, guttural bursts, heavy creaks, and Shrieker wails, built from public-domain (CC0) recordings (`public/audio/creatures/`, sources in its `CREDITS.html`); footsteps, and any sound that fails to load, are synthesized. Quiet stalks avoid an immediate warning roar. Walls muffle the sounds, with a bounded, volume-limited mix rather than a continuous breathing loop for every monster.
 - Movement, gunfire, and light affect detection; the HUD reports noise and contextual interactions.
 
 The Warden takes 28 carbine body hits at full health. Ammunition is limited: retreat into a shelter, close and lock its door, crouch, and turn off your torch. Standing in an open doorway is not hiding. Use the bottom-of-screen prompt to see the current door or object action.

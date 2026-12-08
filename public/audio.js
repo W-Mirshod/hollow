@@ -1,5 +1,7 @@
 /* Finite creature cues only. The caller owns enemy timing, listener updates and
-   effects-off gating; this module never invents positions or starts ambience. */
+   effects-off gating; this module never invents positions or starts ambience.
+   Voices are recordings (audio/creatures/, built from public-domain takes; see CREDITS.html there) once loadBank()
+   has fetched them; footsteps, and every cue until then, are synthesized below. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else if (typeof define === 'function' && define.amd) define([], factory);
@@ -19,6 +21,9 @@
   };
   // style: whose cue scripts a kind performs (its own throat above still shapes them).
   const STYLE = { gravekeeper: 'warden' };
+  // Recorded throats: [bank, playback rate]. The Gravekeeper is the Warden's recordings dragged lower and longer.
+  const SAMPLED = { gravekeeper: ['warden', .8] };
+  const SAMPLE_LEVEL = 1.7, LOUDNESS_HZ = 50, BANK_RATE = 32000;
   // Priority tiers: breath < steps < ambient voices < engagement < violence. Ties retire the oldest.
   // `ref`/`rolloff` shape distance: whispers stay intimate, moans and screams carry down corridors.
   const CUES = {
@@ -153,8 +158,8 @@
       throw new TypeError('HollowAudio needs an AudioContext, its master GainNode and a nonempty noise AudioBuffer');
     }
 
-    const voices = new Map();
-    let nextId = 1, bus = null, glottalWave = null;
+    const voices = new Map(), recorded = new Map(), lastTake = new Map();
+    let nextId = 1, bus = null, glottalWave = null, loading = null;
     const curves = new Map();
     const cutoff = value => clamp(value, 20, context.sampleRate * .45);
 
@@ -239,6 +244,20 @@
         panner.positionZ.setValueAtTime(z, voice.startedAt);
       } else panner.setPosition(x, y, z);
       gain.connect(wall); wall.connect(panner); panner.connect(bus.input);
+      voice.panner = panner;
+      const take = voice.cue === 'step' ? null : pickTake(voice.kind, voice.cue);
+      if (take) {
+        const source = node(context.createBufferSource()), level = node(context.createGain());
+        const rate = take.rate * random(.94, 1.05);
+        source.buffer = take.buffer; source.loop = false; source.playbackRate.value = rate;
+        level.gain.value = SAMPLE_LEVEL; source.connect(level); level.connect(gain);
+        voice.take = take; voice.rate = rate;
+        voice.sources.add(source); voice.layers++;
+        voice.endsAt = voice.startedAt + take.length / rate;
+        source.onended = () => release(voice, false);
+        source.start(voice.startedAt, take.at, take.length);
+        return;
+      }
       // Static makeup levels each synthesized vocal so the CUES table alone sets relative loudness.
       const vocal = { whisper: WHISPERS, moan: MOANS, growl: GROWLS, laugh: LAUGHS, scream: SCREAMS,
         wake: WAKES, howl: HOWLS, snarl: SNARLS, chatter: CHATTERS, cry: CRIES }[voice.cue];
@@ -770,6 +789,84 @@
       else if (voice.cue === 'cry') cry();
     }
 
+    // A recorded take for this throat and cue, never the same one twice running; null until the bank holds it.
+    function pickTake(kind, cue) {
+      const [name, rate] = SAMPLED[kind] || [kind, 1], bank = recorded.get(name), takes = bank && bank.cues[cue];
+      if (!takes || !takes.length) return null;
+      const key = name + ':' + cue, last = lastTake.has(key) ? lastTake.get(key) : -1;
+      let index = Math.floor(random(0, takes.length)) % takes.length;
+      if (index === last && takes.length > 1) index = (index + 1) % takes.length;
+      lastTake.set(key, index);
+      return { buffer: bank.buffer, rate, ...takes[index] };
+    }
+    // Adopts one decoded recording: `cues` maps a cue to its [start, length] takes (seconds). Each take keeps its
+    // loudness curve, so a mouth can move with the voice coming out of it.
+    function adopt(name, buffer, cues) {
+      const data = buffer.getChannelData(0), hop = Math.max(1, Math.floor(buffer.sampleRate / LOUDNESS_HZ)), entry = { buffer, cues: {} };
+      for (const [cue, takes] of Object.entries(cues)) {
+        entry.cues[cue] = takes.map(([at, length]) => {
+          const from = Math.floor(at * buffer.sampleRate), count = Math.max(1, Math.floor(length * LOUDNESS_HZ));
+          const loudness = new Float32Array(count);
+          let top = 1e-6;
+          for (let i = 0; i < count; i++) {
+            let sum = 0;
+            for (let j = from + i * hop, end = Math.min(data.length, j + hop); j < end; j++) sum += data[j] * data[j];
+            loudness[i] = Math.sqrt(sum / hop);
+            if (loudness[i] > top) top = loudness[i];
+          }
+          for (let i = 0; i < count; i++) loudness[i] /= top;
+          return { at, length, loudness };
+        });
+      }
+      recorded.set(name, entry);
+    }
+    // Fetches the recordings under `base` (ending in "/"). Resolves to the number of throats loaded; a throat that
+    // cannot be fetched or decoded stays synthesized.
+    function loadBank(base, query = '') {
+      if (loading) return loading;
+      if (typeof context.decodeAudioData !== 'function' || typeof fetch !== 'function') return Promise.resolve(0);
+      const get = async file => {
+        const response = await fetch(base + file + query);
+        if (!response.ok) throw new Error(file + ': HTTP ' + response.status);
+        return response;
+      };
+      loading = (async () => {
+        const index = await (await get('bank.json')).json();
+        const Offline = typeof OfflineAudioContext === 'function' ? OfflineAudioContext : null;
+        let loaded = 0;
+        for (const [name, cues] of Object.entries(index)) {
+          try {
+            const bytes = await (await get(name + '.mp3')).arrayBuffer();
+            // Decoded at the recordings' own rate: about a third less memory than the speakers' rate would take.
+            const decoder = Offline ? new Offline(1, 1, BANK_RATE) : context;
+            adopt(name, await new Promise((resolve, reject) => decoder.decodeAudioData(bytes, resolve, reject)), cues);
+            loaded++;
+          } catch (error) { console.warn('[The Hollow] creature voice skipped:', name, error); }
+        }
+        return loaded;
+      })().catch(error => { loading = null; throw error; });
+      return loading;
+    }
+    // How loud a playing recording is right now (0..1); null for a finished or synthesized voice.
+    function level(id) {
+      const voice = voices.get(id);
+      if (!voice || !voice.take) return null;
+      const at = Math.floor((context.currentTime - voice.startedAt) * voice.rate * LOUDNESS_HZ);
+      return at < 0 ? 0 : voice.take.loudness[at] || 0;
+    }
+    // Carries a playing voice along with the creature that is making it.
+    function move(id, x, y, z) {
+      const voice = voices.get(id);
+      if (!voice || !voice.panner || ![x, y, z].every(Number.isFinite)) return false;
+      const panner = voice.panner, now = context.currentTime;
+      if (panner.positionX && typeof panner.positionX.setTargetAtTime === 'function') {
+        panner.positionX.setTargetAtTime(x, now, .08); panner.positionY.setTargetAtTime(y, now, .08);
+        panner.positionZ.setTargetAtTime(z, now, .08);
+      } else if (panner.setPosition) panner.setPosition(x, y, z);
+      voice.position.x = x; voice.position.y = y; voice.position.z = z;
+      return true;
+    }
+
     // Returns a voice id, or null for a muted/invalid cue, inactive realtime context
     // or full higher-priority mix. Positions are world-space, fixed per one-shot.
     function play(kind, cue, { x = 0, y = 0, z = 0, occluded = false, volume = 1 } = {}) {
@@ -820,7 +917,7 @@
         }))
       };
     }
-    return Object.freeze({ play, stop, snapshot });
+    return Object.freeze({ play, stop, snapshot, loadBank, level, move });
   }
   return Object.freeze({ create, CUE_NAMES: Object.freeze(Object.keys(CUES)), KIND_NAMES: Object.freeze(Object.keys(KINDS)) });
 });

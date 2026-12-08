@@ -1128,6 +1128,30 @@
       env.banner('THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The north gate is opening', duration: 4.5 });
     }
 
+    /* ---------- stocking ---------- */
+    // The first time a body is made and drawn, the engine builds its skeleton and shaders and the frame stalls: with new
+    // kinds arriving each wave, everyone froze about once a minute. So the whole cast is made ahead, one body at a time,
+    // drawn for two frames deep under the ground, and kept in the pools.
+    const STOCK = { zombie: 10, ghoul: 6, crawler: 6, burnt: 7, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
+    const stocked = new Map();
+    let staged = null;
+    function stockUp(me) {
+      if (!loaded) return;
+      if (staged) {
+        if (--staged.frames > 0) return;
+        group.remove(staged.body.g); pools.get(staged.body.kind).push(staged.body); staged = null;
+      }
+      const kind = KIND_IDS.find(k => (stocked.get(k) || 0) < STOCK[k]);
+      if (!kind) return;
+      stocked.set(kind, (stocked.get(kind) || 0) + 1);
+      if (!pools.has(kind)) pools.set(kind, []);
+      const body = makeBody(kind);
+      if (!body.ready) return;
+      body.g.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+      body.g.position.set(me.x, -40, me.z); group.add(body.g);
+      staged = { body, frames: 2 };
+    }
+
     /* ---------- per frame ---------- */
     // ctx: { targets (living survivors), authoritative, viewer (camera position), local }
     function update(dt, ctx) {
@@ -1137,6 +1161,7 @@
       clockAll += dt;
       const me = ctx.viewer;
       watcher = ctx.local || me;
+      stockUp(me);
       if (dirty || tier !== env.quality() || Math.hypot(me.x - view.x, me.z - view.z) > 5) { tier = env.quality(); refill(me.x, me.z); }
 
       if (phase === 'ritual') {

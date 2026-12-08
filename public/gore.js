@@ -634,7 +634,10 @@
       const rec = ownerOf(owner, rootObj), neck = head.parent;
       if (rootObj) rootObj.updateMatrixWorld(true); else head.updateMatrixWorld(true);
       // The head's centre and size from its meshes, and the neck's axis where the head sat.
-      const box = new THREE.Box3().setFromObject(head, true), centre = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+      // Loose parts (hanging hair) would drag the centre below the neck, so they are left out.
+      const box = new THREE.Box3();
+      head.traverse(n => { if (n.isMesh && !n.userData.hollowLoose) box.expandByObject(n, true); });
+      const centre = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
       const radius = clamp(Math.min(size.x, size.y, size.z) * .5, .05, .4);
       const pivot = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld);
       const up = centre.clone().sub(pivot);
