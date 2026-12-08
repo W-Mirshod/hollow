@@ -687,7 +687,7 @@ function buildEclipse(){
     g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
   for(let i=0;i<10;i++){const a=(i+.3)/10*Math.PI*2;box(E.CENTRE.x+Math.sin(a)*12.5,E.CENTRE.z+Math.cos(a)*12.5);}
   for(const d of [28,48,70,96])box(E.CENTRE.x+(d%3-1),E.CENTRE.z+d);
-  for(const [dx,dz] of [[-30,0],[30,0],[0,-34],[-45,-43],[45,-43],[-45,47],[45,47]])box(E.CENTRE.x+dx,E.CENTRE.z+dz);
+  for(const [dx,dz] of [[-30,0],[30,0],[0,-34],[-45,-43],[48,-43],[-45,47],[45,47]])box(E.CENTRE.x+dx,E.CENTRE.z+dz);
   for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
   laserPickups=[[0,26],[-21,-2],[21,-2]].map(([dx,dz],i)=>{
     const x=E.CENTRE.x+dx,z=E.CENTRE.z+dz,g=laserFX.pickup();g.position.set(x,0,z);
@@ -1027,8 +1027,9 @@ function findInteraction(){
 }
 function automaticLoot(type){return type==='ammo'||type==='supplies';}
 function pickupReach(item,player,radius=1.15){
+  // The Eclipse is open ground with no maze to navigate: only something solid in between can stop a hand there.
   return (player.y||0)<.65&&Math.hypot(player.x-item.x,player.z-item.z)<radius&&
-    movementClear(player.x,player.z,item.x,item.z,.01);
+    (isEclipse()?los(player.x,player.z,item.x,item.z):movementClear(player.x,player.z,item.x,item.z,.01));
 }
 function requestLoot(l){
   if(l.taken||l.pending)return;
