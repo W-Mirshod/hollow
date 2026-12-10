@@ -517,7 +517,7 @@ function createGameServer(options = {}) {
     ws.peerId = 'p' + randomBytes(9).toString('hex');
     ws.rooms = new Set();
     ws.alive = true;
-    ws.budget = 120;
+    ws.budget = 200;
     ws.budgetAt = Date.now();
     ws.on('pong', () => { ws.alive = true; });
     // Protocol and payload-limit errors belong to this client, not the process.
