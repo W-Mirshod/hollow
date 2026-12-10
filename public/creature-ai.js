@@ -54,9 +54,10 @@
       // corner and for the end of the path, so it decelerates into them rather than stopping dead.
       const left = wrap(heading - body.yaw), a = Math.cos(left);
       let cap = want;
-      if (want > walk * 1.05) cap = Math.max(Math.min(want, walk * 1.05), want * Math.max(B.align, a));
+      const running = want > walk * 1.3;
+      if (running) cap = Math.max(Math.min(want, walk * 1.05), want * Math.max(B.align, a));
       else if (a < -.2) cap = want * .4; // something behind it: a shuffling turn first
-      if (o.corner && want > walk * 1.05) {
+      if (o.corner && running) {
         const ang = clamp(finite(o.corner[0], 0), 0, PI), cd = Math.max(0, finite(o.corner[1], 0));
         const through = Math.max(walk * 1.1, chase * (1 - (1 - B.corner) * ang / (PI / 2)));
         cap = Math.min(cap, Math.sqrt(through * through + 2 * B.brake * cd));
