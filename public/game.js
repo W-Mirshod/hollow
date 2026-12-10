@@ -102,8 +102,7 @@ const ENV={
   hell:{sky:lin(0x889796),gnd:lin(0x24221f),hi:0.23,fog:untone(0x0b100f),fd:0.024},
   // B1 as the dark manor (manor.js): low amber light, warm black beyond it.
   manor:{sky:lin(0x9a7c66),gnd:lin(0x1c110b),hi:0.17,fog:untone(0x0a0504),fd:0.027},
-  // B2 runs cold and blue, B3 bleeds red; both sit a little darker in thicker fog.
-  morgue:{sky:lin(0x7c95ad),gnd:lin(0x1a2129),hi:0.2,fog:untone(0x081019),fd:0.028},
+  // The underground Hollow (level 2 with ?eclipse=0) bleeds red, a little darker in thicker fog.
   hollow:{sky:lin(0xa07a70),gnd:lin(0x2b1915),hi:0.19,fog:untone(0x150706),fd:0.03},
   // Above ground: S1 under a low moon in a thin blue mist, S2 in a colder, heavier churchyard fog. moon: moonlight level.
   garden:{sky:lin(0x7f97c4),gnd:lin(0x1b2618),hi:0.38,fog:untone(0x0b1320),fd:0.021,moon:.5},
@@ -306,15 +305,16 @@ let horror=HollowHorror.create(0),caseNotes=[],readNotes=new Set(),captionText='
 // banked score carried onto this floor (retry and Continue start from it). scoreBase: kills and points from floors
 // already cleared (the streak restarts on every floor).
 let floor=0,checkpoint=null,scoreBase={points:0,kills:0},owned=[],sleepHint=false,wakeBannerT=-99,wakeStingT=-99,howlAt=-99;
-// B3 is The Eclipse (eclipse.js): an open graveyard with its own world, creatures and way out. ?eclipse=0 keeps the
-// underground B3 instead.
+// Level 2 is The Eclipse (eclipse.js): an open graveyard with its own world, creatures and way out. ?eclipse=0 keeps
+// the underground Hollow instead. Per-level tables below are keyed by the level's id (RULES.FLOORS), never by its
+// place in the campaign, so a level can be added or moved by editing RULES.FLOORS and adding its entries here.
 const ECLIPSE_ON=!!window.HollowEclipse&&new URLSearchParams(location.search).get('eclipse')!=='0';
-const FLOOR_LIST=RULES.FLOORS.map((f,i)=>i===2&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f);
+const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f);
 const FLOOR=()=>FLOOR_LIST[floor]||FLOOR_LIST[0];
 const isEclipse=()=>!!FLOOR().eclipse;
 // Each floor's objective wording. B1's lines are the ward's original ones.
-const FLOOR_TEXT=[
-  {tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',need:n=>`Exit needs ${n} more power ${n===1?'fuse':'fuses'}`,label:'POWER FUSE',sign:'POWER OFFLINE / 3 FUSES',take:'Recover power fuse',start:'Start emergency release',locked:'Power is offline.',
+const FLOOR_TEXT={
+  b1:{tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',need:n=>`Exit needs ${n} more power ${n===1?'fuse':'fuses'}`,label:'POWER FUSE',sign:'POWER OFFLINE / 3 FUSES',take:'Recover power fuse',start:'Start emergency release',locked:'Power is offline.',
     all:'All fuses secured. Reach the exit to restore power.',allKick:'All fuses · reach the exit',kick:'Power fuse',
     power:'POWER RESTORED',powerKick:'Shutter releasing',powered:'Power restored. The shutter is releasing. Keep moving — they can hear it.',
     open:'SHUTTER OPEN · RUN',opened:'SHUTTER OPEN. Leave the ward.',releasing:'RELEASING SHUTTER',released:'RELEASE COMPLETE · RUN',
@@ -322,23 +322,15 @@ const FLOOR_TEXT=[
     areas:['BLACKWATER / ADMISSIONS','BLACKWATER / SERVICE WING','BLACKWATER / LOWER TREATMENT'],wing:'BW / LOWER WING',
     guide:'BLACKWATER / ISOLATION ROOMS →',
     intro:'B1 · BLACKWATER WARD · Recover three fuses. The east loading shutter leads deeper. Some bodies here are only sleeping.'},
-  {tag:'KEYCARD',tags:'KEYCARDS',one:'keycard',many:'keycards',need:n=>`The lift needs ${n} more ${n===1?'keycard':'keycards'}`,label:'LIFT KEYCARD',sign:'LIFT LOCKED / 3 KEYCARDS',take:'Take lift keycard',start:'Call the freight lift',locked:'The freight lift is locked out.',
-    all:'All keycards found. Call the freight lift.',allKick:'All keycards · reach the lift',kick:'Lift keycard',
-    power:'LIFT CALLED',powerKick:'The lift is coming down',powered:'Keycards accepted. The freight lift is coming down, loudly. Everything heard it.',
-    open:'THE LIFT IS HERE · RUN',opened:'THE LIFT IS HERE. Get in.',releasing:'LIFT DESCENDING',released:'LIFT ARRIVED · RUN',
-    go:'GET IN · east freight lift',ready:'3 / 3 KEYCARDS · call the freight lift',
-    areas:['B2 / RECORDS','B2 / COLD STORAGE','B2 / CREMATORIUM WING'],wing:'BW / MORGUE LEVEL',
-    guide:'B2 / COLD VAULTS LOCK FROM INSIDE',
-    intro:'B2 · RECORDS & MORGUE · The bodies here are only sleeping. Three lift keycards. Don\'t wake them.'},
-  {tag:'KEY',tags:'KEYS',one:'key',many:'keys',need:n=>`The floodgate needs ${n} more ${n===1?'key':'keys'}`,label:'FLOODGATE KEY',sign:'FLOODGATE SEALED / 3 KEYS',take:'Take floodgate key',start:'Open the surface floodgate',locked:'The floodgate is sealed.',
+  hollow:{tag:'KEY',tags:'KEYS',one:'key',many:'keys',need:n=>`The floodgate needs ${n} more ${n===1?'key':'keys'}`,label:'FLOODGATE KEY',sign:'FLOODGATE SEALED / 3 KEYS',take:'Take floodgate key',start:'Open the surface floodgate',locked:'The floodgate is sealed.',
     all:'All keys found. Open the floodgate.',allKick:'All keys · reach the floodgate',kick:'Floodgate key',
     power:'FLOODGATE UNSEALED',powerKick:'The gate is grinding open',powered:'Keys turned. The floodgate is grinding open and the whole Hollow heard it.',
     open:'FLOODGATE OPEN · RUN',opened:'FLOODGATE OPEN. Get out.',releasing:'FLOODGATE OPENING',released:'FLOODGATE OPEN · RUN',
     go:'GET OUT · surface floodgate',ready:'3 / 3 KEYS · open the surface floodgate',
-    areas:['B3 / PUMP GALLERY','B3 / THE WELL','B3 / CISTERNS'],wing:'BW / CISTERN LEVEL',
-    guide:'B3 / BULKHEADS LOCK FROM INSIDE',
-    intro:'B3 · THE HOLLOW · Three floodgate keys. The surface floodgate is the only way out.'},
-  {tag:'KEY',tags:'KEYS',one:'gate key',many:'gate keys',need:n=>`The garden gate needs ${n} more ${n===1?'key':'keys'}`,label:'GATE KEY',sign:'GARDEN GATE / 3 KEYS',take:'Take gate key',start:'Wind the garden gate open',locked:'The garden gate is chained shut.',
+    areas:['B2 / PUMP GALLERY','B2 / THE WELL','B2 / CISTERNS'],wing:'BW / CISTERN LEVEL',
+    guide:'B2 / BULKHEADS LOCK FROM INSIDE',
+    intro:'B2 · THE HOLLOW · Three floodgate keys. The surface floodgate is the only way out.'},
+  garden:{tag:'KEY',tags:'KEYS',one:'gate key',many:'gate keys',need:n=>`The garden gate needs ${n} more ${n===1?'key':'keys'}`,label:'GATE KEY',sign:'GARDEN GATE / 3 KEYS',take:'Take gate key',start:'Wind the garden gate open',locked:'The garden gate is chained shut.',
     all:'All gate keys found. Open the garden gate.',allKick:'All keys · reach the garden gate',kick:'Gate key',
     power:'THE GATE IS WINDING',powerKick:'The chain is rattling loose',powered:'The keys turn. The garden gate winds open on a rattling chain, and the whole garden heard it.',
     open:'GARDEN GATE OPEN · RUN',opened:'THE GARDEN GATE IS OPEN. Run.',releasing:'GATE WINDING OPEN',released:'GATE OPEN · RUN',
@@ -346,7 +338,7 @@ const FLOOR_TEXT=[
     areas:['S1 / THE TERRACE','S1 / THE WALLED GARDEN','S1 / THE WILD BORDERS'],wing:'BW / THE OLD GARDEN',
     guide:'S1 / GARDEN SHEDS BOLT FROM INSIDE',
     intro:'S1 · THE OVERGROWN GARDEN · Out of the Hollow, under the moon. Three gate keys. Things are sleeping in the borders.'},
-  {tag:'KEY',tags:'KEYS',one:'crypt key',many:'crypt keys',need:n=>`The cemetery gate needs ${n} more ${n===1?'crypt key':'crypt keys'}`,label:'CRYPT KEY',sign:'CEMETERY GATE / 3 KEYS',take:'Take crypt key',start:'Unchain the cemetery gate',locked:'The cemetery gate is chained to the old bell.',
+  graveyard:{tag:'KEY',tags:'KEYS',one:'crypt key',many:'crypt keys',need:n=>`The cemetery gate needs ${n} more ${n===1?'crypt key':'crypt keys'}`,label:'CRYPT KEY',sign:'CEMETERY GATE / 3 KEYS',take:'Take crypt key',start:'Unchain the cemetery gate',locked:'The cemetery gate is chained to the old bell.',
     all:'All crypt keys found. Unchain the cemetery gate.',allKick:'All keys · reach the cemetery gate',kick:'Crypt key',
     power:'THE BELL TOLLS',powerKick:'Something answers it',powered:'The chain runs up to the bell, and the bell begins to toll. The ground in front of the gate is moving.',
     open:'CEMETERY GATE OPEN · RUN',opened:'THE CEMETERY GATE IS OPEN. Run.',releasing:'GATE UNCHAINING',released:'GATE OPEN · RUN',
@@ -354,22 +346,22 @@ const FLOOR_TEXT=[
     areas:['S2 / THE NORTH WALKS','S2 / THE OLD GRAVES','S2 / THE GATE PLOT'],wing:'BW / BLACKWATER CEMETERY',
     guide:'S2 / CRYPTS BOLT FROM INSIDE',
     intro:'S2 · BLACKWATER GRAVEYARD · Three crypt keys unchain the cemetery gate. The gate is chained to the old bell.'}
-];
+};
 // In co-op there is no Gravekeeper: S2's gate unchains on its keys and release like the floors before it.
-const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT[4],locked:'The cemetery gate is chained shut.',power:'THE GATE IS UNCHAINING',powerKick:'The bell is ringing',
+const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT.graveyard,locked:'The cemetery gate is chained shut.',power:'THE GATE IS UNCHAINING',powerKick:'The bell is ringing',
   powered:'The chain runs up to the bell, and the bell begins to toll. The gate is unchaining. Hold out until it opens.',
   intro:'S2 · BLACKWATER GRAVEYARD · Three crypt keys unchain the cemetery gate, the last way out.'});
-const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT[2],wing:'BW / THE GREAT CEMETERY',
-  intro:'B3 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
-const TEXT=()=>isEclipse()?ECLIPSE_TEXT:floor===4&&NET.inGame?COOP_GATE_TEXT:FLOOR_TEXT[floor]||FLOOR_TEXT[0];
+const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT.hollow,wing:'BW / THE GREAT CEMETERY',
+  intro:'B2 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
+const TEXT=()=>isEclipse()?ECLIPSE_TEXT:FLOOR().boss&&NET.inGame?COOP_GATE_TEXT:FLOOR_TEXT[FLOOR().id]||FLOOR_TEXT.b1;
 const more=n=>`${n} more ${n===1?TEXT().one:TEXT().many}`;
 const dynamicWorld=new THREE.Group();scene.add(dynamicWorld);
 dynamicWorld.matrixAutoUpdate=false;
 const roomLights=[];
-// Lamp colour per floor: B1 keeps its fixtures, B2's run cold blue, B3's burn red, S1's lanterns warm amber, S2's
-// a pale grave-light. Shelter lamps keep their green.
-const FLOOR_LAMPS=[window.HollowManor?{tint:lin(0xffa45a),mix:.55}:null,{tint:lin(0x8fb8e8),mix:.6},{tint:lin(0xd2503a),mix:.6},{tint:lin(0xe0a060),mix:.45},{tint:lin(0xa9c2b0),mix:.5}],lampMix=new THREE.Color();
-function floorLamp(hex,shelter){const f=FLOOR_LAMPS[floor];if(!f||shelter)return hex;
+// Lamp colour per level: B1's manor burns amber, the Hollow's lamps red, S1's lanterns warm amber, S2's a pale
+// grave-light. Shelter lamps keep their green.
+const FLOOR_LAMPS={b1:window.HollowManor?{tint:lin(0xffa45a),mix:.55}:null,hollow:{tint:lin(0xd2503a),mix:.6},garden:{tint:lin(0xe0a060),mix:.45},graveyard:{tint:lin(0xa9c2b0),mix:.5}},lampMix=new THREE.Color();
+function floorLamp(hex,shelter){const f=FLOOR_LAMPS[FLOOR().id];if(!f||shelter)return hex;
   return lampMix.setHex(hex,THREE.LinearSRGBColorSpace).lerp(f.tint,f.mix).getHex(THREE.LinearSRGBColorSpace);}
 function genMaze(){
   const layout=RULES.generateFloor(floor,Math.random);specialRooms=layout.rooms;return layout.grid;
@@ -511,12 +503,11 @@ const boxGeo=new THREE.BoxGeometry(0.56,0.3,0.32),lidGeo=new THREE.PlaneGeometry
 const boxMat=new THREE.MeshStandardMaterial({color:lin(0x4b5230),roughness:0.75,metalness:0.2});
 const boxLabelMat=(()=>{const [c,x]=cv(256,96);x.fillStyle='#4b5230';x.fillRect(0,0,256,96);x.fillStyle='#d8c35a';x.font='bold 40px "IBM Plex Mono",monospace';x.textAlign='center';x.textBaseline='middle';x.fillText('7.62x39',128,38);x.font='22px "IBM Plex Mono",monospace';x.fillText('30 RDS',128,76);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return new THREE.MeshStandardMaterial({map:t,roughness:0.8,emissive:lin(0x111108)});})();
 const MESSAGES=['IT HEARS YOU RUN','LOCK THE DOOR','LIGHTS OFF','THE WARDEN DOES NOT HURRY','THREE FUSES. ONE EXIT.','CROUCH. BREATHE. WAIT.','A SHOT IS AN INVITATION','ISOLATION SAVES LIVES'];
-// B1 keeps its writing (the seeded draws depend on it). The first entry of a lower floor is painted in the hall.
-const FLOOR_MESSAGES=[MESSAGES,
-  ['DON\'T WAKE THEM','LIGHTS WAKE THEM','THEY ARE NOT DEAD','COUNT THE BODIES','ONE OF THEM MOVED','THREE CARDS CALL THE LIFT','DO NOT RUN PAST THEM','THE LIFT IS LOUD'],
-  ['DON\'T WAKE THEM','IT CAME UP THE WELL','LIGHTS WAKE THEM','THREE KEYS. ONE GATE.','THE WATER HEARS YOU','NO ONE LEFT','THE GATE WAKES EVERYTHING','KEEP YOUR LIGHT LOW'],
-  ['THEY SLEEP IN THE BORDERS','STAY ON THE PATHS','LIGHTS WAKE THEM','THREE KEYS. ONE GATE.','NOT FOXES','THE GATE IS LOUD','KEEP LOW','DON\'T WAKE THEM'],
-  ['DO NOT RING THE BELL','HE KEEPS THE GATE','THEY ARE NOT DEAD','THREE KEYS. ONE BELL.','STAY OFF THE GRAVES','IT DIGS ITSELF OUT','KEEP YOUR LIGHT LOW','RUN WHEN IT FALLS']];
+// B1 keeps its writing (the seeded draws depend on it). The first entry of a later level is painted in the hall.
+const FLOOR_MESSAGES={b1:MESSAGES,
+  hollow:['DON\'T WAKE THEM','IT CAME UP THE WELL','LIGHTS WAKE THEM','THREE KEYS. ONE GATE.','THE WATER HEARS YOU','NO ONE LEFT','THE GATE WAKES EVERYTHING','KEEP YOUR LIGHT LOW'],
+  garden:['THEY SLEEP IN THE BORDERS','STAY ON THE PATHS','LIGHTS WAKE THEM','THREE KEYS. ONE GATE.','NOT FOXES','THE GATE IS LOUD','KEEP LOW','DON\'T WAKE THEM'],
+  graveyard:['DO NOT RING THE BELL','HE KEEPS THE GATE','THEY ARE NOT DEAD','THREE KEYS. ONE BELL.','STAY OFF THE GRAVES','IT DIGS ITSELF OUT','KEEP YOUR LIGHT LOW','RUN WHEN IT FALLS']};
 /* ---------- above ground: S1's garden and S2's graveyard ---------- */
 // Made the first time a floor above ground is built: their surfaces are painted last (visuals.js LATE_SURFACES), so
 // nothing here holds up the ward. The walls are one instanced mesh of clipped hedge or churchyard wall, the ground one plane.
@@ -591,7 +582,7 @@ function buildMaze(){
   if(isEclipse()){buildEclipse();return;}
   eclipseWorld?.hide();
   grid=genMaze();outdoorNow=!!FLOOR().outdoor;
-  const manor=!outdoorNow&&floor===0?manorMats():null;
+  const manor=!outdoorNow&&FLOOR().id==='b1'?manorMats():null;
   if(hallFloor){hallFloor.material=manor?manor.floor:floorMat;hallCeil.material=manor?manor.ceil:ceilMat;}
   if(outdoorNow)maze.add(outdoorWalls());else{
   let count=0;for(let z=0;z<W;z++)for(let x=0;x<W;x++)if(grid[z][x]===1)count++;
@@ -615,7 +606,7 @@ function buildMaze(){
     const sides=[];if(cellWall(cx+1,cz))sides.push('px');if(cellWall(cx-1,cz))sides.push('nx');if(cellWall(cx,cz+1))sides.push('pz');if(cellWall(cx,cz-1)&&!inHall)sides.push('nz');
     if(!sides.length)continue;used.add(cz*W+cx);
     const side=sides[Math.floor(Math.random()*sides.length)];
-    const lines=FLOOR_MESSAGES[floor]||MESSAGES;
+    const lines=FLOOR_MESSAGES[FLOOR().id]||MESSAGES;
     const t=new THREE.CanvasTexture(writingC(placed===0&&!floor?'YOU TOUCHED IT':lines[placed%lines.length]));t.colorSpace=THREE.SRGBColorSpace;
     const mat=new THREE.MeshStandardMaterial({map:t,transparent:true,depthWrite:false,roughness:0.6,polygonOffset:true,polygonOffsetFactor:-2});
     const pl=new THREE.Mesh(new THREE.PlaneGeometry(2.2,1.1),mat);pl.userData.own=true;
@@ -646,7 +637,7 @@ function buildMaze(){
   maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
 }
 
-/* ---------- B3 · The Eclipse ---------- */
+/* ---------- B2 · The Eclipse ---------- */
 // The level itself is eclipse.js. Here: what it needs from the game, and the pieces the game keeps (guns, ammunition,
 // laser charges, damage and armour, score, the map and the co-op wire).
 let eclipseWorld=null;
@@ -955,10 +946,11 @@ function metalAt(x,z){
   for(const d of roomDoors)if(!d.open&&Math.abs(x-d.box.x)<d.box.w/2+.1&&Math.abs(z-d.box.z)<d.box.d/2+.1)return true;
   return false;
 }
+const LOOT_SHAPE={b1:[.24,.55,.26,.3,.15],hollow:[.54,.09,.13,.06,.45],garden:[.54,.09,.13,.06,.45],graveyard:[.62,.11,.17,.07,.5]};
 function makeLoot(type,x,z,room){
-  // The objective item keeps the loot type 'fuse' on every floor: a fuse on B1, a lift keycard on B2, a key on B3, S1
-  // and S2 (S2's crypt keys heavier).
-  const shape=type!=='fuse'?[.5,.26,.26,.15,.15]:floor===1?[.38,.05,.25,.05,.45]:floor===2||floor===3?[.54,.09,.13,.06,.45]:floor===4?[.62,.11,.17,.07,.5]:[.24,.55,.26,.3,.15];
+  // The objective item keeps the loot type 'fuse' on every level: a fuse on B1, a key on the Hollow, S1 and S2 (S2's
+  // crypt keys heavier).
+  const shape=type!=='fuse'?[.5,.26,.26,.15,.15]:LOOT_SHAPE[FLOOR().id]||LOOT_SHAPE.b1;
   const group=new THREE.Group();group.position.set(x,shape[3],z);dynamicWorld.add(group);
   const color=type==='fuse'?0xe9bd79:type==='medical'?0x81cbb3:0x879dae;
   const box=new THREE.Mesh(new THREE.BoxGeometry(shape[0],shape[1],shape[2]),new THREE.MeshStandardMaterial({color:lin(color),metalness:.45,roughness:.35,emissive:lin(color),emissiveIntensity:shape[4]}));box.userData.own=true;group.add(box);
@@ -1557,7 +1549,7 @@ let visited=new Uint8Array(W*W),ammoBoxes=[];
 // The ward's look: the dark hemisphere/fog, the torch on and the rifle out.
 function setHell(){
   dynamicWorld.visible=true;
-  applyEnv([window.HollowManor?ENV.manor:ENV.hell,ENV.morgue,ENV.hollow,ENV.garden,ENV.graveyard][floor]||ENV.hell);document.body.dataset.floor=FLOOR().code;setOutdoor(!!FLOOR().outdoor&&!isEclipse());
+  applyEnv(FLOOR().id==='b1'?window.HollowManor?ENV.manor:ENV.hell:ENV[FLOOR().id]||ENV.hell);document.body.dataset.floor=FLOOR().code;document.body.dataset.level=FLOOR().id;setOutdoor(!!FLOOR().outdoor&&!isEclipse());
   document.body.classList.toggle('eclipse-floor',isEclipse());
   if(isEclipse()){eclipseLevel().show();eclipseWorld.keepSky();}else eclipseWorld?.hide();
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
@@ -1710,7 +1702,7 @@ function startFloor(kit){
   setHell();P.pos.set(PED.x-.85,0,PED.z);P.yaw=Math.PI/2;P.pitch=0;
   if(isEclipse()){const at=HollowEclipse.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}else spawnMonsters(FLOOR().active,FLOOR().sleepers);
   // The graveyard's models are fetched while the floor above it is played.
-  if(floor===1&&ECLIPSE_ON)eclipseLevel().load();
+  if(FLOOR_LIST[floor+1]?.eclipse)eclipseLevel().load();
   grace=10;state='play';
   setupBoss();checkpointBanner=!!FLOOR().outdoor;
   checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase}};
@@ -3719,7 +3711,7 @@ function startCoopRound(seed,gen,fl=0,carry=null){
   const hunters=coopHunters(1+partners().length);
   if(isEclipse()){const to=HollowEclipse.START;P.pos.set(to.x+at[1]*2,0,to.z-at[0]);P.yaw=to.yaw;hideMonsters();monCount=0;}
   else if(NET.role==='host')spawnMonsters(hunters,FLOOR().sleepers);else{hideMonsters();monCount=hunters;}
-  if(floor===1&&ECLIPSE_ON)eclipseLevel().load();
+  if(FLOOR_LIST[floor+1]?.eclipse)eclipseLevel().load();
   // This floor's checkpoint: if everyone falls on it, the group tries it again from here.
   NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed};NET.retry=null;
   // The Gravekeeper fight is solo only: in co-op S2's gate opens on its crypt keys and release alone.

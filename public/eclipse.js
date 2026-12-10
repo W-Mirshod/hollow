@@ -1,4 +1,4 @@
-// The Hollow: B3 · The Eclipse. A kilometre of open graveyard under a bright sky. At its centre a glowing kit waits;
+// The Hollow: level 2, B2 · The Eclipse. A kilometre of open graveyard under a bright sky. At its centre a glowing kit waits;
 // taking it rings the survivor with fire, the sun is eaten, and the dead climb out of their graves while things dive
 // from the air. Three waves, then the Colossus; when it falls the north gate opens.
 // The top half is pure rules (layout, collision, waves, armour) and runs in node for tests/eclipse.test.js; create()

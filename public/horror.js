@@ -14,11 +14,6 @@
   });
   // Case notes on the lower floors, by room id (systems.js FLOOR_PLANS).
   const FLOOR_RECORDS=Object.freeze({
-    'm-records':{title:'LIFT ORDER / B2',text:'The freight lift keycards were split between Records, the Morgue and the Crematorium so nobody could leave alone. The lift is loud. Everything lying down here will hear it come.'},
-    'm-morgue':{title:'MORTUARY LOG / 03:40',text:'The drawer count does not match the tags. Two of the bodies on the tables were facing the other way when I came back. Do not shine a light on them.'},
-    'm-security':{title:'SECURITY / SIDEARM ONLY',text:'Night staff carry the M9 and nothing else. The breacher stays locked in here for a reason: one shot in these halls and every table sits up.'},
-    'm-crematory':{title:'CREMATORIUM / UNFIRED',text:'The furnace never lit. They were stacked here to wait for power. They are still waiting. Crouch past them and keep the torch on the floor ahead, never on them.'},
-    'm-vault-b':{title:'SCRATCHED INTO THE DOOR',text:'One woke when I ran. Then the one beside it. Then all of them. I counted to four hundred before they stopped walking.'},
     'h-guard':{title:'GUARD POST / ISSUE',text:'One carbine issued to this post. If it is not on the rack, the guard took it down with him. Look for him. Look carefully.'},
     'h-pump':{title:'PUMP ROOM / FLOOD LOG',text:'Three floodgate keys: the Pump Room, the Well and the Nest. The surface gate opens slowly, and the whole Hollow hears it grinding.'},
     'h-control':{title:'FLOODGATE CONTROL',text:'The gate motor needs twenty-five seconds. Do not stand at the gate while it opens. Find a door, hold it, and run the moment it is up.'},

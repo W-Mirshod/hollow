@@ -41,18 +41,20 @@
     staminaDrain:1/14, staminaRegenIdle:1/5, staminaRegenMove:1/8,
     exhaustedRecover:.35, exhaustedSpeed:.85, jumpCost:.08, slideCost:.16, slideSpeed:7.5, slideTime:.65
   });
-  // The campaign: three floors below and two above, each with three objective items behind one exit. active: monsters awake on arrival;
+  // The campaign, in the order it is played: B1 (the ward), B2 (The Eclipse in the browser; the underground Hollow with
+  // ?eclipse=0), then S1 and S2 above ground. Levels are connected both ways: each exit leads on to the next level and
+  // each level's entrance leads back to the one before. A new level is one more entry here (with its `plan` in
+  // FLOOR_PLANS under the same id) plus its wording in the game's per-level tables, which are keyed by id.
+  // Each level has three objective items behind one exit. active: monsters awake on arrival;
   // sleepers: bodies on the floor that wake when disturbed; ammo: supply boxes; lasers: laser burst charges lying along
   // the corridors; release: seconds the exit takes to open
   // once powered (B1 keeps HollowHorror.RELEASE_SECONDS). weapons: gun -> room id where it lies, if not yet owned.
   const FLOORS = Object.freeze([
     Object.freeze({id:'b1', code:'B1', name:'Blackwater Ward', item:'power fuse', items:'power fuses', exit:'east loading shutter',
       active:8, sleepers:5, ammo:16, lasers:2, release:10, weapons:Object.freeze({rifle:'armory', smg:'stores'})}),
-    Object.freeze({id:'b2', code:'B2', name:'Records & Morgue', item:'lift keycard', items:'lift keycards', exit:'freight lift',
-      active:6, sleepers:12, ammo:18, lasers:2, release:15, weapons:Object.freeze({shotgun:'m-security', rifle:'m-intake', magnum:'m-chapel', smg:'m-boiler'})}),
-    // B3 is played as The Eclipse (public/eclipse.js), an open graveyard with its own rules; the rooms and counts here
-    // are the underground B3 the campaign falls back to when that level is switched off (?eclipse=0).
-    Object.freeze({id:'b3', code:'B3', name:'The Hollow', item:'floodgate key', items:'floodgate keys', exit:'surface floodgate',
+    // Level 2 is played as The Eclipse (public/eclipse.js), an open graveyard with its own rules; the rooms and counts
+    // here are the underground Hollow the campaign falls back to when that level is switched off (?eclipse=0).
+    Object.freeze({id:'hollow', code:'B2', name:'The Hollow', item:'floodgate key', items:'floodgate keys', exit:'surface floodgate',
       active:10, sleepers:9, ammo:20, lasers:2, release:25, weapons:Object.freeze({rifle:'h-guard', shotgun:'h-cell-a', marksman:'h-control', lmg:'h-cistern', magnum:'h-store', smg:'h-cell-b'})}),
     // Above ground (outdoor: a night sky, hedges or churchyard walls). S2's gate opens only once its boss is dead: the
     // Gravekeeper rises from `grave` inside the open `arena` [x0, z0, x1, z1] (cells), and later calls the bodies in
@@ -121,26 +123,7 @@
   // Lower floors keep fixed rooms around their own hall plans. Each `optional` side passage opens on a coin flip and
   // each `debris` cell is walled on one, so every seed reshuffles the shortcuts without moving a room.
   const room = (id, name, type, x, z, w, d, flags) => Object.freeze({id, name, type, x, z, w, d, ...flags});
-  const FLOOR_PLANS = Object.freeze([null, Object.freeze({
-    rooms: [
-      room('m-intake', '01 / Intake', 'infirmary', 4, 6, 3, 3),
-      room('m-records', '02 / Records vault', 'archive', 10, 4, 5, 5, {fuse:true}),
-      room('m-chapel', '03 / Chapel of rest', 'lounge', 19, 6, 3, 3),
-      room('m-boiler', '04 / Boiler room', 'maintenance', 25, 4, 5, 5),
-      room('m-vault-a', '05 / Cold vault A', 'security', 4, 15, 3, 3, {shelter:true}),
-      room('m-morgue', '06 / Morgue', 'morgue', 10, 13, 5, 5, {fuse:true}),
-      room('m-security', '07 / Security', 'security', 19, 15, 3, 3),
-      room('m-staff', '08 / Staff room', 'lounge', 25, 15, 5, 3),
-      room('m-autopsy', '09 / Autopsy', 'morgue', 4, 22, 5, 5),
-      room('m-vault-b', '10 / Cold vault B', 'security', 12, 24, 3, 3, {shelter:true}),
-      room('m-crematory', '11 / Crematorium', 'generator', 19, 22, 5, 5, {fuse:true}),
-      room('m-vault-c', '12 / Cold vault C', 'security', 27, 24, 3, 3, {shelter:true})
-    ],
-    halls: [[1,1,33,2], [1,1,2,33], [32,1,33,33], [1,32,33,33], [16,1,17,33], [1,10,33,11], [1,19,33,20], [1,28,33,29]],
-    optional: [[8,3,8,9], [23,3,23,9], [18,3,22,4], [8,12,8,18], [3,12,8,12], [18,13,31,13], [23,12,23,18], [10,21,10,27],
-      [10,21,15,21], [25,21,25,27], [25,22,31,22], [5,30,5,31], [9,30,9,31], [13,30,13,31], [21,30,21,31], [25,30,25,31], [29,30,29,31]],
-    pillars: [], debris: []
-  }), Object.freeze({
+  const FLOOR_PLANS = Object.freeze({b1: null, hollow: Object.freeze({
     rooms: [
       room('h-guard', '01 / Guard post', 'armory', 4, 5, 3, 3),
       room('h-pump', '02 / Pump room', 'generator', 10, 5, 5, 3, {fuse:true}),
@@ -161,7 +144,7 @@
     optional: [[8,3,8,8], [16,3,16,8], [22,3,22,8], [23,3,23,8], [8,26,8,31], [16,26,16,31], [22,26,22,31], [23,26,23,31], [6,3,33,3]],
     pillars: [[12,12], [22,12], [12,22], [22,22], [17,12], [12,17], [22,17]],
     debris: [[14,12], [20,12], [12,14], [12,20], [22,14], [22,20], [14,22], [20,22]]
-  }), Object.freeze({
+  }), garden: Object.freeze({
     // S1: hedged garden rooms around an open lawn with a fountain; `look` picks each room's outdoor dressing.
     rooms: [
       room('g-potting', '01 / Potting shed', 'armory', 4, 5, 3, 3, {look:'shed'}),
@@ -183,7 +166,7 @@
       [3,11,3,15], [26,11,26,15], [26,18,26,22], [3,18,3,22]],
     pillars: [[13,13], [14,13], [13,14], [21,13], [20,13], [21,14], [13,21], [14,21], [13,20], [21,21], [20,21], [21,20]],
     debris: [[17,12], [12,17], [22,17], [17,22], [15,15], [19,15], [15,19], [19,19]]
-  }), Object.freeze({
+  }), graveyard: Object.freeze({
     // S2: crypts and chapels along gravel walks; the south-east plot before the gate is kept open for the boss fight.
     rooms: [
       room('y-sexton', '01 / Sexton\'s lodge', 'infirmary', 4, 5, 3, 3, {look:'lodge'}),
@@ -206,9 +189,12 @@
       [8,26,8,31], [15,26,15,31], [20,26,20,31], [3,18,3,22], [8,18,8,22], [26,20,27,20]],
     pillars: [],
     debris: [[10,21], [19,22], [22,18], [25,18], [28,18], [31,18]]
-  })]);
+  })});
+  // The level at `index` (clamped to the campaign), and its index from an id (-1 when there is none).
+  function floorAt(index) { return FLOORS[Math.max(0, Math.min(FLOORS.length - 1, index | 0))]; }
+  function floorIndex(id) { return FLOORS.findIndex(f => f.id === id); }
   function generateFloor(index, random) {
-    const plan = FLOOR_PLANS[Math.max(0, Math.min(FLOOR_PLANS.length - 1, index | 0))];
+    const plan = FLOOR_PLANS[floorAt(index).id] || null;
     if (!plan) return generateMaze(random);
     random = random || Math.random;
     const w = SIZE, grid = Array.from({length:w}, () => Array(w).fill(1)), reserved = new Set();
@@ -316,5 +302,5 @@
       kind==='lmg'?Math.max(.75,1-Math.max(0,distance-25)/60):1;
     return w.damage*falloff*(headshot?(monsterKind==='warden'?WARDEN_HEADSHOT[kind]||1.1:HEADSHOT[kind]||1.85):1);
   }
-  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,MONSTERS,PLAYER,FLOORS,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
+  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,MONSTERS,PLAYER,FLOORS,FLOOR_PLANS,floorAt,floorIndex,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
 });
