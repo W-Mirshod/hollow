@@ -15,9 +15,9 @@ export const CORE_ANGLE = 0.3;
 const TIERS = Object.freeze({
   // detail: noise in the mist. haze: torch in-scattering strength. radius: PCF radius in shadow-map texels.
   // lampShadow: shadow-map size of the nearest practical lamp (0 = the lamps cast none).
-  low: Object.freeze({ detail: 0, haze: 0.06, radius: 1, normalBias: 0.03, lampShadow: 0 }),
-  medium: Object.freeze({ detail: 1, haze: 0.08, radius: 2, normalBias: 0.025, lampShadow: 0 }),
-  high: Object.freeze({ detail: 1, haze: 0.09, radius: 3, normalBias: 0.02, lampShadow: 512 })
+  low: Object.freeze({ detail: 0, haze: 0.035, radius: 1, normalBias: 0.03, lampShadow: 0 }),
+  medium: Object.freeze({ detail: 1, haze: 0.045, radius: 2, normalBias: 0.025, lampShadow: 0 }),
+  high: Object.freeze({ detail: 1, haze: 0.05, radius: 3, normalBias: 0.02, lampShadow: 512 })
 });
 const tierOf = q => (Object.prototype.hasOwnProperty.call(TIERS, q) ? q : 'medium');
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -86,7 +86,7 @@ export function mistPixels(size = 64) {
 // Ground mist density per metre at the floor, from the scene's fog density: thick indoor fog pools more mist.
 export function mistFromFog(density) {
   const d = Number.isFinite(density) ? density : 0;
-  return Math.min(0.22, Math.max(0, d * 5.5));
+  return Math.min(0.18, Math.max(0, d * 4.5));
 }
 
 function create(o = {}) {
@@ -176,6 +176,8 @@ function create(o = {}) {
       if (f) { U.color.value.copy(f.color); U.density.value = f.isFogExp2 ? f.density : 0.012; }
       else { U.density.value = 0; }
       U.mist.value = (mistOverride == null ? mistFromFog(f && f.density) : mistOverride) * rl.tuning.mistScale;
+      // a lamp that is dark or hidden renders no shadow map (castShadow itself never flips mid-play)
+      for (let i = 0; i < lamps.length; i++) { const l = lamps[i]; if (l.castShadow) l.shadow.autoUpdate = l.visible && l.intensity > 0; }
       if (spot) {
         // beam axis in world space (the spot hangs off the camera and aims at its target)
         spot.getWorldPosition(_a); spot.target.getWorldPosition(_b);

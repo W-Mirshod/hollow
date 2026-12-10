@@ -53,7 +53,7 @@ test('ground mist follows the fog and stays bounded', async () => {
   assert.equal(mistFromFog(0), 0);
   assert.equal(mistFromFog(undefined), 0);
   assert.ok(mistFromFog(0.024) > mistFromFog(0.012));
-  assert.ok(mistFromFog(1) <= 0.22);
+  assert.ok(mistFromFog(1) <= 0.18);
 });
 
 test('the layer installs the cookie, height fog and shadow tuning, follows quality, and removes itself', async () => {
@@ -80,6 +80,8 @@ test('the layer installs the cookie, height fog and shadow tuning, follows quali
   rl.setPracticals(lamps);
   assert.equal(rl.snapshot().lampShadows, 1, 'high: the nearest lamp casts shadows');
   assert.equal(lamps[0].castShadow, true); assert.equal(lamps[1].castShadow, false); assert.equal(lamps[0].shadow.mapSize.x, 512);
+  lamps[0].intensity = 0; rl.update(0); assert.equal(lamps[0].shadow.autoUpdate, false, 'a dark lamp renders no shadow map');
+  lamps[0].intensity = 2; rl.update(0); assert.equal(lamps[0].shadow.autoUpdate, true);
   rl.setQuality('medium'); assert.equal(lamps[0].castShadow, false, 'medium: lamps cast none');
   rl.setQuality('high'); assert.equal(lamps[0].castShadow, true);
   rl.setQuality('low'); s = rl.snapshot(); assert.equal(s.lampShadows, 0); assert.equal(s.quality, 'low'); assert.equal(s.shadowRadius, 1); assert.equal(rl.uniforms.detail.value, 0);
