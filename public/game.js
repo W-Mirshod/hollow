@@ -21,7 +21,7 @@ try{preferences=Object.assign(preferences,JSON.parse(localStorage.getItem('hollo
 const finiteNumber=(value,fallback,min=-1e6,max=1e6)=>{const n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;};
 preferences.quality=['auto','low','medium','high'].includes(preferences.quality)?preferences.quality:'auto';
 preferences.sensitivity=finiteNumber(preferences.sensitivity,1,.4,2.5);preferences.volume=finiteNumber(preferences.volume,.7,0,1);preferences.motion=preferences.motion!==false;preferences.effects=preferences.effects!==false;
-const qualityProfiles={low:{ratio:.8,shadows:false,shadowSize:512},medium:{ratio:1,shadows:true,shadowSize:512},high:{ratio:1.25,shadows:true,shadowSize:1024}};
+const qualityProfiles={low:{ratio:.8,shadows:false,shadowSize:512},medium:{ratio:1,shadows:true,shadowSize:1024},high:{ratio:1.25,shadows:true,shadowSize:2048}};
 // Auto's starting tier. Desktop Safari on a Retina screen drops frames badly at high, so it starts at medium and
 // climbs only if frames come quickly.
 const IS_SAFARI=/^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
@@ -96,6 +96,10 @@ const _atmDir=new THREE.Vector3(),_atmMz=new THREE.Vector3(),_atmNd=new THREE.Ve
 let atm=null,atmBeam=null,atmBeacons=[];
 try{atm=window.HollowAtmosphere?.create({THREE,TSL:window.TSL,scene,camera,quality:qualityLevel,effects:preferences.effects})||null;if(atm)atmBeam=atm.torchBeam(camera);}
 catch(e){console.warn('[The Hollow] atmosphere disabled:',e);atm=null;}
+// Realism (realism.mjs): the torch's projected beam pattern, ground mist with torch-lit haze, shadow tuning. Optional too.
+let realism=null;
+try{realism=window.HollowRealism?.create({THREE,TSL:window.TSL,scene,camera,spot,quality:qualityLevel,effects:preferences.effects})||null;}
+catch(e){console.warn('[The Hollow] realism layer disabled:',e);realism=null;}
 
 /* ---------- environments ---------- */
 const ENV={
@@ -994,6 +998,7 @@ function placeWeapons(){
 }
 // Linear decay follows r128's (1-d/13)^2 pools within ~15% from 2 to 10 m without blowing out the ceiling.
 const practicalLights=Array.from({length:3},()=>{const l=physical(new THREE.PointLight(0xb4cadd,0,13),4.7,1);dynamicWorld.add(l);scene.add(l);return l;});
+if(realism)realism.setPracticals(practicalLights);
 const exitTint=lin(0xd09b62);
 function refreshRoomLights(){
   const viewer=state==='spect'||state==='pause'&&prevState==='spect'?watched().pos:P.pos;
@@ -2012,7 +2017,7 @@ function applyQuality(level,scale){
   qualityLevel=level;wardDetail.value=level==='high'?2:level==='medium'?1:0;
   // Shadow settings are part of the renderer's pipeline cache key: materials need no manual rebuild.
   renderer.shadowMap.enabled=profile.shadows;
-  if(atm)atm.setQuality(level);
+  if(atm)atm.setQuality(level);if(realism)realism.setQuality(level);
   if(fx){fx.setQuality(level);if(!fx.enabled){$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;}}
   muzzleLight.visible=level!=='low';practicalLights.forEach((light,i)=>light.visible=level!=='low'||i===0);
   spot.shadow.mapSize.set(profile.shadowSize,profile.shadowSize);
@@ -3241,6 +3246,7 @@ async function warmPlayPipelines(){
   }
 }
 function updateAtmosphere(dt){
+  if(realism)realism.update(state==='pause'?0:dt);
   if(!atm)return;
   for(const l of practicalLights){const c=l.userData.cone;if(c)c.setIntensity(l.visible?l.intensity/(1.75*l.userData.scale):0);}
   const ch=typeof chaos!=='undefined'?chaos:null;
@@ -4579,7 +4585,7 @@ function snapshot(){return {
       flashes:{muzzle:!!muzzleFlash?.visible,world:muzzleLight.userData.level,weapon:fpFlash.userData.level,partner:Math.max(0,...RIGS.map(o=>o.flash.userData.level))},
     records:caseNotes.map(n=>({id:n.id,x:n.x,z:n.z,title:n.title})),
     // intensity keeps the r128 light level; candela is the physical value sent to the renderer.
-    atmosphere:atm?atm.snapshot():null,postfx:fx?fx.snapshot():null,
+    atmosphere:atm?atm.snapshot():null,postfx:fx?fx.snapshot():null,realism:realism?realism.snapshot():null,
     lighting:practicalLights.map(l=>({visible:l.visible,intensity:l.userData.level,candela:l.intensity,x:l.position.x,z:l.position.z})),
     notes:captionText,
     ...dopaSnapshot(),
