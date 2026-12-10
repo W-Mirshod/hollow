@@ -336,7 +336,10 @@
   const I_STRIDE = 25, I_ROFF = 26, I_FREEZE = 27, I_BANK = 28, I_TD = 29, I_RISE = 30, I_RDUR = 31, I_RLOW = 32;
   // Hits: stacking heat, the kneel and gut-fold clocks (-1 idle), per-leg limps, the killing blow's force.
   const I_HEAT = 33, I_KNEEL = 34, I_KDUR = 35, I_LIMPL = 36, I_LIMPR = 37, I_FOLD = 38, I_FOLDA = 39, I_BLAST = 40, I_HITS = 41;
-  const I_KW = 42, I_FW = 43, I_N = 44;
+  const I_KW = 42, I_FW = 43;
+  // Body dynamics: smoothed acceleration (m/s², leans into a start and back out of a stop), the listening pause weight
+  // and its input, and the shuffle a body makes turning on the spot.
+  const I_ACC = 44, I_LSN = 45, I_LSNIN = 46, I_SHUF = 47, I_N = 48;
   // Region reactions [torso flinch scale, impulse gain]: the torso shove is smaller for limb and head hits.
   const REGION_BODY = [.45, .65, 1.1, .85, .45, .45, .55, .55];
   const DQ_ROWS = 5, DQ_OUT = DQ_ROWS * 6;
@@ -486,7 +489,18 @@
 
     // The live pose is built in stages that hand doubles over through ms (as arguments they would be boxed); each
     // stage is its own optimisation unit, so its small helpers inline.
+    // Body dynamics, from last frame's drivers (a frame behind is invisible): smoothed acceleration, the listening
+    // weight, and the shuffle of a body turning on the spot (its feet still have to step it round). Its own stage so
+    // drivers() stays small enough for V8 to inline its helpers.
+    function dynamics() {
+      const dt = ms[I_DT];
+      ms[I_ACC] = ease(ms[I_ACC], clamp(ms[I_SPDV], -10, 10), 6, dt);
+      ms[I_LSN] = ease(ms[I_LSN], ms[I_LSNIN] > 0 ? 1 : 0, ms[I_LSNIN] > 0 ? 5 : 3, dt);
+      ms[I_SHUF] = Math.min(.5 * walkS, Math.abs(ms[I_TURN]) * K.radius * 1.5) * (1 - smooth(.3 * walkS, .8 * walkS, ms[I_SPD])) * (1 - ms[I_WATCH]);
+    }
+
     function alive(state, watched, effects) {
+      dynamics();
       const foot = drivers(state, watched);
       for (let i = 0; i < CH; i++) c[i] = 0;
       if (quad) crawler(effects); else biped(effects);
@@ -518,11 +532,12 @@
       ms[I_WATCH] = ease(ms[I_WATCH], watched ? 1 : 0, watched ? 12 : 3, dt);
       ms[I_LUNGE] = ease(ms[I_LUNGE], lunge ? 1 : 0, lunge ? 16 : 5, dt);
       ms[I_STAG] = ease(ms[I_STAG], stag ? 1 : 0, stag ? 18 : 4.5, dt);
-      ms[I_MOVE] = smooth(.06 * walkS, .55 * walkS, s);
+      const shuf = ms[I_SHUF], sG = Math.max(s, shuf);
+      ms[I_MOVE] = smooth(.06 * walkS, .55 * walkS, sG);
       const run = ms[I_RUN] = smooth(walkS * 1.05, chaseS * .92, s);
       const over = clamp((s - chaseS) / (chaseS * .5), 0, 1);
       const cd = K.cadence;
-      const base = s <= walkS ? cd[0] + (cd[1] - cd[0]) * s / walkS : Math.min(cd[3], cd[1] + (cd[2] - cd[1]) * (s - walkS) / (chaseS - walkS));
+      const base = sG <= walkS ? cd[0] + (cd[1] - cd[0]) * sG / walkS : Math.min(cd[3], cd[1] + (cd[2] - cd[1]) * (s - walkS) / (chaseS - walkS));
       ms[I_CAD] = base * (1 + (K.stalk.cadence - 1) * ms[I_STALK]) * (1 + .12 * over);
       const rOff = ms[I_ROFF] = quad ? .5 : .5 - K.lope * run;
       const prev = ms[I_PHASE];
@@ -532,7 +547,7 @@
       else if (prev < rOff && ms[I_PHASE] >= rOff) foot = -1;
       if (foot && (ms[I_MOVE] < .35 || s < .25 || ms[I_WATCH] > .6)) foot = 0;
       // Stride: angle that roughly keeps a planted foot still, capped; lunges stretch it.
-      ms[I_STRIDE] = quad ? 0 : Math.min(K.stride * s / (Math.max(.3, ms[I_CAD]) * legL), K.hipMax * (1 + .3 * ms[I_LUNGE])) * ms[I_MOVE] * (1 + .2 * ms[I_STALK]);
+      ms[I_STRIDE] = quad ? 0 : Math.min(K.stride * (s + .6 * Math.max(0, shuf - s)) / (Math.max(.3, ms[I_CAD]) * legL), K.hipMax * (1 + .3 * ms[I_LUNGE])) * ms[I_MOVE] * (1 + .2 * ms[I_STALK]);
       return foot;
     }
 
@@ -555,12 +570,27 @@
         c[LL + 2] -= K.stalk.splay * ms[I_STALK]; c[LR + 2] += K.stalk.splay * ms[I_STALK];
         c[AL + 2] -= K.stalk.splay * ms[I_STALK]; c[AR + 2] += K.stalk.splay * ms[I_STALK];
       }
+      // Momentum: it pitches forward as it drives off and rocks back as it brakes, arms swinging out to check the stop.
+      const acc = ms[I_ACC] * (1 - ms[I_STAG]), brake = Math.max(0, -acc);
+      if (!quad) {
+        c[RP] += clamp(.024 * acc, -.13, .17); c[NK] -= clamp(.012 * acc, -.06, .08);
+        c[AL] -= .018 * brake; c[AR] -= .018 * brake; c[AL + 2] -= .01 * brake; c[AR + 2] += .01 * brake;
+      } else { c[RP] += clamp(.012 * acc, -.08, .1); c[NK] += clamp(.02 * brake, 0, .14); }
+      // Listening: stock-still, head cocked to one side and slowly turning, chin pushed out, breath held, jaw ajar.
+      const L = ms[I_LSN];
+      if (L > 1e-4) {
+        const sideL = tilt0 < 0 ? -1 : 1;
+        c[NK + 1] += .6 * L * Math.sin(T * .7 + (seed & 63)) + .15 * L * Math.sin(T * 2.3);
+        c[HD + 2] += .3 * L * sideL; c[NK] += (quad ? -.12 : .1) * L;
+        if (!quad) { c[JW] += .07 * L; c[EL] -= .18 * L; c[ER] -= .14 * L; c[AL] -= .1 * L; c[AR] -= .06 * L; c[RP] += .06 * L; }
+        else c[RY] -= .035 * scale * L;
+      }
       const freeze = ms[I_FREEZE] = ms[I_WATCH] * (1 - ms[I_MOVE]);
       const breathP = K.breath / (1 + .6 * ms[I_CHASE]), br = Math.sin(TAU * T / breathP + seed * 1e-3);
-      const bA = K.breathAmp * (1 - .6 * ms[I_MOVE]) * (1 - .75 * freeze) * (1 + .5 * ms[I_CHASE]);
+      const bA = K.breathAmp * (1 - .6 * ms[I_MOVE]) * (1 - .75 * freeze) * (1 + .5 * ms[I_CHASE]) * (1 - .7 * L);
       c[AL + 2] -= bA * (.6 + .4 * br); c[AR + 2] += bA * (.6 + .4 * br);
       c[RY] += bA * .25 * scale * br; c[RP] -= bA * .4 * br; c[NK] -= bA * .5 * br;
-      const look = K.look * (1 - .7 * ms[I_CHASE]) * (1 - freeze) * (1 - .5 * ms[I_MOVE]);
+      const look = K.look * (1 - .7 * ms[I_CHASE]) * (1 - freeze) * (1 - .5 * ms[I_MOVE]) * (1 - .8 * L);
       for (let q = 0; q < 4; q++) NZ[q] = gnoise(T * LOOK_F[q], LOOK_C[q], seed);
       const nThrow = NZ[3];
       c[NK + 1] += look * NZ[0] + .5 * ms[I_SEARCH] * Math.sin(T * 1.7 + seed);
@@ -969,6 +999,7 @@
       const st = STATES[inp.state] || 0;
       ms[I_SIN] = clamp(num(inp.speed), 0, chaseS * 2.2);
       ms[I_LUNGEIN] = clamp(num(inp.lunge), 0, 1); ms[I_STAGIN] = clamp(num(inp.stagger), 0, 3); ms[I_TURNIN] = num(inp.turn);
+      ms[I_LSNIN] = flag(inp.listen) ? 1 : 0;
       let foot = alive(st, flag(inp.watched), effects);
       if (ms[I_RDUR] > 0) { risePose(effects); foot = 0; }
       if (quad) {
@@ -1075,6 +1106,7 @@
         lunge: ms[I_LUNGE], stagger: ms[I_STAG], scream: ms[I_SCR] >= 0 ? 1 : 0, attack: ms[I_ATK] >= 0 ? 1 : 0,
         dying: dying && !settled ? 1 : 0, dead: dying ? 1 : 0, deathT: dying ? ms[I_DEATH] : 0, deathMode: mode,
         fall: dying ? sgn : 0, headshot: headshot ? 1 : 0, settled: settled ? 1 : 0, time: ms[I_CLOCK], mouth: pose.mouth,
+        accel: ms[I_ACC], listen: ms[I_LSN], shuffle: ms[I_SHUF],
         rising: ms[I_RDUR] > 0 ? 1 : 0, rise: ms[I_RDUR] > 0 ? ms[I_RISE] / ms[I_RDUR] : 0,
         // Region hits (hit({ region }) / die({ force, region, gib })): region is an index into REGIONS (-1 none).
         heat: ms[I_HEAT], kneeling: ms[I_KNEEL] >= 0 ? 1 : 0, kneel: ms[I_KW], limpL: ms[I_LIMPL], limpR: ms[I_LIMPR],
