@@ -1,39 +1,63 @@
 // The Hollow — cinematic post-processing for THREE.WebGPURenderer (WebGPU or its WebGL2 fallback), built on TSL.
 // HollowPostFX.create({ renderer, scene, fpScene, camera, quality }) -> fx. Call fx.render(dt) instead of renderer.render().
-// low = direct render (no pipeline); medium = HDR pass + half-res bloom + filmic grade; high = + full bloom, lens dirt, FXAA.
-import { RenderPipeline, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping, Vector2, Vector3,
-  AgXToneMapping, NeutralToneMapping, NodeUpdateType } from 'three/webgpu';
+// low = direct render (no pipeline); medium = HDR pass + half-res bloom + filmic grade + lens; high = + full bloom, lens dirt,
+// FXAA and half-res ground-truth ambient occlusion (GTAO) on the world, with the viewmodel drawn into its own target.
+import { RenderPipeline, RenderTarget, HalfFloatType, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping, Vector2, Vector3,
+  AgXToneMapping, NeutralToneMapping, NodeUpdateType, Color } from 'three/webgpu';
 import { Fn, If, Loop, PassNode, float, vec2, vec3, vec4, uvec2, uniform, uv, texture, screenCoordinate, screenSize, mix, smoothstep,
-  clamp, max, min, dot, length, fract, sin, floor, exp, mod, step, hash, acesFilmicToneMapping, agxToneMapping,
+  clamp, max, min, dot, length, fract, sin, floor, exp, mod, step, hash, abs, convertToTexture, perspectiveDepthToViewZ, acesFilmicToneMapping, agxToneMapping,
   neutralToneMapping, sRGBTransferOETF } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
 
 // bloomScale = bloom resolution vs. the drawing buffer, capped so the bloom chain never exceeds bloomMax pixels wide.
+// ao: GTAO at aoScale of the drawing buffer with aoSamples taps, then a 4x4 depth-aware blur that cancels its noise tile.
 const TIERS = {
-  medium: { bloomScale: 0.5, bloomMax: 960, aa: false, dirt: false },
-  high: { bloomScale: 0.5, bloomMax: 1920, aa: true, dirt: true }
+  medium: { bloomScale: 0.5, bloomMax: 960, aa: false, dirt: false, ao: false },
+  high: { bloomScale: 0.5, bloomMax: 1920, aa: true, dirt: true, ao: true, aoScale: 0.5, aoSamples: 12 }
 };
 const TONEMAPS = { aces: acesFilmicToneMapping, agx: agxToneMapping, neutral: neutralToneMapping };
 const LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 // World pass that also draws the first-person viewmodel into the same HDR target after clearing only depth:
 // exactly the direct path (render world, clearDepth, render fpScene) but feeding one texture into the post chain.
+// split: the viewmodel goes into its own target (cleared transparent) so the world's depth stays whole for GTAO;
+// the chain composites it over the world. Without split it is drawn over the world in the same target after clearing depth.
 class ViewmodelPassNode extends PassNode {
   static get type() { return 'ViewmodelPassNode'; }
-  constructor(scene, fpScene, camera, options) { super(PassNode.COLOR, scene, camera, options); this.fpScene = fpScene || null; }
+  constructor(scene, fpScene, camera, options, split) {
+    super(PassNode.COLOR, scene, camera, options); this.fpScene = fpScene || null;
+    this.fpTarget = split && this.fpScene ? new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true }) : null;
+    if (this.fpTarget) this.fpTarget.texture.name = 'viewmodel';
+  }
+  setSize(width, height) {
+    super.setSize(width, height);
+    if (this.fpTarget) this.fpTarget.setSize(this.renderTarget.width, this.renderTarget.height);
+  }
   updateBefore(frame) {
     super.updateBefore(frame);
     if (!this.fpScene) return;
     const r = frame.renderer, rt = r.getRenderTarget(), mrt = r.getMRT();
     const ac = r.autoClear, acc = r.autoClearColor, acd = r.autoClearDepth, acs = r.autoClearStencil;
-    r.setRenderTarget(this.renderTarget); r.setMRT(null);
-    r.autoClear = true; r.autoClearColor = false; r.autoClearDepth = true; r.autoClearStencil = true;
-    r.render(this.fpScene, this.camera);
+    r.setMRT(null);
+    if (this.fpTarget) {
+      const alpha = r.getClearAlpha(); r.getClearColor(_clear);
+      r.setClearColor(0x000000, 0); r.setRenderTarget(this.fpTarget);
+      r.autoClear = true; r.autoClearColor = true; r.autoClearDepth = true; r.autoClearStencil = true;
+      r.render(this.fpScene, this.camera);
+      r.setClearColor(_clear, alpha);
+    } else {
+      r.setRenderTarget(this.renderTarget);
+      r.autoClear = true; r.autoClearColor = false; r.autoClearDepth = true; r.autoClearStencil = true;
+      r.render(this.fpScene, this.camera);
+    }
     r.setRenderTarget(rt); r.setMRT(mrt);
     r.autoClear = ac; r.autoClearColor = acc; r.autoClearDepth = acd; r.autoClearStencil = acs;
   }
+  dispose() { super.dispose(); if (this.fpTarget) this.fpTarget.dispose(); }
 }
+const _clear = new Color();
 
 // three refreshes passes once per animation frame (its own rAF tick); refresh them once per fx.render() call instead,
 // so a second render within one frame (tests, on-demand redraws) never composites a stale world, bloom or AA input.
@@ -86,10 +110,44 @@ function buildChain(ctx, tierName) {
   const kill = c01(U.killFlash).mul(fx), flash = c01(U.flash).mul(fx), health = c01(U.health);
   const exposure = I.baseExposure.mul(clamp(U.exposure, 0, 8)).mul(flash.mul(0.5).add(1)).mul(kill.mul(0.3).add(1)).mul(mix(one, float(0.045), blackout));
 
-  const scenePass = oncePerRender(new ViewmodelPassNode(scene, fpScene, camera, { samples: 0 }), ctx);
+  const scenePass = oncePerRender(new ViewmodelPassNode(scene, fpScene, camera, { samples: 0 }, !!tier.ao), ctx);
   const sceneTex = scenePass.getTextureNode('output');
 
-  const bloomNode = bloom(vec4(min(sceneTex.rgb.mul(exposure), vec3(16)), 1), I.bloomStrength.mul(kill.mul(0.6).add(flash.mul(0.4)).add(1)), I.bloomRadius, I.bloomThreshold);
+  // High: GTAO on the world (its depth is whole: the viewmodel has its own target), blurred 4x4 with depth weights.
+  let aoNode = null, aoBlur = null;
+  if (tier.ao) {
+    const depthTex = scenePass.getTextureNode('depth');
+    aoNode = ao(depthTex, null, camera);
+    aoNode.resolutionScale = tier.aoScale; aoNode.samples.value = tier.aoSamples;
+    aoNode.radius.value = 0.6; aoNode.thickness.value = 1.2; aoNode.distanceExponent.value = 1.4; aoNode.scale.value = 1.1;
+    oncePerRender(aoNode, ctx);
+    const aoRaw = aoNode.getTextureNode(), viewZ = q => perspectiveDepthToViewZ(depthTex.sample(q).x, I.near, I.far);
+    aoBlur = convertToTexture(Fn(() => {
+      const c = uv(), z0 = viewZ(c), acc = float(0).toVar(), wsum = float(0).toVar(), tol = abs(z0).mul(0.04).add(0.04);
+      Loop(4, 4, ({ i, j }) => {
+        const q = c.add(vec2(float(i).sub(1.5), float(j).sub(1.5)).mul(I.aoTexel));
+        const w = exp(abs(viewZ(q).sub(z0)).div(tol).negate()).add(1e-3);
+        acc.addAssign(aoRaw.sample(q).r.mul(w)); wsum.addAssign(w);
+      });
+      return vec4(acc.div(wsum), 0, 0, 1);
+    })(), null, null, { resolutionScale: tier.aoScale });
+    oncePerRender(aoBlur, ctx);
+  }
+  const fpTex = scenePass.fpTarget ? texture(scenePass.fpTarget.texture) : null;
+  // The world at q with occlusion (eased off where the torch already lights it brightly), the viewmodel over it.
+  const sceneAt = q => {
+    let c = sceneTex.sample(q).rgb;
+    if (aoBlur) {
+      const k = I.aoStrength.mul(one.sub(smoothstep(0.3, 2.2, dot(c, LUMA).mul(I.baseExposure))));
+      c = c.mul(mix(one, aoBlur.sample(q).r, k));
+    }
+    // the viewmodel target is effectively premultiplied (cleared to 0, blended in): opaque gun pixels replace the
+    // world, blended flashes add over it
+    if (fpTex) { const v = fpTex.sample(q); c = c.mul(one.sub(c01(v.a))).add(v.rgb); }
+    return c;
+  };
+
+  const bloomNode = bloom(vec4(min(sceneAt(uv()).mul(exposure), vec3(16)), 1), I.bloomStrength.mul(kill.mul(0.6).add(flash.mul(0.4)).add(1)), I.bloomRadius, I.bloomThreshold);
   oncePerRender(bloomNode, ctx);
   bloomNode.highPassFn = softKneeHighPass; bloomNode.smoothWidth = I.bloomKnee; bloomNode.setResolutionScale(tier.bloomScale);
   [[1, 1, 1], [1, 0.98, 0.95], [1.03, 0.95, 0.88], [1.06, 0.92, 0.8], [1.1, 0.9, 0.74]].forEach((c, i) => bloomNode.bloomTintColors[i].set(...c));
@@ -104,15 +162,18 @@ function buildChain(ctx, tierName) {
     const tear = step(0.8, hash(band.toUint())).mul(hash(band.add(5).toUint()).sub(0.5)).mul(0.04);
     p.x.addAssign(tear.add(sin(t.mul(71)).mul(0.0025)).mul(surge).mul(mo));
     p.assign(p.sub(0.5).mul(slow.mul(mo).mul(-0.035).add(1)).add(0.5));
+    // lens: a slight barrel distortion (centre magnified, corners fixed, so no edge is ever sampled off-screen)
+    const bd = p.sub(0.5), bn = bd.mul(vec2(aspect, 1)), br2 = dot(bn, bn).div(aspect.mul(aspect).add(1).mul(0.25));
+    p.assign(bd.mul(br2.mul(I.barrel).add(1)).div(I.barrel.add(1)).add(0.5));
     // radial chromatic aberration, zero at the centre, strongest in the corners
     const d = p.sub(0.5), dn = d.mul(vec2(aspect, 1)), r2 = dot(dn, dn).div(aspect.mul(aspect).add(1).mul(0.25));
     const ca = I.chromatic.add(c01(U.aberration).mul(0.022)).add(danger.mul(0.005)).add(damage.mul(0.016)).add(surge.mul(0.01)).add(slow.mul(0.005)).min(0.03);
     const off = d.mul(r2.mul(ca).mul(2));
-    const col = vec3(sceneTex.sample(p.sub(off)).r, sceneTex.sample(p).g, sceneTex.sample(p.add(off)).b).toVar();
+    const col = vec3(sceneAt(p.sub(off)).r, sceneAt(p).g, sceneAt(p.add(off)).b).toVar();
     If(slow.greaterThan(0.004), () => {
       const acc = vec3(0).toVar();
       const reach = slow.mul(mix(float(0.004), float(0.011), mo));
-      Loop(6, ({ i }) => { acc.addAssign(sceneTex.sample(p.sub(d.mul(float(i).add(1).mul(reach)))).rgb); });
+      Loop(6, ({ i }) => { acc.addAssign(sceneAt(p.sub(d.mul(float(i).add(1).mul(reach))))); });
       col.assign(mix(col, acc.div(6), slow.mul(0.65)));
     });
     const bl = bloomTex.sample(p).rgb;
@@ -163,10 +224,12 @@ function buildChain(ctx, tierName) {
   const pipeline = new RenderPipeline(renderer, output);
   pipeline.outputColorTransform = false;
   return {
-    tier, pipeline, scenePass, bloomNode, aaNode,
-    passes: 2 + 12 + (aaNode ? 1 : 0) + 1,
+    tier, pipeline, scenePass, bloomNode, aaNode, aoNode,
+    passes: (scenePass.fpTarget ? 2 : 1) + 1 + 12 + (aoNode ? 2 : 0) + (aaNode ? 1 : 0) + 1,
     dispose() {
       pipeline.dispose(); scenePass.dispose(); bloomNode.dispose();
+      if (aoNode) aoNode.dispose();
+      if (aoBlur && aoBlur.renderTarget) aoBlur.renderTarget.dispose();
       if (aaNode && aaNode.textureNode && aaNode.textureNode.dispose) aaNode.textureNode.dispose();
     }
   };
@@ -183,7 +246,8 @@ function create(opts = {}) {
   const flag = v => (v === undefined ? !reduced : v !== false) ? 1 : 0;
   const I = { baseExposure: uniform(1), effects: uniform(flag(opts.effects)), motion: uniform(flag(opts.motion)),
     grainScale: uniform(1), bloomStrength: uniform(0.55), bloomRadius: uniform(0.35), bloomThreshold: uniform(1), bloomKnee: uniform(0.5),
-    lensDirt: uniform(2), contrast: uniform(0.22), chromatic: uniform(0.0025),
+    lensDirt: uniform(2), contrast: uniform(0.22), chromatic: uniform(0.0025), barrel: uniform(0.03),
+    aoStrength: uniform(0.85), near: uniform(0.1), far: uniform(100), aoTexel: uniform(new Vector2(1, 1)),
     shadowTint: uniform(new Vector3(0.92, 0.98, 1.08)), highlightTint: uniform(new Vector3(1.08, 1.0, 0.86)) };
   let dirtTex = null, chain = null, quality = 'low', disposed = false, lastTime = 0, failure = null;
   const tiers = {};
@@ -218,7 +282,8 @@ function create(opts = {}) {
   const fx = {
     uniforms: U,
     tuning: { bloomStrength: I.bloomStrength, bloomRadius: I.bloomRadius, bloomThreshold: I.bloomThreshold, bloomKnee: I.bloomKnee,
-      lensDirt: I.lensDirt, contrast: I.contrast, chromatic: I.chromatic, shadowTint: I.shadowTint, highlightTint: I.highlightTint },
+      lensDirt: I.lensDirt, contrast: I.contrast, chromatic: I.chromatic, shadowTint: I.shadowTint, highlightTint: I.highlightTint,
+      barrel: I.barrel, aoStrength: I.aoStrength },
     get enabled() { return !!chain; },
     get quality() { return quality; },
     render(dt) {
@@ -231,6 +296,8 @@ function create(opts = {}) {
       I.baseExposure.value = Number.isFinite(renderer.toneMappingExposure) ? renderer.toneMappingExposure : 1;
       I.grainScale.value = Math.max(1, Math.round(renderer.getPixelRatio() * 1.5) / 2);
       chain.bloomNode.setResolutionScale(Math.min(chain.tier.bloomScale, chain.tier.bloomMax / size.x));
+      I.near.value = camera.near; I.far.value = camera.far;
+      if (chain.aoNode) I.aoTexel.value.set(1 / Math.max(1, Math.round(size.x * chain.tier.aoScale)), 1 / Math.max(1, Math.round(size.y * chain.tier.aoScale)));
       ctx.serial++;
       try { chain.pipeline.render(); }
       catch (e) { failure = String(e && e.message || e); console.warn('HollowPostFX: pipeline failed, falling back to direct rendering.', e); teardown(); direct(); }
@@ -249,7 +316,7 @@ function create(opts = {}) {
     },
     snapshot() {
       return { quality, enabled: !!chain, bloom: !!chain, passes: chain ? chain.passes : 2, backend: backend(),
-        aa: chain && chain.tier.aa ? 'fxaa' : 'none', bloomScale: chain ? +chain.bloomNode.getResolutionScale().toFixed(3) : 0, lensDirt: !!(chain && chain.tier.dirt),
+        aa: chain && chain.tier.aa ? 'fxaa' : 'none', ao: !!(chain && chain.aoNode), bloomScale: chain ? +chain.bloomNode.getResolutionScale().toFixed(3) : 0, lensDirt: !!(chain && chain.tier.dirt),
         toneMapping: chain ? ctx.toneMapping : 'renderer', effects: I.effects.value > 0, motion: I.motion.value > 0, failure };
     },
     dispose() { teardown(); disposed = true; }
