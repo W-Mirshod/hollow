@@ -224,3 +224,13 @@
     howTo.addEventListener('click', event => { if (event.target === howTo) howTo.close(); });
   }
 })();
+
+// iPhone Safari cannot hide its bars for a page; opened from the Home Screen the game has the whole screen.
+(() => {
+  if (!/iPhone|iPod/.test(navigator.userAgent) || navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
+  const tip = document.createElement('button');
+  tip.type = 'button'; tip.id = 'iosFull';
+  tip.textContent = 'Full screen: tap Share, then “Add to Home Screen”  ×';
+  tip.addEventListener('click', () => tip.remove());
+  document.body.appendChild(tip);
+})();
