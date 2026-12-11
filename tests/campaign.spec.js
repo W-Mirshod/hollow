@@ -395,30 +395,30 @@ test('levels are linked both ways: back through the doors you came in by, onto t
   await expect(page.locator('#descend')).toBeHidden();expect((await snapshot(page)).floor).toBe(0);
 });
 
-test('The Ossuary is played third and linked both ways: down from B2, up to L4, and back down into its opened gate',async({page})=>{
+test('Blood Eclipse is played third and linked both ways: on from B2, on to L4, and back into its open Sun Gate',async({page})=>{
   test.setTimeout(300000);
   await ready(page);await start(page);
   const route=await page.evaluate(()=>HollowTest.route());
   expect(route.ossuary).toBeGreaterThan(0);
   expect(route.train).toBeGreaterThan(0);
   expect(route.route).toEqual([0,1,route.ossuary,route.train,3]);
-  // On from B2: the next level is B3 · The Ossuary, from its start.
-  const b3=await page.evaluate(()=>{const T=HollowTest;T.silence();T.onward();T.silence();T.onward();T.silence();return HollowGame.snapshot();});
-  expect(b3.floor).toBe(route.ossuary);
-  await expect(page.locator('#floorText')).toContainText('B3');
-  expect(await page.evaluate(()=>HollowTest.ossuary().status())).toMatchObject({entered:'start',relics:0});
-  // On from B3 is L4 · The Last Train; back from it is B3 again, built with its gate open, standing just inside it.
+  // On from B2: the next level is L3 · Blood Eclipse, from its start.
+  const l3=await page.evaluate(()=>{const T=HollowTest;T.silence();T.onward();T.silence();T.onward();T.silence();return HollowGame.snapshot();});
+  expect(l3.floor).toBe(route.ossuary);
+  await expect(page.locator('#floorText')).toContainText('L3');
+  expect(await page.evaluate(()=>HollowTest.ossuary().status())).toMatchObject({entered:'start',relics:0,gate:0});
+  // On from L3 is L4 · The Last Train; back from it is L3 again, built with the sun free and its gate open, standing just inside it.
   const l4=await page.evaluate(()=>{HollowTest.onward();HollowTest.silence();return HollowGame.snapshot();});
   expect(l4.floor).toBe(route.train);
   const again=await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return {snap:HollowGame.snapshot(),status:HollowTest.ossuary().status()};});
-  expect(again.snap).toMatchObject({floor:route.ossuary,seed:b3.seed,arrive:'back'});
+  expect(again.snap).toMatchObject({floor:route.ossuary,seed:l3.seed,arrive:'back'});
   expect(again.status).toMatchObject({entered:'back',gate:2,relics:3});
   expect(again.snap.position.z).toBeLessThan(30);
-  // And back from B3 is B2.
+  // And back from L3 is B2.
   expect(await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return HollowGame.snapshot().floor;})).toBe(1);
 });
 
-test('The Last Train is played fourth and linked both ways: aboard from B3, off at the halt to S2, and back onto the stopped train',async({page})=>{
+test('The Last Train is played fourth and linked both ways: aboard from L3, off at the halt to S2, and back onto the stopped train',async({page})=>{
   test.setTimeout(300000);
   await ready(page);await start(page);
   const route=await page.evaluate(()=>HollowTest.route());
