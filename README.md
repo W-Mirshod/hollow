@@ -82,6 +82,16 @@ Under The Eclipse's graves the dead of the city were stacked: skulls set into ev
 - The order of play is `ROUTE` in `public/game.js` (levels by their `FLOOR_LIST` index; The Ossuary is appended last, so saved runs and co-op keep their level numbers, and played third). `?ossuary=0` leaves it out.
 - The Listener is the ghoul model already credited in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html) (DJMaesen, CC BY 4.0), bleached and scaled. Everything else on the floor is built in code: no new third-party files.
 
+## L4 · The Last Train
+
+The Ossuary's bone gate climbs out to a railway cutting, where the night train north is pulling away; the level opens with the survivor just aboard its rear platform (`public/train.js`). It is played in S1's place on the route, so the order is B1, The Eclipse, B3, L4, S2. `?train=0` brings S1 back.
+
+- **The run, rear to front:** the guard's van, two sleeper cars (Kestrel and Wren) with twelve compartments, the dining car, the mail van, the tender and the engine. Passengers lie in their berths and at their tables, asleep until noise, light or a bullet wakes them.
+- **The steps:** find the conductor's key in one of the sleeper compartments (the seed decides which) to open the door to the dining car; throw the breaker there to bring the power back (it wakes the train, and the Conductor climbs aboard at the rear); get to the engine and pull the brake, which will not hold with the dead weight behind; hold the coupling lever between the dining car and the sleepers to let the infected rear carriages go (nobody may still be on them); then brake again so the train stands at Cathedral Halt's platform, under the cathedral on its hill. Too early and it stops short, too late and it runs past to the next halt.
+- **The ways off:** forward through the halt's way out to S2; back down the ramp at the platform's south end, or off the rear platform while the train still has its rear cars, to The Ossuary. Coming back from S2 finds the train standing at the halt.
+- **One journey:** the train is boarded at the old Eclipse Siding, the red eclipse hangs low behind it and the cathedral spire grows ahead. The conductor's key is carried on in the kit (`items`, id `conductor-key`) for the cathedral gate; a shard of the eclipse carried from level 3 (`eclipse-shard`) opens the strongroom cage over the mail van's M24. `HollowCarry.has/add` reads and gives carried things.
+- **On the way:** an M24 in the mail van and a .44 in the guard's van, 8 ammunition boxes and 3 laser charges, tunnels that put the lamps out, a ghost station at Hollow Junction, and crawling things that come over the tender once the engine is reached.
+
 ## Health packs and firing
 
 - Green health packs lie all through every floor, and across the whole of The Eclipse. Walk over one when hurt for +45. A taken pack is back after 20 seconds, and every one returns with each Eclipse wave. Packs are each survivor's own.
