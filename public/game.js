@@ -311,6 +311,11 @@ let floor=0,checkpoint=null,scoreBase={points:0,kills:0},owned=[],sleepHint=fals
 const ECLIPSE_ON=!!window.HollowEclipse&&new URLSearchParams(location.search).get('eclipse')!=='0';
 const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f);
 const FLOOR=()=>FLOOR_LIST[floor]||FLOOR_LIST[0];
+// Levels are linked both ways (levels.js): each one is remembered as it is left, and going back rebuilds it from the
+// same seed with what was taken still gone and its way on still open. LEVELS lives for one run (a new run clears it).
+const LEVELS=HollowLevels.create(FLOOR_LIST.length);
+// A checkpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
+const resumable=c=>!!c&&(c.floor>0||c.arrive==='back');
 const isEclipse=()=>!!FLOOR().eclipse;
 // Each floor's objective wording. B1's lines are the ward's original ones.
 const FLOOR_TEXT={
@@ -1018,6 +1023,8 @@ function findInteraction(){
   for(const note of caseNotes){const distance=Math.hypot(P.pos.x-note.x,P.pos.z-note.z);if(distance<2.1&&distance<best&&los(P.pos.x,P.pos.z,note.x,note.z)){best=distance;found={type:'record',item:note};}}
     if(isEclipse()){if(eclipseWorld.canTake(P.pos))found={type:'kit'};}
     else if(Math.hypot(P.pos.x-(W-1)*S,P.pos.z-((W-2)*S+S/2))<3&&!exitPowered)found={type:'exit'};
+  // The way back: the double doors the survivor came in by, or the stair-head behind The Eclipse's start.
+  if(!found&&floor>0&&(isEclipse()?eclipseLevel().atBack(P.pos):P.pos.x<2.6&&P.pos.z>DZ0+.2&&P.pos.z<DZ1-.2))found={type:'back'};
   const fallen=graveNear();if(fallen)found={type:'revive',item:fallen};
   return found;
 }
@@ -1062,6 +1069,7 @@ function queueAction(action){
 function interact(){
   if(state!=='play')return;interaction=findInteraction();if(!interaction||interaction.type==='revive')return;
   if(interaction.type==='kit'){takeKit();return;}
+  if(interaction.type==='back'){goBack();return;}
   if(interaction.type==='door'){
     const d=interaction.item;
     if(NET.inGame&&NET.role==='guest'){
@@ -1556,16 +1564,17 @@ function setHell(){
   torchOn=!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
 }
 // count: creatures awake on arrival (slots [0,count)); sleepers: bodies on the floor in the slots after them.
-function spawnMonsters(count,sleepers=0){
+// from: the cell creatures keep their distance from (the lobby, or just inside the exit for a survivor coming back).
+function spawnMonsters(count,sleepers=0,from=[3,2]){
   count=Math.min(MAX_MON,count||8);
-  const df=distField(3,2);let max=0;for(const v of df)if(v>max)max=v;
+  const df=distField(from[0],from[1]),[ax,az]=center(from[0],from[1]),away=from[0]===3&&from[1]===2?PED:{x:ax,z:az};let max=0;for(const v of df)if(v>max)max=v;
   const cand=[];for(let z=0;z<W;z++)for(let x=0;x<W;x++){const v=df[z*W+x];if(v>Math.min(22,max*.3)&&x<W-1&&!specialRooms.some(r=>r.shelter&&RULES.insideRoom(r,x*S+S/2,z*S+S/2)))cand.push([x,z]);}
   for(let i=cand.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[cand[i],cand[j]]=[cand[j],cand[i]];}
   const chosen=[];
   for(const c of cand){if(chosen.every(o=>Math.abs(o[0]-c[0])+Math.abs(o[1]-c[1])>7))chosen.push(c);if(chosen.length===count)break;}
   while(chosen.length<count)chosen.push(cand[Math.floor(Math.random()*cand.length)]);
   monsters.forEach((m,i)=>{if(i>=count){m.dead=true;m.spawned=false;m.dormant=false;m.g.visible=false;return;}const [wx,wz]=center(chosen[i][0],chosen[i][1]);resetMonster(m,wx,wz,Math.random()*Math.PI*2);if(canRoost(m)){perch(m);m.hang=1;}});
-  monCount=count+layBodies(count,Math.min(MAX_MON-count,sleepers),df);
+  monCount=count+layBodies(count,Math.min(MAX_MON-count,sleepers),df,away);
 }
 function resetMonster(m,x,z,yaw){
   m.spawned=true;m.pos.set(x,0,z);m.yaw=yaw;m.state='wander';m.path=[];m.repath=0;m.lost=0;m.spotCD=0;m.hp=m.stats.hp;m.dead=false;m.deadT=0;m.stagger=0;m.attackT=0;m.screamT=0;m.senseT=0;m.seenTarget=null;m.heardTarget=null;
@@ -1576,12 +1585,12 @@ function resetMonster(m,x,z,yaw){
 }
 // Sleepers lie along corridor walls and between the furniture, mostly well away from the lobby, never in a refuge and
 // never on top of a pickup; morgue rooms take a few more. Returns how many bodies found a place, in slots from `first`.
-function layBodies(first,n,df){
+function layBodies(first,n,df,away=PED){
   if(n<=0)return 0;
   const cells=[];
   for(let z=1;z<W-1;z++)for(let x=1;x<W-2;x++){
     if(!openCell(x,z)||df[z*W+x]<=7)continue;
-    const [wx,wz]=center(x,z);if(Math.hypot(wx-PED.x,wz-PED.z)<18)continue;
+    const [wx,wz]=center(x,z);if(Math.hypot(wx-away.x,wz-away.z)<18)continue;
     const room=specialRooms.find(r=>RULES.insideRoom(r,wx,wz))||null;if(room&&room.shelter)continue;
     cells.push({x,z,wx,wz,room,rank:room&&room.type==='morgue'?0:1,r:Math.random()});
   }
@@ -1663,7 +1672,7 @@ function takeWeapon(index){
 function newGame(){
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
   // A dark run started from the title reuses the world the menu prebuilt and warmed (warmPlayPipelines): always B1.
-  floor=0;scoreBase={points:0,kills:0};elapsed=0;
+  floor=0;scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();
   if(!prebuiltSeed){worldSeed=1+Math.floor(Math.random()*2e9);buildMazeSeeded(worldSeed);}
   prebuiltSeed=0;startFloor(freshKit());
   if(droneGain)droneGain.gain.value=0.07;
@@ -1689,32 +1698,112 @@ fillFloorPickers();
 function newGameAt(index){
   if(!index){newGame();return;}
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;prebuiltSeed=0;
-  scoreBase={points:0,kills:0};elapsed=0;
+  scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();
   enterFloor(index,startKit(index));
   if(droneGain)droneGain.gain.value=0.07;
 }
 // Everything after a floor's world is built: the kit, the survivor at the lobby pedestal, the creatures, a checkpoint.
-function startFloor(kit){
+// arrive: 'start' (at the entrance, as ever) or 'back' (come back up from the level after, just inside the way on).
+function startFloor(kit,arrive='start'){
   resetSurvivor(kit);
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
   danger=0;ambientT=14;$('flash').style.opacity=0;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
   visited=new Uint8Array(W*W);
   setHell();P.pos.set(PED.x-.85,0,PED.z);P.yaw=Math.PI/2;P.pitch=0;
-  if(isEclipse()){const at=HollowEclipse.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}else spawnMonsters(FLOOR().active,FLOOR().sleepers);
+  const known=knownLevel(),back=arrive==='back',counts=known?HollowLevels.returnCounts(FLOOR()):{active:FLOOR().active,sleepers:FLOOR().sleepers};
+  if(isEclipse()){const at=back?arrivalPoint():HollowEclipse.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
+  else{if(back){const at=arrivalPoint();P.pos.set(at.x,0,at.z);P.yaw=at.yaw;}spawnMonsters(counts.active,counts.sleepers,back?arrivalCell():[3,2]);}
   // The graveyard's models are fetched while the floor above it is played.
   if(FLOOR_LIST[floor+1]?.eclipse)eclipseLevel().load();
   grace=10;state='play';
-  setupBoss();checkpointBanner=!!FLOOR().outdoor;
-  checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase}};
-  if(floor>0)saveCampaign();
+  setupBoss();checkpointBanner=!!FLOOR().outdoor;showBackMark();
+  const restored=restoreLevel(known,back);
+  checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase},arrive,levels:LEVELS.save()};
+  if(resumable(checkpoint))saveCampaign();
   if(scoreBase.points>0)hud.score(scoreBase.points);
-  showMsg(TEXT().intro,floor?7:6);
+  showMsg(restored?returnText(back):TEXT().intro,floor?7:6);
 }
 // Builds floor `index` with a new layout and carries `kit` onto it (descending, a retry, Continue, QA).
-function enterFloor(index,kit,seed){
+// A level already visited this run is built again from its own seed.
+function enterFloor(index,kit,seed,arrive='start'){
   floor=Math.max(0,Math.min(FLOOR_LIST.length-1,index|0));
-  worldSeed=seed||1+Math.floor(Math.random()*2e9);buildMazeSeeded(worldSeed);
-  startFloor(kit);
+  worldSeed=seed||LEVELS.seed(floor)||1+Math.floor(Math.random()*2e9);buildMazeSeeded(worldSeed);
+  startFloor(kit,arrive);
+}
+/* ---------- connected levels ---------- */
+// This level as it is left: its seed, what was taken and read, and how far its way on got.
+function snapshotLevel(){
+  const ec=isEclipse()&&eclipseWorld,open=exitOpen||!!(ec&&eclipseWorld.gateOpen);
+  return {seed:worldSeed,fuses,powered:exitPowered,open,bossDead:!!FLOOR().boss&&exitOpen,eclipseDone:!!(ec&&eclipseWorld.gateOpen),
+    loot:roomLoot.filter(l=>l.taken&&l.type!=='weapon').map(l=>l.id),boxes:ammoBoxes.map((b,i)=>b.taken?i:-1).filter(i=>i>=0),
+    lasers:laserPickups.filter(l=>l.taken).map(l=>l.id),notes:[...readNotes]};
+}
+// The record of the level just built, if it is one this run has been on (built again from the same seed).
+function knownLevel(){const r=LEVELS.get(floor);return r&&r.seed===worldSeed?r:null;}
+// Where a survivor coming back stands: just inside the way on, looking back into the level.
+function arrivalCell(){const z=W-2;return openCell(W-2,z)?[W-2,z]:[W-1,z];}
+function arrivalPoint(slot=0){
+  const side=[0,.8,-.8,1.6][Math.min(3,slot)];
+  if(isEclipse()){const g=HollowEclipse.GATE;return {x:g.x+side*1.4,z:g.z+8+Math.abs(side),yaw:Math.PI};}
+  const [x,z]=center(...arrivalCell());return {x:x-Math.abs(side)*.6,z:z+side,yaw:Math.PI/2};
+}
+// Puts a remembered level back as it was left. Coming back through its way on, that way is open whatever was recorded.
+// Returns whether anything was restored.
+function restoreLevel(rec,back){
+  if(!rec&&!back)return false;
+  // The Eclipse comes back settled once it was survived (or the group came back through its gate); otherwise it starts again.
+  if(isEclipse()){if(!back&&!(rec&&rec.eclipseDone))return false;eclipseLevel().settle();return true;}
+  if(rec){
+    const loot=new Set(rec.loot),lasers=new Set(rec.lasers);
+    for(const l of roomLoot)if(l.type!=='weapon'&&loot.has(l.id)){l.taken=true;l.g.visible=false;}
+    for(const i of rec.boxes){const b=ammoBoxes[i];if(b&&!b.taken){b.taken=true;b.g.visible=false;if(NET.inGame)NET.tk.push(i);}}
+    for(const l of laserPickups)if(lasers.has(l.id)&&!l.taken){l.taken=true;l.g.visible=false;if(NET.inGame)NET.lk.push(l.id);}
+    for(const id of rec.notes)readNotes.add(id);
+  }
+  const ex=rec?HollowLevels.exitOnReturn(rec,FLOOR()):{open:false};
+  if(back||ex.open){
+    for(const l of roomLoot)if(l.type==='fuse'){l.taken=true;l.g.visible=false;}
+    exitPowered=true;exitRelease=0;exitOpen=true;{const gate=dynamicWorld.userData.gate;if(gate)gate.position.y=H*1.5;}
+    if(FLOOR().boss&&boss){boss.act='gone';boss.g.visible=false;boss.dead=true;boss.spawned=false;}
+  }
+  fuses=roomLoot.filter(l=>l.type==='fuse'&&l.taken).length;
+  return true;
+}
+// On The Eclipse the way back is a stone stair-head a few steps behind the start, going down to B1: two weathered
+// posts, a lintel, an opening into the dark and a small lamp so it can be found at night. Built once, shown there only.
+let backMark=null;
+function showBackMark(){
+  const on=isEclipse()&&floor>0;
+  if(!backMark&&on){
+    const stone=new THREE.MeshStandardMaterial({color:0x5d5a55,roughness:.95,metalness:0}),dark=new THREE.MeshBasicMaterial({color:0x050505});
+    const lamp=new THREE.MeshBasicMaterial({color:0xffb45a});
+    backMark=new THREE.Group();
+    const post=new THREE.BoxGeometry(.38,2.5,.38);
+    for(const x of [-1.15,1.15]){const m=new THREE.Mesh(post,stone);m.position.set(x,1.25,0);m.castShadow=m.receiveShadow=true;backMark.add(m);}
+    const lintel=new THREE.Mesh(new THREE.BoxGeometry(2.8,.36,.5),stone);lintel.position.set(0,2.6,0);lintel.castShadow=true;backMark.add(lintel);
+    const pit=new THREE.Mesh(new THREE.PlaneGeometry(1.9,2),dark);pit.rotation.x=-Math.PI/2;pit.position.set(0,.015,1.2);backMark.add(pit);
+    const lip=new THREE.Mesh(new THREE.BoxGeometry(1.9,.1,.4),stone);lip.position.set(0,.05,.05);lip.receiveShadow=true;backMark.add(lip);
+    const kerb=new THREE.BoxGeometry(.25,.3,2.2);for(const x of [-1.05,1.05]){const k=new THREE.Mesh(kerb,stone);k.position.set(x,.15,1.1);backMark.add(k);}
+    const bulb=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),lamp);bulb.position.set(0,2.35,-.32);backMark.add(bulb);
+    const B=HollowEclipse.BACK;backMark.position.set(B.x,0,B.z);
+    scene.add(backMark);
+  }
+  if(backMark)backMark.visible=on;
+}
+function returnText(back){
+  const f=FLOOR();
+  if(isEclipse())return `${f.code} · ${f.name}. The sun is up and the north gate stands open. Behind you, the stair-head leads down to ${FLOOR_LIST[floor-1].code}.`;
+  const way=floor?` The doors you first came in by lead back to ${FLOOR_LIST[floor-1].code}.`:'';
+  return `${f.code} · ${f.name} again. ${back?'The way on is open behind you.':exitOpen?'The way on is still open.':'What you took is still gone.'} Some of the dead have got up again.${way}`;
+}
+// Back through the way in, to the level before: arriving just inside its way on, with everything carried.
+function goBack(){
+  if(state!=='play'||floor<=0)return;
+  if(NET.inGame){coopLocalDone('back');return;}
+  LEVELS.remember(floor,snapshotLevel());
+  scoreBase=runScore();const kit=currentKit(),prev=FLOOR_LIST[floor-1];
+  sThud(P.pos.x,1,P.pos.z,.7,50);
+  transition(prev.code,prev.name,`Back the way you came, out by the ${prev.exit}. Everything you carry comes with you.`,()=>enterFloor(floor-1,kit,0,'back'),'Going back');
 }
 function copyKit(k){return {health:k.health,armor:k.armor||0,armorUsed:!!k.armorUsed,owned:k.owned.slice(),weapons:k.weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:k.weapon,decoys:k.decoys,lasers:k.lasers,battery:k.battery};}
 // The score of the whole run: floors already cleared plus this floor's streak.
@@ -1722,10 +1811,10 @@ function runScore(){const own=streak.snapshot();return {kills:scoreBase.kills+ow
 // Between floors: a black title card. It paints before the build holds the main thread, then stays up long enough to
 // read (CARD_MS in all, and CARD_AFTER_MS past the build, while the new floor's first frames render behind it).
 const CARD_MS=1600,CARD_AFTER_MS=700;
-function transition(code,name,note,build){
+function transition(code,name,note,build,way){
   state='descend';releaseInput();stopAudio();
   $('descendCode').textContent=code;$('descendName').textContent=name;$('descendNote').textContent=note;
-  $('descendWay').textContent=FLOOR_LIST.find(f=>f.code===code)?.outdoor?'Above ground':'Going down';
+  $('descendWay').textContent=way||(FLOOR_LIST.find(f=>f.code===code)?.outdoor?'Above ground':'Going down');
   showScreen('descend');const shown=performance.now();
   const run=()=>{
     if(state!=='descend')return;
@@ -1740,6 +1829,7 @@ function transition(code,name,note,build){
 }
 function descend(){
   if(state!=='play'||NET.inGame||floor>=FLOOR_LIST.length-1)return;
+  LEVELS.remember(floor,snapshotLevel());
   scoreBase=runScore();const kit=currentKit(),next=FLOOR_LIST[floor+1],from=FLOOR().exit;
   sThud(P.pos.x,1,P.pos.z,.7,50);
   const way=isEclipse()?`Through the ${from}, into the old garden.`:!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
@@ -1748,26 +1838,29 @@ function descend(){
 // Death below B1 goes back to the start of the floor with what the survivor carried down.
 function retryFloor(c){
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
-  floor=c.floor;scoreBase={...c.score};elapsed=c.elapsed;const f=FLOOR();
-  transition(f.code,f.name,'Back to the start of the floor, with what you carried down.',()=>enterFloor(c.floor,copyKit(c.kit)));
+  floor=c.floor;scoreBase={...c.score};elapsed=c.elapsed;const f=FLOOR();LEVELS.load(c.levels);
+  const back=c.arrive==='back';
+  transition(f.code,f.name,back?'Back to where you came up onto this level, with what you carried.':'Back to the start of the floor, with what you carried down.',()=>enterFloor(c.floor,copyKit(c.kit),0,back?'back':'start'));
 }
 const LS_CAMPAIGN='hollow.campaign';
 function saveCampaign(){
-  if(!checkpoint||!checkpoint.floor)return;
-  try{localStorage.setItem(LS_CAMPAIGN,JSON.stringify({v:1,floor:checkpoint.floor,kit:checkpoint.kit,elapsed:checkpoint.elapsed,score:checkpoint.score,at:Date.now()}));}catch(e){}
+  if(!resumable(checkpoint))return;
+  // v2: the level order of B1, The Eclipse, S1, S2, with the levels remembered so far (a v1 save counted other floors).
+  try{localStorage.setItem(LS_CAMPAIGN,JSON.stringify({v:2,floor:checkpoint.floor,arrive:checkpoint.arrive==='back'?'back':'start',levels:checkpoint.levels||null,kit:checkpoint.kit,elapsed:checkpoint.elapsed,score:checkpoint.score,at:Date.now()}));}catch(e){}
 }
 function clearCampaign(){try{localStorage.removeItem(LS_CAMPAIGN);}catch(e){}checkpoint=null;}
 // The saved checkpoint, checked field by field: it comes back from storage.
 function savedCampaign(){
   let s=null;try{s=JSON.parse(localStorage.getItem(LS_CAMPAIGN)||'null');}catch(e){return null;}
-  if(!s||typeof s!=='object'||!s.kit||typeof s.kit!=='object')return null;
-  const fl=Math.floor(finiteNumber(s.floor,0,0,FLOOR_LIST.length-1));if(!fl)return null;
+  if(!s||typeof s!=='object'||s.v!==2||!s.kit||typeof s.kit!=='object')return null;
+  const fl=Math.floor(finiteNumber(s.floor,0,0,FLOOR_LIST.length-1)),arrive=s.arrive==='back'?'back':'start';if(!resumable({floor:fl,arrive}))return null;
+  const levels=HollowLevels.create(FLOOR_LIST.length);levels.load(s.levels);
   const k=s.kit,has=weaponDefs.map((w,i)=>!!(Array.isArray(k.owned)&&k.owned[i])||RULES.STARTING_WEAPONS.includes(w.id));
   const kit={health:finiteNumber(k.health,100,1,100),armor:finiteNumber(k.armor,0,0,100),armorUsed:!!k.armorUsed,owned:has,
     weapons:weaponDefs.map((w,i)=>{const v=Array.isArray(k.weapons)&&k.weapons[i]||{};return {mag:Math.floor(finiteNumber(v.mag,0,0,w.capacity)),reserve:Math.floor(finiteNumber(v.reserve,0,0,999))};}),
     weapon:Math.floor(finiteNumber(k.weapon,1,0,weaponDefs.length-1)),decoys:Math.floor(finiteNumber(k.decoys,3,0,5)),lasers:Math.floor(finiteNumber(k.lasers,LZ.start,0,LZ.max)),battery:finiteNumber(k.battery,1,0,1)};
   const score=s.score&&typeof s.score==='object'?s.score:{};
-  return {floor:fl,kit,elapsed:finiteNumber(s.elapsed,0,0,7200),score:{points:Math.floor(finiteNumber(score.points,0,0,1e6)),kills:Math.floor(finiteNumber(score.kills,0,0,999))}};
+  return {floor:fl,arrive,levels:levels.save(),kit,elapsed:finiteNumber(s.elapsed,0,0,7200),score:{points:Math.floor(finiteNumber(score.points,0,0,1e6)),kills:Math.floor(finiteNumber(score.kills,0,0,999))}};
 }
 function updateContinue(){
   const b=$('continueBtn'),s=savedCampaign();if(!b)return;
@@ -1957,10 +2050,10 @@ $('nameForm').addEventListener('submit',e=>{e.preventDefault();
   setName(v.slice(0,18));$('nameErr').textContent='';openMenu();});
 $('resumeBtn')?.addEventListener('click',resume);
 $('pauseMenuBtn')?.addEventListener('click',async()=>{if(NET.g)await leaveRoom();hideMonsters();gunOut=false;weaponModels.forEach(g=>g.visible=false);torch.visible=false;openMenu();});
-$('retryDark').addEventListener('click',e=>{e.stopPropagation();initAudio();if(checkpoint&&checkpoint.floor){retryFloor(checkpoint);lock();return;}newGame();showScreen(null);lock();});
+$('retryDark').addEventListener('click',e=>{e.stopPropagation();initAudio();if(resumable(checkpoint)){retryFloor(checkpoint);lock();return;}newGame();showScreen(null);lock();});
 $('continueBtn').addEventListener('click',()=>{
   const s=savedCampaign();if(!s){updateContinue();return;}
-  initAudio();retryFloor({floor:s.floor,kit:s.kit,elapsed:s.elapsed,score:s.score});lock();
+  initAudio();retryFloor(s);lock();
 });
 $('deadMenuBtn').addEventListener('click',async e=>{e.stopPropagation();if(NET.g)await leaveRoom();hideMonsters();gunOut=false;weaponModels.forEach(g=>g.visible=false);torch.visible=false;openMenu();});
 $('againBtn').addEventListener('click',()=>{initAudio();newGame();showScreen(null);lock();});
@@ -3129,7 +3222,7 @@ function updateCaught(dt,force){
   state='dead';hideMonsters();eclipseWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
   const lasted=Math.round(elapsed*10)/10,m=Math.floor(lasted/60),s=Math.floor(lasted%60),own=runScore();
   $('deadText').textContent=`${caughtBy?.eclipse?`${caughtBy.stats.name} dragged you down among the graves.`:p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
-  $('retryDark').textContent=checkpoint&&checkpoint.floor?`Retry ${FLOOR().code} · ${FLOOR().name}`:'Re-enter the ward';
+  $('retryDark').textContent=resumable(checkpoint)?`Retry ${FLOOR().code} · ${FLOOR().name}`:'Re-enter the ward';
   showScreen('dead');recordRun({mode:'solo',escaped:false,time:elapsed,kills:own.kills,score:own.points},'deadRank');try{document.exitPointerLock();}catch(e){}
 }
 // The kill pose on the creature's joints (the rest of the live pose stays: legs keep their stance).
@@ -3309,6 +3402,7 @@ function updateHUD(){
     if(interaction.type==='door'){const d=interaction.item,inside=RULES.insideRoom(d.room,P.pos.x,P.pos.z);prompt=d.open?`${key} Close isolation door`:d.locked?(inside?`${key} Unlock & open · lock integrity ${Math.ceil(d.health)}%`:'Door locked from inside'):inside?`${key} Lock door · crouch + torch OFF to hide`:`${key} Open isolation door`;}
     if(interaction.type==='loot'){const type=interaction.item.type;prompt=`${key} ${type==='fuse'?T.take:type==='medical'?'Use field dressing · +45 health':type==='weapon'?'Take the '+weaponDefs[interaction.item.weapon].name:'Collect ammunition, battery & decoy'}`;}
     if(interaction.type==='kit')prompt=`${key} Press to continue`;
+    if(interaction.type==='back'){const b=FLOOR_LIST[floor-1];prompt=`${key} Go back to ${b.code} · ${b.name}`;}
     if(interaction.type==='record')prompt=captionT>6?'':`${key} Read ${readNotes.has(interaction.item.id)?'case note again':'case note'}`;
     if(interaction.type==='revive'){const R=interaction.item;prompt=NET.rvPeer===R.peer?`REVIVING ${R.nm.toUpperCase()} · ${Math.min(99,Math.floor(NET.rvT/REVIVE_TIME*100))}% · keep holding`:`Hold ${key} for ${REVIVE_TIME}s · revive ${R.nm}`;}
         if(interaction.type==='exit')prompt=fuses===3?`${key} ${T.start} · ${FLOOR().boss?'the bell will toll':'alarm will sound'}`:T.need(3-fuses);
@@ -3591,7 +3685,7 @@ function readRemote(peer,pr){
   let r=REMOTES.get(peer);if(!r){r=newRemote(peer);REMOTES.set(peer,r);}
   const was=r.present;r.present=true;claimRig(r);r.role=pr.role==='host'?'host':'guest';
   r.nm=String(pr.nm||'Partner').slice(0,18);if(r.nm!==r.lastNm){r.lastNm=r.nm;setAvatarName(r.rig,r.nm);}
-  r.gn=Math.floor(finiteNumber(pr.gn,0,0,1e9));r.al=pr.al===0?0:1;r.out=pr.out?1:0;r.ph=typeof pr.ph==='string'?pr.ph:'';
+  r.gn=Math.floor(finiteNumber(pr.gn,0,0,1e9));r.al=pr.al===0?0:1;r.out=pr.out===2?2:pr.out?1:0;r.ph=typeof pr.ph==='string'?pr.ph:'';
   const q=r.raw;
   // ts: the sender's clock when this state was written (ms). Pose frames (onFast) run ahead of it: the pose here is
   // read only if it is the newer one. A partner on an older build sends no ts, and its arrival time stands in.
@@ -3616,13 +3710,14 @@ function readRemote(peer,pr){
     // fl: the host's floor. A guest still in the run (on the floor before, or waiting on its card) carries their kit down.
     const remoteFloor=Math.floor(finiteNumber(pr.fl,0,0,FLOOR_LIST.length-1));
     if(pr.ph==='play'&&r.gn>NET.gen&&remoteSeed&&NET.myPeer&&NET.pts.includes(NET.myPeer)){
-      const retry=NET.retry&&NET.retry.floor&&remoteFloor===NET.retry.floor&&(state==='coopEnd'||state==='descend')?retryCarry(NET.retry):null;
+      const retry=resumable(NET.retry)&&remoteFloor===NET.retry.floor&&(state==='coopEnd'||state==='descend')?retryCarry(NET.retry):null,back=pr.ar===1;
       // sf: the floor the host started this run on (the level picker); anyone may join a run there with a fresh kit.
       const fresh=remoteFloor&&finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1)===remoteFloor?startCarry(remoteFloor):null;
-      const carry=retry||(remoteFloor&&NET.inGame&&state!=='coopEnd'&&remoteFloor===floor+1?coopCarry():null)||fresh;
+      // ar: the host's group came back from the level after (the guest who went back with them carries their kit back).
+      const carry=retry||(NET.inGame&&state!=='coopEnd'&&(remoteFloor===floor+1||back&&remoteFloor===floor-1)?coopCarry():null)||fresh;
       // Only someone who came up through the floors before may enter a later one. A late join or a refresh on a
       // later floor waits in the lobby for the next run, which starts on the first floor.
-      if(!remoteFloor||carry)startCoopRound(remoteSeed,r.gn,remoteFloor,carry);
+      if(!remoteFloor||carry)startCoopRound(remoteSeed,r.gn,remoteFloor,carry,back&&carry?'back':'start');
       else coopErr(`The run is on ${FLOOR_LIST[remoteFloor].code} · ${FLOOR_LIST[remoteFloor].name}. You join at the start of the next run.`);}
     if(r.gn===NET.gen&&NET.inGame){
       const ack=pr.acks&&typeof pr.acks==='object'&&NET.myPeer?Number(pr.acks[NET.myPeer])||0:0;
@@ -3666,13 +3761,14 @@ function hostStart(){
   if(NET.role!=='host'||!anyPartner())return;
   const seed=1+Math.floor(Math.random()*2e9),c=NET.retry;
   // Everyone fell: back to the start of that floor, each with what they carried onto it. Otherwise a new run from B1.
-  if(c&&c.floor){const f=FLOOR_LIST[c.floor];transition(f.code,f.name,'Back to the start of the floor, with what you carried down.',()=>startCoopRound(seed,NET.gen+1,c.floor,retryCarry(c)));return;}
+  if(resumable(c)){const f=FLOOR_LIST[c.floor],back=c.arrive==='back',again=HollowLevels.create(FLOOR_LIST.length);again.load(c.levels);
+    transition(f.code,f.name,back?'Back to where you came onto this level, with what you carried.':'Back to the start of the floor, with what you carried down.',()=>startCoopRound(again.seed(c.floor)||seed,NET.gen+1,c.floor,retryCarry(c),back?'back':'start'));return;}
   // A new run: B1, or the floor the host picked, everyone with the guns found above it.
   const fl=pickedFloor('coopFloor');NET.startFl=fl;
   startCoopRound(seed,NET.gen+1,fl,startCarry(fl));
 }
 // The floor's checkpoint as a carry: the kit, score and time each survivor had on arriving.
-function retryCarry(c){return {kit:copyKit(c.kit),score:{...c.score},elapsed:c.elapsed};}
+function retryCarry(c){return {kit:copyKit(c.kit),score:{...c.score},elapsed:c.elapsed,levels:c.levels||null};}
 // A co-op run goes down through every floor like a solo one: once everyone on a floor is out or down and at least one
 // survivor got out, the whole group goes on to the next floor together. Each survivor carries their own kit and the
 // run's score; one who fell comes round on the next floor with at least half health.
@@ -3680,26 +3776,33 @@ function coopCarry(){
   if(!NET.carry){const kit=currentKit();if(!NET.myOut)kit.health=Math.max(kit.health,50);NET.carry={kit,score:runScore()};}
   return NET.carry;
 }
-function coopAdvance(){
-  NET.over=true;const carry=coopCarry(),next=FLOOR_LIST[floor+1],from=FLOOR().exit;
-  const way=isEclipse()?`Through the ${from}, into the old garden.`:!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
+// dir: 1 on to the next level, -1 back to the one before (everyone who got out went back the way they came).
+function coopAdvance(dir=1){
+  NET.over=true;LEVELS.remember(floor,snapshotLevel());
+  const carry=coopCarry(),back=dir<0,to=floor+(back?-1:1),next=FLOOR_LIST[to],from=FLOOR().exit;
+  const way=back?`Back the way you came, out by the ${next.exit}.`:isEclipse()?`Through the ${from}, into the old garden.`:!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
   const note=`${way} ${NET.myOut?'Everything you carry comes with you.':'You come round with what you carried.'}`;
-  if(NET.role==='host'){const seed=1+Math.floor(Math.random()*2e9),gen=NET.gen+1,to=floor+1;transition(next.code,next.name,note,()=>startCoopRound(seed,gen,to,carry));return;}
+  const label=back?'Going back':next.outdoor?'Above ground':'Going down';
+  if(NET.role==='host'){const seed=LEVELS.seed(to)||1+Math.floor(Math.random()*2e9),gen=NET.gen+1;transition(next.code,next.name,note,()=>startCoopRound(seed,gen,to,carry,back?'back':'start'),label);return;}
   // A guest waits on the card for the host's next floor (readRemote starts it when the host's new round arrives).
   state='descend';releaseInput();stopAudio();
   $('descendCode').textContent=next.code;$('descendName').textContent=next.name;$('descendNote').textContent=note;
-  $('descendWay').textContent=next.outdoor?'Above ground':'Going down';showScreen('descend');
+  $('descendWay').textContent=label;showScreen('descend');
 }
-function startCoopRound(seed,gen,fl=0,carry=null){
+// arrive: 'start' at the entrance, or 'back' just inside the way on (the group came back from the level after).
+function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   initAudio();
-  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.myAl=true;NET.myOut=false;NET.recorded=false;NET.shots=0;NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
+  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
   runToken++;$('ceRank').textContent='';
   rigLights(true);
   NET.actions=[];NET.actionSeq=0;NET.actionAck=0;NET.ackSeen=0;NET.claimed.clear();NET.spect=null;NET.watched=null;NET.rv={};NET.rvPeer=null;NET.rvT=0;NET.rvSeen='';
   for(const r of REMOTES.values()){r.rvApplied=r.gn===gen?r.rv:0;r.actions=[];r.actionAck=0;r.grants=[];r.gk=0;r.dmApplied=new Array(MAX_MON).fill(0);r.lastSh=r.gn===gen?r.sh:0;r.lastLb=r.gn===gen?r.lb[0]:0;r.ffApplied=r.gn===gen?r.ff:0;r.seen=false;r.track.reset();if(r.monTracks)for(const tr of r.monTracks)tr.reset();}
   NET.monSig.fill('');NET.monSame.fill(0);NET.slowKey='';
   // A new co-op run starts on B1 with the starting kit; each floor after it is entered with what was carried out.
-  floor=Math.max(0,Math.min(FLOOR_LIST.length-1,fl|0));if(!floor)carry=null;
+  floor=Math.max(0,Math.min(FLOOR_LIST.length-1,fl|0));if(!floor&&arrive!=='back'&&!carry?.levels)carry=null;
+  // A new run forgets the levels; a retry takes back the ones remembered when that floor was first reached.
+  if(!carry)LEVELS.clear();else if(carry.levels)LEVELS.load(carry.levels);
+  NET.arrive=arrive==='back'?'back':'start';
   scoreBase=carry?{...carry.score}:{points:0,kills:0};NET.carry=null;checkpoint=null;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
   buildMazeSeeded(seed);resetSurvivor(carry?carry.kit:null);
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
@@ -3708,37 +3811,41 @@ function startCoopRound(seed,gen,fl=0,carry=null){
   // Survivors start around the pedestal: the host, then each guest in the order the host admitted them.
   const slot=NET.role==='host'?0:1+Math.max(0,NET.pts.indexOf(NET.myPeer)),at=[[-.85,-.8],[-.85,.8],[-1.65,-.4],[-1.65,.4]][Math.min(3,slot)];
   setHell();P.pos.set(PED.x+at[0],0,PED.z+at[1]);P.yaw=Math.PI/2;P.pitch=0;grace=10;
-  const hunters=coopHunters(1+partners().length);
-  if(isEclipse()){const to=HollowEclipse.START;P.pos.set(to.x+at[1]*2,0,to.z-at[0]);P.yaw=to.yaw;hideMonsters();monCount=0;}
-  else if(NET.role==='host')spawnMonsters(hunters,FLOOR().sleepers);else{hideMonsters();monCount=hunters;}
+  const back=NET.arrive==='back',known=knownLevel();
+  const hunters=known?Math.max(1,Math.ceil(coopHunters(1+partners().length)/2)):coopHunters(1+partners().length),sleepers=known?Math.ceil(FLOOR().sleepers/2):FLOOR().sleepers;
+  if(back){const a=arrivalPoint(slot);P.pos.set(a.x,0,a.z);P.yaw=a.yaw;}
+  if(isEclipse()){if(!back){const to=HollowEclipse.START;P.pos.set(to.x+at[1]*2,0,to.z-at[0]);P.yaw=to.yaw;}hideMonsters();monCount=0;}
+  else if(NET.role==='host')spawnMonsters(hunters,sleepers,back?arrivalCell():[3,2]);else{hideMonsters();monCount=hunters;}
   if(FLOOR_LIST[floor+1]?.eclipse)eclipseLevel().load();
   // This floor's checkpoint: if everyone falls on it, the group tries it again from here.
-  NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed};NET.retry=null;
+  NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed,arrive:NET.arrive,levels:LEVELS.save()};NET.retry=null;
   // The Gravekeeper fight is solo only: in co-op S2's gate opens on its crypt keys and release alone.
   if(boss){boss.act='gone';boss.g.visible=false;boss.dead=true;boss.spawned=false;}
+  showBackMark();const restored=restoreLevel(known,back);
   if(scoreBase.points>0)hud.score(scoreBase.points);
   if(droneGain)fadeTo(droneGain,0.07,1);
   state='play';showScreen(null);lock();
   sendNet(true);
   const goal=isEclipse()?TEXT().intro:floor?`${FLOOR().code} · ${FLOOR().name}. Find the three ${TEXT().many} together.`:'Recover the fuses together.';
-  showMsg(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas?`${floor?FLOOR().code+' · '+FLOOR().name+'. ':''}Click the screen to take control.`:isEclipse()?goal:`${goal} ${HUNTER_WORDS[hunters]||hunters} threats are hunting, and more lie sleeping.`,5);
+  showMsg(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas?`${floor?FLOOR().code+' · '+FLOOR().name+'. ':''}Click the screen to take control.`:restored?returnText(back):isEclipse()?goal:`${goal} ${HUNTER_WORDS[hunters]||hunters} threats are hunting, and more lie sleeping.`,5);
 }
 // Each survivor records their own result once a run, when it ends: everyone fell, the last floor was escaped, or the
 // host left. escaped means out through the last floor's gate.
 function coopRecord(){
   if(NET.recorded)return;NET.recorded=true;
   const own=runScore(),mates=partners().filter(r=>r.gn===NET.gen);
-  recordRun({mode:'coop',escaped:!!NET.myOut&&floor>=FLOOR_LIST.length-1,time:elapsed,kills:own.kills,score:own.points,partner:(nameList(mates)||'Partner').slice(0,18)},'ceRank');
+  recordRun({mode:'coop',escaped:!!NET.myOut&&NET.myWay!==-1&&floor>=FLOOR_LIST.length-1,time:elapsed,kills:own.kills,score:own.points,partner:(nameList(mates)||'Partner').slice(0,18)},'ceRank');
 }
+// how: 'out' through the way on, 'back' through the way in, or 'dead'.
 function coopLocalDone(how){
-  NET.myAl=how!=='dead';NET.myOut=how==='out';
+  NET.myAl=how!=='dead';NET.myOut=how==='out'||how==='back';NET.myWay=how==='back'?-1:1;
   mouseDown=false;setLight(spot,0);setLight(bounce,0);setLight(fpTorchLight,0);setLight(muzzleLight,0);
   torch.visible=false;gun.visible=false;gunOut=false;$('flash').style.opacity=0;
   sendNet(true);
   const mate=spectRemote();
   if(mate){state='spect';const more=partners().filter(liveRemote).length>1?' Press Space to switch.':'';
-    const next=FLOOR_LIST[floor+1],on=next?` Once everyone is out or down, ${how==='out'?'you all go':'anyone who got out takes you'} on to ${next.code}.`:'';
-    showMsg((how==='out'?`You’re out. Watching ${mate.nm} through their eyes.`:`You’re down. A partner can bring you back by holding ${controls&&controls.touch?'USE':'E'} over your grave for ${REVIVE_TIME} seconds. Watching ${mate.nm}.`)+on+more,7);}
+    const next=FLOOR_LIST[floor+(how==='back'?-1:1)],on=next?` Once everyone is out or down, ${NET.myOut?'you all go':'anyone who got out takes you'} ${how==='back'?'back':'on'} to ${next.code}.`:'';
+    showMsg((NET.myOut?`You’re out. Watching ${mate.nm} through their eyes.`:`You’re down. A partner can bring you back by holding ${controls&&controls.touch?'USE':'E'} over your grave for ${REVIVE_TIME} seconds. Watching ${mate.nm}.`)+on+more,7);}
   else coopFinish();
 }
 function hurtByPartner(d,r){
@@ -3752,7 +3859,10 @@ function hurtByPartner(d,r){
 function coopFinish(){
   if(NET.over)return;
   const meOut=!!NET.myOut,mates=partners().filter(r=>r.gn===NET.gen),outs=mates.filter(r=>r.out),lost=mates.filter(r=>!r.out);
-  if((meOut||outs.length)&&floor<FLOOR_LIST.length-1){coopAdvance();return;}
+  // On if anyone went on; back if everyone who got out went back the way they came.
+  const ahead=meOut&&NET.myWay!==-1||outs.some(r=>r.out===1),behind=meOut&&NET.myWay===-1||outs.some(r=>r.out===2);
+  if(ahead&&floor<FLOOR_LIST.length-1){coopAdvance(1);return;}
+  if(!ahead&&behind&&floor>0){coopAdvance(-1);return;}
   NET.over=true;
   // Everyone fell and nobody got out: the next round retries this floor (on B1 that is a new run anyway).
   NET.retry=!meOut&&!outs.length&&NET.cp&&NET.cp.floor===floor?NET.cp:null;
@@ -3760,7 +3870,7 @@ function coopFinish(){
   if(meOut&&mates.length&&!lost.length){title='Outside';text=`${mates.length>1?'You all':'You both'} made it out in ${fmtTime(elapsed)}. Behind you, something keeps walking.`;}
   else if(meOut){title='Outside';text=!mates.length?'You made it out alone.':outs.length?`You made it out with ${nameList(outs)}. ${nameList(lost)} didn’t.`:`You made it out. ${nameList(lost)} didn’t.`;}
   else if(outs.length){title='Left behind';text=`${nameList(outs)} made it out. You didn’t.`;}
-  else{title=mates.length>1?'It found you all':'It found you both';text=(FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.')+(NET.retry&&NET.retry.floor?` You go back to the start of ${FLOOR().code} · ${FLOOR().name} together.`:'');}
+  else{title=mates.length>1?'It found you all':'It found you both';text=(FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.')+(resumable(NET.retry)?` You go back to the start of ${FLOOR().code} · ${FLOOR().name} together.`:'');}
   coopShowEnd(title,text,false);
 }
 function coopShowEnd(title,text,hostGone){
@@ -3771,7 +3881,7 @@ function coopShowEnd(title,text,hostGone){
   $('ceText').textContent=text;
   $('ceAgain').hidden=NET.role!=='host'||hostGone;
   if(hostGone)NET.retry=null;
-  $('ceAgain').textContent=NET.retry&&NET.retry.floor?`Retry ${FLOOR_LIST[NET.retry.floor].code} · ${FLOOR_LIST[NET.retry.floor].name}`:'Play again';
+  $('ceAgain').textContent=resumable(NET.retry)?`Retry ${FLOOR_LIST[NET.retry.floor].code} · ${FLOOR_LIST[NET.retry.floor].name}`:'Play again';
   const host=hostRemote();
   $('ceWait').textContent=hostGone?'':NET.role==='host'?(anyPartner()?'':'Everyone else left.'):`Waiting for ${host?host.nm:'the host'} to start another round.`;
   showScreen('coopEnd');try{document.exitPointerLock();}catch(e){}
@@ -3829,12 +3939,12 @@ function sendNet(force){
     NET.g.emit('s',f);
   }
   const ff={};for(const id in NET.ff)ff[id]=r2(NET.ff[id]);
-  const pk={gn:NET.gen,ph:live?'play':'lobby',al:NET.myAl===false?0:1,out:NET.myOut?1:0,ff,tk:NET.tk.slice(0,32),lk:NET.lk.slice(0,16),lb:NET.lb};
+  const pk={gn:NET.gen,ph:live?'play':'lobby',al:NET.myAl===false?0:1,out:NET.myOut?(NET.myWay===-1?2:1):0,ff,tk:NET.tk.slice(0,32),lk:NET.lk.slice(0,16),lb:NET.lb};
   if(live)pk.vm=packVisited();
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
   if(live&&NET.rvPeer){pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/REVIVE_TIME*10));}
   if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}
-  if(NET.role==='host'){pk.seed=NET.seed;pk.fl=floor;pk.sf=NET.startFl||0;pk.mc=monCount;pk.pts=NET.pts;
+  if(NET.role==='host'){pk.seed=NET.seed;pk.fl=floor;pk.ar=NET.arrive==='back'?1:0;pk.sf=NET.startFl||0;pk.mc=monCount;pk.pts=NET.pts;
     pk.doors=roomDoors.map(d=>[d.open?1:0,d.locked?1:0,Math.round(d.health)]);pk.fuses=roomLoot.filter(l=>l.type==='fuse'&&l.taken).map(l=>l.id);pk.power=exitPowered?1:0;pk.exitOpen=exitOpen?1:0;
     pk.loot=roomLoot.filter(l=>l.taken&&l.type!=='weapon').map(l=>l.id);
     // per guest: the last action handled and the pickups granted that the guest has not yet confirmed
@@ -4561,6 +4671,7 @@ function snapshot(){return {
   floor,floorCode:FLOOR().code,owned:weaponDefs.filter((w,i)=>owned[i]).map(w=>w.id),score:runScore(),
   checkpoint:checkpoint?{floor:checkpoint.floor,elapsed:checkpoint.elapsed,owned:weaponDefs.filter((w,i)=>checkpoint.kit.owned[i]).map(w=>w.id)}:null,
   savedFloor:savedCampaign()?.floor||0,
+  levels:LEVELS.save().levels,arrive:checkpoint?.arrive||'start',
   viewmodel:{weapons:weaponModels.filter(model=>model.visible).map(model=>model.userData.kind),torch:torch.visible},
   player:{speed:Math.hypot(P.vel.x,P.vel.z),sprint:P.sprint,stamina:P.stamina,exhausted:P.exhausted,sliding:slideT>0,strafe:P.strafe},
   camera:{...camFX.snapshot(),y:camFX.pose.pos.y,x:camFX.pose.pos.x,roll:camFX.pose.rot.roll,pitch:camFX.pose.rot.pitch,fovAdd:camFX.pose.fov,fov:camera.fov,weaponZ:camFX.pose.weapon.z},
@@ -4618,6 +4729,11 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
       return weaponDefs.filter((w,j)=>owned[j]).map(w=>w.id);},
     // Jumps straight onto floor `index` (a new layout, or `seed`'s), carrying the current kit.
     floor:(index,seed)=>{if(NET.inGame)return;scoreBase=runScore();enterFloor(index,currentKit(),seed);showScreen(null);return floor;},
+    // Connected levels, without the title card: onward through the way on, or back through the way in (the level left
+    // is remembered, as in play). Return the floor arrived on.
+    onward:()=>{if(NET.inGame||floor>=FLOOR_LIST.length-1)return floor;LEVELS.remember(floor,snapshotLevel());scoreBase=runScore();enterFloor(floor+1,currentKit(),0,'start');showScreen(null);return floor;},
+    back:()=>{if(NET.inGame||floor<=0)return floor;LEVELS.remember(floor,snapshotLevel());scoreBase=runScore();enterFloor(floor-1,currentKit(),0,'back');showScreen(null);return floor;},
+    levels:()=>LEVELS.save(),
     freezeAI:value=>{aiFrozen=!!value;},
     eclipse:()=>eclipseWorld,
     // The host takes a co-op round straight to floor `index`; the guests follow it there.
@@ -4642,7 +4758,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     chaosAudio:event=>audioChaosEvent(event),
     // Always B1. The guns carried stay carried, reloaded to their starting rounds.
     build:seed=>{const kit=currentKit();kit.health=100;kit.decoys=3;kit.weapons=kit.weapons.map((w,i)=>owned[i]?{mag:weaponDefs[i].capacity,reserve:weaponDefs[i].reserve}:w);
-      floor=0;buildMazeSeeded(seed);resetSurvivor(kit);P.pos.set(PED.x-.85,0,PED.z);P.vel.set(0,0,0);setHell();state='play';showScreen(null);spawnMonsters(FLOOR().active,FLOOR().sleepers);grace=10;
+      floor=0;LEVELS.clear();buildMazeSeeded(seed);resetSurvivor(kit);P.pos.set(PED.x-.85,0,PED.z);P.vel.set(0,0,0);setHell();state='play';showScreen(null);spawnMonsters(FLOOR().active,FLOOR().sleepers);grace=10;
       checkpoint={floor:0,kit:copyKit(kit),elapsed,score:{...scoreBase}};},
     collide:(position,radius=PR)=>{const point={...position};resolve(point,radius);return point;},
     // The Gravekeeper on S2: 'wake' (the bell, and the survivor's grace ends; `value` true skips the toll and the rise), 'hit' (`value` damage),

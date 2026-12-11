@@ -14,6 +14,8 @@
   const CENTRE = Object.freeze({ x: 500, z: 500 });
   const START = Object.freeze({ x: 500, z: 628, yaw: 0 });
   const GATE = Object.freeze({ x: 500, z: 428 });
+  // The way back to B1: a stair-head a few steps behind where a survivor first stands.
+  const BACK = Object.freeze({ x: 500, z: 632.5 });
   const EDGE = 30;                       // metres of bare grass a survivor may walk past the last grave
   const GRAVE = Object.freeze({ dx: 3.6, dz: 5 });
   const TREE = 17, FENCE = 2.9, LANE = 45;
@@ -1579,11 +1581,23 @@
           horde: phase === 'dawn' ? Math.max(0, Math.ceil(HORDE.charge - dawn)) : 0,
           boss: boss && !boss.dead ? { hp: Math.max(0, boss.hp), max: boss.maxHp } : null };
       },
+      // A survivor coming back to a level already survived: the Colossus is down, the horde has gone through, the sun is
+      // up and the north gate stands open. Nothing hunts here any more.
+      settle() {
+        clearEnemies(); stopSound();
+        phase = 'dawn'; taken = true; bossDone = true; gateOpen = true; eclipse = 0; ritual = null;
+        hordeUp = HORDE.count; dawn = HORDE.charge + 60; night = 0; clock = 0;
+        if (doors) doors.position.y = -4.2;
+        dirty = true;
+      },
+      // The stair-head just behind the start, down to B1: within reach of a survivor who walks back to it.
+      // Not while the ritual or the night is on: the dead do not let anyone leave that way once it has begun.
+      atBack(p, slack = 0) { return (phase === 'day' || gateOpen) && Math.hypot(p.x - BACK.x, p.z - BACK.z) < 2.2 + slack; },
       // QA only: jump the clock.
       skip(seconds) { if (phase === 'ritual') clock += seconds; else if (phase === 'night') night += seconds; else if (phase === 'dawn') dawn += seconds; },
       debug: { riser: (type, target, a, b) => riser(type, target, a, b), flier: (type, target) => flier(type, target) }
     };
   }
 
-  return { SIZE, CENTRE, START, GATE, EDGE, GRAVE, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, CLIPS, layout: create_layout, absorb, waveAt, caps, hash, create };
+  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, CLIPS, layout: create_layout, absorb, waveAt, caps, hash, create };
 });
