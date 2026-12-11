@@ -1085,9 +1085,9 @@
       // The lock, glowing once someone holds its key.
       lockGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.glow, color: 0xffc860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
       lockGlow.scale.setScalar(.9); lockGlow.position.set(at(17), 1.4, z + .25); arch.add(lockGlow);
-      // A notice nailed to it.
+      // A notice nailed to the right-hand leaf, so it swings away with it.
       const note = new THREE.Mesh(new THREE.PlaneGeometry(1.6, .8), new THREE.MeshBasicMaterial({ map: boardTexture(['LOCKED', 'by order of the line'], '#d8cbb0', '#2a1a10', 256, 128) }));
-      note.position.set(at(17) + 1.1, 2.6, z + .2); arch.add(note);
+      const right = doorLeaves[1].pivot; note.position.set(at(17) + 1.1 - right.position.x, 2.6, .2); right.add(note);
       // The conductor: coat, cap, lamp; his key on the flags beside his hand.
       const k = KEY_SPOT, body = [];
       body.push({ geo: new THREE.CapsuleGeometry(.24, 1.2, 4, 8), m: M(k.x + .55, .55, k.z + .5, 0, 0, Math.PI / 2 - .5), c: [.1, .13, .2] });
