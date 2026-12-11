@@ -340,8 +340,8 @@ test('vocal lengths, layer budgets and envelopes hold across many random seeds',
 });
 
 test('species have distinct vocal registers and resonances; the wail is dissonant, not a shared growl', () => {
-  const pitches = { warden: 48, stalker: 94, crawler: 132, shrieker: 285 };
-  const formants = { warden: [190, 510], stalker: [430, 1380], crawler: [680, 1950], shrieker: [1080, 2920] };
+  const pitches = { warden: 48, stalker: 94, crawler: 132, shrieker: 110 };
+  const formants = { warden: [190, 510], stalker: [430, 1380], crawler: [680, 1950], shrieker: [760, 2050] };
   const signatures = new Set();
   for (const kind of KINDS) {
     const { context, instance } = fixture();
@@ -847,7 +847,7 @@ test('whispers are breathy syllables through moving vowel formants with sibilant
     } else {
       assert.equal(custom.length, 1);
       const whimper = custom[0].frequency.events;
-      assert.ok(whimper[0].value > 300 && whimper[whimper.length - 1].value < whimper[0].value * .8, 'A voice cracking downward');
+      assert.ok(whimper[0].value > 120 && whimper[whimper.length - 1].value < whimper[0].value * .8, 'A voice cracking downward');
       assert.ok(startsAt(layerOf(context, lateNoise), .3).length >= 2, 'Sobbing catches of breath');
     }
     assert.ok(voice.endsAt - voice.startedAt >= 1.2);
@@ -934,7 +934,7 @@ test('laughs are 4–8 staccato bursts on descending pitch steps with breath bet
   }
   assert.ok(spacing.warden > spacing.shrieker * 1.8, 'A slow, deep chuckle against a rapid giggle');
 });
-const KINDS_PITCH = { warden: 48, stalker: 94, crawler: 132, shrieker: 285 };
+const KINDS_PITCH = { warden: 48, stalker: 94, crawler: 132, shrieker: 110 };
 
 test('the Gravekeeper performs the Warden\'s cues through a deeper, larger throat', () => {
   for (const cue of ['moan', 'growl', 'scream', 'wake', 'howl']) for (const seed of [5, 23]) {

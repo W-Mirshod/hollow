@@ -14,8 +14,8 @@
   // Base level per cue (before the caller's level and the bus); point-blank but never painful.
   const LEVELS = { grab: .5, crunch: .55, snap: .5, tear: .5, squelch: .45, bite: .55, gurgle: .38, choke: .4, gasp: .34,
     whoosh: .3, thud: .6, slam: .65, ring: .045, screech: .42, impale: .5, dirt: .45, flat: .07 };
-  // Screech fundamentals by kind (Hz).
-  const VOICES = { warden: 105, stalker: 240, crawler: 520, shrieker: 410, gravekeeper: 82 };
+  // Screech fundamentals by kind (Hz): all in a man's register or below, never a woman's.
+  const VOICES = { warden: 105, stalker: 150, crawler: 185, shrieker: 170, gravekeeper: 82 };
   const MAX_VOICES = 24, LOOKAHEAD = .12;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   let shaperCurve = null, clipCurve = null;
@@ -179,7 +179,7 @@
         crackle(v, filter(v, v.out, 'bandpass', 900, 3), t, len, Math.round(10 + 8 * o.level), .5, [.006, .02]);
       },
       choke(v, t, o) {
-        const len = .3 + .12 * r01(), f0 = rand(230, 290) * o.pitch, cut = t + len;
+        const len = .3 + .12 * r01(), f0 = rand(120, 150) * o.pitch, cut = t + len;
         const mouth = add(v, context.createGain());
         for (const [f, q, w] of [[820, 6, 1], [1250, 7, .7], [2600, 8, .3]]) mouth.connect(filter(v, gain(v, v.out, w), 'bandpass', f * rand(.95, 1.05), q));
         const e = shape(v, mouth, t, len, .9, [[.04, 1], [.4, .85], [.8, .7], [.97, .5], [1, 0]]);

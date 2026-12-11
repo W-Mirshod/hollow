@@ -113,6 +113,8 @@ When the Colossus falls the sun comes back, and a hundred of the dead climb out 
 
 Apart from The Eclipse's models, the creature heads and the creature voices, the models, surface textures, and atmospheric audio are generated procedurally.
 
+No creature uses a woman's or a child's voice: the recorded creature voices keep only breath, growls, snarls, teeth and low voices, and every synthesized scream, howl, laugh and sob is held at or below 170 Hz in a grown man's throat (`VOICE_CEILING` in `public/audio.js`).
+
 ## Survival systems
 
 - Four creature types: quiet flanking Stalkers, low ambushing Crawlers, alerting Shriekers, and the slow, durable Warden. Solo floors start with eight (B1), nine (S1) or eight (S2) creatures hunting (ten on the underground B2 with `?eclipse=0`), plus the sleepers; co-op adds four hunters to each floor for a pair (twelve on B1) and two more for each further player. Stalkers hesitate briefly when watched, then commit to a rush; staring never freezes them indefinitely. Breaking sight and hiding still work.

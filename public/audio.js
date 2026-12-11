@@ -14,8 +14,9 @@
   const KINDS = {
     warden: { pitch: 48, formants: [190, 510], air: 620, claw: 1250, breath: 1.65, balance: 1, tract: .7 },
     stalker: { pitch: 94, formants: [430, 1380], air: 1850, claw: 2900, breath: 1.2, balance: .7, tract: .96 },
-    crawler: { pitch: 132, formants: [680, 1950], air: 2600, claw: 4200, breath: .85, balance: .8, tract: 1.16 },
-    shrieker: { pitch: 285, formants: [1080, 2920], air: 3200, claw: 2150, breath: 1.4, balance: .85, tract: 1.3 },
+    crawler: { pitch: 132, formants: [680, 1950], air: 2600, claw: 4200, breath: .85, balance: .8, tract: .98 },
+    // No throat is shorter than a grown man's (tract <= 1) and none sits in a woman's register.
+    shrieker: { pitch: 110, formants: [760, 2050], air: 3200, claw: 2150, breath: 1.4, balance: .85, tract: .98 },
     // S2's boss: the Warden's cues from a far longer, deeper throat.
     gravekeeper: { pitch: 33, formants: [140, 400], air: 470, claw: 880, breath: 2.2, balance: 1.15, tract: .56 }
   };
@@ -23,6 +24,9 @@
   const STYLE = { gravekeeper: 'warden' };
   // Recorded throats: [bank, playback rate]. The Gravekeeper is the Warden's recordings dragged lower and longer.
   const SAMPLED = { gravekeeper: ['warden', .8] };
+  // Every voiced fundamental is held at or below this (Hz): screams, howls, sobs and laughs scale their whole contour
+  // down to fit, so no creature ever sounds like a woman or a child.
+  const VOICE_CEILING = 170;
   const SAMPLE_LEVEL = 1.7, LOUDNESS_HZ = 50, BANK_RATE = 32000;
   // Priority tiers: breath < steps < ambient voices < engagement < violence. Ties retire the oldest.
   // `ref`/`rolloff` shape distance: whispers stay intimate, moans and screams carry down corridors.
@@ -88,40 +92,40 @@
   const MOANS = {
     warden: { trim: 2.5, span: [2.2, 2.68], path: [[0, 'u'], [.3, 'o'], [.56, 'a'], [1, 'u']], contour: [1, 1.06, .9, .74], sub: .5, ring: [31, 37], depth: .7, breath: .3 },
     stalker: { trim: 2.2, span: [1.9, 2.55], path: [[0, 'u'], [.45, 'a'], [1, 'u']], contour: [.97, 1.08, .95, .72], sub: .35, ratio: [.53, .6], depth: .5, breath: .35 },
-    crawler: { trim: 2, span: [1.65, 2.1], path: [[0, 'e'], [.4, 'a'], [1, 'u']], contour: [1, 1.1, .85, .68], sub: .3, ring: [17, 24], depth: .65, breath: .3 },
-    shrieker: { trim: 1, span: [2.1, 2.65], path: [[0, 'i'], [.42, 'a'], [1, 'u']], contour: [1, 1.12, .93, .66], sub: .55, ratio: [1.38, 1.45], depth: .45, breath: .25 }
+    crawler: { trim: 1.73, span: [1.65, 2.1], path: [[0, 'e'], [.4, 'a'], [1, 'u']], contour: [1, 1.1, .85, .68], sub: .3, ring: [17, 24], depth: .65, breath: .3 },
+    shrieker: { trim: 1.68, span: [2.1, 2.65], path: [[0, 'i'], [.42, 'a'], [1, 'u']], contour: [1, 1.12, .93, .66], sub: .55, ratio: [1.38, 1.45], depth: .45, breath: .25 }
   };
   const GROWLS = {
     warden: { trim: 2.15, span: [1.05, 1.22], pitch: .82, sub: .5, flutter: [25, 30], drive: 3, scale: .62, rasp: .45 },
     stalker: { trim: 1.85, span: [.8, 1.1], pitch: .78, sub: .35, flutter: [31, 38], drive: 4, scale: .85, rasp: .5 },
-    crawler: { trim: 1.8, span: [.68, .88], pitch: .8, sub: 0, flutter: [38, 45], drive: 5, scale: 1, rasp: .6 },
-    shrieker: { trim: 1.6, span: [.8, 1.12], pitch: .5, sub: 0, flutter: [34, 42], drive: 5, scale: 1.05, rasp: .45 }
+    crawler: { trim: 1.67, span: [.68, .88], pitch: .8, sub: 0, flutter: [38, 45], drive: 5, scale: 1, rasp: .6 },
+    shrieker: { trim: 1.81, span: [.8, 1.12], pitch: .7, sub: 0, flutter: [34, 42], drive: 5, scale: 1.05, rasp: .45 }
   };
   const LAUGHS = {
     warden: { trim: 1.7, count: [4, 5], burst: [.13, .2], gap: [.09, .15], pitch: [1.3, 1.45], step: [.93, .97], vowels: ['o', 'uh', 'o', 'u'], breath: .55 },
     stalker: { trim: 1.23, count: [5, 7], burst: [.06, .11], gap: [.05, .1], pitch: [1.8, 2.05], step: [.93, .97], vowels: ['e', 'i', 'e', 'uh'], breath: .6 },
-    crawler: { trim: 1.18, count: [6, 8], burst: [.04, .065], gap: [.04, .075], pitch: [1.55, 1.75], step: [.94, .97], vowels: ['i', 'e'], breath: .4 },
-    shrieker: { trim: .43, count: [6, 8], burst: [.05, .085], gap: [.035, .07], pitch: [1.25, 1.4], step: [.92, .965], vowels: ['i', 'e', 'i'], breath: .45 }
+    crawler: { trim: 1.11, count: [6, 8], burst: [.04, .065], gap: [.04, .075], pitch: [1.55, 1.75], step: [.94, .97], vowels: ['i', 'e'], breath: .4 },
+    shrieker: { trim: 1.09, count: [6, 8], burst: [.05, .085], gap: [.035, .07], pitch: [1.25, 1.4], step: [.92, .965], vowels: ['i', 'e', 'i'], breath: .45 }
   };
   const SCREAMS = {
     warden: { trim: 2.75, lead: 0, span: [1.3, 1.6], contour: [1, 1.45, 1.35, .9], layers: [[1, .8], [.5, .5], [1.02, .45]], path: ['o', 'a', 'e', 'a', 'o'], drive: 5, flutter: [28, 32], noise: .6 },
-    stalker: { trim: 1.15, lead: 0, span: [1.15, 1.45], contour: [1.2, 2.3, 2.1, 1.4], layers: [[1, .75], [1.031, .55], [.5, .3]], path: ['uh', 'a', 'e', 'a', 'o'], drive: 4, noise: .55 },
-    crawler: { trim: .54, lead: 0, span: [.9, 1.2], contour: [1.5, 2.8, 2.6, 1.8], layers: [[1, .75], [1.045, .55]], path: ['e', 'a', 'i', 'e', 'a'], drive: 6, flutter: [40, 45], noise: .65 },
-    shrieker: { trim: .65, lead: .24, span: [1.6, 1.95], contour: [.85, 1.55, 1.45, 1.05], layers: [[1, .7], [1.067, .5], [1.414, .4]], path: ['u', 'a', 'i', 'a', 'u'], drive: 4, noise: .7 }
+    stalker: { trim: 1.69, lead: 0, span: [1.15, 1.45], contour: [1.2, 2.3, 2.1, 1.4], layers: [[1, .75], [1.031, .55], [.5, .3]], path: ['uh', 'a', 'e', 'a', 'o'], drive: 4, noise: .55 },
+    crawler: { trim: 1.4, lead: 0, span: [.9, 1.2], contour: [1.5, 2.8, 2.6, 1.8], layers: [[1, .75], [1.045, .55]], path: ['e', 'a', 'i', 'e', 'a'], drive: 6, flutter: [40, 45], noise: .65 },
+    shrieker: { trim: 1.26, lead: .24, span: [1.6, 1.95], contour: [.85, 1.55, 1.45, 1.05], layers: [[1, .7], [1.067, .5], [1.414, .4]], path: ['u', 'a', 'i', 'a', 'u'], drive: 4, noise: .7 }
   };
   // contour: pitch multiples at phases 0, .12, .4, .7 and 1 of the roar that follows the gasp.
   const WAKES = {
     warden: { trim: 2.6, gasp: [.32, .42], span: [1.25, 1.45], contour: [.55, .7, 1.35, 1.25, .85], layers: [[1, .8], [.5, .5], [1.018, .4]], drive: 5, flutter: [24, 30], rattle: .5 },
     stalker: { trim: 1.55, gasp: [.26, .36], span: [1.05, 1.35], contour: [.7, .85, 2.2, 2, 1.3], layers: [[1, .75], [1.031, .55]], drive: 5, flutter: [30, 38], rattle: .55 },
-    crawler: { trim: 1.15, gasp: [.18, .26], span: [.8, 1.05], contour: [1, 1.2, 2.8, 2.5, 1.7], layers: [[1, .75], [1.045, .55]], drive: 6, flutter: [38, 45], rattle: .6 },
-    shrieker: { trim: 1.2, gasp: [.3, .4], span: [1.2, 1.45], contour: [.7, .8, 1.6, 1.5, 1.05], layers: [[1, .7], [1.067, .5], [1.414, .4]], drive: 4, flutter: [32, 40], rattle: .5 }
+    crawler: { trim: 1.41, gasp: [.18, .26], span: [.8, 1.05], contour: [1, 1.2, 2.8, 2.5, 1.7], layers: [[1, .75], [1.045, .55]], drive: 6, flutter: [38, 45], rattle: .6 },
+    shrieker: { trim: 1.27, gasp: [.3, .4], span: [1.2, 1.45], contour: [.7, .8, 1.6, 1.5, 1.05], layers: [[1, .7], [1.067, .5], [1.414, .4]], drive: 4, flutter: [32, 40], rattle: .5 }
   };
   // contour: pitch multiples at phases 0, .3, the break at .42, .7 and 1; ring: tremolo rate (Hz) or 0.
   const HOWLS = {
     warden: { trim: 2.4, span: [1.7, 1.95], contour: [.8, 1.5, 1.95, 1.4, .75], layers: [[1, .8], [.5, .55], [1.012, .4]], ring: [29, 35], breath: .35 },
-    stalker: { trim: 1.5, span: [1.6, 1.95], contour: [.9, 2, 2.6, 1.9, 1.1], layers: [[1, .8], [1.021, .5]], ring: 0, breath: .4 },
-    crawler: { trim: 1.1, span: [1.4, 1.75], contour: [1.1, 2.2, 2.9, 2.1, 1.3], layers: [[1, .8], [1.035, .5]], ring: [19, 25], breath: .35 },
-    shrieker: { trim: .95, span: [1.65, 1.95], contour: [.85, 1.45, 1.9, 1.35, .8], layers: [[1, .75], [1.067, .5], [1.414, .35]], ring: 0, breath: .3 }
+    stalker: { trim: 1.85, span: [1.6, 1.95], contour: [.9, 2, 2.6, 1.9, 1.1], layers: [[1, .8], [1.021, .5]], ring: 0, breath: .4 },
+    crawler: { trim: 2.2, span: [1.4, 1.75], contour: [1.1, 2.2, 2.9, 2.1, 1.3], layers: [[1, .8], [1.035, .5]], ring: [19, 25], breath: .35 },
+    shrieker: { trim: 1.76, span: [1.65, 1.95], contour: [.85, 1.45, 1.9, 1.35, .8], layers: [[1, .75], [1.067, .5], [1.414, .35]], ring: 0, breath: .3 }
   };
   const SNARLS = {
     warden: { trim: 2, span: [.75, .95], pitch: .9, drive: 4, flutter: [26, 32], hiss: .45, sub: .45 },
@@ -132,10 +136,10 @@
   // clicks: teeth per cue; gap: seconds between them; trill: the wet tremolo under them (Hz).
   // Weeping: sob count and length; pitch over the throat's own, how far the second voice sits out of tune.
   const CRIES = {
-    warden: { trim: .9, span: [2.2, 2.7], sobs: [3, 3], pitch: 3.4, detune: 1.031, tract: 1.1, breath: .4 },
-    stalker: { trim: .95, span: [2.2, 2.8], sobs: [3, 4], pitch: 4.4, detune: 1.045, tract: 1.15, breath: .35 },
-    crawler: { trim: .75, span: [1.9, 2.5], sobs: [4, 5], pitch: 3.9, detune: .962, tract: 1.05, breath: .3 },
-    shrieker: { trim: .75, span: [2, 2.6], sobs: [3, 4], pitch: 1.9, detune: 1.06, tract: .95, breath: .35 }
+    warden: { trim: 0.95, span: [2.2, 2.7], sobs: [3, 3], pitch: 3.4, detune: 1.031, tract: 1.1, breath: .4 },
+    stalker: { trim: 2.09, span: [2.2, 2.8], sobs: [3, 4], pitch: 4.4, detune: 1.045, tract: 1.15, breath: .35 },
+    crawler: { trim: 1.92, span: [1.9, 2.5], sobs: [4, 5], pitch: 3.9, detune: .962, tract: 1.05, breath: .3 },
+    shrieker: { trim: 1.58, span: [2, 2.6], sobs: [3, 4], pitch: 1.9, detune: 1.06, tract: .95, breath: .35 }
   };
   const CHATTERS = {
     warden: { trim: 1.8, span: [1, 1.3], clicks: [9, 13], gap: [.05, .11], pitch: .9, trill: [18, 24] },
@@ -311,9 +315,16 @@
         const offset = random(0, Math.max(0, noiseBuffer.duration - (duration + tail) * rate));
         schedule(source, start, duration + tail, offset);
       }
+      // The first voiced layer sets how far the whole cue is lowered to stay under VOICE_CEILING; later layers share it,
+      // so detuned and stacked voices keep their intervals.
+      function fit(peak) {
+        if (voice.fit === undefined) voice.fit = peak > VOICE_CEILING ? VOICE_CEILING / peak : 1;
+        return voice.fit;
+      }
       function tone(delay, length, level, pitch, bands, shape, end = .78, crest = 1.12) {
         const source = node(context.createOscillator());
-        const start = voice.startedAt + delay * pace, duration = length * pace, base = pitch * color;
+        const start = voice.startedAt + delay * pace, duration = length * pace;
+        const base = pitch * color * (bands.length ? fit(pitch * color * Math.max(1, crest)) : 1);
         if (bands.length) source.setPeriodicWave(wave());
         else source.type = 'sine';
         source.frequency.setValueAtTime(cutoff(base), start);
@@ -392,8 +403,9 @@
         const source = node(context.createOscillator());
         const start = voice.startedAt + delay * pace, duration = length * pace;
         source.setPeriodicWave(wave());
+        const scale = fit(Math.max(...contour.map(([, value]) => value * color)));
         glide(source.frequency, start, duration,
-          wobble(contour.map(([phase, value, jump]) => [phase, value * color, jump]), duration, rate, depth));
+          wobble(contour.map(([phase, value, jump]) => [phase, value * color * scale, jump]), duration, rate, depth));
         const layer = envelope(start, duration, level, shape, 1, destination);
         source.connect(layer);
         schedule(source, start, duration + .015);
