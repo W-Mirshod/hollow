@@ -668,3 +668,29 @@ test('passing events over budget are dropped, but state still gets through', asy
   assert.ok(seen.some(m => m.t === 'peer' && m.pr && m.pr.still === 'here'), 'presence over budget still arrives');
   a.close(); b.close();
 });
+
+test('boot reports keep only known fields, are appended to boot-reports.jsonl and are rate limited per address', async t => {
+  const f = await fixture(t, { bootReportsPerHour: 3 });
+  const report = body => f.request('/api/boot-report', { method: 'POST', body });
+  const sent = await report({ reason: 'startup', error: 'WebGL2 unavailable\nline two', ua: 'Chrome/109', gpu: 'Intel HD 3000', webgpu: 'none',
+    webgl2: false, webgl1: true, cores: 4, memory: Infinity, errors: ['a', 'b', 'c', 'd', 'e', 'f'], extra: 'dropped', screen: 'x'.repeat(400) });
+  assert.equal(sent.status, 200);
+  const lines = (await fs.readFile(path.join(f.dataDir, 'boot-reports.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(lines.length, 1);
+  const saved = lines[0];
+  assert.equal(saved.reason, 'startup');
+  assert.equal(saved.error, 'WebGL2 unavailable line two');
+  assert.equal(saved.webgl2, false);
+  assert.equal(saved.webgl1, true);
+  assert.equal(saved.cores, 4);
+  assert.equal('memory' in saved, false);
+  assert.equal('extra' in saved, false);
+  assert.equal(saved.errors.length, 5);
+  assert.equal(saved.screen.length, 300);
+  assert.ok(!Number.isNaN(Date.parse(saved.at)));
+
+  assert.equal((await report({ error: 'no reason' })).status, 400);
+  assert.equal((await f.request('/api/boot-report', { method: 'POST', body: 'not json' })).status, 400);
+  assert.equal((await f.request('/api/boot-report')).status, 405);
+  assert.equal((await report({ reason: 'startup' })).status, 429);
+});

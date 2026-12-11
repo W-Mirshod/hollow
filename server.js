@@ -84,6 +84,27 @@ function cleanRun(uid, record, at) {
   };
 }
 
+// A player's browser that could not start the game says what it has (see public/bootreport.js). Only these fields are
+// kept: text is cut short, numbers must be finite, and the captured errors are at most five short lines.
+const BOOT_REPORT_FIELDS = Object.freeze({
+  reason: 'text', error: 'text', ua: 'text', platform: 'text', gpu: 'text', webgpu: 'text', webgl2: 'flag', webgl1: 'flag',
+  webglError: 'text', cores: 'number', memory: 'number', screen: 'text', backend: 'text', errors: 'list'
+});
+function cleanBootReport(body, at) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const text = value => String(value).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
+  const report = { at: new Date(at).toISOString() };
+  for (const [key, kind] of Object.entries(BOOT_REPORT_FIELDS)) {
+    const value = body[key];
+    if (value === undefined || value === null) continue;
+    if (kind === 'text' && (typeof value === 'string' || typeof value === 'number')) report[key] = text(value);
+    else if (kind === 'flag' && typeof value === 'boolean') report[key] = value;
+    else if (kind === 'number' && typeof value === 'number' && Number.isFinite(value)) report[key] = Math.round(value * 100) / 100;
+    else if (kind === 'list' && Array.isArray(value)) report[key] = value.slice(0, 5).map(text);
+  }
+  return typeof report.reason === 'string' && report.reason ? report : null;
+}
+
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -162,6 +183,10 @@ function createGameServer(options = {}) {
   const publicDir = path.resolve(options.publicDir || path.join(__dirname, 'public'));
   const dataDir = path.resolve(options.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data'));
   const scoresFile = path.join(dataDir, 'scores.json');
+  const bootReportsFile = path.join(dataDir, 'boot-reports.jsonl');
+  // The reports file stops growing at this size; the console line is still written.
+  const bootReportsMax = options.bootReportsMax ?? 5 * 1024 * 1024;
+  const bootReportsPerHour = options.bootReportsPerHour ?? 5;
   const threeBuildDir = path.dirname(require.resolve('three/webgpu'));
   const threeAddonDir = path.join(threeBuildDir, '..', 'examples', 'jsm');
   const threeVersion = JSON.parse(fs.readFileSync(path.join(threeBuildDir, '..', 'package.json'), 'utf8')).version;
@@ -188,6 +213,8 @@ function createGameServer(options = {}) {
   const logError = options.logError || (error => console.error('[hollow]', error.message));
   const scores = Object.create(null);
   const lastPost = new Map();
+  const bootReportTimes = new Map();
+  let bootReportsSize = null;
   const rooms = new Map();
   let saveTimer = null;
   let dirty = false;
@@ -500,6 +527,29 @@ function createGameServer(options = {}) {
         scheduleSave();
         const best = scores[id];
         return json(req, res, 200, { ok: true, improved, best: { escaped: best.escaped, time: best.time, score: best.score, kills: best.kills } });
+      }
+      if (pathname === '/api/boot-report') {
+        if (req.method !== 'POST') return json(req, res, 405, { error: 'method not allowed' }, { Allow: 'POST' });
+        const ip = requestIP(req);
+        const now = Date.now();
+        const recent = (bootReportTimes.get(ip) || []).filter(time => now - time < 3600000);
+        if (recent.length >= bootReportsPerHour) return json(req, res, 429, { error: 'slow down' }, { 'Retry-After': 3600 });
+        recent.push(now);
+        if (bootReportTimes.size >= 10000 && !bootReportTimes.has(ip)) bootReportTimes.delete(bootReportTimes.keys().next().value);
+        bootReportTimes.set(ip, recent);
+        let body;
+        try { body = JSON.parse(await readBody(req, 8192)); }
+        catch (error) { throw error instanceof RequestError ? error : new RequestError(400, 'bad request'); }
+        const report = cleanBootReport(body, now);
+        if (!report) throw new RequestError(400, 'invalid report');
+        const line = JSON.stringify(report);
+        console.log('[hollow] boot report', line);
+        if (bootReportsSize === null) { try { bootReportsSize = fs.statSync(bootReportsFile).size; } catch { bootReportsSize = 0; } }
+        if (bootReportsSize < bootReportsMax) {
+          bootReportsSize += Buffer.byteLength(line) + 1;
+          fs.appendFile(bootReportsFile, line + '\n', error => { if (error) logError(error); });
+        }
+        return json(req, res, 200, { ok: true });
       }
       if (pathname === '/health' && (req.method === 'GET' || req.method === 'HEAD')) return send(req, res, 200, 'text/plain; charset=utf-8', 'ok');
       if (pathname === '/ice' && (req.method === 'GET' || req.method === 'HEAD')) return json(req, res, 200, iceServers(), { 'Cache-Control': 'no-store' });

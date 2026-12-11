@@ -2,6 +2,9 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 
+// bootreport.js reports a page where this flag never appears: the browser could not run this module.
+window.HollowBooting = true;
+
 // Classic scripts share globals and run in this order; `.mjs` entries are imported as ES modules in place.
 // game.js stays last: it requires every global above it.
 const BOOT_ORDER = ['systems.js', 'locomotion.js', 'camerafx.js', 'monster-anim.js', 'creature-ai.js', 'horror.js', 'audio.js', 'player-audio.js', 'weapon-audio.js', 'navigation.js', 'visuals.js', 'heads.js', 'controls.js', 'aimassist.js', 'chaos.js', 'hudfx.js', 'killcam.js', 'killfx.js', 'kill-audio.js', 'hitzones.js', 'gore.js', 'hurtfx.js', 'laser.js', 'arsenal.js', 'netsmooth.js', 'levels.js', 'manor.js', 'eclipse.js', 'ossuary.js', 'voice.js', 'game.js'];
@@ -64,6 +67,7 @@ async function adoptPrepainted() {
 
 function startupFailed(error) {
   console.error('[The Hollow] Startup failed:', error);
+  if (typeof window.HollowBootReport === 'function') window.HollowBootReport('startup', error);
   document.querySelectorAll('.screen').forEach(screen => screen.hidden = true);
   const screen = document.createElement('section'); screen.className = 'screen form'; screen.setAttribute('role', 'alert');
   const panel = document.createElement('div'); panel.className = 'panel';
