@@ -181,7 +181,7 @@ test('weapon models have independent moving magazines, bolts, and correctly orie
       const box = new THREE.Box3().setFromObject(g);
       assert.ok(box.min.z > u.muzzlePosition.z - 0.02 && box.min.z < u.muzzlePosition.z + 0.002, kind + ' muzzle ' + box.min.z);
     } else {
-      assert.equal(typeof u.pose === 'function', ['magnum', 'marksman', 'lmg'].includes(kind), kind + ' pose');
+      assert.equal(typeof u.pose === 'function', ['magnum', 'marksman', 'lmg', 'crossbow', 'coach', 'flare'].includes(kind), kind + ' pose');
       muzzle[kind] = -u.muzzlePosition.z;
     }
     assertFiniteGeometry(g); V.disposeGroup(g);

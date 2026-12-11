@@ -93,8 +93,8 @@ for(const gun of GUNS){
     expect(taken).toMatchObject({owned:['pistol',gun.id],mag:def.capacity,reserve:def.reserve});
     expect(taken.loot.find(l=>l.id===loot.id)).toMatchObject({taken:true,visible:false});
     await expect.poll(async()=>(await snapshot(page)).mapGuns.some(g=>g.id===loot.id),'its icon leaves the plan').toBe(false);
-    await expect(page.locator('#weaponSlots span')).toHaveCount(7);
-    await expect(page.locator('#weaponSlots span.locked')).toHaveCount(5);
+    await expect(page.locator('#weaponSlots span')).toHaveCount(11);
+    await expect(page.locator('#weaponSlots span.locked')).toHaveCount(9);
     // Its number key draws it again after the sidearm; Q cycles between the two.
     await page.keyboard.press('2');await expect.poll(async()=>(await snapshot(page)).weapon).toBe('pistol');
     await page.keyboard.press(gun.key);await expect.poll(async()=>(await snapshot(page)).weapon).toBe(gun.id);

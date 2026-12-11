@@ -102,6 +102,11 @@ catch(e){console.warn('[The Hollow] atmosphere disabled:',e);atm=null;}
 let realism=null;
 try{realism=window.HollowRealism?.create({THREE,TSL:window.TSL,scene,camera,spot,quality:qualityLevel,effects:preferences.effects})||null;}
 catch(e){console.warn('[The Hollow] realism layer disabled:',e);realism=null;}
+// The flare pistol's flares, the crossbow's bolts and the gun-butt bash (arsenal.js). Optional like the atmosphere.
+const AR=window.HollowArsenal||null;let arsenal=null;
+try{arsenal=AR?AR.create({THREE,scene,quality:qualityLevel,effects:preferences.effects}):null;}
+catch(e){console.warn('[The Hollow] flares and bolts disabled:',e);arsenal=null;}
+const _flFrom=new THREE.Vector3(),burning=[];let meleeT=0,meleeCD=0;
 
 /* ---------- environments ---------- */
 const ENV={
@@ -679,9 +684,9 @@ function buildEclipse(){
   clearRooms();mazeNavigator=null;dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
   world.build(worldSeed);
   // This floor's guns stand on their cases in a ring round the light, to be taken while it is still day.
-  Object.keys(FLOOR().weapons).forEach((kind,i,list)=>{
-    const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2;
-    if(index>=0)roomLoot.push(makeWeaponLoot(index,E.CENTRE.x+Math.sin(a)*5.8,E.CENTRE.z+Math.cos(a)*5.8,{id:'eclipse'}));
+  RULES.altarWeapons(FLOOR()).forEach((kind,i,list)=>{
+    const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2,ring=Math.max(5.8,list.length*.62);
+    if(index>=0)roomLoot.push(makeWeaponLoot(index,E.CENTRE.x+Math.sin(a)*ring,E.CENTRE.z+Math.cos(a)*ring,{id:'eclipse'}));
   });
   const box=(x,z)=>{const g=new THREE.Group();
     const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
@@ -970,7 +975,7 @@ function makeLoot(type,x,z,room){
 }
 // A gun lying on its case where someone dropped it, taken with E. weapon: its index in weaponDefs.
 // How each gun lies on its case: [shift along the case, height, case length].
-const WEAPON_LIE={pistol:[.05,.2,1.05],smg:[.03,.2,1.05],magnum:[.07,.185,1.05],marksman:[.24,.19,1.35],lmg:[.19,.215,1.3]};
+const WEAPON_LIE={pistol:[.05,.2,1.05],smg:[.03,.2,1.05],magnum:[.07,.185,1.05],marksman:[.24,.19,1.35],lmg:[.19,.215,1.3],crossbow:[.1,.24,1.05],coach:[.18,.2,1.2],flare:[.05,.19,1.05],nailgun:[.04,.21,1.05]};
 function makeWeaponLoot(index,x,z,room){
   const w=weaponDefs[index],group=new THREE.Group();group.position.set(x,0,z);dynamicWorld.add(group);
   const [shift,lift,length]=WEAPON_LIE[w.id]||[.22,.2,1.05];
@@ -982,7 +987,7 @@ function makeWeaponLoot(index,x,z,room){
 }
 // Each floor's guns lie in their rooms, on a clear spot reachable from the door and away from the other pickups.
 function placeWeapons(){
-  for(const [kind,id] of Object.entries(FLOOR().weapons)){
+  for(const [kind,id] of Object.entries(RULES.floorWeapons(FLOOR()))){
     const index=weaponDefs.findIndex(w=>w.id===kind),r=specialRooms.find(v=>v.id===id);if(index<0||!r)continue;
     const cx=(r.x+r.w/2)*S,cz=(r.z+r.d/2)*S,[ex,ez]=center(r.door.x,r.door.z),cand=[];let spot=null;
     // Prefer a spot beside the room's centre, toward the back wall; scan the whole floor of the room if furniture is there.
@@ -1263,9 +1268,9 @@ torch.position.set(-0.25,-0.27,-0.44);torch.rotation.set(0.06,-0.07,0);torch.vis
 // Seven distinct, fully modeled weapons share the same first-person rig.
 const weaponDefs=RULES.WEAPONS;
 // HUD slot labels, the action shown over the rounds, and what an ammunition pickup calls each gun's rounds.
-const WEAPON_TAG={rifle:'AR',pistol:'M9',shotgun:'SG',smg:'SMG',magnum:'.44',marksman:'DMR',lmg:'LMG'};
-const WEAPON_ACTION={rifle:'AUTOMATIC',pistol:'SEMI-AUTOMATIC',shotgun:'PUMP ACTION',smg:'AUTOMATIC',magnum:'REVOLVER',marksman:'BOLT ACTION',lmg:'BELT FED'};
-const WEAPON_ROUNDS={rifle:'carbine',pistol:'sidearm',shotgun:'shells',smg:'SMG',magnum:'.44',marksman:'.308',lmg:'belt'};
+const WEAPON_TAG={rifle:'AR',pistol:'M9',shotgun:'SG',smg:'SMG',magnum:'.44',marksman:'DMR',lmg:'LMG',crossbow:'XB',coach:'DB',flare:'FLR',nailgun:'NG'};
+const WEAPON_ACTION={rifle:'AUTOMATIC',pistol:'SEMI-AUTOMATIC',shotgun:'PUMP ACTION',smg:'AUTOMATIC',magnum:'REVOLVER',marksman:'BOLT ACTION',lmg:'BELT FED',crossbow:'SILENT · BOLTS CAN BE RECOVERED',coach:'DOUBLE BARREL',flare:'SINGLE SHOT · LIGHTS AND LURES',nailgun:'PNEUMATIC'};
+const WEAPON_ROUNDS={rifle:'carbine',pistol:'sidearm',shotgun:'shells',smg:'SMG',magnum:'.44',marksman:'.308',lmg:'belt',crossbow:'bolts',coach:'buckshot',flare:'flares',nailgun:'nails'};
 const weaponModels=weaponDefs.map(w=>HollowVisuals.makeWeapon(THREE,w.id));
 let weaponIndex=0,weapons=weaponDefs.map(w=>({mag:w.capacity,reserve:w.reserve}));
 let gun=weaponModels[0],gunMag=gun.userData.magazine,muzzleFlash=gun.userData.muzzleFlash;
@@ -1303,6 +1308,8 @@ function updatePuffs(dt,sdt=dt){for(const sp of puffs){if(!sp.visible)continue;s
   for(const m of monsters)if(m.gored&&m.g.visible)m.g.updateMatrixWorld(true);
   gore.update(sdt);
   laserFX.setQuality(qualityLevel);laserFX.setEffects(preferences.effects);laserFX.update(sdt);laserFlashT=Math.max(0,laserFlashT-dt);
+  if(arsenal){arsenal.setQuality(qualityLevel);arsenal.setEffects(preferences.effects);flareEvents(arsenal.update(sdt,camera.position));}
+  updateBurning(sdt);
   hurtFX.update(dt);
 }
 
@@ -1663,6 +1670,7 @@ function resetSurvivor(kit){
   weaponModels.forEach(g=>g.visible=false);owned=kit.owned.slice();weapons=kit.weapons.map(w=>({mag:w.mag,reserve:w.reserve}));weaponIndex=owned[kit.weapon]?kit.weapon:Math.max(0,owned.indexOf(true));
   gun=weaponModels[weaponIndex];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;decoys=kit.decoys;battery=kit.battery;
   lasers=Math.floor(finiteNumber(kit.lasers,LZ.start,0,LZ.max));laserBlasts=[];laserCD=laserFlashT=0;laserFX.clear();
+  if(arsenal)arsenal.clear();burning.length=0;meleeT=meleeCD=0;
   mag=weapons[weaponIndex].mag;reserve=weapons[weaponIndex].reserve;reloadT=0;fireT=.3;gunKick=0;mouseDown=false;fireQueued=false;flashT=0;hitMarkerT=0;setLight(muzzleLight,0);setLight(fpFlash,0);
   stowOwnedWeapons();
 }
@@ -1985,9 +1993,10 @@ addEventListener('keydown',e=>{
   if(state==='play'&&['AltLeft','AltRight','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ControlLeft','ControlRight'].includes(e.code))e.preventDefault();
   keys[e.code]=true;
   if(!e.repeat){
-    const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyM:'map',Space:'jump',Escape:'pause'};
+    const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:'melee',KeyM:'map',Space:'jump',Escape:'pause'};
     if(actions[e.code])inputAction(actions[e.code],true);
-    if(state==='play'&&/^Digit[1-9]$/.test(e.code)&&Number(e.code.slice(-1))<=weaponDefs.length){const i=Number(e.code.slice(-1))-1;if(owned[i])selectWeapon(i);else showMsg(`No ${weaponDefs[i].name} yet. Guns lie where their owners fell.`,2.2);}
+    const slotKey=/^Digit[1-9]$/.test(e.code)?Number(e.code.slice(-1)):e.code==='Digit0'?10:e.code==='Minus'?11:e.code==='Equal'?12:0;
+    if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);else showMsg(`No ${weaponDefs[i].name} yet. Guns lie where their owners fell.`,2.2);}
     if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
     if(NET.g&&e.code==='KeyT')voiceChat?.toggleMic();
@@ -2029,6 +2038,7 @@ function inputAction(action,pressed){
   if(action==='interact')interact();
   if(action==='decoy')throwDecoy();
   if(action==='laser')fireLaser();
+  if(action==='melee')meleeBash();
   if(action==='map'){mapExpanded=!mapExpanded;$('map').classList.toggle('expanded',mapExpanded);mapT=0;}
 }
 const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;}}):null;
@@ -2634,13 +2644,13 @@ function fire(){
   fireQueued=false;
   const w=weaponDefs[weaponIndex];
   if(mag<=0){sDry();fireT=.3;semiFired=true;if(reserve>0||infiniteAmmo())startReload();else showMsg('Weapon empty. Switch weapons or find supplies.',2);return;}
-  mag--;weapons[weaponIndex].mag=mag;fireT=w.interval;gunKick=1;flashT=.045;semiFired=true;sShot();NET.shots++;
+  mag--;weapons[weaponIndex].mag=mag;fireT=w.interval;gunKick=1;flashT=w.bolt?0:.045;semiFired=true;sShot();NET.shots++;
   if(!NET.inGame||NET.role==='host'){alertMonsters(w.noise,P.pos.x,P.pos.z,0);rouseByShot(P.pos.x,P.pos.z,w.noise);}
   _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);
   _shotQuat.setFromEuler(_shotEuler.set(P.pitch,P.yaw,0,'YXZ'));_shotDir.set(0,0,-1).applyQuaternion(_shotQuat);
   const spread=w.spread*(aiming?.4:1)*(P.crouching?.65:1)+(P.moving?.008:0);
   dopaShotBegin();shotWakes=[];shotStamp++;
-  let didHit=false,hitPartner=false;
+  let didHit=false,hitPartner=false,firstHit=null,firstBest=null,firstWall=48;
   // Phase 1 traces every pellet (regions, damage, a running tally per creature); phase 2 plays what they did.
   const struck=[],targets=[],foes=new Map();
   if(atm&&gun.userData.muzzlePosition)_atmMz.copy(gun.userData.muzzlePosition).applyEuler(gun.rotation).add(gun.position);
@@ -2668,7 +2678,9 @@ function fire(){
     }
     if(isEclipse()){const foe=eclipseWorld.trace(_o,_d,distance);if(foe){distance=foe.distance;best={foe};}}
     const hit=_o.clone().addScaledVector(_d,Math.max(0,distance-.04));
-    const streak=w.pellets===1||pellet%3===0;
+    if(!pellet){firstHit=hit;firstBest=best;firstWall=wallDistance;}
+    // A flare and a bolt are seen in flight or where they land, not as a tracer.
+    const streak=(w.pellets===1||pellet%3===0)&&!w.flare&&!w.bolt;
     if(atm&&streak)atm.tracer(_o.x,_o.y,_o.z,hit.x,hit.y,hit.z,gun.userData.muzzlePosition?{muzzle:_atmMz}:undefined);
     if(best&&best.mate){
       didHit=true;if(atm)atm.blood(hit.x,hit.y,hit.z,{dir:_d,amount:w.pellets>1?.4:1});else puff(hit,true);
@@ -2717,8 +2729,97 @@ function fire(){
   if(hitPartner)sendNet(true);
   const recoil=w.recoil*(aiming?.65:1);camFX.kick(recoil,rnd(-1,1)*w.recoil*.25);
   P.pitch=Math.min(1.35,P.pitch+recoil*.35);P.yaw+=rnd(-.001,.001);
-  if(w.id==='shotgun')camFX.addTrauma(.2);
+  if(w.id==='shotgun'||w.id==='coach')camFX.addTrauma(w.id==='coach'?.24:.2);
+  if(w.flare)launchFlare(firstHit,firstBest);
+  if(w.bolt)dropBolt(firstHit,firstBest,firstWall);
 }
+/* ---------- flares, bolts and the bash (arsenal.js) ---------- */
+// A flare flies from the muzzle to where the shot stopped. In a creature it sticks and sets it burning; on the floor
+// or against a wall it lies burning for FLARE.burn s, lighting the place red and pulling awake creatures to it. Every
+// survivor sees every flare ('fl'); the host (or a solo run) does the luring.
+function launchFlare(hit,best){
+  if(!arsenal||!hit)return;
+  // The gun rides the first-person layer in the camera's frame, so its muzzle is carried into the world by the camera.
+  if(gun.userData.muzzlePosition){_flFrom.copy(gun.userData.muzzlePosition).applyEuler(gun.rotation).add(gun.position);camera.updateMatrixWorld();camera.localToWorld(_flFrom);}else _flFrom.copy(_o);
+  let follow=null;
+  if(best&&best.m){const m=best.m,y=Math.max(.3,Math.min(best.y,m.stats.height*.75));follow=()=>m.g&&m.g.visible?{x:m.pos.x,y:m.dormant?.25:y,z:m.pos.z}:null;ignite(m);}
+  arsenal.flare(_flFrom,hit,{follow});
+  if(NET.inGame&&NET.g)NET.g.emit('fl',[NET.gen,r2(_flFrom.x),r2(_flFrom.y),r2(_flFrom.z),r2(hit.x),r2(hit.y),r2(hit.z)]);
+}
+function onFlare(d,peer){
+  if(!arsenal||!Array.isArray(d)||d.length!==7||d[0]!==NET.gen||!NET.inGame||!REMOTES.get(peer))return;
+  const v=d.slice(1);if(!v.every(x=>Number.isFinite(x)&&Math.abs(x)<2000))return;
+  arsenal.flare({x:v[0],y:v[1],z:v[2]},{x:v[3],y:v[4],z:v[5]},{remote:true});
+}
+function flareEvents(list){
+  const lures=!NET.inGame||NET.role==='host';
+  for(const e of list){
+    // Awake creatures within FLARE.lure m come to look; a sleeper right beside it stirs.
+    if(e.type==='lure'&&lures)alertMonsters(AR.FLARE.lure,e.x,e.z,4);
+    if(e.type==='land'&&weaponAudio)weaponAudio.impact('wood',{x:e.x,y:.2,z:e.z});
+  }
+}
+// A creature hit by a flare burns: FLARE.ignite.damage every FLARE.ignite.every s. A partner's burn is counted like
+// their shots (NET.dm); the host's creature takes it directly.
+function ignite(m){
+  if(!AR||m.dead)return;
+  const I=AR.FLARE.ignite,entry=burning.find(b=>b.m===m);
+  if(entry)entry.left=I.ticks;else burning.push({m,left:I.ticks,t:I.every});
+}
+function updateBurning(dt){
+  if(!AR||!burning.length)return;
+  const I=AR.FLARE.ignite,guest=NET.inGame&&NET.role==='guest';
+  for(let i=burning.length-1;i>=0;i--){
+    const b=burning[i],m=b.m;
+    if(m.dead||b.left<=0){burning.splice(i,1);continue;}
+    b.t-=dt;if(b.t>0)continue;
+    b.t+=I.every;b.left--;
+    if(guest){const k=monsters.indexOf(m);if(k>=0)NET.dm[k]=(NET.dm[k]||0)+I.damage;}
+    else hitMonster(m,I.damage,null,false,.3);
+  }
+}
+// A bolt lies where it stopped: stuck in a wall, or on the floor under whatever it hit. Walking over it takes it back.
+function dropBolt(hit,best,wall){
+  if(!arsenal||!hit||!best&&wall>=48)return;
+  if(best&&best.m){const m=best.m;arsenal.bolt({x:m.pos.x+_shotDir.x*.35,y:.02,z:m.pos.z+_shotDir.z*.35},_shotDir);}
+  else if(best)arsenal.bolt({x:hit.x,y:.02,z:hit.z},_shotDir);
+  else arsenal.bolt(hit,_shotDir);
+}
+function recoverBolts(n){
+  const i=weaponDefs.findIndex(w=>w.id==='crossbow');if(i<0||!n)return;
+  if(i===weaponIndex){reserve+=n;weapons[i]={mag,reserve};}else weapons[i].reserve+=n;
+  showMsg(n>1?`${n} crossbow bolts recovered.`:'Crossbow bolt recovered.',1.6);sPickup();
+}
+// B: a gun-butt bash. Quiet and close: it finishes a sleeping creature outright, and staggers and shoves an awake one.
+function meleeBash(){
+  if(!AR||state!=='play'||!gunOut||meleeCD>0||reloadT>0||P.hidden||isEclipse()&&eclipseWorld.cinematic)return;
+  const M=AR.MELEE;meleeCD=M.cooldown;meleeT=M.swing;
+  camFX.kick(.012,rnd(-1,1)*.006);
+  const dir={x:-Math.sin(P.yaw),z:-Math.cos(P.yaw)};
+  if(isEclipse()){
+    _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);_d.set(dir.x*Math.cos(P.pitch),Math.sin(P.pitch),dir.z*Math.cos(P.pitch));
+    const foe=eclipseWorld.trace(_o,_d,M.range+.3);
+    if(foe){eclipseWorld.hit(foe.e,M.damage,_d.clone());hitMarkerT=.16;audioHitTick();}
+    return;
+  }
+  const bodies=monsters.map(m=>{
+    if(m.dormant&&m.lay)return {x:(m.lay[0]+m.lay[2]+m.lay[4])/3,z:(m.lay[1]+m.lay[3]+m.lay[5])/3,radius:.7,dead:m.dead};
+    return {x:m.pos.x,z:m.pos.z,radius:m.stats.radius,dead:m.dead||m.hang>.3||!m.g.visible};
+  });
+  const k=AR.meleePick(P.pos,dir,bodies);
+  if(k<0)return;
+  const m=monsters[k],dmg=AR.meleeDamage(m),sleeping=m.dormant&&!m.boss,guest=NET.inGame&&NET.role==='guest';
+  const info={region:'chest',side:1,dirX:dir.x,dirZ:dir.z,stagger:M.stagger,knockX:m.boss?0:dir.x*M.knock,knockZ:m.boss?0:dir.z*M.knock,
+    kneel:false,kneelSide:1,kneelTime:0,deathForce:1,gib:false};
+  if(guest){
+    NET.dm[k]=(NET.dm[k]||0)+dmg;m.stagger=Math.max(m.stagger||0,M.stagger);
+    m.anim.hit({dirX:dir.x,dirZ:dir.z,yaw:m.yaw,headshot:false,region:'chest',strength:1,side:1});
+  }else hitMonster(m,dmg,null,false,1,info);
+  hitMarkerT=.16;audioHitTick();
+  if(weaponAudio)weaponAudio.impact('flesh',{x:bodies[k].x,y:1,z:bodies[k].z,distance:1});
+  if(sleeping&&(m.dead||guest))showMsg(`Silent takedown · the ${m.stats.name} never woke.`,2);
+}
+
 // info (fire(), hitzones.js): { region, side, dirX, dirZ (the shot's direction), stagger, knockX, knockZ (m/s),
 // kneel, kneelSide, kneelTime, deathForce, gib }. Without it a hit reacts as it always has.
 function hitMonster(m,dmg,from,headshot,strength,info){
@@ -2973,6 +3074,7 @@ function sRumble(x,z,duration){
 // Seconds since the drawn gun last fired: the bolt-action and the revolver work their bolt and cylinder by it.
 let shotT=9;
 function updateGun(dt){
+  meleeCD=Math.max(0,meleeCD-dt);meleeT=Math.max(0,meleeT-dt);
   const visible=gunOut&&['play','caught','pause'].includes(state);
   weaponModels.forEach((model,i)=>{model.visible=visible&&i===weaponIndex;if(!model.visible)model.userData.muzzleFlash.visible=false;});
   if(gunOut)torch.visible=false;
@@ -2994,6 +3096,8 @@ function updateGun(dt){
   const wp=camFX.pose.weapon;
   gun.position.set(lerp(GUN_BASE.x,.025,ak)+rk*.04+wp.x,lerp(GUN_BASE.y,-.12,ak)-rp*.16-rk*.08+wp.y,GUN_BASE.z+ak*.07+wp.z);
   gun.rotation.set(rp*.45-rk*.35+wp.pitch,rk*.38+wp.yaw,rp*.6+wp.roll);
+  // The bash: the gun turned on its side and driven forward stock-first, then back.
+  if(meleeT>0&&AR){const s=Math.sin(Math.PI*(1-meleeT/AR.MELEE.swing));gun.position.z-=s*.17;gun.position.y+=s*.035;gun.position.x-=s*.05;gun.rotation.x-=s*.3;gun.rotation.y+=s*.3;gun.rotation.z+=s*.55;}
   if(gun.userData.view){const v=gun.userData.view;gun.position.x+=lerp(v.hip[0],v.aim[0],ak);gun.position.y+=lerp(v.hip[1],v.aim[1],ak);gun.position.z+=lerp(v.hip[2],v.aim[2],ak);}
   if(gunMag)gunMag.visible=!(reloadT>0&&progress>.3&&progress<.65);
   if(gun.userData.bolt)gun.userData.bolt.position.z=(gun.userData.bolt.userData.restZ||0)+gunKick*.025;
@@ -3057,7 +3161,18 @@ const GUN_ICONS={
     [1,'p',20,2.2,22,1.2,23.2,1.2,23.2,4.6,22,4.6,20,3.6],[1,'p',7,1.6,9.6,1.9,9.6,3.9,7,4.2],[1,'r',14.2,1,1.6,1.4],[1,'l',12.2,6.4,12.8,8.3,.7],[1,'c',12.8,8.4,1.1]]},
   lmg:{w:34,parts:[[2,'p',0,3.4,7,4,7,8.2,0,9.6],[1,'l',27,6,25,13.4,.9],[1,'l',28,6,30.4,13.4,.9],[1,'r',7,2.8,12,5.2],[1,'r',8.5,1.8,9,1.2],
     [1,'r',20,.6,5,1.1],[1,'r',20.5,1.5,.9,2],[1,'r',23.6,1.5,.9,2],[1,'r',19,4.2,12,1.3],[2,'r',19,4.4,6,3.2],[1,'r',31,3.8,3,2.1],[1,'r',28.4,2,.9,2.4],
-    [2,'p',8,8,10.6,8,9.6,12,7,12],[2,'q',11,8,6.6,5.6,.7]]}
+    [2,'p',8,8,10.6,8,9.6,12,7,12],[2,'q',11,8,6.6,5.6,.7]]},
+  // Crossbow: stock, the rail with its bolt, and the limbs swept back from the nose.
+  crossbow:{w:30,parts:[[2,'p',0,5,9,4.4,9,7.4,2,9.6,0,9.6],[2,'p',8,6.8,10.8,6.8,10,11.2,7.4,11.2],[1,'r',8.5,4.6,15,1.8],[1,'r',9,3.8,19,.8],
+    [1,'l',22.5,5.5,19.5,.5,1],[1,'l',22.5,5.5,19.5,10.5,1],[1,'l',19.5,.5,10,5,.4],[1,'l',19.5,10.5,10,5.5,.4],[1,'r',22.5,4.4,2.5,2.2]]},
+  // Coach gun: a long wooden stock and twin barrels side by side.
+  coach:{w:32,parts:[[2,'p',0,5.4,9,3.6,9,7.6,2.4,10.6,0,10.6],[1,'r',8.6,3,4.4,4.8],[1,'r',13,3,19,1.5],[1,'r',13,4.6,19,1.5],[2,'r',13.4,6.1,8.5,1.8],
+    [1,'p',9.4,7.4,12,7.4,11.6,9.2,9.8,9.2]]},
+  // Flare pistol: a stubby wide barrel over a plain grip.
+  flare:{w:20,parts:[[2,'p',1.6,5.6,6.6,5.6,5.4,13.2,.2,12.8],[1,'r',2,2,6,3.8],[1,'r',8,1.6,11,4.6],[1,'r',18.4,1.2,1.6,5.4],[1,'p',6,7,9,7,8.4,9.4,6,9.4]]},
+  // Nail gun: the body, the nail strip slanting down under the nose, and the hose fitting at the back.
+  nailgun:{w:26,parts:[[1,'r',3,2,17,5.2],[2,'p',5.4,7.2,9.6,7.2,8.6,13.4,4.4,13.4],[1,'r',.4,11.4,5,1.6],[1,'r',20,2.6,4.5,3.8],[1,'l',19,7.4,13,12.6,1.6],
+    [1,'r',24.4,3.4,1.6,2.2]]}
 };
 const gunIconCache=new Map();
 function gunIconPath(part){
@@ -3139,6 +3254,7 @@ function updatePickups(){
     if(NET.inGame&&NET.role==='guest'){if(queueAction({type:'lpick',id:l.id}))l.pending=NET.actionSeq;continue;}
     l.taken=true;l.g.visible=false;NET.lk.push(l.id);rewardLoot('laser');sPickup('laser');
   }
+  if(arsenal)recoverBolts(arsenal.pickupBolts(P.pos.x,P.pos.z));
 }
 
 /* ---------- health packs ---------- */
@@ -3453,7 +3569,7 @@ function updateHUD(){
   $('laserTxt').textContent=`LASER ×${lasers}`+(touch?'':' · G');$('laserTxt').classList.toggle('empty',!lasers);
   $('weaponName').textContent=w.name;$('magTxt').textContent=mag;$('resTxt').textContent='/ '+(infiniteAmmo()?'∞':reserve);$('magTxt').style.color=mag===0?'var(--ember)':'';
   $('ammoLbl').textContent=reloadT>0?`RELOADING · ${reloadT.toFixed(1)}s`:aiming?'AIMING':WEAPON_ACTION[w.id]||(w.automatic?'AUTOMATIC':'SEMI-AUTOMATIC');
-  if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=(i+1)+' '+(WEAPON_TAG[v.id]||v.id.toUpperCase());$('weaponSlots').appendChild(slot);});}
+  if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=(i<9?i+1:i===9?0:i===10?'-':'=')+' '+(WEAPON_TAG[v.id]||v.id.toUpperCase());$('weaponSlots').appendChild(slot);});}
   [...$('weaponSlots').children].forEach((slot,i)=>{slot.classList.toggle('selected',i===weaponIndex);slot.classList.toggle('locked',!owned[i]);slot.title=owned[i]?weaponDefs[i].name:'Not found yet';});
   $('reticleHit').style.opacity=hitMarkerT>0?1:0;$('cross').classList.toggle('aiming',aiming);
   let prompt='';const key=touch?'USE':'[E]';
@@ -3472,7 +3588,7 @@ function updateHUD(){
   $('interactionPrompt').textContent=prompt;
   $('controlsHint').textContent=touch?'Left stick: move · Drag right: look · USE: interact':
     P.hidden?'E unlock & leave · Keep your torch off until the footsteps fade':
-    mag===0?(lasers?'R reload · Q or wheel: switch gun · G laser burst · V throw a noise decoy':'R reload · Q or wheel: switch gun · V throw a noise decoy'):
+    mag===0?(lasers?'R reload · B bash · Q or wheel: switch gun · G laser burst · V throw a noise decoy':'R reload · B bash · Q or wheel: switch gun · V throw a noise decoy'):
     P.running?'C while sprinting: slide · Fire any time · Release SHIFT to aim':
     simulationTime<20?'WASD move · SHIFT sprint · C crouch · E use · F torch · G laser burst · M floor plan':'';
 }
@@ -3702,7 +3818,7 @@ async function joinRoom(code,role){
   NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
-  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits));
+  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare));
   voiceChat?.attach(NET.g);
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
   renderLobby();
@@ -4752,6 +4868,7 @@ function snapshot(){return {
   visited:visited.reduce((a,v,i)=>{if(v)a.push(i);return a;},[]),
   loot:roomLoot.map(l=>({id:l.id,type:l.type,x:l.x,z:l.z,taken:l.taken,pending:!!l.pending,...(l.type==='weapon'?{weapon:weaponDefs[l.weapon].id,visible:l.g.visible}:{})})),
   ammoPickups:ammoBoxes.map((b,i)=>({id:i,x:b.x,z:b.z,taken:b.taken,pending:!!b.pending})),
+  arsenal:arsenal?{...arsenal.snapshot(),burning:burning.map(b=>({index:monsters.indexOf(b.m),left:b.left})),melee:meleeCD}:null,
   laserPickups:laserPickups.map(l=>({id:l.id,x:l.x,z:l.z,taken:l.taken,pending:!!l.pending,visible:l.g.visible})),
   laser:{...laserFX.snapshot(),cutting:laserBlasts.length,cooldown:laserCD,flash:laserFlashT,last:laserLast?{...laserLast,hit:laserLast.hit.slice()}:null},
   boss:bossSnapshot(),

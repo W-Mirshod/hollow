@@ -15,15 +15,23 @@
     Object.freeze({id:'smg', name:'KV-9 · Submachine gun', capacity:32, reserve:16, damage:.65, pellets:1, interval:.068, reload:1.75, spread:.012, recoil:.01, noise:24, automatic:true}),
     Object.freeze({id:'magnum', name:'.44 · Revolver', capacity:6, reserve:6, damage:3.6, pellets:1, interval:.55, reload:3.1, spread:.005, recoil:.09, noise:50, automatic:false}),
     Object.freeze({id:'marksman', name:'M24 · Marksman rifle', capacity:5, reserve:5, damage:7.5, pellets:1, interval:1.25, reload:3.4, spread:.0012, recoil:.11, noise:60, automatic:false}),
-    Object.freeze({id:'lmg', name:'M249 · Light machine gun', capacity:100, reserve:50, damage:1.05, pellets:1, interval:.08, reload:4.6, spread:.024, recoil:.02, noise:42, automatic:true, move:.86})
+    Object.freeze({id:'lmg', name:'M249 · Light machine gun', capacity:100, reserve:50, damage:1.05, pellets:1, interval:.08, reload:4.6, spread:.024, recoil:.02, noise:42, automatic:true, move:.86}),
+    // The second arsenal (appended after the M249). crossbow: all but silent, a bolt that kills most things outright and
+    // can be pulled back out of what it hit (bolt: true). coach: two barrels emptied almost together, brutal up close.
+    // flare: one burning round that lights where it lands and draws the dead to it (flare: true). nailgun: a quiet
+    // pneumatic automatic for close work.
+    Object.freeze({id:'crossbow', name:'XB-4 · Crossbow', capacity:1, reserve:1, damage:7.2, pellets:1, interval:.6, reload:1.9, spread:.0015, recoil:.05, noise:4, automatic:false, bolt:true}),
+    Object.freeze({id:'coach', name:'DB-2 · Coach gun', capacity:2, reserve:2, damage:.92, pellets:9, interval:.17, reload:2.4, spread:.072, recoil:.13, noise:54, automatic:false}),
+    Object.freeze({id:'flare', name:'FP-1 · Flare pistol', capacity:1, reserve:1, damage:2.2, pellets:1, interval:.5, reload:1.6, spread:.004, recoil:.07, noise:20, automatic:false, flare:true}),
+    Object.freeze({id:'nailgun', name:'NG-60 · Nail gun', capacity:36, reserve:36, damage:.72, pellets:1, interval:.13, reload:2.05, spread:.016, recoil:.011, noise:15, automatic:true})
   ]);
   // Rounds each gun gets from an ammunition box and from a supply crate (kept for guns not found yet).
   const AMMO_DROPS = Object.freeze({
-    ammo: Object.freeze({rifle:20, pistol:6, shotgun:3, smg:16, magnum:3, marksman:2, lmg:15}),
-    supplies: Object.freeze({rifle:30, pistol:12, shotgun:6, smg:24, magnum:6, marksman:3, lmg:25})
+    ammo: Object.freeze({rifle:20, pistol:6, shotgun:3, smg:16, magnum:3, marksman:2, lmg:15, crossbow:2, coach:2, flare:1, nailgun:18}),
+    supplies: Object.freeze({rifle:30, pistol:12, shotgun:6, smg:24, magnum:6, marksman:3, lmg:25, crossbow:4, coach:4, flare:2, nailgun:30})
   });
   // Headshot multipliers: a revolver round takes a head apart; a marksman round goes through a Warden's plating.
-  const HEADSHOT = Object.freeze({magnum:2.2}), WARDEN_HEADSHOT = Object.freeze({marksman:1.6});
+  const HEADSHOT = Object.freeze({magnum:2.2, crossbow:2.4}), WARDEN_HEADSHOT = Object.freeze({marksman:1.6, crossbow:1.4});
   // Speeds in m/s. A lunge multiplies chase speed by lungeSpeed for lungeTime seconds when the
   // target is within lungeRange metres, then waits lungeCooldown seconds before the next one.
   const MONSTERS = Object.freeze({
@@ -66,6 +74,26 @@
       boss:Object.freeze({kind:'gravekeeper', grave:Object.freeze([29, 30]), arena:Object.freeze([21, 21, 33, 33]),
         summons:Object.freeze([Object.freeze([23, 23]), Object.freeze([31, 23]), Object.freeze([23, 31])])})})
   ]);
+  // Where the second arsenal lies, floor id -> gun -> room id (open rooms without an objective, one gun per room), kept
+  // apart from each floor's own list so the floors can change without touching it. B1 keeps its two guns: the new ones
+  // start on B2, where The Eclipse stands all four (ALTAR_WEAPONS) round its altar and the maze (?eclipse=0) has the
+  // coach gun in its one free room. floorWeapons(floor): the floor's guns and these.
+  const NEW_WEAPON_ROOMS = Object.freeze({
+    hollow: Object.freeze({coach:'h-infirm'}),
+    garden: Object.freeze({nailgun:'g-aviary', flare:'g-wild', coach:'g-herb'}),
+    graveyard: Object.freeze({crossbow:'y-sexton', coach:'y-ossuary', nailgun:'y-embalm'})
+  });
+  const ALTAR_WEAPONS = Object.freeze(['crossbow', 'coach', 'flare', 'nailgun']);
+  function floorWeapons(floor) {
+    if (!floor) return {};
+    return Object.assign({}, floor.weapons || {}, NEW_WEAPON_ROOMS[floor.id] || {});
+  }
+  // The Eclipse's ring of gun cases: B2's own guns, then the second arsenal.
+  function altarWeapons(floor) {
+    const list = Object.keys(floorWeapons(floor));
+    for (const id of ALTAR_WEAPONS) if (!list.includes(id)) list.push(id);
+    return list;
+  }
   // Every run starts with the sidearm alone; the other guns lie somewhere below and are picked up when found.
   const STARTING_WEAPONS = Object.freeze(['pistol']);
   // The laser burst (G): beams out of the survivor on every side at `heights` (m above their feet) that kill every
@@ -299,8 +327,9 @@
     const w=WEAPONS.find(v=>v.id===kind)||WEAPONS[0];
     const falloff=kind==='shotgun'?Math.max(.22,1-Math.max(0,distance-7)/25):kind==='pistol'?Math.max(.6,1-Math.max(0,distance-18)/70):
       kind==='smg'?Math.max(.45,1-Math.max(0,distance-8)/24):kind==='magnum'?Math.max(.7,1-Math.max(0,distance-20)/60):
-      kind==='lmg'?Math.max(.75,1-Math.max(0,distance-25)/60):1;
+      kind==='lmg'?Math.max(.75,1-Math.max(0,distance-25)/60):kind==='coach'?Math.max(.15,1-Math.max(0,distance-5)/17):
+      kind==='nailgun'?Math.max(.3,1-Math.max(0,distance-6)/14):kind==='flare'?Math.max(.5,1-Math.max(0,distance-15)/40):1;
     return w.damage*falloff*(headshot?(monsterKind==='warden'?WARDEN_HEADSHOT[kind]||1.1:HEADSHOT[kind]||1.85):1);
   }
-  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,MONSTERS,PLAYER,FLOORS,FLOOR_PLANS,floorAt,floorIndex,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
+  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,NEW_WEAPON_ROOMS,ALTAR_WEAPONS,floorWeapons,altarWeapons,MONSTERS,PLAYER,FLOORS,FLOOR_PLANS,floorAt,floorIndex,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
 });

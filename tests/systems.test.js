@@ -201,11 +201,12 @@ test('circle/box wall contacts push out all faces, corners and embedded centers'
   }
 });
 
-test('seven weapons have distinct immutable stats, limited reserves and bounded distance falloff', () => {
-  assert.equal(rules.WEAPONS.length, 7);
+test('eleven weapons have distinct immutable stats, limited reserves and bounded distance falloff', () => {
+  assert.equal(rules.WEAPONS.length, 11);
   // Saved kits index guns by position: the original three keep theirs, the newer guns are appended.
-  assert.deepEqual(rules.WEAPONS.map(weapon => weapon.id), ['rifle', 'pistol', 'shotgun', 'smg', 'magnum', 'marksman', 'lmg']);
-  assert.equal(new Set(rules.WEAPONS.map(weapon => weapon.name)).size, 7);
+  assert.deepEqual(rules.WEAPONS.map(weapon => weapon.id), ['rifle', 'pistol', 'shotgun', 'smg', 'magnum', 'marksman', 'lmg',
+    'crossbow', 'coach', 'flare', 'nailgun']);
+  assert.equal(new Set(rules.WEAPONS.map(weapon => weapon.name)).size, 11);
   assert.equal(Object.isFrozen(rules.WEAPONS), true);
   for (const weapon of rules.WEAPONS) {
     assert.equal(Object.isFrozen(weapon), true);
@@ -261,6 +262,53 @@ test('each new gun has a role: SMG spray, revolver headshots, a marksman rifle f
   assert.ok(rules.WEAPONS.filter(weapon => weapon !== lmg).every(weapon => weapon.move === undefined), 'only the M249 slows the survivor');
 });
 
+test('the second wave of guns each has its own job: silent crossbow, double coach gun, flare pistol and nail gun', () => {
+  const gun = Object.fromEntries(rules.WEAPONS.map(weapon => [weapon.id, weapon])), M = rules.MONSTERS;
+  const hits = (kind, monster, headshot = false, distance = 5) => Math.ceil(M[monster].hp / rules.weaponDamage(kind, headshot, distance, monster));
+  const { rifle, pistol, shotgun, smg, crossbow, coach, flare, nailgun } = gun;
+  // XB-4: one bolt, near silent, no muzzle flash, a long crank to reload; one bolt drops a small creature.
+  assert.equal(crossbow.capacity, 1); assert.equal(crossbow.bolt, true);
+  assert.ok(rules.WEAPONS.every(weapon => weapon === crossbow || weapon.noise > crossbow.noise), 'the quietest gun');
+  for (const monster of ['stalker', 'crawler', 'shrieker']) assert.equal(hits('crossbow', monster), 1, `a bolt drops a ${monster}`);
+  assert.ok(hits('crossbow', 'warden', true) <= 3);
+  assert.equal(rules.weaponDamage('crossbow', false, 60, 'stalker'), rules.weaponDamage('crossbow', false, 2, 'stalker'), 'no falloff');
+  // DB-2: two barrels, both fast; each barrel hits harder than a breacher shell but it spreads wider and dies off sooner.
+  assert.equal(coach.capacity, 2); assert.ok(coach.pellets > shotgun.pellets);
+  assert.ok(coach.interval < shotgun.interval / 3, 'the second barrel follows at once');
+  assert.ok(coach.spread > shotgun.spread && coach.noise > shotgun.noise && coach.recoil > shotgun.recoil);
+  assert.ok(rules.weaponDamage('coach', false, 3, 'stalker') * coach.pellets > rules.weaponDamage('shotgun', false, 3, 'stalker') * shotgun.pellets);
+  assert.ok(rules.weaponDamage('coach', false, 20, 'stalker') < rules.weaponDamage('shotgun', false, 20, 'stalker'));
+  // FP-1: a single flare; it is a light and a lure first and a weapon second.
+  assert.equal(flare.capacity, 1); assert.equal(flare.flare, true);
+  assert.ok(flare.noise < rifle.noise && hits('flare', 'stalker') >= 2);
+  // NG-60: an automatic, quiet tool: weaker than the KV-9 per nail and short ranged, but much quieter.
+  assert.equal(nailgun.automatic, true);
+  assert.ok(nailgun.noise < pistol.noise && nailgun.noise < .7 * smg.noise && nailgun.damage < rifle.damage);
+  assert.ok(rules.weaponDamage('nailgun', false, 25, 'stalker') < .5 * rules.weaponDamage('nailgun', false, 3, 'stalker'));
+});
+
+test('the new guns lie in open rooms on the lower floors and ring the Eclipse altar', () => {
+  const ids = ['crossbow', 'coach', 'flare', 'nailgun'];
+  assert.equal(Object.isFrozen(rules.NEW_WEAPON_ROOMS), true);
+  assert.deepEqual(rules.ALTAR_WEAPONS, ids);
+  const found = new Set();
+  rules.FLOORS.forEach((floor, index) => {
+    const placed = rules.floorWeapons(floor), { rooms } = rules.generateFloor(index, rules.seeded(index));
+    assert.deepEqual(Object.entries(floor.weapons).every(([gun, room]) => placed[gun] === room), true, `${floor.id}: the original guns keep their rooms`);
+    const used = Object.values(placed);
+    assert.equal(new Set(used).size, used.length, `${floor.id}: one gun per room`);
+    for (const [gun, roomId] of Object.entries(rules.NEW_WEAPON_ROOMS[floor.id] || {})) {
+      assert.ok(ids.includes(gun), gun);
+      assert.ok(rooms.some(room => room.id === roomId && !room.shelter && !room.fuse), `${floor.id}: ${gun} in ${roomId}`);
+      found.add(gun);
+    }
+  });
+  assert.equal(Object.keys(rules.floorWeapons(rules.FLOORS[0])).length, 2, 'B1 stays tense');
+  for (const id of ids) assert.ok(found.has(id), `${id} lies somewhere`);
+  assert.deepEqual(rules.floorWeapons(null), {});
+  for (const id of ids) assert.ok(rules.altarWeapons(rules.FLOORS[0]).includes(id), `the altar always offers the ${id}`);
+});
+
 test('ammunition boxes and supply crates stock every gun, the rare rounds sparingly', () => {
   const D = rules.AMMO_DROPS;
   assert.ok(Object.isFrozen(D) && Object.isFrozen(D.ammo) && Object.isFrozen(D.supplies));
@@ -271,7 +319,8 @@ test('ammunition boxes and supply crates stock every gun, the rare rounds sparin
   for (const weapon of rules.WEAPONS) {
     const box = D.ammo[weapon.id], crate = D.supplies[weapon.id];
     assert.ok(Number.isInteger(box) && Number.isInteger(crate) && box > 0 && crate > box, weapon.id);
-    assert.ok(box < weapon.capacity, `${weapon.id}: a box is less than a magazine`);
+    // A box is less than a magazine; the one- and two-shot guns get a load or two.
+    assert.ok(weapon.capacity < 4 ? box <= 2 : box < weapon.capacity, `${weapon.id}: a box is less than a magazine`);
   }
   assert.ok(D.ammo.marksman < D.ammo.magnum && D.ammo.magnum <= D.ammo.shotgun, 'the heaviest rounds are the rarest');
 });
