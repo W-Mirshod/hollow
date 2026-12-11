@@ -109,71 +109,82 @@ async function profile(dir, label) {
     args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-features=Vulkan'] });
   const out = { label };
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    await context.addInitScript(() => {
+    const settings = () => {
       localStorage.setItem('hollow.playerName', 'Gains QA');
       localStorage.setItem('hollow.settings', JSON.stringify({ quality: 'auto', motion: false, sensitivity: 1, volume: 0, effects: true }));
-      // Frame times: every requestAnimationFrame gap, kept by the page.
+    };
+    // Loading, in a context of its own: intercepting requests (the probe below) switches the browser cache off.
+    {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await context.addInitScript(settings);
+      const page = await context.newPage(), cdp = await context.newCDPSession(page);
+      await cdp.send('Network.enable');
+      // A player about 190 ms from the server on a 20 Mbit/s line.
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 95, downloadThroughput: 20e6 / 8, uploadThroughput: 5e6 / 8 });
+      let bytes = 0, requests = 0;
+      cdp.on('Network.loadingFinished', e => { bytes += e.encodedDataLength; requests++; });
+      const toMenu = async () => {
+        bytes = 0; requests = 0;
+        await page.goto(origin + '/?qa=1', { waitUntil: 'domcontentloaded', timeout: 180000 });
+        await page.waitForFunction(() => window.HollowReady && window.HollowTest, null, { timeout: 180000 });
+        const ready = await page.evaluate(() => performance.getEntriesByName('hollow:ready')[0]?.startTime || null);
+        const atReady = { requests, kb: Math.round(bytes / 1024) };
+        await page.waitForTimeout(6000);   // and what the menu fetches while it waits
+        return { readyMs: Math.round(ready), toMenuKB: atReady.kb, toMenuRequests: atReady.requests, withMenuIdleKB: Math.round(bytes / 1024) };
+      };
+      out.cold = await toMenu();
+      // An update that changes one script, then a returning visit.
+      const gamePath = path.join(dir, 'public', 'game.js'), original = fs.readFileSync(gamePath);
+      fs.appendFileSync(gamePath, '\n// perf-gains: a one-file update\n');
+      try { await new Promise(r => setTimeout(r, 1200)); out.afterUpdate = await toMenu(); }
+      finally { fs.writeFileSync(gamePath, original); }
+      await context.close();
+    }
+    // Stalls: counted as render pipelines built synchronously inside a frame (what freezes it, on any hardware),
+    // beside the longest frame (SwiftShader draws a frame or two a second, so that one only shows direction).
+    const context = await browser.newContext({ viewport: { width: 640, height: 360 } });
+    await context.addInitScript(settings);
+    await context.addInitScript(() => {
       window.__frames = []; let last = 0;
       const tick = t => { if (last) window.__frames.push(t - last); last = t; requestAnimationFrame(tick); };
       requestAnimationFrame(tick);
     });
-    // The probe: reach a few of game.js's own functions from the page, in both checkouts alike.
+    // The probe: a few of game.js's own functions, and a count of the pipelines the renderer builds.
     await context.route(/\/game\.js(\?.*)?$/, async route => {
+      if (route.request().method() !== 'GET') return route.continue();   // live-update's HEAD checks
       const response = await route.fetch(), body = await response.text();
       const marker = 'window.HollowGame=Object.freeze({snapshot});';
       if (!body.includes(marker)) throw new Error('probe marker missing in game.js');
-      await route.fulfill({ response, body: body.replace(marker, marker + 'window.__perf={RIGS,rigLights,eclipse:FLOOR_LIST.findIndex(f=>f.eclipse)};') });
+      await route.fulfill({ response, body: body.replace(marker, marker + 'window.__perf={RIGS,rigLights,eclipse:FLOOR_LIST.findIndex(f=>f.eclipse),renderer};' +
+        '(()=>{const b=renderer.backend,make=b.createRenderPipeline.bind(b);window.__pipes={sync:0,async:0};b.createRenderPipeline=(o,p)=>{if(p)__pipes.async++;else __pipes.sync++;return make(o,p);};})();') });
     });
     const page = await context.newPage();
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Network.enable');
-    // A player about 190 ms from the server on a 20 Mbit/s line.
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 95, downloadThroughput: 20e6 / 8, uploadThroughput: 5e6 / 8 });
-    let bytes = 0, requests = 0;
-    cdp.on('Network.loadingFinished', e => { bytes += e.encodedDataLength; requests++; });
-    const toMenu = async () => {
-      bytes = 0; requests = 0;
-      const t0 = Date.now();
-      await page.goto(origin + '/?qa=1', { waitUntil: 'domcontentloaded', timeout: 180000 });
-      await page.waitForFunction(() => window.HollowReady && window.HollowTest, null, { timeout: 180000 });
-      const ready = await page.evaluate(() => performance.getEntriesByName('hollow:ready')[0]?.startTime || null);
-      await page.waitForTimeout(4000);   // what the menu fetches while it waits
-      return { readyMs: Math.round(ready), wallMs: Date.now() - t0, requests, kb: Math.round(bytes / 1024) };
-    };
-    out.cold = await toMenu();
-    // An update that changes one script, then a returning visit.
-    const gamePath = path.join(dir, 'public', 'game.js'), original = fs.readFileSync(gamePath);
-    fs.appendFileSync(gamePath, '\n// perf-gains: a one-file update\n');
-    try { await new Promise(r => setTimeout(r, 1200)); out.afterUpdate = await toMenu(); }
-    finally { fs.writeFileSync(gamePath, original); }
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-
+    await page.goto(origin + '/?qa=1', { waitUntil: 'domcontentloaded', timeout: 180000 });
+    await page.waitForFunction(() => window.HollowReady && window.HollowTest, null, { timeout: 180000 });
     await page.locator('#startDarkBtn').click();
     await page.waitForFunction(() => HollowGame.snapshot().state === 'play', null, { timeout: 120000 });
     await page.evaluate(() => HollowTest.silence());
-    const worst = async (action, ms, arg) => {
-      await page.waitForTimeout(1500);
-      await page.evaluate(() => { window.__frames.length = 0; });
+    const measure = async (action, ms, arg) => {
+      await page.waitForTimeout(2500);
+      await page.evaluate(() => { window.__frames.length = 0; __pipes.sync = __pipes.async = 0; });
       await page.evaluate(action, arg);
       await page.waitForTimeout(ms);
-      const f = await page.evaluate(() => window.__frames.slice());
-      return { worstMs: Math.round(Math.max(0, ...f)), over100: f.filter(x => x > 100).length, frames: f.length };
+      const f = await page.evaluate(() => window.__frames.slice()), p = await page.evaluate(() => ({ ...__pipes }));
+      return { syncPipelines: p.sync, backgroundPipelines: p.async, worstFrameMs: Math.round(Math.max(0, ...f)), frames: f.length };
     };
-    // A co-op partner's avatar, lit as in a round, goes from shown to hidden (they go down, or escape).
+    // A co-op partner's avatar, lit as in a round, goes from shown to hidden (they go down, or escape), and back.
     await page.evaluate(() => { const o = __perf.RIGS[0]; __perf.rigLights(true); o.avatar.visible = true; o.spot.intensity = 1; });
-    out.partnerDown = await worst(() => { __perf.RIGS[0].avatar.visible = false; }, 3000);
-    out.partnerBack = await worst(() => { __perf.RIGS[0].avatar.visible = true; }, 3000);
+    out.partnerDown = await measure(() => { __perf.RIGS[0].avatar.visible = false; }, 3000);
+    out.partnerBack = await measure(() => { __perf.RIGS[0].avatar.visible = true; }, 3000);
     await page.evaluate(() => { __perf.rigLights(false); });
     // Auto quality finds frames too slow mid-play and steps down across a tier.
-    out.qualityDrop = await worst(() => HollowTest.autoQualityFrames(50, 40), 3000);
-    out.qualityAfter = await page.evaluate(() => HollowGame.snapshot().performance.quality);
+    out.qualityDrop = await measure(() => HollowTest.autoQualityFrames(50, 40), 3000);
+    out.qualityDuringPlay = await page.evaluate(() => HollowGame.snapshot().performance.quality);
     // Arriving at the Eclipse, its models loaded during the floor before, as in play.
     const eclipse = await page.evaluate(() => __perf.eclipse);
     await page.evaluate(i => HollowTest.floor(i), Math.max(0, eclipse - 1));
     await page.waitForFunction(() => { const w = HollowTest.eclipse(); return !!w && w.status({ x: 0, z: 0 }).loaded; }, null, { timeout: 180000 });
-    await page.waitForTimeout(3000);
-    out.eclipseArrival = await worst(i => HollowTest.floor(i), 10000, eclipse);
+    out.eclipseArrival = await measure(i => HollowTest.floor(i), 15000, eclipse);
     await context.close();
   } finally {
     await browser.close();

@@ -285,6 +285,12 @@ function create(opts = {}) {
       lensDirt: I.lensDirt, contrast: I.contrast, chromatic: I.chromatic, shadowTint: I.shadowTint, highlightTint: I.highlightTint,
       barrel: I.barrel, aoStrength: I.aoStrength },
     get enabled() { return !!chain; },
+    // Builds, in the background, the pipelines the next render() would build in its frame: the scene as the chain draws
+    // it (into the pass's own target, which a plain renderer.compileAsync would not match).
+    async compile() {
+      if (chain && typeof chain.scenePass.compileAsync === 'function') await chain.scenePass.compileAsync(renderer);
+      else await renderer.compileAsync(scene, camera);
+    },
     get quality() { return quality; },
     render(dt) {
       dt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 1 / 60;

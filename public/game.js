@@ -1762,7 +1762,7 @@ function setHell(){
   document.body.classList.toggle('eclipse-floor',isEclipse());
   if(isEclipse()){eclipseLevel().show();eclipseWorld.keepSky();}else eclipseWorld?.hide();
   if(isOssuary())ossuaryLevel().show();else ossuaryWorld?.hide();
-  if(isEclipse()||isOssuary())setTimeout(warmLevel,0);
+  if(isEclipse()||isOssuary()){levelWarmUntil=performance.now()+4000;setTimeout(warmLevel,0);}
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   torchOn=!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
 }
@@ -3729,17 +3729,20 @@ async function warmPlayPipelines(){
 // On arriving at the Eclipse or the Ossuary (and again once its models are in): one background compile of everything
 // the level may draw, under its own lights. Without it each new sight (a building, a grave type, the first creature
 // of a kind) built its pipelines in the frame it appeared: a hitch on its own, and on the host a freeze for everyone.
-let levelWarmToken=0;
+// Meanwhile nothing new is drawn (up to 4 s; the game itself runs on): a frame drawn now would build in that frame the
+// pipelines the compile is building in the background.
+let levelWarmToken=0,levelWarmUntil=0;
 async function warmLevel(){
   const token=++levelWarmToken,world=isEclipse()?eclipseWorld:isOssuary()?ossuaryWorld:null;
-  if(!world||typeof renderer.compileAsync!=='function'||graphicsDown)return;
+  if(!world||typeof renderer.compileAsync!=='function'||graphicsDown){levelWarmUntil=0;return;}
   try{
     if(typeof world.load==='function')await world.load();
     if(token!==levelWarmToken||world!==(isEclipse()?eclipseWorld:isOssuary()?ossuaryWorld:null))return;
     const undo=typeof world.prewarm==='function'?world.prewarm():null;
-    try{scene.updateMatrixWorld(true);await renderer.compileAsync(scene,camera);}
+    try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+4000);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);}
     finally{if(undo)undo();renderRequested=true;}
   }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
+  finally{if(token===levelWarmToken)levelWarmUntil=0;}
 }
 function updateAtmosphere(dt){
   if(realism)realism.update(state==='pause'?0:dt);
@@ -3927,6 +3930,7 @@ function loop(){
   // The title screens are opaque. Nothing is drawn behind them until the warm-up has compiled the play pipelines
   // without blocking (it then asks for one frame); an earlier frame would compile them all while the menu froze.
   if(state==='menu'&&(warming||!warmed))return;
+  if(levelWarmUntil&&performance.now()<levelWarmUntil)return;
   if(['menu','pause','dead','win','coopEnd'].includes(state)&&!renderRequested&&lastRenderedState===state)return;
   renderRequested=false;lastRenderedState=state;
   HollowVisuals.settleSurfaces();
