@@ -998,7 +998,7 @@ function placeWeapons(){
 }
 // Linear decay follows r128's (1-d/13)^2 pools within ~15% from 2 to 10 m without blowing out the ceiling.
 const practicalLights=Array.from({length:3},()=>{const l=physical(new THREE.PointLight(0xb4cadd,0,13),4.7,1);dynamicWorld.add(l);scene.add(l);return l;});
-if(realism)realism.setPracticals(practicalLights);
+if(realism)realism.setPracticals(practicalLights,maze);
 const exitTint=lin(0xd09b62);
 function refreshRoomLights(){
   const viewer=state==='spect'||state==='pause'&&prevState==='spect'?watched().pos:P.pos;

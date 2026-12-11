@@ -102,3 +102,50 @@ test('works without a torch and without fog', async () => {
   assert.throws(() => R.create({ THREE, TSL, scene }), /needs/);
   rl.dispose();
 });
+
+test('low tier swaps in a fog build without mist noise, and back', async () => {
+  const [THREE, TSL] = await three();
+  const { default: R } = await load();
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  scene.fog = new THREE.FogExp2(0x101010, 0.02);
+  const rl = R.create({ THREE, TSL, scene, camera, quality: 'high' });
+  const high = scene.fogNode; assert.equal(rl.snapshot().mistNoise, true);
+  rl.setQuality('medium'); assert.equal(scene.fogNode, high, 'medium keeps the same build (no rebuild)');
+  rl.setQuality('low'); assert.notEqual(scene.fogNode, high); assert.equal(rl.snapshot().mistNoise, false); assert.equal(rl.snapshot().heightFog, true);
+  const low = scene.fogNode;
+  rl.setQuality('high'); assert.equal(scene.fogNode, high, 'cached builds are reused');
+  rl.setQuality('low'); assert.equal(scene.fogNode, low);
+  rl.dispose(); assert.equal(scene.fogNode, null);
+});
+
+test('the nearest lamp shadow sees static geometry only and renders when the lamp moves or the level changes', async () => {
+  const [THREE, TSL] = await three();
+  const { default: R, STATIC_LAYER } = await load();
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  const root = new THREE.Group(); scene.add(root);
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); wall.castShadow = true; root.add(wall);
+  const decal = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial()); root.add(decal);
+  const monster = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); monster.castShadow = true; scene.add(monster);
+  const lamps = [new THREE.PointLight(0xffffff, 1, 13), new THREE.PointLight(0xffffff, 1, 13)];
+  lamps.forEach(l => scene.add(l));
+  const rl = R.create({ THREE, TSL, scene, camera, quality: 'high' });
+  rl.setPracticals(lamps, root);
+  const cam = lamps[0].shadow.camera;
+  assert.equal(cam.layers.mask, 1 << STATIC_LAYER, 'lamp shadow camera sees the static layer only');
+  rl.update(0);
+  assert.ok(wall.layers.isEnabled(STATIC_LAYER) && wall.layers.isEnabled(0), 'walls tagged, still visible to the camera');
+  assert.ok(!decal.layers.isEnabled(STATIC_LAYER), 'non-casters untouched'); assert.ok(!monster.layers.isEnabled(STATIC_LAYER), 'outside the root untouched');
+  assert.equal(lamps[0].shadow.autoUpdate, false); assert.equal(lamps[0].shadow.needsUpdate, true);
+  let n = rl.snapshot().lampShadowRenders; assert.equal(n, 1); assert.equal(rl.snapshot().lampShadowStatic, true);
+  lamps[0].shadow.needsUpdate = false; rl.update(0); rl.update(0);
+  assert.equal(rl.snapshot().lampShadowRenders, 1, 'still lamp: no re-render'); assert.equal(lamps[0].shadow.needsUpdate, false);
+  lamps[0].position.set(3, 2, 0); lamps[0].updateMatrixWorld(); rl.update(0);
+  assert.equal(rl.snapshot().lampShadowRenders, 2, 'moved lamp re-renders once'); assert.equal(lamps[0].shadow.needsUpdate, true);
+  lamps[0].shadow.needsUpdate = false;
+  root.clear(); const wall2 = wall.clone(); root.add(wall2); rl.update(0);
+  assert.ok(wall2.layers.isEnabled(STATIC_LAYER), 'a rebuilt level is tagged'); assert.equal(rl.snapshot().lampShadowRenders, 3);
+  lamps[0].intensity = 0; rl.update(0); lamps[0].shadow.needsUpdate = false;
+  lamps[0].intensity = 1; rl.update(0); assert.equal(lamps[0].shadow.needsUpdate, true, 'relit lamp re-renders');
+  rl.setQuality('medium'); assert.equal(lamps[0].castShadow, false); assert.equal(cam.layers.mask, 1);
+  rl.dispose(); assert.equal(lamps[0].shadow.autoUpdate, true); assert.equal(cam.layers.mask, 1);
+});

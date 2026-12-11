@@ -12,6 +12,7 @@
 export const TORCH_ANGLE = 0.6;
 export const CORE_ANGLE = 0.3;
 
+export const STATIC_LAYER = 5;
 const TIERS = Object.freeze({
   // detail: noise in the mist. haze: torch in-scattering strength. radius: PCF radius in shadow-map texels.
   // lampShadow: shadow-map size of the nearest practical lamp (0 = the lamps cast none).
@@ -118,7 +119,9 @@ function create(o = {}) {
   };
   const torchTint = spot ? spot.color.clone() : new THREE.Color(1, 0.94, 0.84);
   const mistAt = y => y.max(0).div(U.height).negate().exp();
-  const fogNode = Fn(builder => {
+  // Two builds of the same fog: with the drifting noise that makes the mist patchy, and (low tier, phones) without it,
+  // which saves two texture reads per pixel. Swapping scene.fogNode changes the materials' cache key, so they rebuild.
+  const makeFog = noisy => Fn(builder => {
     const viewZ = positionView.z.negate();
     const base = U.density.mul(U.density).mul(viewZ).mul(viewZ).negate().exp().oneMinus();
     const m = builder && builder.material;
@@ -128,10 +131,13 @@ function create(o = {}) {
     const toFrag = positionWorld.sub(cameraPosition), dist = toFrag.length().max(1e-3);
     const y0 = cameraPosition.y.sub(U.floor), y1 = positionWorld.y.sub(U.floor);
     const shape = mistAt(y0).add(mistAt(y0.add(y1).mul(0.5)).mul(4)).add(mistAt(y1)).div(6);
-    const drift = vec2(U.time.mul(0.021), U.time.mul(0.013));
-    const n1 = texture(mistTex, positionWorld.xz.mul(0.075).add(drift)).r;
-    const n2 = texture(mistTex, cameraPosition.xz.add(positionWorld.xz).mul(0.06).sub(drift.mul(0.7))).g;
-    const patchy = mix(float(1), n1.add(n2).mul(0.85).add(0.15), U.detail);
+    let patchy = float(1);
+    if (noisy) {
+      const drift = vec2(U.time.mul(0.021), U.time.mul(0.013));
+      const n1 = texture(mistTex, positionWorld.xz.mul(0.075).add(drift)).r;
+      const n2 = texture(mistTex, cameraPosition.xz.add(positionWorld.xz).mul(0.06).sub(drift.mul(0.7))).g;
+      patchy = mix(float(1), n1.add(n2).mul(0.85).add(0.15), U.detail);
+    }
     const mistD = U.mist.mul(shape).mul(patchy);
     const total = base.oneMinus().mul(mistD.mul(dist).negate().exp()).oneMinus();
     // torch in-scattering: light from the beam scattered back by the haze it passes through, within the torch's reach
@@ -139,11 +145,17 @@ function create(o = {}) {
     const scatter = U.density.add(mistD).mul(min(dist, U.reach)).negate().exp().oneMinus().mul(beam);
     return vec4(mix(output.rgb, U.color, total).add(U.torch.mul(scatter)), output.a);
   })();
+  const fogNodes = [null, null];
+  const fogFor = q => { const k = TIERS[q].detail > 0 ? 1 : 0; return fogNodes[k] || (fogNodes[k] = makeFog(k === 1)); };
   const priorFogNode = scene.fogNode || null;
+  let fogNode = fogFor(quality);
   scene.fogNode = fogNode;
 
   // 3. torch and lamp shadows
-  let lamps = [];
+  // The nearest lamp's point shadow (high tier) sees only static casters, the walls and fittings under the level's
+  // root (tagged onto STATIC_LAYER), so it is rendered once when the lamp moves or the level is rebuilt instead of six
+  // passes every frame. Monsters and players still cast the torch's shadow.
+  let lamps = [], staticRoot = null, staticSig = '', lampAt = new THREE.Vector3(Infinity, 0, 0), lampLit = false, lampRenders = 0;
   function applyShadows() {
     const t = TIERS[quality];
     if (spot && spot.shadow) {
@@ -157,13 +169,17 @@ function create(o = {}) {
       if (on) {
         l.shadow.mapSize.set(t.lampShadow, t.lampShadow); l.shadow.bias = -0.002; l.shadow.normalBias = 0.035; l.shadow.radius = 2;
         l.shadow.camera.near = 0.15; l.shadow.camera.far = Math.max(4, l.distance || 13);
-      }
+        if (staticRoot) { l.shadow.camera.layers.set(STATIC_LAYER); l.shadow.autoUpdate = false; l.shadow.needsUpdate = true; lampLit = false; }
+        else l.shadow.camera.layers.set(0);
+      } else l.shadow.camera.layers.set(0);
       l.castShadow = on;
     });
   }
   applyShadows();
 
   const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+  const rootSignature = () => staticRoot ? staticRoot.children.length + ':' + (staticRoot.children[0] ? staticRoot.children[0].id : 0) + ':' + (staticRoot.children.length ? staticRoot.children[staticRoot.children.length - 1].id : 0) : '';
+  function tagStatic() { if (staticRoot) staticRoot.traverse(o => { if (o.isMesh && o.castShadow && !o.isSkinnedMesh) o.layers.enable(STATIC_LAYER); }); }
   const rl = {
     uniforms: U,
     tuning: { haze: TIERS[quality].haze, mistScale: 1 },
@@ -177,7 +193,17 @@ function create(o = {}) {
       else { U.density.value = 0; }
       U.mist.value = (mistOverride == null ? mistFromFog(f && f.density) : mistOverride) * rl.tuning.mistScale;
       // a lamp that is dark or hidden renders no shadow map (castShadow itself never flips mid-play)
-      for (let i = 0; i < lamps.length; i++) { const l = lamps[i]; if (l.castShadow) l.shadow.autoUpdate = l.visible && l.intensity > 0; }
+      for (let i = 0; i < lamps.length; i++) {
+        const l = lamps[i]; if (!l.castShadow) continue;
+        const lit = l.visible && l.intensity > 0;
+        if (!staticRoot) { l.shadow.autoUpdate = lit; continue; }
+        l.shadow.autoUpdate = false;
+        if (!lit) { lampLit = false; continue; }
+        const sig = rootSignature();
+        l.getWorldPosition(_a);
+        if (sig !== staticSig) { tagStatic(); staticSig = sig; lampLit = false; }
+        if (!lampLit || _a.distanceToSquared(lampAt) > 0.0004) { lampAt.copy(_a); lampLit = true; l.shadow.needsUpdate = true; lampRenders++; }
+      }
       if (spot) {
         // beam axis in world space (the spot hangs off the camera and aims at its target)
         spot.getWorldPosition(_a); spot.target.getWorldPosition(_b);
@@ -190,13 +216,17 @@ function create(o = {}) {
     setQuality(level) {
       quality = tierOf(level);
       U.detail.value = TIERS[quality].detail; rl.tuning.haze = TIERS[quality].haze;
+      const next = fogFor(quality);
+      if (next !== fogNode) { if (scene.fogNode === fogNode) scene.fogNode = next; fogNode = next; }
       applyShadows();
     },
     setEffects(on) { effects = on !== false; },
-    // The game's practical (ceiling) point lights, nearest first.
-    setPracticals(list) {
-      for (const l of lamps) l.castShadow = false;
+    // The game's practical (ceiling) point lights, nearest first, and the group that holds the level's static geometry
+    // (optional; without it the nearest lamp's shadow is rendered every frame it is lit).
+    setPracticals(list, root) {
+      for (const l of lamps) { l.castShadow = false; l.shadow.camera.layers.set(0); }
       lamps = Array.isArray(list) ? list.filter(l => l && l.isPointLight && l.shadow) : [];
+      staticRoot = root && root.isObject3D ? root : null; staticSig = '';
       applyShadows();
     },
     // Override the ground mist (density per metre at the floor; null = follow the fog) and its height falloff (m).
@@ -206,14 +236,14 @@ function create(o = {}) {
     },
     snapshot() {
       return { quality, cookie: !!(spot && spot.map === cookie && cookie), torchAngle: spot ? +spot.angle.toFixed(3) : 0,
-        heightFog: scene.fogNode === fogNode, mist: +U.mist.value.toFixed(4), haze: rl.tuning.haze,
+        heightFog: scene.fogNode === fogNode, mistNoise: fogNode === fogNodes[1], mist: +U.mist.value.toFixed(4), haze: rl.tuning.haze,
         shadowRadius: spot ? spot.shadow.radius : 0, normalBias: spot ? spot.shadow.normalBias : 0,
-        lampShadows: lamps.filter(l => l.castShadow).length };
+        lampShadows: lamps.filter(l => l.castShadow).length, lampShadowStatic: !!staticRoot, lampShadowRenders: lampRenders };
     },
     dispose() {
       if (disposed) return; disposed = true;
       if (scene.fogNode === fogNode) scene.fogNode = priorFogNode;
-      for (const l of lamps) l.castShadow = false; lamps = [];
+      for (const l of lamps) { l.castShadow = false; l.shadow.autoUpdate = true; l.shadow.camera.layers.set(0); } lamps = []; staticRoot = null;
       if (spot && spotWas) { if (spot.map === cookie) spot.map = spotWas.map; spot.angle = spotWas.angle; spot.penumbra = spotWas.penumbra; spot.shadow.normalBias = spotWas.normalBias; spot.shadow.radius = spotWas.radius; }
       if (cookie) cookie.dispose(); mistTex.dispose();
     }
@@ -222,5 +252,5 @@ function create(o = {}) {
   return rl;
 }
 
-if (typeof window !== 'undefined') window.HollowRealism = Object.freeze({ create, cookiePixels, mistPixels, mistFromFog, TORCH_ANGLE, CORE_ANGLE });
-export default { create, cookiePixels, mistPixels, mistFromFog, TORCH_ANGLE, CORE_ANGLE };
+if (typeof window !== 'undefined') window.HollowRealism = Object.freeze({ create, cookiePixels, mistPixels, mistFromFog, TORCH_ANGLE, CORE_ANGLE, STATIC_LAYER });
+export default { create, cookiePixels, mistPixels, mistFromFog, TORCH_ANGLE, CORE_ANGLE, STATIC_LAYER };
