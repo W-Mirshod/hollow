@@ -97,7 +97,7 @@ test('a run starts with the sidearm alone; the carbine lies in the B1 armory and
   await expect(page.locator('#weaponSlots span.locked')).toHaveCount(5);
   await expect(page.locator('#msg')).toContainText('AR-27 · Carbine · 30 loaded');
   await page.screenshot({path:'artifacts/campaign-new-weapon.png'});
-  // Q now cycles through the two guns carried and never onto the shotgun, which waits on B2.
+  // Q now cycles through the two guns carried and never onto the shotgun, which waits on B2 · The Hollow.
   await page.keyboard.press('q');await expect.poll(async()=>(await snapshot(page)).weapon).toBe('pistol');
   await page.keyboard.press('q');await expect.poll(async()=>(await snapshot(page)).weapon).toBe('rifle');
   await page.keyboard.press('3');await expect(page.locator('#msg')).toContainText('No SG-8');
@@ -196,41 +196,45 @@ test('the B1 shutter leads down to B2 with everything carried; death there retri
   await page.keyboard.down('w');
   try{await expect(page.locator('#descend')).toBeVisible({timeout:90000});}finally{await page.keyboard.up('w');}
   await expect(page.locator('#descendCode')).toHaveText('B2');
-  await expect(page.locator('#descendName')).toHaveText('Records & Morgue');
+  await expect(page.locator('#descendName')).toHaveText('The Hollow');
   await expect(page.locator('#descendNote')).toContainText('east loading shutter');
   await page.screenshot({path:'artifacts/campaign-descend-card.png'});
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===1;},{timeout:60000}).toBe(true);
   await expect(page.locator('#descend')).toBeHidden();
   const b2=await snapshot(page);
   expect(b2).toMatchObject({floorCode:'B2',weapon:'rifle',owned:['rifle','pistol'],health:60,mag:out.mag,fuses:0,exitOpen:false,savedFloor:1});
-  expect(b2.reserve).toBeGreaterThanOrEqual(out.reserve);expect(b2.seed).not.toBe(out.seed);expect(b2.rooms).toHaveLength(12);
-  expect(b2.enemies.filter(e=>!e.dormant)).toHaveLength(6);expect(b2.ammoPickups).toHaveLength(18);
-  const asleep=b2.enemies.filter(e=>e.dormant).length;expect(asleep).toBeGreaterThan(6);expect(asleep).toBeLessThanOrEqual(12);
-  // The KV-9 left lying in B1's stores lies again in the boiler room.
-  expect(b2.loot.filter(l=>l.type==='weapon').map(l=>[l.id,l.visible])).toEqual([['m-security:shotgun',true],['m-intake:rifle',false],['m-chapel:magnum',true],['m-boiler:smg',true]]);
+  expect(b2.reserve).toBeGreaterThanOrEqual(out.reserve);expect(b2.seed).not.toBe(out.seed);expect(b2.rooms).toHaveLength(13);
+  expect(b2.enemies.filter(e=>!e.dormant)).toHaveLength(10);expect(b2.ammoPickups).toHaveLength(20);
+  const asleep=b2.enemies.filter(e=>e.dormant).length;expect(asleep).toBeGreaterThan(5);expect(asleep).toBeLessThanOrEqual(9);
+  // The rifle already carried is not lying on B2; the five guns not yet found are.
+  const b2guns=b2.loot.filter(l=>l.type==='weapon');
+  expect(b2guns.filter(l=>b2.owned.includes(l.weapon)).map(l=>l.visible)).toEqual([false]);
+  expect(b2guns.filter(l=>!b2.owned.includes(l.weapon)).every(l=>l.visible)).toBe(true);
   const save=await page.evaluate(()=>JSON.parse(localStorage.getItem('hollow.campaign')));
-  expect(save).toMatchObject({v:1,floor:1,kit:{health:60,owned:[true,true,false,false,false,false,false],weapon:0}});
+  expect(save).toMatchObject({v:2,floor:1,arrive:'start',kit:{health:60,owned:[true,true,false,false,false,false,false],weapon:0}});
+  expect(Object.keys(save.levels.levels),'B1 is remembered as it was left').toEqual(['0']);
   await page.evaluate(()=>HollowTest.silence());
-  await expect(page.locator('#floorText')).toHaveText('B2 · RECORDS & MORGUE');
-  await expect(page.locator('#wingText')).toHaveText('BW / MORGUE LEVEL');
+  await expect(page.locator('#floorText')).toHaveText('B2 · THE HOLLOW');
+  await expect(page.locator('#wingText')).toHaveText('BW / CISTERN LEVEL');
   await expect(page.locator('body')).toHaveAttribute('data-floor','B2');
+  await expect(page.locator('body')).toHaveAttribute('data-level','hollow');
   await expect(page.locator('#floorTint')).toHaveCSS('opacity','1');
-  await expect(page.locator('#objectiveText')).toContainText('KEYCARDS');
+  await expect(page.locator('#objectiveText')).toContainText('KEYS');
   await page.screenshot({path:'artifacts/campaign-b2.png'});
-  // The shotgun waits in Security; the .44 and the KV-9 stay locked until they are found.
-  await pose(page,await approach(page,b2.loot.find(l=>l.id==='m-security:shotgun')));await page.keyboard.press('e');
+  // The shotgun lies somewhere on B2; the guns not taken stay locked until they are found.
+  await pose(page,await approach(page,b2guns.find(l=>l.weapon==='shotgun')));await page.keyboard.press('e');
   await expect.poll(async()=>(await snapshot(page)).weapon).toBe('shotgun');
   const full=await snapshot(page);
   expect(full).toMatchObject({weapon:'shotgun',owned:['rifle','pistol','shotgun'],mag:6});expect(full.hud.banner).toBe('NEW WEAPON');
   await expect(page.locator('#weaponSlots span.locked')).toHaveCount(4);
-  // Death below B1 restarts the floor with the kit carried down, so the shotgun is back in Security.
+  // Death below B1 restarts the floor with the kit carried down, so the shotgun is back where it lay.
   expect(await page.evaluate(()=>{
     HollowTest.health(1);HollowTest.pose({x:51,z:55,yaw:Math.PI});HollowTest.enemy(1,{x:51,z:54,state:'chase',yaw:0});
     HollowTest.advance(.2);return HollowGame.snapshot().state;
   })).toBe('caught');
   await expect.poll(async()=>(await snapshot(page)).state,{timeout:90000}).toBe('dead');
-  await expect(page.locator('#retryDark')).toHaveText('Retry B2 · Records & Morgue');
-  await expect(page.locator('#deadText')).toContainText('down to B2 · Records & Morgue');
+  await expect(page.locator('#retryDark')).toHaveText('Retry B2 · The Hollow');
+  await expect(page.locator('#deadText')).toContainText('down to B2 · The Hollow');
   await page.screenshot({path:'artifacts/campaign-retry.png'});
   await page.locator('#retryDark').click();
   await expect(page.locator('#descendNote')).toHaveText('Back to the start of the floor, with what you carried down.');
@@ -238,18 +242,18 @@ test('the B1 shutter leads down to B2 with everything carried; death there retri
   const retry=await snapshot(page);
   expect(retry).toMatchObject({floor:1,owned:['rifle','pistol'],weapon:'rifle',health:60,mag:30,fuses:0,score:b2.score});
   expect(retry.checkpoint).toEqual({floor:1,elapsed:b2.checkpoint.elapsed,owned:['rifle','pistol']});
-  expect(retry.loot.find(l=>l.id==='m-security:shotgun')).toMatchObject({taken:false,visible:true});
+  expect(retry.loot.find(l=>l.type==='weapon'&&l.weapon==='shotgun')).toMatchObject({taken:false,visible:true});
   // The checkpoint outlives the page: after a reload, Continue on the main menu resumes B2 with the same kit.
   await page.reload();await page.waitForFunction(()=>!!window.HollowTest);
   await expect(page.locator('#continueBtn')).toBeVisible();
-  await expect(page.locator('#continueBtn')).toHaveText('Continue · B2 Records & Morgue');
+  await expect(page.locator('#continueBtn')).toHaveText('Continue · B2 The Hollow');
   await page.screenshot({path:'artifacts/campaign-continue.png'});
   await page.locator('#continueBtn').click();
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===1;},{timeout:60000}).toBe(true);
   expect(await snapshot(page)).toMatchObject({floorCode:'B2',owned:['rifle','pistol'],weapon:'rifle',health:60,mag:30});
 });
 
-test('kills bank across floors, and B3\'s surface floodgate leads up into the S1 garden with the run and a new checkpoint',async({page})=>{
+test('kills bank across floors, and B2\'s surface floodgate leads up into the S1 garden with the run and a new checkpoint',async({page})=>{
   await ready(page);await start(page);
   // A shotgun headshot on a crawler down B1's central spine (tests/dopamine.spec.js) scores before the descent.
   const kill=await page.evaluate(()=>{
@@ -262,17 +266,16 @@ test('kills bank across floors, and B3\'s surface floodgate leads up into the S1
     return G.snapshot().score;
   });
   expect(kill.kills).toBe(1);expect(kill.points).toBeGreaterThan(0);
-  const b2=await page.evaluate(()=>{HollowTest.floor(1);HollowTest.silence();return HollowGame.snapshot();});
-  expect(b2.score,'the B1 kill is banked on B2').toEqual(kill);expect(b2.streak.points).toBe(0);expect(b2.hud.score).toBe(kill.points);
-  const b3=await page.evaluate(()=>{HollowTest.floor(2);HollowTest.silence();return HollowGame.snapshot();});
-  expect(b3).toMatchObject({floorCode:'B3',score:kill,savedFloor:2,owned:['rifle','pistol','shotgun']});
+  const b3=await page.evaluate(()=>{HollowTest.floor(1);HollowTest.silence();return HollowGame.snapshot();});
+  expect(b3.score,'the B1 kill is banked on B2').toEqual(kill);expect(b3.streak.points).toBe(0);expect(b3.hud.score).toBe(kill.points);
+  expect(b3).toMatchObject({floorCode:'B2',score:kill,savedFloor:1,owned:['rifle','pistol','shotgun']});
   expect(b3.rooms).toHaveLength(13);expect(b3.ammoPickups).toHaveLength(20);
   const guns=b3.loot.filter(l=>l.type==='weapon');
-  expect(guns.filter(l=>b3.owned.includes(l.weapon)).map(l=>l.visible),'guns already carried are not lying on B3').toEqual([false,false]);
+  expect(guns.filter(l=>b3.owned.includes(l.weapon)).map(l=>l.visible),'guns already carried are not lying on B2').toEqual([false,false]);
   expect(guns.filter(l=>!b3.owned.includes(l.weapon)).map(l=>[l.weapon,l.visible])).toEqual([['marksman',true],['lmg',true],['magnum',true],['smg',true]]);
-  await expect(page.locator('#floorText')).toHaveText('B3 · THE HOLLOW');
+  await expect(page.locator('#floorText')).toHaveText('B2 · THE HOLLOW');
   await expect(page.locator('#wingText')).toHaveText('BW / CISTERN LEVEL');
-  await expect(page.locator('body')).toHaveAttribute('data-floor','B3');
+  await expect(page.locator('body')).toHaveAttribute('data-floor','B2');
   await page.screenshot({path:'artifacts/campaign-b3.png'});
   for(const key of b3.loot.filter(l=>l.type==='fuse')){
     await pose(page,await approach(page,key));
@@ -285,7 +288,7 @@ test('kills bank across floors, and B3\'s surface floodgate leads up into the S1
   await expect.poll(async()=>(await snapshot(page)).exitPowered).toBe(true);
   const open=await page.evaluate(()=>{for(let i=0;i<3;i++)HollowTest.advance(10);HollowTest.pose({x:100.5,z:100.5,yaw:-Math.PI/2});return HollowGame.snapshot();});
   expect(open.exitOpen).toBe(true);expect(open.hud.banner).toBe('FLOODGATE OPEN · RUN');
-  // B3 is no longer the way out: the floodgate opens on the night air, and the run goes on above ground
+  // B2 is not the way out: the floodgate opens on the night air, and the run goes on above ground
   // (tests/above-ground.spec.js plays S1 and S2 through to the win).
   await page.keyboard.down('w');
   try{await expect(page.locator('#descend')).toBeVisible({timeout:90000});}finally{await page.keyboard.up('w');}
@@ -293,13 +296,13 @@ test('kills bank across floors, and B3\'s surface floodgate leads up into the S1
   await expect(page.locator('#descendCode')).toHaveText('S1');
   await expect(page.locator('#descendName')).toHaveText('The Overgrown Garden');
   await expect(page.locator('#descendNote')).toContainText('Up through the surface floodgate, into the open air.');
-  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===3;},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===2;},{timeout:60000}).toBe(true);
   // The garden is a checkpoint, and says so as the card lifts.
   await expect.poll(async()=>(await snapshot(page)).hud.banner,{intervals:[100,250]}).toBe('CHECKPOINT REACHED');
   const s1=await snapshot(page);
-  expect(s1).toMatchObject({floorCode:'S1',score:kill,savedFloor:3,owned:['rifle','pistol','shotgun'],fuses:0,exitOpen:false,boss:null});
-  expect(s1.checkpoint).toMatchObject({floor:3,owned:['rifle','pistol','shotgun']});
-  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('hollow.campaign')).floor)).toBe(3);
+  expect(s1).toMatchObject({floorCode:'S1',score:kill,savedFloor:2,owned:['rifle','pistol','shotgun'],fuses:0,exitOpen:false,boss:null});
+  expect(s1.checkpoint).toMatchObject({floor:2,owned:['rifle','pistol','shotgun']});
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('hollow.campaign')).floor)).toBe(2);
   await expect(page.locator('#floorText')).toHaveText('S1 · THE OVERGROWN GARDEN');
   await expect(page.locator('body')).toHaveAttribute('data-floor','S1');
   await page.screenshot({path:'artifacts/campaign-s1.png'});
@@ -353,4 +356,43 @@ test('a charging creature cannot pass through a closed door, and an unlatched do
   expect(out.crossed,'no creature is inside while the door is shut').toBe(false);
   expect(out.open,'the door holds for 4 s of bashing').toBe(false);
   console.log('Door:',JSON.stringify(out));
+});
+
+test('levels are linked both ways: back through the doors you came in by, onto the level as you left it',async({page})=>{
+  test.setTimeout(300000);
+  await ready(page);await start(page);
+  const b1=await snapshot(page);
+  // On to B2 without the title card (the shutter's own walk is covered above).
+  const onB2=await page.evaluate(()=>{const T=HollowTest,G=HollowGame;T.silence();const floor=T.onward();T.silence();return {floor,snap:G.snapshot()};});
+  expect(onB2.floor).toBe(1);
+  expect(onB2.snap.levels['0']).toMatchObject({seed:b1.seed,visits:1});
+  // Take an ammunition box on B2 by walking over it, then walk to the doors at the start and go back.
+  const box=onB2.snap.ammoPickups.find(b=>!b.taken);
+  await pose(page,{x:box.x,z:box.z,yaw:0});
+  await page.evaluate(()=>HollowTest.advance(.3));
+  await expect.poll(async()=>(await snapshot(page)).ammoPickups[box.id].taken).toBe(true);
+  await pose(page,{x:1.2,z:7.5,yaw:Math.PI/2});
+  await expect(page.locator('#interactionPrompt')).toContainText('Go back to B1 · Blackwater Ward');
+  await page.keyboard.press('e');
+  await expect(page.locator('#descendWay')).toHaveText('Going back');
+  await expect(page.locator('#descendCode')).toHaveText('B1');
+  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===0;},{timeout:60000}).toBe(true);
+  const back=await snapshot(page);
+  // B1 again from the same seed, arriving just inside its shutter, open behind you whatever was left, looking back in.
+  expect(back).toMatchObject({floor:0,seed:b1.seed,exitPowered:true,exitOpen:true,fuses:3,arrive:'back'});
+  expect(back.position.x).toBeGreaterThan(90);expect(Math.abs(back.position.z-100.5)).toBeLessThan(3);
+  expect(back.loot.filter(l=>l.type==='fuse').every(l=>l.taken&&!l.visible)).toBe(true);
+  expect(back.enemies.filter(e=>!e.dormant).length,'about half the hunters are up again').toBeLessThanOrEqual(4);
+  expect(back.checkpoint).toMatchObject({floor:0});
+  expect(back.savedFloor,'coming back to B1 is a checkpoint too').toBe(0);
+  expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('hollow.campaign')))).toMatchObject({v:2,floor:0,arrive:'back'});
+  // On again through the open shutter: B2 from its own seed, with the box still gone.
+  const again=await page.evaluate(()=>{HollowTest.onward();HollowTest.silence();return HollowGame.snapshot();});
+  expect(again).toMatchObject({floor:1,seed:onB2.snap.seed});
+  expect(again.ammoPickups[box.id].taken).toBe(true);
+  expect(again.levels['1'].boxes).toContain(box.id);
+  expect(again.levels['0'].visits).toBe(2);
+  // B1's own entrance stays shut: there is no level before it.
+  await page.evaluate(()=>{HollowTest.back();HollowTest.silence();HollowTest.pose({x:1.2,z:7.5,yaw:Math.PI/2});HollowTest.advance(.1);});
+  await expect(page.locator('#interactionPrompt')).not.toContainText('Go back');
 });

@@ -18,7 +18,8 @@ async function ready(page,name='Guns QA'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1');
+  // The Eclipse off: level 2 is played as B2 · The Hollow, the maze where the guns lie.
+  await page.goto('/?qa=1&eclipse=0');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());
@@ -66,7 +67,7 @@ function expectPlan(p){
 }
 
 const GUNS=[{id:'smg',floor:0,key:'4',tag:'SMG',title:'KV-9'},{id:'magnum',floor:1,key:'5',tag:'.44',title:'.44'},
-  {id:'marksman',floor:2,key:'6',tag:'DMR',title:'M24'},{id:'lmg',floor:2,key:'7',tag:'LMG',title:'M249'}];
+  {id:'marksman',floor:1,key:'6',tag:'DMR',title:'M24'},{id:'lmg',floor:1,key:'7',tag:'LMG',title:'M249'}];
 
 for(const gun of GUNS){
   test(`the ${gun.title} is taken where it lies, drawn with ${gun.key}, fired into a body and reloaded`,async({page})=>{
@@ -149,8 +150,8 @@ test('the floor plan marks every gun still lying with its silhouette, crisp on t
   const b1=await plan(page);expectPlan(b1);
   expect(b1.css).toBe(112);
   for(const g of b1.guns){expect(g.w).toBeGreaterThanOrEqual(10);expect(g.w).toBeLessThan(26);}
-  // B3 with the sidearm alone: six guns lie on the floor.
-  await page.evaluate(()=>{HollowTest.floor(2);HollowTest.silence();});
+  // B2 with the sidearm alone: six guns lie on the floor.
+  await page.evaluate(()=>{HollowTest.floor(1);HollowTest.silence();});
   await expect.poll(async()=>(await snapshot(page)).mapGuns.map(g=>g.kind).sort()).toEqual(['lmg','magnum','marksman','rifle','shotgun','smg']);
   const small=await plan(page);expectPlan(small);
   await page.screenshot({path:'artifacts/guns-minimap.png',clip:small.clip});

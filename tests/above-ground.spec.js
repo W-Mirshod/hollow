@@ -1,6 +1,6 @@
 const {test,expect}=require('@playwright/test');
 
-// Above ground: B3's floodgate opens on S1, the Overgrown Garden, whose gate leads into S2, Blackwater Graveyard. S2's
+// Above ground: B2's floodgate opens on S1, the Overgrown Garden, whose gate leads into S2, Blackwater Graveyard. S2's
 // cemetery gate is chained to a bell: using it raises the Gravekeeper, which holds the gate until it dies. Both floors
 // are checkpoints. Screenshots go to artifacts/levels-*.png.
 test.setTimeout(420000);
@@ -22,7 +22,7 @@ async function ready(page,quality='low'){
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());
-// Starts a run and jumps to floor `index` (3 = S1, 4 = S2) with every gun, every creature removed.
+// Starts a run and jumps to floor `index` (2 = S1, 3 = S2) with every gun, every creature removed.
 async function onFloor(page,index,seed){
   await page.locator('#startDarkBtn').click();
   await expect.poll(async()=>(await snapshot(page)).state).toBe('play');
@@ -63,8 +63,8 @@ const FIGHT=seconds=>{
 
 test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys and rooms; death retries S1; its gate leads into the Graveyard',async({page})=>{
   await ready(page);
-  const s1=await onFloor(page,3);
-  expect(s1).toMatchObject({floorCode:'S1',savedFloor:3,fuses:0,exitOpen:false,boss:null});
+  const s1=await onFloor(page,2);
+  expect(s1).toMatchObject({floorCode:'S1',savedFloor:2,fuses:0,exitOpen:false,boss:null});
   expect(s1.hud.banner,'arriving on S1 says it is a checkpoint').toBe('CHECKPOINT REACHED');
   expect(s1.rooms).toHaveLength(12);expect(s1.loot.filter(l=>l.type==='fuse')).toHaveLength(3);
   expect(s1.loot.filter(l=>l.type==='weapon').map(l=>l.id)).toEqual(['g-potting:marksman','g-orangery:rifle','g-rose:magnum']);
@@ -82,10 +82,10 @@ test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys an
   await expect(page.locator('#retryDark')).toHaveText('Retry S1 · The Overgrown Garden');
   await expect(page.locator('#deadText')).toContainText('S1 · The Overgrown Garden');
   await page.locator('#retryDark').click();
-  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===3&&s.seed!==s1.seed;},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===2&&s.seed!==s1.seed;},{timeout:60000}).toBe(true);
   const retry=await page.evaluate(()=>{HollowTest.silence();return HollowGame.snapshot();});
-  expect(retry).toMatchObject({floorCode:'S1',owned:['rifle','pistol','shotgun'],fuses:0,savedFloor:3});
-  expect(retry.checkpoint).toMatchObject({floor:3,owned:['rifle','pistol','shotgun']});
+  expect(retry).toMatchObject({floorCode:'S1',owned:['rifle','pistol','shotgun'],fuses:0,savedFloor:2});
+  expect(retry.checkpoint).toMatchObject({floor:2,owned:['rifle','pistol','shotgun']});
   // Three gate keys wind the garden gate open: the alarm, thirty seconds, then on into the churchyard.
   await pose(page,GATE);
   await expect(page.locator('#interactionPrompt')).toContainText('The garden gate needs 3 more keys');
@@ -103,10 +103,10 @@ test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys an
   await expect(page.locator('#descendCode')).toHaveText('S2');
   await expect(page.locator('#descendName')).toHaveText('Blackwater Graveyard');
   await expect(page.locator('#descendNote')).toContainText('Through the garden gate, into the churchyard.');
-  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===4;},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===3;},{timeout:60000}).toBe(true);
   await expect.poll(async()=>(await snapshot(page)).hud.banner,{intervals:[100,250]}).toBe('CHECKPOINT REACHED');
   const s2=await snapshot(page);
-  expect(s2).toMatchObject({floorCode:'S2',savedFloor:4,fuses:0,exitPowered:false,exitOpen:false,owned:['rifle','pistol','shotgun']});
+  expect(s2).toMatchObject({floorCode:'S2',savedFloor:3,fuses:0,exitPowered:false,exitOpen:false,owned:['rifle','pistol','shotgun']});
   expect(s2.boss).toMatchObject({kind:'gravekeeper',act:'grave',hp:90,maxHp:90,phase:1,dead:true,visible:false,holding:false});
   expect(s2.rooms).toHaveLength(13);
   expect(s2.enemies.length,'the Gravekeeper walks outside the pool: eight awake, nine asleep, three graves free').toBe(17);
@@ -117,7 +117,7 @@ test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys an
 
 test('S2: the cemetery gate tolls the bell and raises the Gravekeeper, which holds the gate and enrages; its death opens the gate and the way out wins the run',async({page})=>{
   await ready(page);
-  const s2=await onFloor(page,4);
+  const s2=await onFloor(page,3);
   expect(s2.boss).toMatchObject({act:'grave',visible:false});expect(s2.hud.banner).toBe('CHECKPOINT REACHED');
   // Supplies lie around the edges of the gate plot.
   expect(s2.loot.filter(l=>l.id.startsWith('arena-')).map(l=>l.type).sort()).toEqual(['medical','medical','supplies','supplies']);
@@ -174,7 +174,7 @@ test('S2: the cemetery gate tolls the bell and raises the Gravekeeper, which hol
 
 test('death in the Gravekeeper\'s fight retries S2 from the start, and Continue resumes S2 after a reload',async({page})=>{
   await ready(page);
-  const s2=await onFloor(page,4);
+  const s2=await onFloor(page,3);
   const caught=await page.evaluate(()=>{
     const T=HollowTest;T.boss('wake',true);const b=T.boss();T.health(1);T.pose({x:b.x-1.6,z:b.z-1.6,yaw:Math.atan2(-1,-1)});
     for(let i=0;i<40&&HollowGame.snapshot().state==='play';i++)T.advance(.05);
@@ -200,34 +200,34 @@ test('death in the Gravekeeper\'s fight retries S2 from the start, and Continue 
   await expect(page.locator('#retryDark')).toHaveText('Retry S2 · Blackwater Graveyard');
   await expect(page.locator('#bossBar')).toBeHidden();
   await page.locator('#retryDark').click();
-  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===4&&s.seed!==s2.seed;},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===3&&s.seed!==s2.seed;},{timeout:60000}).toBe(true);
   const retry=await snapshot(page);
-  expect(retry).toMatchObject({floorCode:'S2',fuses:0,exitPowered:false,exitOpen:false,owned:['rifle','pistol','shotgun'],savedFloor:4});
+  expect(retry).toMatchObject({floorCode:'S2',fuses:0,exitPowered:false,exitOpen:false,owned:['rifle','pistol','shotgun'],savedFloor:3});
   expect(retry.boss).toMatchObject({act:'grave',hp:90,phase:1,visible:false});
   await page.reload();await page.waitForFunction(()=>!!window.HollowTest);
   await expect(page.locator('#continueBtn')).toHaveText('Continue · S2 Blackwater Graveyard');
   await page.locator('#continueBtn').click();
-  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===4;},{timeout:60000}).toBe(true);
+  await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===3;},{timeout:60000}).toBe(true);
   const resumed=await snapshot(page);
-  expect(resumed).toMatchObject({floorCode:'S2',owned:['rifle','pistol','shotgun'],savedFloor:4});
+  expect(resumed).toMatchObject({floorCode:'S2',owned:['rifle','pistol','shotgun'],savedFloor:3});
   expect(resumed.boss).toMatchObject({act:'grave',hp:90});
 });
 
-test('moonlit screenshots: the garden, the graveyard, the Gravekeeper rising and fighting, within B3\'s draw budget',async({page})=>{
+test('moonlit screenshots: the garden, the graveyard, the Gravekeeper rising and fighting, within B2\'s draw budget',async({page})=>{
   test.setTimeout(600000);
   await page.setViewportSize({width:1280,height:720});
   await ready(page,'high');
-  const b3=await onFloor(page,2,777);
+  const b3=await onFloor(page,1,777);
   await frames(page,4,180000);const budget=(await snapshot(page)).performance;
   // Transient messages off: the pictures are of the place.
   await page.addStyleTag({content:'#msg,#interactionPrompt,#horrorCaption{visibility:hidden !important}'});
   const look=async(view,path)=>{await page.evaluate(view=>{HollowTest.pose(view);HollowTest.torch(false);},view);await frames(page,4,180000);if(path)await page.screenshot({path});return (await snapshot(page)).performance;};
-  await page.evaluate(()=>{HollowTest.floor(3,1234);HollowTest.silence();HollowTest.advance(1);});
+  await page.evaluate(()=>{HollowTest.floor(2,1234);HollowTest.silence();HollowTest.advance(1);});
   const garden=await look({x:52.5,z:46.5,yaw:Math.PI,pitch:.04},'artifacts/levels-garden.png');
-  await page.evaluate(()=>{HollowTest.floor(4,4321);HollowTest.silence();HollowTest.advance(1);});
+  await page.evaluate(()=>{HollowTest.floor(3,4321);HollowTest.silence();HollowTest.advance(1);});
   const graveyard=await look({x:76.5,z:76.5,yaw:-Math.PI*.75,pitch:.06},'artifacts/levels-graveyard.png');
   for(const [name,p] of [['S1',garden],['S2',graveyard]]){
-    console.log(`${name} vs B3:`,JSON.stringify({drawCalls:[p.drawCalls,budget.drawCalls],triangles:[p.triangles,budget.triangles]}));
+    console.log(`${name} vs B2:`,JSON.stringify({drawCalls:[p.drawCalls,budget.drawCalls],triangles:[p.triangles,budget.triangles]}));
     expect(p.drawCalls,`${name} draw calls`).toBeLessThanOrEqual(budget.drawCalls*1.25);
     expect(p.triangles,`${name} triangles`).toBeLessThanOrEqual(budget.triangles*1.25);
   }
@@ -239,5 +239,5 @@ test('moonlit screenshots: the garden, the graveyard, the Gravekeeper rising and
       HollowTest.health(100);HollowTest.advance(.5);HollowTest.health(100);HollowTest.freezeAI(true);});
     await frames(page,4,180000);await page.screenshot({path:'artifacts/levels-boss-fight.png'});
   }finally{await page.evaluate(()=>HollowTest.freezeAI(false));}
-  expect(b3.floorCode).toBe('B3');
+  expect(b3.floorCode).toBe('B2');
 });

@@ -93,7 +93,7 @@ async function approach(page,item){
   expect(spot,`${item.id} has a clear approach`).toBeTruthy();return spot;
 }
 
-test('different enemy damage, armor, medical aid, the fuse-powered descent, the B3 floodgate and the S2 escape work',async({page})=>{
+test('different enemy damage, armor, medical aid, the fuse-powered descent, the B2 floodgate and the S2 escape work',async({page})=>{
   await start(page);await pose(page,{x:13,z:7.5,yaw:Math.PI/2});
   await page.evaluate(()=>{HollowTest.enemy(0,{x:12,z:7.5,state:'chase'});});
   await expect.poll(async()=>(await state(page)).health).toBe(32);
@@ -117,12 +117,11 @@ test('different enemy damage, armor, medical aid, the fuse-powered descent, the 
   const b2=await state(page);
   expect(b2).toMatchObject({floorCode:'B2',fuses:0,exitPowered:false,exitOpen:false,health:opened.health,owned:['rifle','pistol','shotgun'],savedFloor:1});
   expect(b2.checkpoint).toMatchObject({floor:1,owned:['rifle','pistol','shotgun']});expect(b2.score).toEqual(opened.score);
-  expect(b2.seed).not.toBe(opened.seed);expect(b2.rooms).toHaveLength(12);
-  await expect(page.locator('#floorText')).toHaveText('B2 · RECORDS & MORGUE');
-  // B3's surface floodgate: three keys, a 25-second release, then up into the open air (S1).
-  await page.evaluate(()=>{HollowTest.floor(2);HollowTest.silence();});
-  const b3=await state(page);expect(b3).toMatchObject({floor:2,floorCode:'B3',fuses:0,savedFloor:2});
-  await expect(page.locator('#floorText')).toHaveText('B3 · THE HOLLOW');
+  expect(b2.seed).not.toBe(opened.seed);expect(b2.rooms).toHaveLength(13);
+  await expect(page.locator('#floorText')).toHaveText('B2 · THE HOLLOW');
+  // B2's surface floodgate: three keys, a 25-second release, then up into the open air (S1).
+  await page.evaluate(()=>HollowTest.silence());
+  const b3=await state(page);expect(b3).toMatchObject({floor:1,floorCode:'B2',fuses:0,savedFloor:1});
   for(const key of b3.loot.filter(l=>l.type==='fuse')){
     await pose(page,await approach(page,key));await page.keyboard.press('e');
     await expect.poll(async()=>(await state(page)).loot.find(l=>l.id===key.id).taken).toBe(true);
@@ -133,13 +132,13 @@ test('different enemy damage, armor, medical aid, the fuse-powered descent, the 
   await page.evaluate(()=>{for(let i=0;i<3;i++)HollowTest.advance(10);});
   expect((await state(page)).exitOpen).toBe(true);
   await pose(page,{x:100.5,z:100.5,yaw:-Math.PI/2});await page.keyboard.down('w');
-  try{await expect.poll(async()=>(await state(page)).floor,{timeout:60000}).toBe(3);}finally{await page.keyboard.up('w');}
+  try{await expect.poll(async()=>(await state(page)).floor,{timeout:60000}).toBe(2);}finally{await page.keyboard.up('w');}
   await expect.poll(async()=>(await state(page)).state).toBe('play');
-  expect(await state(page)).toMatchObject({floorCode:'S1',savedFloor:3,fuses:0,exitOpen:false});
+  expect(await state(page)).toMatchObject({floorCode:'S1',savedFloor:2,fuses:0,exitOpen:false});
   // The way out is S2's cemetery gate, held by the Gravekeeper until it dies (tests/above-ground.spec.js plays it).
-  const s2=await page.evaluate(()=>{HollowTest.floor(4);HollowTest.silence();HollowTest.boss('wake',true);HollowTest.boss('hit',1000);HollowTest.advance(5);
+  const s2=await page.evaluate(()=>{HollowTest.floor(3);HollowTest.silence();HollowTest.boss('wake',true);HollowTest.boss('hit',1000);HollowTest.advance(5);
     HollowTest.pose({x:100.5,z:100.5,yaw:-Math.PI/2});return HollowGame.snapshot();});
-  expect(s2).toMatchObject({floorCode:'S2',savedFloor:4,exitOpen:true});expect(s2.boss).toMatchObject({act:'dead',dead:true});
+  expect(s2).toMatchObject({floorCode:'S2',savedFloor:3,exitOpen:true});expect(s2.boss).toMatchObject({act:'dead',dead:true});
   await page.keyboard.down('w');
   try{await expect.poll(async()=>(await state(page)).state,{timeout:60000}).toBe('win');}finally{await page.keyboard.up('w');}
   await expect(page.locator('#win')).toBeVisible();
@@ -200,7 +199,7 @@ test('two real browser peers synchronize map, monsters, fuses, doors, jumping an
         await expect.poll(async()=>(await state(guest)).floorCode,{timeout:60000}).toBe('B2');
         for(const peer of [host,guest])await expect.poll(async()=>(await state(peer)).state,{timeout:30000}).toBe('play');
         const [hb2,gb2]=[await state(host),await state(guest)];
-        expect(gb2.seed).toBe(hb2.seed);expect(hb2.rooms).toHaveLength(12);expect(gb2.rooms).toEqual(hb2.rooms);
+        expect(gb2.seed).toBe(hb2.seed);expect(hb2.rooms).toHaveLength(13);expect(gb2.rooms).toEqual(hb2.rooms);
         expect(hb2.owned).toEqual(carried.host);expect(gb2.owned).toEqual(carried.guest);
         expect(hb2).toMatchObject({fuses:0,exitPowered:false,exitOpen:false});
         // The run is not over, so nothing is posted yet.

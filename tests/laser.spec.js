@@ -163,9 +163,9 @@ test('charges lie along the corridors, the same for a seed; walking over one tak
 
 test('the charges carried go down to the next floor, and a retry starts the floor with what was carried down',async({page})=>{
   await ready(page);
-  const b2=await page.evaluate(()=>{const T=HollowTest;T.lasers(3);T.floor(1);T.silence();T.freezeAI(true);T.advance(.3);return HollowGame.snapshot();});
-  expect(b2).toMatchObject({floorCode:'B2',lasers:3});
-  expect(b2.laserPickups).toHaveLength(FLOORS[1].lasers);
+  const b2=await page.evaluate(()=>{const T=HollowTest;T.lasers(3);T.floor(2);T.silence();T.freezeAI(true);T.advance(.3);return HollowGame.snapshot();});
+  expect(b2).toMatchObject({floorCode:'S1',lasers:3});
+  expect(b2.laserPickups).toHaveLength(FLOORS[2].lasers);
   expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('hollow.campaign'))).kit.lasers).toBe(3);
   const used=await page.evaluate(()=>{HollowTest.action('laser',true);HollowTest.action('laser',false);HollowTest.advance(1.4);HollowTest.action('laser',true);HollowTest.action('laser',false);HollowTest.advance(1);return HollowGame.snapshot();});
   expect(used.lasers).toBe(1);
@@ -176,17 +176,17 @@ test('the charges carried go down to the next floor, and a retry starts the floo
     for(let i=0;i<40&&HollowGame.snapshot().state==='play';i++)HollowTest.advance(.05);return HollowGame.snapshot().state;
   })).toBe('caught');
   await expect.poll(async()=>(await snapshot(page)).state,{timeout:180000}).toBe('dead');
-  await expect(page.locator('#retryDark')).toHaveText('Retry B2 · Records & Morgue');
+  await expect(page.locator('#retryDark')).toHaveText('Retry S1 · The Overgrown Garden');
   await page.locator('#retryDark').click();
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.seed!==b2.seed;},{timeout:90000}).toBe(true);
   const retry=await snapshot(page);
-  expect(retry).toMatchObject({floorCode:'B2',lasers:3});
+  expect(retry).toMatchObject({floorCode:'S1',lasers:3});
   expect(retry.laserPickups.every(l=>!l.taken&&l.visible)).toBe(true);
 });
 
 test('the Gravekeeper takes one burst and keeps coming; the one that finishes it takes its head',async({page})=>{
   await ready(page);
-  const up=await page.evaluate(()=>{const T=HollowTest;T.floor(4);T.silence();T.boss('wake',true);T.freezeAI(false);T.advance(3);T.health(100);T.freezeAI(true);return T.boss();});
+  const up=await page.evaluate(()=>{const T=HollowTest;T.floor(3);T.silence();T.boss('wake',true);T.freezeAI(false);T.advance(3);T.health(100);T.freezeAI(true);return T.boss();});
   expect(up).toMatchObject({dead:false,hp:90,sink:0,visible:true});
   // The Gravekeeper in the open, the survivor 5 m off.
   const spot=await page.evaluate(()=>{

@@ -209,7 +209,7 @@ test('the Gravekeeper flinches heavily but is never shoved or dropped to a knee,
   await ready(page,{quality:'high',volume:.6});
   // S2, its boss awake before the gate, the survivor 5.5 m from it with a clear line.
   const at=await page.evaluate(()=>{
-    const T=HollowTest,G=HollowGame;T.floor(4,4242);T.silence();T.advance(.6);T.boss('wake',true);T.freezeAI(true);T.advance(.1);
+    const T=HollowTest,G=HollowGame;T.floor(3,4242);T.silence();T.advance(.6);T.boss('wake',true);T.freezeAI(true);T.advance(.1);
     const b=G.snapshot().boss;
     for(const r of [5.5,4.5])for(let k=0;k<8;k++){const dx=Math.sin(k*Math.PI/4),dz=Math.cos(k*Math.PI/4),x=b.x+dx*r,z=b.z+dz*r,yaw=Math.atan2(dx,dz);
       if(!T.navClear(x,z,b.x,b.z,.32)||!T.navClear(x-dx*3,z-dz*3,b.x,b.z,.32))continue;
