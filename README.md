@@ -27,14 +27,14 @@ B1's ten labeled rooms include the infirmary, records archive, generator, armory
 
 ## Levels linked both ways
 
-Four levels: **B1 · Blackwater Ward**, **B2 · The Eclipse**, **S1 · The Overgrown Garden** and **S2 · Blackwater Graveyard**. Each level's way on leads to the next, and the way you came in leads back:
+Five levels: **B1 · Blackwater Ward**, **B2 · The Eclipse**, **B3 · The Ossuary**, **S1 · The Overgrown Garden** and **S2 · Blackwater Graveyard**. Each level's way on leads to the next, and the way you came in leads back:
 
-- On B2's maze-less Eclipse, a stone stair-head a few steps behind where you first stand goes back down to B1 (not while the ritual or the night is on). On S1 and S2 the double doors at the start lead back to the level before. B1's own doors stay shut.
+- On B2's maze-less Eclipse, a stone stair-head a few steps behind where you first stand goes back down to B1 (not while the ritual or the night is on). On B3 the stair at the south end climbs back to The Eclipse. On S1 and S2 the double doors at the start lead back to the level before. B1's own doors stay shut.
 - Going back puts you just inside the previous level's way on, looking back in, with everything you carry. Its way on stays open behind you.
 - A level is remembered from the moment you leave it (`public/levels.js`): it is rebuilt from the same seed, the pickups, fuses and keys you took stay taken, notes you read stay read, a dead Gravekeeper stays dead and a survived Eclipse comes back in daylight with its north gate open. About half the creatures are up again, in new places.
 - Coming back is a checkpoint too, even on B1. The device save (version 2) keeps the levels remembered so far; saves from the old five-floor order are not continued.
 - In co-op the group moves together: once everyone is out or down, the group goes on if anyone went on, and back if everyone who got out went back the way they came.
-- To add a level, add it to `FLOORS` in `public/systems.js` (and its plan to `FLOOR_PLANS`, its words to `FLOOR_TEXT` in `public/game.js`). The way back and the memory follow the list.
+- To add a level, add it to `FLOORS` in `public/systems.js` (and its plan to `FLOOR_PLANS`, its words to `FLOOR_TEXT` in `public/game.js`), or append a level with its own world to `FLOOR_LIST` as The Ossuary is. The order of play is `ROUTE`; the way back and the memory follow it.
 
 Run/score time (`elapsed`) uses raw frame delta, separately from the capped simulation step (`simulationTime`, at most 0.05 seconds per frame). Movement, the director, and shutter release use simulation time, so the release can take longer than ten real seconds at low frame rates. Solo pause freezes gameplay; co-op continues while paused.
 
@@ -44,10 +44,11 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 |---|---|---|---|---|---|
 | B1 · Blackwater Ward (10 rooms) | 3 power fuses | 8 / up to 5 | 16 | 10 s | AR-27 carbine (Armory); KV-9 SMG (Supply store) |
 | B2 · The Eclipse (1 km open graveyard) | take the kit, survive 3 waves, kill the Colossus | rise during the fight | respawning | when the Colossus falls | carbine, shotgun, M24, M249, .44 and KV-9 round the altar |
+| B3 · The Ossuary (bone catacomb under the graves) | 3 relics, then the bone gate | the Still (5 to 12) and the Listener | 8 | 25 s | none |
 | S1 · The Overgrown Garden (12 rooms) | 3 gate keys | 9 / up to 11 | 22 | 30 s | M24 (Potting shed); carbine (Orangery); .44 (Rose walk) |
 | S2 · Blackwater Graveyard (13 rooms) | 3 crypt keys, then the Gravekeeper | 8 / up to 9, plus the boss | 24 | once the Gravekeeper is dead | M249 (Gravedigger's hut); shotgun (Vestry); M24 (Columbarium) |
 
-- **Above ground.** The Eclipse's north gate opens onto S1, a hedged night garden around a fountain lawn (glasshouse, orangery, ice house, summerhouse, the folly). Its gate leads into S2, a walled churchyard of graves, chapels and crypts; the crypts are its lockable shelters. Both are lit by the moon and lanterns instead of ceiling lamps.
+- **Above ground.** The Ossuary's bone gate opens onto S1, a hedged night garden around a fountain lawn (glasshouse, orangery, ice house, summerhouse, the folly). Its gate leads into S2, a walled churchyard of graves, chapels and crypts; the crypts are its lockable shelters. Both are lit by the moon and lanterns instead of ceiling lamps.
 - **The Gravekeeper.** Using the cemetery gate with all three crypt keys tolls the bell, and the Gravekeeper (3.6 m, 90 health) claws up out of a grave in front of the gate. The gate stays shut while it lives. It chases relentlessly, rears back before a charge, and raises its arms before a ground slam that hits everything within 4.5 m (jump it). At half health it screams, speeds up and calls three bodies up out of their graves. It shrugs off stagger and beats down crypt doors. Its health bar sits at the bottom of the screen; the gate opens within a few seconds of its death, and the run is won outside it. The M9's unlimited ammunition means it can always be killed; the M249 and the arena's supply packs make it quicker.
 
 - A run starts with the M9 sidearm alone; it has unlimited ammunition (it still needs reloading). Other guns lie on gun cases in rooms; press **E** to take one. A gun you missed turns up again on a later floor. Ammunition picked up for a gun you have not found yet is kept for it.
@@ -62,11 +63,24 @@ B2 is open sky and a graveyard one kilometre square, with bare grass beyond it (
 
 - **The kit** restores health to 100% and puts on a helmet and protective clothing: a second bar of 100 that takes every blow first. When it is used up it breaks off and cannot be refilled. What is left of it carries on to later floors; it is given once a run.
 - **The eclipse.** A ring of fire races round the altar, the sun is eaten and the camera watches it (about 14 seconds; **Enter** skips it in solo play).
-- **Three waves** follow: the risen, ghouls, crawlers and the Burnt climb out of the graves, while reaper wraiths, winged fiends and skulls, flint maws and gargoyles circle and dive (each shrieks first). The third wave brings the Colossus; when it falls, the north gate opens and leads on to S1.
+- **Three waves** follow: the risen, ghouls, crawlers and the Burnt climb out of the graves, while reaper wraiths, winged fiends and skulls, flint maws and gargoyles circle and dive (each shrieks first). The third wave brings the Colossus; when it falls, the north gate opens onto the stair down to B3 · The Ossuary.
 - In co-op the host runs the creatures and anyone can take the kit; everyone gets health and armour.
 - Opening the game with `?eclipse=0` plays level 2 as the underground maze B2 · The Hollow (13 rooms, 3 floodgate keys, all six guns), which several browser specs use.
 
 The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the pause screen links to. Keep that file when copying the models.
+
+## B3 · The Ossuary
+
+Under The Eclipse's graves the dead of the city were stacked: skulls set into every wall, a drowned crypt, a choir of shrouded figures still facing the altar (`public/ossuary.js`). The Eclipse's north gate leads down its stair; its bone gate leads up into S1.
+
+- **Three relics** lie in the drowned crypt (west), on the altar of the choir nave (centre) and in the hanging gallery (east). Press **E** (touch **USE**) at each. Every relic taken is heard by everything down there, and wakes two more of the Still.
+- **The bone gate** (north) takes all three. Setting them starts a 25 second rise; the candles gutter more often while it rises. When it opens, climb the stair to the garden.
+- **The Still** are shrouded figures that move only while no survivor is looking at them in the light: your torch shows them up to 24 m, a candle 16 m, darkness under 5 m. Each time you look back, one is closer and in another pose. Bullets only chip them; a laser burst knocks them to bone for about 26 seconds. In co-op, any survivor's light holds them.
+- **The candles gutter** every 30 to 45 seconds for 6 to 8 seconds. A breath of air and a shiver in the flames comes first. While they are out, your torch is down to an ember and the Still are free.
+- **The Listener** is blind, 2.7 m and pale, and hunts by sound along the passages: a gunshot carries about 46 m, sprinting 13 m, walking 6 m, crouching under 2 m, and anything in the crypt's water is twice as loud. A decoy draws it. Enough fire puts it down, and it gets up again 36 seconds later.
+- **Back the way you came.** The south stair leads back up to The Eclipse with everything you carry, solo or in co-op, like every level's way in. Coming back down from the garden puts you inside the opened gate, and once the gate has been opened it stays open.
+- The order of play is `ROUTE` in `public/game.js` (levels by their `FLOOR_LIST` index; The Ossuary is appended last, so saved runs and co-op keep their level numbers, and played third). `?ossuary=0` leaves it out.
+- The Listener is the ghoul model already credited in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html) (DJMaesen, CC BY 4.0), bleached and scaled. Everything else on the floor is built in code: no new third-party files.
 
 ## Health packs and firing
 

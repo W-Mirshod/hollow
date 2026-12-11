@@ -116,3 +116,21 @@ test("The Eclipse's way back is a few steps behind the start, clear of graves an
     assert.equal(layout.blocks(E.BACK.x, 1, E.BACK.z), false, `seed ${seed}: nothing solid on the stair-head`);
   }
 });
+
+test('a level appended to the list can be played in the middle of the route', () => {
+  const run = L.create(5, [0, 1, 4, 2, 3]);
+  assert.deepEqual(run.route, [0, 1, 4, 2, 3]);
+  assert.equal(run.nextOf(1), 4);
+  assert.equal(run.nextOf(4), 2);
+  assert.equal(run.backOf(2), 4);
+  assert.equal(run.backOf(4), 1);
+  assert.equal(run.nextOf(3), -1);
+  assert.equal(run.backOf(0), -1);
+  assert.equal(run.place(4), 2);
+  assert.equal(run.arrival(2, 4), 'back');
+  assert.equal(run.arrival(4, 2), 'start');
+  // A broken route (a repeat, an index out of range) falls back to plain order.
+  assert.deepEqual(L.create(3, [0, 0, 1]).route, [0, 1, 2]);
+  assert.deepEqual(L.create(3, [0, 5]).route, [0, 1, 2]);
+  assert.equal(L.create(3).nextOf(7), -1);
+});

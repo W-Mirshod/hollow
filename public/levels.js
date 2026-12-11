@@ -47,20 +47,35 @@
     return { active: Math.max(1, Math.ceil(active / 2)), sleepers: Math.ceil(sleepers / 2) };
   }
 
-  function create(count) {
-    const total = int(count, 1, 64, 1);
+  // The play order: a list of level indexes, each once, walked first to last. A level added later can be appended to the
+  // level list and still be played in the middle of the run (saves keep their indexes). Anything else falls back to
+  // 0..count-1 in order.
+  function playRoute(total, route) {
+    if (!Array.isArray(route) || !route.length) return Array.from({ length: total }, (_, i) => i);
+    const seen = new Set();
+    for (const v of route) if (!Number.isInteger(v) || v < 0 || v >= total || seen.has(v)) return Array.from({ length: total }, (_, i) => i); else seen.add(v);
+    return route.slice();
+  }
+
+  function create(count, route) {
+    const total = int(count, 1, 64, 1), order = Object.freeze(playRoute(total, route));
     let levels = new Map();
     // A level's slot, or -1 for anything that is not one of this run's levels (never clamped onto another level).
     const slot = index => { const i = Number(index); return Number.isInteger(i) && i >= 0 && i < total ? i : -1; };
+    const step = (index, by) => { const k = order.indexOf(slot(index)); return k < 0 ? -1 : order[k + by] ?? -1; };
     const api = {
       VERSION,
       get count() { return total; },
-      // The level before `index` (where its entrance leads), or -1 on the first level.
-      backOf(index) { const i = int(index, 0, total - 1, 0); return i > 0 ? i - 1 : -1; },
+      // The levels in play order.
+      get route() { return order.slice(); },
+      // The level before `index` (where its entrance leads), or -1 on the first level or one off the route.
+      backOf(index) { return step(index, -1); },
       // The level after `index` (where its exit leads), or -1 on the last.
-      nextOf(index) { const i = int(index, 0, total - 1, 0); return i < total - 1 ? i + 1 : -1; },
+      nextOf(index) { return step(index, 1); },
+      // Where `index` stands in play order (0 = first), or -1 off the route.
+      place(index) { return order.indexOf(slot(index)); },
       // How a survivor arrives on `to` from `from`: at its entrance going forward, inside its exit going back.
-      arrival(from, to) { return to < from ? 'back' : 'start'; },
+      arrival(from, to) { return order.indexOf(slot(to)) < order.indexOf(slot(from)) ? 'back' : 'start'; },
       has(index) { return levels.has(slot(index)); },
       get(index) { const r = levels.get(slot(index)); return r ? { ...r, ...Object.fromEntries(LIST_KEYS.map(k => [k, r[k].slice()])) } : null; },
       seed(index) { const r = levels.get(slot(index)); return r ? r.seed : 0; },
