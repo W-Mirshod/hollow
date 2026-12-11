@@ -765,3 +765,32 @@ test('lunging hands reach further forward than sprinting ones on the real meshes
       `${kind} hands reach ${lunge.toFixed(2)} m lunging vs ${mean(sprint).toFixed(2)} (max ${Math.max(...sprint).toFixed(2)}) sprinting`);
   }
 });
+
+test('body dynamics: it leans into a start, rocks back on a stop, cocks its head to listen and shuffles round on the spot', () => {
+  const A = require('../public/monster-anim.js');
+  for (const kind of ['warden', 'stalker', 'shrieker', 'gravekeeper']) {
+    const a = A.create(kind, { seed: 5 }), dt = 1 / 60, K = A.KINDS[kind];
+    for (let i = 0; i < 120; i++) a.update(dt, { speed: 0, state: 'wander', time: i * dt, effects: false });
+    const still = a.update(dt, { speed: 0, state: 'wander', time: 2, effects: false }).root.pitch;
+    let drive = -Infinity;
+    for (let i = 0; i < 12; i++) drive = Math.max(drive, a.snapshot().accel), a.update(dt, { speed: K.chase, state: 'chase', time: 2 + i * dt, effects: false });
+    assert.ok(a.snapshot().accel > 3, `${kind} feels the acceleration`);
+    for (let i = 0; i < 180; i++) a.update(dt, { speed: K.chase, state: 'chase', time: 3 + i * dt, effects: false });
+    for (let i = 0; i < 10; i++) a.update(dt, { speed: 0, state: 'chase', time: 6 + i * dt, effects: false });
+    assert.ok(a.snapshot().accel < -3, `${kind} feels the braking`);
+    const b = A.create(kind, { seed: 5 });
+    for (let i = 0; i < 120; i++) b.update(dt, { speed: 0, state: 'search', time: i * dt, effects: false });
+    const quiet = { ...b.update(dt, { speed: 0, state: 'search', time: 2, effects: false }).joints.head };
+    for (let i = 0; i < 90; i++) b.update(dt, { speed: 0, state: 'search', listen: true, time: 2 + i * dt, effects: false });
+    const s = b.snapshot();
+    assert.ok(s.listen > .7, `${kind} settles into listening`);
+    assert.ok(Math.abs(b.pose.joints.head.z - quiet.z) > .15, `${kind} cocks its head`);
+    assert.ok(Number.isFinite(still));
+    const c = A.create(kind, { seed: 5 });
+    for (let i = 0; i < 60; i++) c.update(dt, { speed: 0, turn: 3, state: 'wander', time: i * dt, effects: false });
+    assert.ok(c.snapshot().shuffle > .05 && c.snapshot().move > .1, `${kind} steps its feet round while turning on the spot`);
+    const w = A.create(kind, { seed: 5 });
+    for (let i = 0; i < 60; i++) w.update(dt, { speed: 0, turn: 3, state: 'stalk', watched: true, time: i * dt, effects: false });
+    assert.ok(w.snapshot().shuffle < .02, `${kind} stays frozen under a stare`);
+  }
+});

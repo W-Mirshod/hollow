@@ -441,7 +441,8 @@ test('Stalkers and Crawlers save the notice cue for close-range commitment, with
     },fixture);
     const quiet=result.stalking.enemies[fixture.index],loud=result.rushing.enemies[fixture.index];
     expect(quiet.kind).toBe(fixture.kind);expect(quiet.state).toBe('stalk');expect(quiet.watchTime).toBe(0);
-    expect(quiet.moveSpeed).toBeCloseTo(fixture.speed,4);
+    // Bodies gather speed (creature-ai.js): one 50 ms tick after it appears it is creeping forward, not yet at full stalk.
+    expect(quiet.moveSpeed).toBeGreaterThan(0);expect(quiet.moveSpeed).toBeLessThanOrEqual(fixture.speed+1e-6);
     expect(result.stalking.audio).not.toBeNull();expect(result.rushing.audio).not.toBeNull();
     expect(result.stalking.audio.voices.some(voice=>voice.kind===fixture.kind&&voice.cue==='notice')).toBe(false);
     expect(loud.state).toBe('chase');expect(loud.moveSpeed).toBeGreaterThan(quiet.moveSpeed);

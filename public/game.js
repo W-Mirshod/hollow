@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 try {
-if(!window.THREE||!window.TSL||!window.HollowRenderer||!window.HollowSystems||!window.HollowNet||!window.HollowLocomotion||!window.HollowCameraFX||!window.HollowMonsterAnim||!window.HollowVisuals||!window.HollowNavigation||!window.HollowHorror||!window.HollowAudio||!window.HollowChaos||!window.HollowHUDFX)throw new Error('A local game asset could not be loaded.');
+if(!window.THREE||!window.TSL||!window.HollowRenderer||!window.HollowSystems||!window.HollowNet||!window.HollowLocomotion||!window.HollowCameraFX||!window.HollowMonsterAnim||!window.HollowCreatureAI||!window.HollowVisuals||!window.HollowNavigation||!window.HollowHorror||!window.HollowAudio||!window.HollowChaos||!window.HollowHUDFX)throw new Error('A local game asset could not be loaded.');
 const $=id=>document.getElementById(id);
 const clamp01=v=>v<0?0:v>1?1:v;
 const lerp=(a,b,k)=>a+(b-a)*k;
@@ -10,6 +10,8 @@ const rnd=(a,b)=>a+Math.random()*(b-a);
 
 /* ---------- constants ---------- */
 const RULES=window.HollowSystems;
+// Creature bodies and hunting (creature-ai.js): momentum, turning, corner braking, hearing, searches and pack moves.
+const CAI=window.HollowCreatureAI;
 const S=RULES.CELL, H=3.2, W=RULES.SIZE, N=(W-1)/2, HF=H+2.4;
 const ENT_Z=2, DZ0=ENT_Z*S, DZ1=DZ0+S, DZC=DZ0+S/2;      // door spans z 6..9
 const PED={x:16.5,z:DZC}, CHAN={x:10.5,z:DZC};
@@ -1532,6 +1534,7 @@ const MONSTER_ORDER=['warden','stalker','crawler','shrieker','stalker','crawler'
 const monsters=[];
 for(let i=0;i<MAX_MON;i++){const kind=MONSTER_ORDER[i],g=makeMonster(kind);g.visible=false;scene.add(g);
   monsters.push({g,kind,stats:RULES.MONSTERS[kind],pos:new THREE.Vector3(),yaw:0,state:'wander',path:[],repath:0,lastSeen:new THREE.Vector3(),lost:0,searchT:0,stepT:rnd(0,0.6),spotCD:0,hp:RULES.MONSTERS[kind].hp,dead:true,deadT:0,stagger:0,voiceT:rnd(2,6),stalkT:0,watchT:0,flank:i%2?1:-1,lungeT:0,lungeCD:0,lungeBoost:0,attackT:0,screamT:0,senseT:0,seenTarget:null,anim:HollowMonsterAnim.create(kind,{seed:i}),animYaw:0,watched:false,
+    motor:CAI.createMotor(kind,RULES.MONSTERS[kind]),tgV:[0,0],plan:null,planI:0,listenT:0,dodgeT:0,
     dormant:false,sleep:0,rate:0,rouser:null,wakeIn:-1,riseT:0,stirred:false,lay:[0,0,0,0,0,0],layR:.36,roost:false,hang:0,crawlT:0,calm:0});}
 // Sculpted faces (heads.js) go on once their models arrive; a failure leaves the procedural heads.
 const ASSET_QUERY=((document.currentScript&&document.currentScript.src)||'').match(/\?.*$/)?.[0]||'';
@@ -1580,7 +1583,7 @@ function resetMonster(m,x,z,yaw){
   m.spawned=true;m.pos.set(x,0,z);m.yaw=yaw;m.state='wander';m.path=[];m.repath=0;m.lost=0;m.spotCD=0;m.hp=m.stats.hp;m.dead=false;m.deadT=0;m.stagger=0;m.attackT=0;m.screamT=0;m.senseT=0;m.seenTarget=null;m.heardTarget=null;
   m.voiceT=rnd(2,6);m.stepT=rnd(.2,.8);m.stalkT=0;m.watchT=0;m.lungeT=0;m.lungeCD=0;m.lungeBoost=0;m.watched=false;m.anim.reset();m.animYaw=m.yaw;
   m.dormant=false;m.sleep=0;m.rate=0;m.rouser=null;m.wakeIn=-1;m.riseT=0;m.shotDmg=0;clearHits(m);
-  m.roost=false;m.hang=0;m.crawlT=0;m.calm=0;
+  m.roost=false;m.hang=0;m.crawlT=0;m.calm=0;m.motor?.reset();m.plan=null;m.planI=0;m.listenT=0;m.dodgeT=0;if(m.tgV){m.tgV[0]=m.tgV[1]=0;}
   m.g.position.copy(m.pos);m.g.rotation.set(0,m.yaw,0);m.g.visible=true;m.g.userData.speed=0;m.g.userData.eyeMat.color.setHex(m.g.userData.eyeColor||0xff2a14);
 }
 // Sleepers lie along corridor walls and between the furniture, mostly well away from the lobby, never in a refuge and
@@ -2212,26 +2215,58 @@ function monsterSees(m,tg){
 function localInDanger(){return state==='play'||(NET.inGame&&state==='pause'&&prevState==='play');}
 function targets(){
   const out=[];
-  if(localInDanger())out.push({x:P.pos.x,z:P.pos.z,y:P.pos.y,yaw:P.yaw,pitch:P.pitch,torch:torchOn,running:P.running,crouching:P.crouching,moving:P.moving,hidden:P.hidden,local:true});
-  if(NET.inGame&&NET.role==='host')for(const R of REMOTES.values())if(liveRemote(R))out.push({x:R.raw.x,z:R.raw.z,y:R.raw.y||0,yaw:R.raw.yaw,pitch:R.raw.pitch,torch:R.raw.torch,running:R.raw.run,crouching:R.raw.crouch,moving:Math.hypot(R.vx,R.vz)>.5,hidden:R.raw.hidden,local:false});
+  if(localInDanger())out.push({x:P.pos.x,z:P.pos.z,y:P.pos.y,yaw:P.yaw,pitch:P.pitch,torch:torchOn,running:P.running,crouching:P.crouching,moving:P.moving,hidden:P.hidden,local:true,vx:P.vel.x,vz:P.vel.z});
+  if(NET.inGame&&NET.role==='host')for(const R of REMOTES.values())if(liveRemote(R))out.push({x:R.raw.x,z:R.raw.z,y:R.raw.y||0,yaw:R.raw.yaw,pitch:R.raw.pitch,torch:R.raw.torch,running:R.raw.run,crouching:R.raw.crouch,moving:Math.hypot(R.vx,R.vz)>.5,hidden:R.raw.hidden,local:false,vx:R.vx||0,vz:R.vz||0});
   return out;
 }
 function setPathTo(m,x,z){m.path=mazeNavigator?mazeNavigator.path(m.pos.x,m.pos.z,Math.max(S+.65,Math.min((W-1)*S-.65,x)),Math.max(S+.65,Math.min((W-1)*S-.65,z)),m.stats.radius):[];}
-function moveToward(m,x,z,sp,dt){
+// Bodies move through their motor (creature-ai.js): they gather speed, turn at a limited rate, slow to take corners and
+// brake to a stop at the end of a walk. o (optional, reused): {burst, arrive, corner}.
+const _motorBody={x:0,z:0,yaw:0},_motorOpts={burst:false,arrive:false,corner:null,face:false},_corner=[0,0];
+function moveToward(m,x,z,sp,dt,o){
   const dx=x-m.pos.x,dz=z-m.pos.z,d=Math.hypot(dx,dz);if(d<.001)return d;
-  const step=Math.min(d,sp*dt),ox=m.pos.x,oz=m.pos.z;m.pos.x+=dx/d*step;m.pos.z+=dz/d*step;
+  const ox=m.pos.x,oz=m.pos.z;
+  if(m.motor){const b=_motorBody;b.x=ox;b.z=oz;b.yaw=m.yaw;m.motor.step(b,x,z,sp,dt,o||null);m.pos.x=b.x;m.pos.z=b.z;m.yaw=b.yaw;}
+  else{const step=Math.min(d,sp*dt);m.pos.x+=dx/d*step;m.pos.z+=dz/d*step;}
   // A fast step must not tunnel through a closed door (0.25 m thick): stop on the side it came from.
   const r=m.stats.radius;
   for(const door of roomDoors){if(door.open)continue;const b=door.box,half=b.d/2+r;
     if(Math.abs(m.pos.x-b.x)>b.w/2+r&&Math.abs(ox-b.x)>b.w/2+r)continue;
     const before=oz-b.z,after=m.pos.z-b.z;
     if(Math.sign(before)!==Math.sign(after)||Math.abs(after)<half){const side=Math.sign(before)||1;if(Math.abs(before)>=half-.02||Math.sign(before)!==Math.sign(after))m.pos.z=b.z+side*half;}}
-  m.yaw=angLerp(m.yaw,Math.atan2(dx,dz),Math.min(1,dt*(m.kind==='warden'?2.5:7)));return d;
+  if(!m.motor)m.yaw=angLerp(m.yaw,Math.atan2(dx,dz),Math.min(1,dt*(m.kind==='warden'?2.5:7)));return d;
 }
-function followPath(m,sp,dt){
-  if(!m.path.length)return true;const [wx,wz]=m.path[0];
+// arrive: brake to a stop at the path's end (a walk, a search), rather than at full speed into it.
+function followPath(m,sp,dt,arrive){
+  if(!m.path.length)return true;
+  // Cut corners the grid path does not need: skip a waypoint when the one after it is in clear reach (a few times a second).
+  if(m.path.length>1&&(m.pullT=(m.pullT||0)-dt)<=0){m.pullT=.2;
+    for(let k=0;k<3&&m.path.length>1&&movementClear(m.pos.x,m.pos.z,m.path[1][0],m.path[1][1],m.stats.radius);k++)m.path.shift();}
+  const [wx,wz]=m.path[0];
   if(!movementClear(m.pos.x,m.pos.z,wx,wz,m.stats.radius)){m.path=[];m.repath=0;return true;}
-  moveToward(m,wx,wz,sp,dt);if(Math.hypot(m.pos.x-wx,m.pos.z-wz)<.035)m.path.shift();return m.path.length===0;
+  const o=_motorOpts;o.burst=false;o.face=false;o.arrive=!!arrive&&m.path.length===1;o.corner=CAI.cornerAhead(m.pos.x,m.pos.z,m.path,_corner);
+  moveToward(m,wx,wz,sp,dt,o);if(Math.hypot(m.pos.x-wx,m.pos.z-wz)<.035)m.path.shift();return m.path.length===0;
+}
+// After losing someone: work out from where they vanished, along the way they were heading, pausing to listen.
+function beginSearch(m,heading){
+  m.state='search';m.path=[];m.seenTarget=null;m.heardTarget=null;m.listenT=0;
+  const v=heading===false?null:m.tgV;
+  m.plan=CAI.searchPlan({x:m.pos.x,z:m.pos.z,lx:m.lastSeen.x,lz:m.lastSeen.z,dirX:v?v[0]:0,dirZ:v?v[1]:0,seed:(Math.random()*1e9)|0,kind:m.kind});
+  m.planI=0;m.searchT=CAI.SEARCH.min+Math.random()*(CAI.SEARCH.max-CAI.SEARCH.min);
+}
+function searchStep(m,speed,dt){
+  m.searchT-=dt;
+  if(m.searchT<=0||!m.plan){m.state='wander';m.path=[];m.plan=null;m.listenT=0;return;}
+  // Standing still to listen: the head does the looking (monster-anim listen), the body turns slowly toward the next spot.
+  if(m.listenT>0){m.listenT=Math.max(0,m.listenT-dt);const nx=m.plan[m.planI];
+    if(nx)m.yaw=angLerp(m.yaw,Math.atan2(nx.x-m.pos.x,nx.z-m.pos.z),Math.min(1,dt*.8));return;}
+  if(!m.path.length){
+    // Next reachable stop of the plan; unreachable ones are skipped, a finished plan falls back to a random look.
+    while(m.planI<m.plan.length){const q=m.plan[m.planI];
+      if(openCell(Math.floor(q.x/S),Math.floor(q.z/S))){setPathTo(m,q.x,q.z);if(m.path.length)break;}m.planI++;}
+    if(!m.path.length){pickWander(m);if(!m.path.length)return;}
+  }
+  if(followPath(m,speed,dt,true)&&m.planI<m.plan.length){m.listenT=m.plan[m.planI].listen;m.planI++;}
 }
 function pickWander(m){
   for(let tries=0;tries<30;tries++){
@@ -2398,6 +2433,7 @@ function hangPose(m){
 }
 function updateMonster(m,dt){
   if(m.boss){updateBoss(m,dt);return;}
+  if(m.motor){if(!m.motor.state.used)m.motor.stop();m.motor.state.used=false;}
   easeHang(m,dt);
   if(m.dead){if(m.g.visible){m.deadT+=dt;if(m.deadT>18)m.g.visible=false;}return;}
   if(m.dormant){updateSleeper(m,dt);return;}
@@ -2415,7 +2451,7 @@ function updateMonster(m,dt){
     m.senseT=.12+Math.random()*.06;let nearest=1e9;m.seenTarget=null;m.heardTarget=null;
     for(const c of tgs){const d=Math.hypot(c.x-m.pos.x,c.z-m.pos.z);
       if(d<nearest&&monsterSees(m,c)){m.seenTarget=c;nearest=d;m.canWalkStraight=movementClear(m.pos.x,m.pos.z,c.x,c.z,m.stats.radius);}
-      if(!c.hidden&&grace<=0&&c.running&&d<m.stats.hearing)m.heardTarget=c;
+      if(!c.hidden&&grace<=0&&d<CAI.hearRange(m.stats,c,m.listenT>0)&&(!m.heardTarget||c.running))m.heardTarget=c;
     }
   }
   const tg=m.seenTarget&&tgs.find(c=>c.local===m.seenTarget.local&&!c.hidden);
@@ -2427,10 +2463,14 @@ function updateMonster(m,dt){
       m.state='stalk';
     }else m.state='chase';
     m.lost=0;m.lastSeen.set(tg.x,0,tg.z);
+  }else if(heard&&m.state!=='chase'&&!heard.running&&m.state!=='stalk'){
+    // Only a footstep, not a sprint: it stops what it was doing and comes to look where the sound came from.
+    if(m.state!=='search'||Math.hypot(heard.x-m.lastSeen.x,heard.z-m.lastSeen.z)>3){const fresh=m.state!=='search';m.lastSeen.set(heard.x,0,heard.z);beginSearch(m,false);if(fresh)m.listenT=.35;}
   }else if(heard&&m.state!=='chase'){
     if(m.state!=='stalk'){m.stalkT=0;m.watchT=0;m.repath=0;}
     m.state=sneaky?'stalk':'chase';m.lastSeen.set(heard.x,0,heard.z);m.lost=0;
   }
+  if(sees){m.tgV[0]=tg.vx||0;m.tgV[1]=tg.vz||0;m.listenT=0;}
   const oldX=m.pos.x,oldZ=m.pos.z;let speed=m.stats.walk;
   if(m.state==='stalk'){
     m.stalkT+=dt;if(!sees&&!heard)m.lost+=dt;
@@ -2438,7 +2478,7 @@ function updateMonster(m,dt){
     m.watchT=watched?m.watchT+dt:Math.max(0,m.watchT-dt*2);
     // A brief, crooked stare is a warning, not an indefinitely frozen enemy.
     if(m.watchT>1.35||m.stalkT>(m.kind==='crawler'?8:12)){m.state='chase';m.repath=0;}
-    else if(m.lost>4){m.state='search';m.searchT=5;m.path=[];}
+    else if(m.lost>4)beginSearch(m);
     else if(watched&&m.kind==='stalker'){
       m.yaw=angLerp(m.yaw,Math.atan2(tg.x-m.pos.x,tg.z-m.pos.z),Math.min(1,dt*3));
     }else{
@@ -2463,6 +2503,7 @@ function updateMonster(m,dt){
       if(tg.local&&ld<4)camFX.addTrauma(.3);
     }
     if(m.lungeBoost>0)speed=st.chase*st.lungeSpeed*(m.stagger>0?.35:1);
+    const mo=_motorOpts;mo.burst=m.lungeBoost>0&&m.stagger<=0;mo.arrive=false;mo.corner=null;mo.face=false;
     const locked=roomDoors.find(d=>!d.open&&RULES.insideRoom(d.room,m.lastSeen.x,m.lastSeen.z));
     if(!sees)m.lost+=dt;
     if(locked){
@@ -2474,15 +2515,27 @@ function updateMonster(m,dt){
         if(m.attackT<=0){m.attackT=1.3;m.lungeT=.3;m.anim.attack();sThud(locked.box.x,1,locked.box.z,.35,m.kind==='warden'?75:150);}
         if(locked.health<=0){locked.open=true;locked.locked=false;locked.revision++;m.repath=0;showMsg('An isolation lock broke. Find another shelter.',3);}
       }else{m.repath-=dt;if(m.repath<=0){setPathTo(m,locked.box.x,locked.box.z+S);m.repath=.8;}followPath(m,speed,dt);}
-    }else if(sees&&m.canWalkStraight){moveToward(m,tg.x,tg.z,speed,dt);m.path=[];}
+    }else if(sees&&m.canWalkStraight){
+      // In the open the pack spreads: the closest runs straight in, the others cut across or come round the side; a
+      // Crawler with a torch in its face skitters from side to side as it comes.
+      let ax=tg.x,az=tg.z;
+      if(m.lungeBoost<=0){
+        let rank=0;for(const o of monsters)if(o!==m&&!o.dead&&!o.dormant&&o.state==='chase'&&o.seenTarget&&o.seenTarget.local===tg.local&&Math.hypot(o.pos.x-tg.x,o.pos.z-tg.z)<ld)rank++;
+        const fp=CAI.flankPoint(rank,m.pos.x,m.pos.z,tg.x,tg.z,tg.vx,tg.vz,m.flank);
+        if(fp&&movementClear(m.pos.x,m.pos.z,fp[0],fp[1],m.stats.radius)){ax=fp[0];az=fp[1];}
+        else if(m.kind==='crawler'&&tg.torch&&watchingMonster(m,tg)){
+          const off=CAI.dodge(t,monsters.indexOf(m),ld),ux=(tg.x-m.pos.x)/ld,uz=(tg.z-m.pos.z)/ld,qx=tg.x-uz*off,qz=tg.z+ux*off;
+          if(off&&movementClear(m.pos.x,m.pos.z,qx,qz,m.stats.radius)){ax=qx;az=qz;}
+        }
+      }
+      moveToward(m,ax,az,speed,dt,mo);m.path=[];}
     else if(sees){m.repath-=dt;if(m.repath<=0){setPathTo(m,tg.x,tg.z);m.repath=.5;}followPath(m,speed,dt);}
     else {m.repath-=dt;if(m.repath<=0){setPathTo(m,m.lastSeen.x,m.lastSeen.z);m.repath=.75;}followPath(m,speed,dt);}
-    if(!sees&&m.lost>(locked?5.2:8)){m.state='search';m.searchT=5;m.path=[];m.seenTarget=null;m.heardTarget=null;}
+    if(!sees&&m.lost>(locked?5.2:8))beginSearch(m);
   }else if(m.state==='search'){
-    speed=m.stats.search;m.searchT-=dt;
-    if(!m.path.length)pickWander(m);followPath(m,speed,dt);
-    if(m.searchT<=0){m.state='wander';m.path=[];}
-  }else if(m.state==='wander'){if(!m.path.length)pickWander(m);followPath(m,speed,dt);}
+    speed=m.stats.search;searchStep(m,speed,dt);
+  }else if(m.state==='wander'){if(!m.path.length)pickWander(m);followPath(m,speed,dt,true);}
+  if(m.state!=='search')m.listenT=0;
   if(canRoost(m)){m.calm=m.state==='wander'&&!tgs.some(c=>Math.hypot(c.x-m.pos.x,c.z-m.pos.z)<ROOST.sight+3)?m.calm+dt:0;if(m.calm>ROOST.calm)perch(m);}
   m.pos.y=0;resolve(m.pos,m.stats.radius);
   for(const other of monsters){if(other===m||other.dead||other.dormant||other.roost)continue;const dx=m.pos.x-other.pos.x,dz=m.pos.z-other.pos.z,d=Math.hypot(dx,dz),gap=m.stats.radius+other.stats.radius;
@@ -2520,7 +2573,7 @@ function updateMonsters(dt){
   danger+=(target-danger)*Math.min(1,dt*2);
 }
 // Procedural run/stalk/lunge/hit/death animation (HollowMonsterAnim). One input object is reused (zero allocation).
-const animIn={speed:0,state:'wander',lunge:0,stagger:0,turn:0,watched:false,time:0,effects:true,dead:false};
+const animIn={speed:0,state:'wander',lunge:0,stagger:0,turn:0,watched:false,time:0,effects:true,dead:false,listen:false};
 function animateMonster(m,dt){
   const u=m.g.userData;if(m.dead)u.glow.intensity=0;if(!m.g.visible)return;
   const sp=u.speed||0,close=state==='caught'&&m===caughtBy;
@@ -2528,7 +2581,7 @@ function animateMonster(m,dt){
   let dy=m.yaw-m.animYaw;dy-=Math.round(dy/(2*Math.PI))*2*Math.PI;m.animYaw=m.yaw;
   animIn.speed=state==='caught'?0:sp;animIn.state=close?'chase':m.state;
   animIn.lunge=m.lungeBoost>0?1:(m.lungeT||0);animIn.stagger=m.stagger||0;animIn.turn=dt>0?dy/dt:0;
-  animIn.watched=m.watched===true;animIn.time=t;animIn.effects=preferences.effects===true;animIn.dead=m.dead===true||m.dormant===true;
+  animIn.watched=m.watched===true;animIn.listen=m.listenT>0;animIn.time=t;animIn.effects=preferences.effects===true;animIn.dead=m.dead===true||m.dormant===true;
   const pose=m.anim.update(dt,animIn);
   if(close&&kill.on)killJoints(pose);
   HollowMonsterAnim.apply(m.g,pose,m.pos.x,m.pos.z,m.yaw,close);
@@ -3921,7 +3974,7 @@ function onFast(d,peer){
 }
 // Each partner's playout time for this frame (HollowNet clock): the moment on their clock that is drawn now.
 function netClocks(){const now=performance.now()/1000;for(const R of REMOTES.values())R.rt=R.clock.time(now);}
-const monFrame=m=>[r2(m.pos.x),r2(m.pos.z),r2(m.yaw),(m.state==='chase'?1:0)|(m.dead?2:0)|(m.stagger>0?4:0)|(m.state==='stalk'?8:0)|(m.dormant?16:0)|(m.roost?32:0),r2(m.hp)];
+const monFrame=m=>[r2(m.pos.x),r2(m.pos.z),r2(m.yaw),(m.state==='chase'?1:0)|(m.dead?2:0)|(m.stagger>0?4:0)|(m.state==='stalk'?8:0)|(m.dormant?16:0)|(m.roost?32:0)|(m.state==='search'?64:0)|(m.listenT>0?128:0),r2(m.hp)];
 // Two streams. Pose frames (this survivor and, from the host, the creatures) go thirty times a second as passing
 // events (onFast reads them). Everything else is state: sent when it changes and five times a second regardless, and
 // kept by the server for anyone who joins late. Both carry ts, this machine's clock, so a receiver can order them and
@@ -3981,7 +4034,7 @@ function guestMonsters(dt){
     if(m.riseT>0){m.riseT=Math.max(0,m.riseT-dt);m.g.userData.speed=0;continue;}
     if(chase&&m.state!=='chase')chargeCue(m,true);
     m.spotCD=Math.max(0,(m.spotCD||0)-dt);
-    m.state=chase?'chase':stalk?'stalk':up?'roost':'wander';if(fl&4)m.stagger=Math.max(m.stagger,0.1);m.stagger=Math.max(0,m.stagger-dt);
+    m.state=chase?'chase':stalk?'stalk':up?'roost':fl&64?'search':'wander';m.listenT=fl&128?.2:0;if(fl&4)m.stagger=Math.max(m.stagger,0.1);m.stagger=Math.max(0,m.stagger-dt);
     // Drawn between the host's snapshots at this frame's playout time, with a light ease over the seams.
     const ox=m.pos.x,oz=m.pos.z,sm=NET.smp,got=R.rt!==null&&R.monTracks&&R.monTracks[i].sample(R.rt,sm,.1);
     const tx=got?sm.x:x,tz=got?sm.z:z,far=Math.hypot(tx-ox,tz-oz)>4,k=far?1:HollowNet.ease(28,dt);
@@ -4696,7 +4749,7 @@ function snapshot(){return {
   laserPickups:laserPickups.map(l=>({id:l.id,x:l.x,z:l.z,taken:l.taken,pending:!!l.pending,visible:l.g.visible})),
   laser:{...laserFX.snapshot(),cutting:laserBlasts.length,cooldown:laserCD,flash:laserFlashT,last:laserLast?{...laserLast,hit:laserLast.hit.slice()}:null},
   boss:bossSnapshot(),
-  enemies:monsters.slice(0,monCount).map((m,i)=>({index:i,kind:m.kind,x:m.pos.x,z:m.pos.z,hp:m.hp,dead:m.dead,state:m.state,speed:m.stats.chase,moveSpeed:m.g.userData.speed,stalkTime:m.stalkT,watchTime:m.watchT,lunge:m.lungeBoost>0,lungeCooldown:m.lungeCD,anim:animSummary(m),
+  enemies:monsters.slice(0,monCount).map((m,i)=>({index:i,kind:m.kind,x:m.pos.x,z:m.pos.z,hp:m.hp,dead:m.dead,state:m.state,speed:m.stats.chase,moveSpeed:m.g.userData.speed,stalkTime:m.stalkT,watchTime:m.watchT,listening:m.listenT>0,bodySpeed:m.motor?m.motor.state.speed:0,lunge:m.lungeBoost>0,lungeCooldown:m.lungeCD,anim:animSummary(m),
     dormant:!!m.dormant,sleep:m.sleep||0,wakeIn:m.wakeIn,rising:m.riseT>0,visible:m.g.visible,body:m.dormant?m.lay.slice():null,hits:hitsSummary(m)})),
   // Hits (hitzones.js, gore.js, hurtfx.js): the last shot that struck a creature, the gore pools, the survivor's hurt.
   shot:lastShot,gore:gore.snapshot(),
@@ -4715,7 +4768,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     colliders:()=>roomProps.map(p=>({...p})),
     pose:({x,z,y=0,yaw=0,pitch=0})=>{P.pos.set(x,y,z);P.vel.set(0,0,0);P.velY=0;P.yaw=yaw;P.pitch=pitch;P.onGround=y===0;},
     silence:()=>{hideMonsters();grace=100000;},
-    enemy:(index,pose)=>{const m=monsters[index];m.roost=false;m.hang=0;m.pos.set(pose.x,0,pose.z);m.g.position.copy(m.pos);m.hp=m.stats.hp;m.dead=false;m.spawned=true;m.g.visible=true;m.state=pose.state||'wander';m.path=[];m.yaw=pose.yaw||0;m.g.rotation.set(0,m.yaw,0);m.lastSeen.copy(P.pos);m.attackT=0;m.senseT=0;m.seenTarget=null;m.heardTarget=null;m.stalkT=0;m.watchT=0;m.lost=0;m.spotCD=0;m.repath=0;m.lungeT=0;m.lungeCD=0;m.lungeBoost=0;m.watched=false;m.anim.reset();m.animYaw=m.yaw;m.voiceT=3;grace=0;
+    enemy:(index,pose)=>{const m=monsters[index];m.roost=false;m.hang=0;m.pos.set(pose.x,0,pose.z);m.g.position.copy(m.pos);m.hp=m.stats.hp;m.dead=false;m.spawned=true;m.g.visible=true;m.state=pose.state||'wander';m.path=[];m.yaw=pose.yaw||0;m.g.rotation.set(0,m.yaw,0);m.lastSeen.copy(P.pos);m.attackT=0;m.senseT=0;m.seenTarget=null;m.heardTarget=null;m.stalkT=0;m.watchT=0;m.lost=0;m.spotCD=0;m.repath=0;m.lungeT=0;m.lungeCD=0;m.lungeBoost=0;m.watched=false;m.anim.reset();m.animYaw=m.yaw;m.voiceT=3;grace=0;m.motor?.reset();m.plan=null;m.listenT=0;
       m.dormant=false;m.riseT=0;m.wakeIn=-1;m.sleep=0;m.rate=0;m.g.userData.eyeMat.color.setHex(m.g.userData.eyeColor||0xff2a14);monCount=Math.max(monCount,index+1);clearHits(m);},
     // A sleeping body in slot `index`, lying at (x, z) along `yaw`. Returns its three body points.
     sleeper:(index,{x,z,yaw=0})=>{const m=monsters[index];resetMonster(m,x,z,yaw);layDown(m,index);monCount=Math.max(monCount,index+1);return m.lay.slice();},
