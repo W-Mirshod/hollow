@@ -2441,7 +2441,7 @@
         strand(THREE, g, p.iron, [top, [top[0] + .004, top[1] - len, top[2] + (i - 1.5) * .006]], .004, .003, { sides: 3 });
         box(THREE, g, p.iron, top[0] + .004, top[1] - len + .01, top[2] + (i - 1.5) * .006 + .008, .006, .022, .016, 0, 0, 0);
       }
-      // The coffin lid: three warped planks, a nailed iron cross, two straps over the shoulders.
+      // The coffin lid: three warped planks, two plain nailed iron bands, two straps over the shoulders.
       const lid = [[-.17, 0], [.17, 0], [.29, 1.2], [.21, 1.72], [-.21, 1.72], [-.29, 1.2]];
       const lidAt = [.06, 1.76, -.43], lidRot = [.04, .05, -.08], lidE = new THREE.Euler(...lidRot);
       const onLid = (u, v, z) => new THREE.Vector3(u, v, z).applyEuler(lidE).add(new THREE.Vector3(...lidAt)).toArray();
@@ -2449,10 +2449,10 @@
         slab(THREE, g, p.wood, clipStrip(lid, u0, u1), .045, onLid(0, 0, (k - 1) * .004), [lidRot[0] + (k - 1) * .015, lidRot[1], lidRot[2] + (k - 1) * .006],
           { tint: (u, v) => [...T.moss, .1 + .35 * noise3(u * 9 + k, v * 4, 3), .2] });
       }
-      const cross = onLid(0, 1.18, -.03);
-      box(THREE, g, p.iron, cross[0], cross[1], cross[2], .045, .62, .014, lidRot[0], lidRot[1], lidRot[2]);
-      const arm = onLid(0, 1.32, -.03);
-      box(THREE, g, p.iron, arm[0], arm[1], arm[2], .3, .045, .014, lidRot[0], lidRot[1], lidRot[2]);
+      for (const v of [.55, 1.45]) {
+        const band = onLid(0, v, -.03);
+        box(THREE, g, p.iron, band[0], band[1], band[2], .46, .045, .014, lidRot[0], lidRot[1], lidRot[2]);
+      }
       for (const side of [-1, 1]) {
         const a = onLid(side * .16, 1.55, .0), b = surf(THREE, [yoke, ref], [side * .2, 3.4, -.05], [0, -1, 0], -.07);
         const c = surf(THREE, ref, [side * .1, 2.62, 1], [0, 0, -1], -.012), d = surf(THREE, ref, [-side * .12, 1.95, 1], [0, 0, -1], -.012);

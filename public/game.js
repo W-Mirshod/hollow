@@ -3938,17 +3938,17 @@ const FRIENDLY_FIRE=12;
 
 // a partner's body in the world: the modelled survivor carrying their equipped weapon, with a shoulder torch.
 // One rig per partner, made when they first appear and reused when another takes their place.
-// A fallen co-op survivor lies where they went down, under a grave: a mound with a cross, their name above it and a
-// ring on the ground. A partner who stands in the ring holding E (USE on a phone) for REVIVE_TIME brings them back.
+// A fallen co-op survivor lies where they went down, under a simple grave: a dirt mound and a plain rounded stone with
+// no symbol or inscription, their name above it and a ring on the ground. A partner who stands in the ring holding E (USE on a phone) for REVIVE_TIME brings them back.
 const REVIVE_R=1.6,REVIVE_TIME=5,REVIVE_HEALTH=40,GRAVE_MAT={};
 function makeGrave(labelTex){
   if(!GRAVE_MAT.soil){GRAVE_MAT.soil=new THREE.MeshStandardMaterial({color:0x2b2018,roughness:1});
-    GRAVE_MAT.wood=new THREE.MeshStandardMaterial({color:0x4d3b2a,roughness:.9,emissive:0x2a0e06,emissiveIntensity:.8});
+    GRAVE_MAT.stone=new THREE.MeshStandardMaterial({color:0x5a5852,roughness:.95,emissive:0x1a1410,emissiveIntensity:.6});
     GRAVE_MAT.ring=new THREE.MeshBasicMaterial({color:0xb3261a,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide});}
   const g=new THREE.Group();g.visible=false;
   const mound=new THREE.Mesh(new THREE.SphereGeometry(.5,14,8,0,Math.PI*2,0,Math.PI/2),GRAVE_MAT.soil);mound.scale.set(1,.45,1.9);g.add(mound);
-  const post=new THREE.Mesh(new THREE.BoxGeometry(.09,1.05,.09),GRAVE_MAT.wood);post.position.set(0,.52,-.98);g.add(post);
-  const bar=new THREE.Mesh(new THREE.BoxGeometry(.55,.09,.09),GRAVE_MAT.wood);bar.position.set(0,.78,-.98);g.add(bar);
+  const slab=new THREE.Mesh(new THREE.BoxGeometry(.5,.55,.1),GRAVE_MAT.stone);slab.position.set(0,.275,-.98);slab.rotation.x=-.05;g.add(slab);
+  const top=new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,.1,16,1,false,Math.PI/2,Math.PI),GRAVE_MAT.stone);top.rotation.x=Math.PI/2-.05;top.position.set(0,.55,-.97);g.add(top);
   const ring=new THREE.Mesh(new THREE.RingGeometry(REVIVE_R-.1,REVIVE_R,40),GRAVE_MAT.ring);ring.rotation.x=-Math.PI/2;ring.position.y=.03;g.add(ring);
   const label=new THREE.Sprite(new THREE.SpriteMaterial({map:labelTex,transparent:true,depthWrite:false,fog:false}));label.scale.set(.9,.225,1);label.position.y=1.45;g.add(label);
   scene.add(g);return g;
