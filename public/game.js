@@ -878,7 +878,7 @@ let ossuaryWorld=null,ossuaryArrive='start';
 function ossuaryLevel(){
   if(ossuaryWorld)return ossuaryWorld;
   const from=new THREE.Vector3();
-  ossuaryWorld=HollowOssuary.create({
+  ossuaryWorld=HollowOssuary.create({...dreadHooks(),
     THREE,TSL:window.TSL,scene,sky,lights:{hemi,sun:moon},untone,setLight,quality:()=>qualityLevel,
     flash:()=>{if(preferences.effects)fxFlash=Math.max(fxFlash,.9);},
     audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
@@ -982,11 +982,20 @@ function onOssuaryHits(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='hos
 // The level itself is heart.js: the cathedral, its four bell towers, the ritual at the heart, the collapse and its
 // creatures. Here: what it needs from the game, and the pieces the game keeps (guns, ammunition, lasers, damage, score,
 // map, co-op). It is the last level: its way on is the top of the crumbling stair, out into the open air.
+// The creepier creatures' hooks for the levels that keep their own (L3, L4, L5): whether disturbing motion is on, a line
+// of the captions, the torch's own stutter (the stop of a heart), and whether the scare director may act on its own.
+function dreadHooks(){return{
+  creepy:()=>preferences.effects===true,
+  caption:text=>{if(captionT<=0){captionText=text;captionT=4;}},
+  glitch:()=>{if(torchOn&&torchGlitch<=0){torchGlitch=.5;sClick();}},
+  torchOut:()=>torchGlitch>0,
+  scareAuto:()=>scareAuto
+};}
 let heartWorld=null,heartCause='';
 function heartLevel(){
   if(heartWorld)return heartWorld;
   const from=new THREE.Vector3();
-  heartWorld=HollowHeart.create({
+  heartWorld=HollowHeart.create({...dreadHooks(),
     THREE,scene,setLight,physical,quality:()=>qualityLevel,
     audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
     voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
@@ -1073,7 +1082,7 @@ function heartStep(dt){
   const world=heartLevel(),mine=localInDanger(),list=targets();
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
-  world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw}:null,
+  world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,
     authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1});
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
@@ -1129,7 +1138,7 @@ let trainWorld=null,trainArrive='start',trainFrom='start';
 function trainLevel(){
   if(trainWorld)return trainWorld;
   const from=new THREE.Vector3();
-  trainWorld=HollowTrain.create({
+  trainWorld=HollowTrain.create({...dreadHooks(),
     THREE,scene,setLight,quality:()=>qualityLevel,
     audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
     voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
@@ -5620,7 +5629,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
   window.HollowTest=Object.freeze({
     snapshot,maze:()=>grid.map(row=>row.slice()),
     // The scare director's "behind you" now (returns whether a creature was placed); scareAuto(true) lets it run by itself.
-    scare:()=>tryLurk(true),scareAuto:value=>{scareAuto=!!value;},
+    scare:()=>ownWorld()?!!levelWorld()?.creep?.():tryLurk(true),scareAuto:value=>{scareAuto=!!value;},
     colliders:()=>roomProps.map(p=>({...p})),
     pose:({x,z,y=0,yaw=0,pitch=0})=>{P.pos.set(x,y,z);P.vel.set(0,0,0);P.velY=0;P.yaw=yaw;P.pitch=pitch;P.onGround=y===0;},
     silence:()=>{hideMonsters();grace=100000;},

@@ -82,3 +82,39 @@ test('eyeshine: only with the torch on, the beam on the eyes and the eyes facing
   const k = AI.eyeshine(0, 0, 0, true, 0, -10, 0);
   assert.ok(k >= 0 && k <= 1);
 });
+
+test('looking: in front within the torch, a few metres in the dark, never behind', () => {
+  const CAI = require('../public/creature-ai.js');
+  // Survivor at the origin facing yaw 0 looks down -z.
+  assert.equal(CAI.looking(0, 0, 0, true, 0, -15), true);
+  assert.equal(CAI.looking(0, 0, 0, false, 0, -15), false);
+  assert.equal(CAI.looking(0, 0, 0, false, 0, -5), true);
+  assert.equal(CAI.looking(0, 0, 0, true, 0, 10), false);
+  assert.equal(CAI.looking(0, 0, 0, true, 12, -2), false);
+});
+
+test('caught in a look: stock still for its budget, then a lurch, and the budget refills only unwatched', () => {
+  const CAI = require('../public/creature-ai.js');
+  let s = CAI.caughtStep(undefined, true, .5);
+  assert.equal(s.still, true);
+  for (let i = 0; i < 4; i++) s = CAI.caughtStep(s, true, .5);
+  assert.equal(s.still, false, 'the budget runs out');
+  assert.ok(s.lurch > 0, 'it comes on in a lurch');
+  s = CAI.caughtStep(s, true, 1);
+  assert.equal(s.still, false); assert.equal(s.budget, 0, 'no refill while still watched');
+  for (let i = 0; i < 20; i++) s = CAI.caughtStep(s, false, .5);
+  assert.equal(s.budget, CAI.CAUGHT.budget);
+  s = CAI.caughtStep(s, true, .1); assert.equal(s.still, true);
+  s = CAI.caughtStep(s, false, .1); assert.equal(s.still, false); assert.equal(s.lurch, CAI.CAUGHT.lurch, 'looking away sets it off');
+  assert.equal(CAI.caughtStep({}, true, .1, 1.1).budget.toFixed(2), '1.00', 'a smaller budget for some');
+});
+
+test('in plain sight: the middle and both sides of the body must be clear', () => {
+  const CAI = require('../public/creature-ai.js');
+  // A wall along x = 1 from z = -10 to z = -5.6: it hides the right side of a body standing at (0, -8) seen from (0, 0)? no;
+  // simpler: a thin post at (.5, -4) clips the line to the right edge only.
+  const post = (ax, az, bx, bz) => { for (let k = 0; k <= 1; k += .01) { const x = ax + (bx - ax) * k, z = az + (bz - az) * k; if (Math.hypot(x - .5, z + 4) < .2) return false; } return true; };
+  assert.equal(post(0, 0, 0, -8), true, 'the middle alone is clear');
+  assert.equal(CAI.inPlainSight(post, 0, 0, 0, -8, .9), false, 'but its side is behind the post');
+  assert.equal(CAI.inPlainSight(() => true, 0, 0, 0, -8, .9), true);
+});

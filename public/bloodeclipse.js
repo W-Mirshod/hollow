@@ -335,6 +335,14 @@
     let hiccupT = 24, hiccupN = 0, shownHiccup = 0, hiccupK = 0, nextId = 1, frameN = 0, spawnT = 10, ambientT = 4, scrapeT = 0, beatT = 1, grindT = 0;
     const mourners = [], shades = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [];
     let eclipsed = null, eclipsedComing = false, noiseT = 0, lastTargets = [], solidCache = null, guestBuild = false, torchK = 1;
+    // The creepier creatures (creature-ai.js): stop-motion, stillness under a torch, eyes in the beam, the Mourner behind you.
+    const CAI = typeof self !== 'undefined' && self.HollowCreatureAI && self.HollowCreatureAI.createDread ? self.HollowCreatureAI : null;
+    const dread = CAI ? CAI.createDread(THREE) : null;
+    const creepy = () => !env.creepy || !!env.creepy();
+    const sees = (ax, az, bx, bz) => clear(g, ax, az, bx, bz);
+    const MOURNER_EYES = Object.freeze({ at: [.05, .01, .1], size: .07, color: 0xff3a26 });
+    const SHADE_EYES = Object.freeze({ at: [.07, .02, .06], size: .07, color: 0xff7a34 });
+    let creepT = 50, behindN = 0;
 
     /* ---------- textures: drawn once on canvases ---------- */
     function tex(c, repeat, srgb) {
@@ -926,6 +934,8 @@
         if (s.crumbled > 0) { if (gate !== 2) s.crumbled = Math.max(0, s.crumbled - dt); continue; }
         const seen = observed(g, s.pos, viewers, lit, dark); s.seen = seen;
         if (seen) { s.wasSeen = true; continue; }
+        // Put behind someone: it stands there a few breaths first, so they can hear it and turn.
+        if (s.lurkT > 0) { s.lurkT -= dt; continue; }
         const [best, bd] = nearestTarget(s.pos, targets); if (!best) continue;
         if (s.wasSeen) { s.wasSeen = false; s.pose = (s.pose + 1 + (Math.random() * (POSES - 1) | 0)) % POSES; }
         if (bd < MOURNER.reach) { if (s.cool <= 0) { s.cool = MOURNER.cooldown; s.attackN++; s.yaw = Math.atan2(best.x - s.pos.x, best.z - s.pos.z); } continue; }
@@ -933,6 +943,32 @@
         for (const o of mourners) if (o !== s && Math.hypot(o.pos.x - s.pos.x, o.pos.z - s.pos.z) < .7) resolve(g, s.pos, MOURNER.radius, [{ x: o.pos.x, z: o.pos.z, r: .3 }]);
         s.yaw = Math.atan2(best.x - s.pos.x, best.z - s.pos.z); s.moved += moved;
       }
+    }
+
+    // A Mourner behind you: now and then one of the far statues is simply there, a few metres behind a survivor's back,
+    // face turned to them. Stone grinds close behind. It waits a few breaths, then does what Mourners do when unwatched.
+    function behindYou(dt, targets, force) {
+      if (!CAI) return false;
+      if (!force) {
+        creepT -= dt;
+        if (creepT > 0 || gate === 2 || stage < 1 || (env.scareAuto && !env.scareAuto())) return false;
+      }
+      const live = targets.filter(t => !t.hidden), viewers = viewersOf(targets), t = live[Math.random() * live.length | 0];
+      if (!t || (!force && mourners.some(s => s.crumbled <= 0 && Math.hypot(s.pos.x - t.x, s.pos.z - t.z) < 10))) { creepT = 8; return false; }
+      const pick = mourners.filter(s => s.crumbled <= 0 && !s.seen && Math.hypot(s.pos.x - t.x, s.pos.z - t.z) > 12);
+      const s = pick[Math.random() * pick.length | 0] || (force ? addMourner(viewers) : null);
+      if (!s) { creepT = 8; return false; }
+      for (const [x, z] of CAI.behindSpots(t.x, t.z, t.yaw || 0, frameN + behindN)) {
+        const p = { x, z }; resolve(g, p, MOURNER.radius, staticCircles);
+        if (solid(g, cellOf(p.x), cellOf(p.z)) || Math.hypot(p.x - t.x, p.z - t.z) < 4.5 || !CAI.inPlainSight(sees, t.x, t.z, p.x, p.z, .7)) continue;
+        if (observed(g, p, viewers, lit, stage === 3) || viewers.some(v => !CAI.outOfView(v.x, v.z, v.yaw, p.x, p.z))) continue;
+        s.pos.x = s.tx = p.x; s.pos.z = s.tz = p.z; s.yaw = s.tyaw = Math.atan2(t.x - p.x, t.z - p.z);
+        s.wasSeen = true; s.lurkT = rand(3.5, 5); s.moved = 0; behindN++;
+        creepT = rand(70, 120);
+        if (t.local) { scrape(s); if (env.caption) env.caption('[Stone grinding, close behind you.]'); }
+        return true;
+      }
+      creepT = 6; return false;
     }
 
     // The Shades: shadows that stand up where the light has gone. They see, they hear, and light burns them.
@@ -1013,6 +1049,13 @@
         if (e.t > 1.1) { e.state = seen ? 'hunt' : 'search'; e.t = 0; e.cool = SHADE.cooldown; }
         return;
       }
+      // Caught in a torch: a hunting Shade stands stock still, face to the light, then comes on in a lurch.
+      if (CAI) {
+        const looked = e.state === 'hunt' && seen && sd > 6 && targets.some(t => !t.hidden && t.torch && CAI.looking(t.x, t.z, t.yaw || 0, true, e.pos.x, e.pos.z) && clear(g, t.x, t.z, e.pos.x, e.pos.z));
+        e.caught = CAI.caughtStep(e.caught, looked, dt);
+        e.still = e.caught.still;
+        if (e.still) { e.yaw = angle(e.yaw, Math.atan2(seen.x - e.pos.x, seen.z - e.pos.z), Math.min(1, dt * 8)); return; }
+      }
       let goal = null, speed = SHADE.walk;
       if ((e.state === 'hunt' || e.state === 'search') && e.seenAt) {
         goal = e.seenAt; speed = e.state === 'hunt' ? SHADE.hunt * (stage === 3 ? 1.12 : 1) : SHADE.hunt * .7;
@@ -1032,6 +1075,7 @@
       }
       // They will not step into the light: they wait at its edge.
       const was = { x: e.pos.x, z: e.pos.z };
+      if (e.caught && e.caught.lurch > 0) speed *= CAI.CAUGHT.speed;
       stepToward(e, goal, speed, dt, SHADE.radius, fields);
       if (lit(e.pos.x, e.pos.z)) { e.pos.x = was.x; e.pos.z = was.z; if (e.state === 'roam') e.goal = null; }
       for (const o of shades) if (o !== e && o.state !== 'down' && Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) < .75) resolve(g, e.pos, SHADE.radius, [{ x: o.pos.x, z: o.pos.z, r: .35 }]);
@@ -1259,6 +1303,7 @@
         heard.length = 0;
         updateMourners(dt, targets, 0);
         if (skip) updateMourners(1, targets, skip);
+        behindYou(dt, targets, false);
         // The fallen go; more stand up out of the dark as the eclipse deepens and while the lens burns.
         for (let i = shades.length - 1; i >= 0; i--) if (shades[i].state === 'down' && shades[i].t > 4) { group.remove(shades[i].g); shades.splice(i, 1); }
         if (gate !== 2) {
@@ -1313,22 +1358,29 @@
       hiccupK = Math.max(0, hiccupK - dt / 3.2);
       // Mourners: pose and place, a grind of stone when one moved unseen nearby.
       scrapeT -= dt;
+      const eye = ctx.local ? { x: ctx.local.x, z: ctx.local.z, yaw: ctx.local.yaw, torch: ctx.local.torch && !(env.torchOut && env.torchOut()) } : null;
       for (const s of mourners) {
         const f = s.g; f.visible = s.crumbled <= 0;
         f.position.set(s.pos.x, 0, s.pos.z); f.rotation.y = s.yaw;
         if (f.userData.pose !== s.pose) { dressStatue(f, s.pose, true); }
         if (s.moved > .4 && scrapeT <= 0) { scrape(s); scrapeT = rand(.35, .7); s.moved = 0; }
+        // Their stone eyes hold a red point of the torch, as if wet.
+        if (dread) dread.shine(s, eye, MOURNER_EYES, s.crumbled > 0 ? 0 : 1, sees);
       }
       // Shades: their walk, their rising out of the ground, their burning.
       for (const e of shades) {
         e.g.position.set(e.pos.x, 0, e.pos.z); e.g.rotation.y = e.yaw;
         const st = e.state, rise = st === 'rise' ? clamp01(e.t / 1.8) : 1;
+        // Stop-motion at a distance: it holds, then is suddenly further on, limbs and all.
+        const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > 5;
+        const mdt = dread ? dread.hold(e, e.g, dt, creepy() && far && (st === 'roam' || st === 'search' || st === 'hunt')) : dt;
+        if (dread) dread.shine(e, eye, SHADE_EYES, st === 'down' || st === 'rise' ? 0 : st === 'hunt' ? 1 : .6, sees);
         e.inner.position.y = -SHADE.height * (1 - rise) - (st === 'down' ? Math.min(2.4, Math.max(0, e.t - 1) * .9) : 0);
         e.eyes.position.y = e.inner.position.y; e.eyes.visible = st !== 'down';
         if (e.mixer) {
           play(e, st === 'down' ? 'death' : st === 'attack' ? 'attack' : st === 'burn' ? 'hit' : st === 'rise' ? 'idle' : 'walk', st === 'down' || st === 'attack');
-          const walk = e.actions.walk; if (walk) walk.timeScale = st === 'hunt' ? 2 : st === 'search' ? 1.4 : .8;
-          e.mixer.update(dt);
+          const walk = e.actions.walk; if (walk) walk.timeScale = e.still ? 0 : st === 'hunt' ? 2 : st === 'search' ? 1.4 : .8;
+          e.mixer.update(mdt);
         } else e.inner.rotation.x = st === 'down' ? -1.3 : 0;
         if (e.burnT > 0 && Math.random() < dt * 12 && env.debris) env.debris(e.pos.x + rand(-.3, .3), rand(.6, 2), e.pos.z + rand(-.3, .3));
       }
@@ -1577,7 +1629,7 @@
       clearEnemies(); stopSound();
       entered = from;
       g = grid(); k = .08; stage = 0; gate = 0; burn = 0; clock = 0; dawnK = 0; turned = [false, false, false]; turning = [0, 0, 0]; engaged = [false, false, false];
-      hiccupT = 24; hiccupN = 0; shownHiccup = 0; hiccupK = 0; nextId = 1; spawnT = 12;
+      hiccupT = 24; hiccupN = 0; shownHiccup = 0; hiccupK = 0; nextId = 1; spawnT = 12; creepT = rand(40, 70); behindN = 0;
       dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0;
       if (!arch.children.length) architecture();
       train.k = 0; train.whistled = false;
@@ -1609,6 +1661,8 @@
       load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, clearEnemies, stopSound, keepSky,
       show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
+      // QA and screenshots: put a Mourner behind the survivors now (host or solo).
+      creep: () => authoritative ? behindYou(0, lastTargets, true) : false,
       // QA and screenshots only: jump the eclipse to a moment ({k, mirrors: [bool x3], gate, burn}).
       qa(o = {}) {
         if (Number.isFinite(o.k)) k = clamp01(o.k);

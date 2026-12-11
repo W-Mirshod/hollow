@@ -313,6 +313,20 @@
     let contents = stock(1);
     const enemies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [];
     let conductor = null, lastTargets = [], torchK = 1;
+    // The creepier creatures (creature-ai.js): stop-motion, stillness under a torch, eyes in the beam, the sleeper who is
+    // suddenly standing in the aisle behind you.
+    const CAI = typeof self !== 'undefined' && self.HollowCreatureAI && self.HollowCreatureAI.createDread ? self.HollowCreatureAI : null;
+    const dread = CAI ? CAI.createDread(THREE) : null;
+    const creepy = () => !env.creepy || !!env.creepy();
+    const sees = (ax, az, bx, bz) => clear(st, ax, az, bx, bz, 1.5);
+    const EYES = Object.freeze({
+      passenger: Object.freeze({ at: [.045, 0, .08], size: .055, color: 0xe4ecd6 }),
+      crawler: Object.freeze({ at: [.05, 0, .12], size: .05, color: 0xd6f2c4 }),
+      conductor: Object.freeze({ at: [.06, 0, .1], size: .07, color: 0xffd98a })
+    });
+    let behindT = 40, behindN = 0;
+    // Is anyone looking at e right now (in front of them, in reach of the torch or close in the dark, nothing between)?
+    const lookedAt = (e, list, torchOnly) => list.some(t => !t.hidden && (!torchOnly || t.torch) && CAI.looking(t.x, t.z, t.yaw || 0, !!t.torch, e.pos.x, e.pos.z) && clear(st, t.x, t.z, e.pos.x, e.pos.z, 1.5));
 
     /* ---------- textures, drawn once ---------- */
     function tex(c, repeat, srgb) {
@@ -1345,16 +1359,30 @@
         return;
       }
       if (!t) return;
-      if (attackCheck(e, t, d + (e.type === 'conductor' ? 0 : .0), K)) return;
+      if (attackCheck(e, t, d + (e.type === 'conductor' ? 0 : .0), K)) { e.lurkT = 0; e.still = false; return; }
+      e.still = false;
+      if (CAI && e.lurkT > 0) {
+        // Stood up in the aisle behind someone: it moves only while no one looks, and only once it is close does it run.
+        e.lurkT -= dt; e.yaw = angle(e.yaw, Math.atan2(t.x - e.pos.x, t.z - e.pos.z), Math.min(1, dt * 4));
+        if (d < 2.6 || e.hitAt > clock - 1) { e.lurkT = 0; if (env.voice) env.voice(e.kind, 'scream', e.pos.x, e.stats.height, e.pos.z, 1); }
+        else if (lookedAt(e, list, false)) { e.still = true; e.spd = 0; return; }
+        else { walk(e, t, 1.15, dt); return; }
+      }
+      if (CAI && e.type !== 'crawler' && (e.type === 'passenger' || e.state === 'hunt')) {
+        // Caught in a torch down the corridor: it stands stock still and stares back, then comes on in a lurch.
+        e.caught = CAI.caughtStep(e.caught, d > (e.type === 'conductor' ? 8 : 4) && lookedAt(e, list, true), dt, e.type === 'conductor' ? 1.1 : CAI.CAUGHT.budget);
+        if (e.caught.still) { e.still = true; e.spd = 0; e.yaw = angle(e.yaw, Math.atan2(t.x - e.pos.x, t.z - e.pos.z), Math.min(1, dt * 8)); return; }
+      }
+      const lurch = e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1;
       if (e.type === 'conductor') {
         // He walks forward down the train, lantern up; he hears shots and the coupling, and runs at what he sees.
         for (const n of heard) if (Math.hypot(n.x - e.pos.x, n.z - e.pos.z) < CONDUCTOR.hearing + n.r * .5) { e.heardAt = { x: n.x, z: n.z }; if (e.state !== 'hunt') { e.state = 'hunt'; e.t = 0; if (env.voice) env.voice('warden', 'scream', e.pos.x, 2.3, e.pos.z, 1); } }
         if (d < CONDUCTOR.sight && clear(st, e.pos.x, e.pos.z, t.x, t.z)) { e.heardAt = { x: t.x, z: t.z }; if (e.state !== 'hunt') { e.state = 'hunt'; e.t = 0; if (env.voice) env.voice('warden', 'howl', e.pos.x, 2.3, e.pos.z, 1); } }
         const goal = e.state === 'hunt' && e.heardAt ? (d < 20 ? t : e.heardAt) : t;
         if (e.state === 'hunt' && e.heardAt && goal === e.heardAt && Math.hypot(goal.x - e.pos.x, goal.z - e.pos.z) < 1) { e.state = 'roam'; e.heardAt = null; }
-        walk(e, goal, e.state === 'hunt' ? CONDUCTOR.hunt : CONDUCTOR.walk, dt);
+        walk(e, goal, (e.state === 'hunt' ? CONDUCTOR.hunt : CONDUCTOR.walk) * lurch, dt);
       } else {
-        const sp = (e.type === 'crawler' ? CRAWLER.chase : PASSENGER.chase * e.pace) * (d > 18 ? .8 : 1);
+        const sp = (e.type === 'crawler' ? CRAWLER.chase : PASSENGER.chase * e.pace) * (d > 18 ? .8 : 1) * lurch;
         walk(e, t, sp, dt);
       }
       if (e.voiceT <= 0 && env.voice) { e.voiceT = rand(4, 9); env.voice(e.kind, e.type === 'conductor' ? 'breath' : 'moan', e.pos.x, e.stats.height, e.pos.z, .7); }
@@ -1371,6 +1399,41 @@
       const [x, z] = (free.length ? free : spots)[Math.random() * (free.length || spots.length) | 0];
       const e = spawn('crawler', x, z, 'climb'); e.t = 0;
       const [v, pan] = place(x, z, 24); whoosh(1300, .5, .07 * Math.max(.25, v), 0, 3, 500, pan); tone('square', 120, 60, .2, .03 * v);
+    }
+    // Behind you: one of the sleepers you walked past is standing in the aisle a few metres behind your back, facing you.
+    // It comes on only while no one is looking (or it gets up from nowhere, if no sleeper is behind).
+    function behindYou(dt, list, force) {
+      if (!CAI) return false;
+      if (!force) {
+        behindT -= dt;
+        if (behindT > 0 || stage >= STAGE.OFF || (env.scareAuto && !env.scareAuto())) return false;
+      }
+      const live = targetsOf(list).filter(t => !onPlatform(st, t.x, t.z)), t = live[Math.random() * live.length | 0];
+      if (!t || (!force && enemies.some(e => !e.dead && !e.gone && e.state !== 'sleep' && Math.hypot(e.pos.x - t.x, e.pos.z - t.z) < 7))) { behindT = 6; return false; }
+      const unseen = (x, z) => live.every(o => CAI.outOfView(o.x, o.z, o.yaw || 0, x, z) || !clear(st, o.x, o.z, x, z, 1.5));
+      const spot = (z) => { const p = { x: spineX(z), z }; resolve(st, p, PASSENGER.radius); return p; };
+      // A sleeper behind them, near enough to have been walked past.
+      const back = Math.cos(t.yaw || 0) > 0 ? 1 : -1;  // which way along the train is behind them (forward is -cos yaw)
+      let e = enemies.find(o => o.type === 'passenger' && o.state === 'sleep' && (o.pos.z - t.z) * back > 3 && Math.abs(o.pos.z - t.z) < 14);
+      let p = null;
+      for (const dz of e ? [e.pos.z - t.z] : [6.5, 5.5, 8, 9.5].map(v => v * back)) {
+        const q = spot(t.z + dz);
+        if (Math.hypot(q.x - t.x, q.z - t.z) < 4.5 || !inTrainBounds(st, q.x, q.z) || !CAI.inPlainSight(sees, t.x, t.z, q.x, q.z, .3) || !unseen(q.x, q.z)) continue;
+        p = q; break;
+      }
+      if (!p) { behindT = 6; return false; }
+      if (!e) {
+        if (enemies.filter(o => !o.dead && !o.gone).length >= 12) { behindT = 8; return false; }
+        e = spawn('passenger', p.x, p.z, 'chase');
+      }
+      e.state = 'chase'; e.t = 0; e.pose = 'stand'; e.rest = null; e.wake = 0;
+      e.pos.x = e.tx = p.x; e.pos.z = e.tz = p.z; e.yaw = e.tyaw = Math.atan2(t.x - p.x, t.z - p.z);
+      e.lurkT = rand(8, 12); behindN++; behindT = rand(60, 100);
+      if (t.local) {
+        const [v, pan] = place(p.x, p.z, 10); tone('sine', 70, 52, .7, .05 * Math.max(.4, v), 0, pan); whoosh(420, .5, .05 * Math.max(.4, v), 0, 3, 200, pan);
+        if (env.caption) env.caption('[A seat creaks behind you.]');
+      }
+      return true;
     }
     function scares(dt, me) {
       faceT -= dt;
@@ -1411,6 +1474,7 @@
           if (lever >= UNCOUPLE_TIME) uncouple();
         }
         for (const e of enemies) updateEnemy(e, dt, list);
+        behindYou(dt, list, false);
         heard.length = 0;
         spawner(dt, list);
         for (const e of enemies.slice()) if (e.gone && rearOff > 140) removeEnemy(e);
@@ -1445,10 +1509,15 @@
       brakeMesh.rotation.z = braking || stopped ? .8 : 0;
       gunCases.forEach((g, i) => { g.userData.gun.visible = !(env.owns && env.owns(GUNS[i].id)); });
       // creatures
+      const eye = me ? { x: me.x, z: me.z, yaw: me.yaw, torch: me.torch && !(env.torchOut && env.torchOut()) } : null;
       for (const e of enemies) {
         if (e.gone) { e.g.position.set(e.pos.x, 0, e.rel + rearOff); e.g.visible = rear.visible; if (e.mixer) e.mixer.update(dt); continue; }
         e.g.visible = true; e.g.position.set(e.pos.x, 0, e.pos.z); e.g.rotation.y = e.yaw;
-        const s = e.state;
+        const s = e.state, awake = s === 'chase' || s === 'roam' || s === 'hunt' || s === 'attack';
+        // Stop-motion down the corridor; eyes that hold the torch.
+        const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > 4.5;
+        const mdt = dread ? dread.hold(e, e.g, dt, creepy() && far && (s === 'chase' || s === 'roam' || s === 'hunt')) : dt;
+        if (dread) dread.shine(e, eye, EYES[e.type], awake ? (s === 'roam' ? .6 : 1) : 0, sees);
         if (s === 'sleep') {
           const r = e.rest || { y: 0, pitch: 0 };
           e.inner.rotation.x = r.pitch; e.inner.position.y = r.y + (e.wake > .3 ? Math.sin(clock * 30) * .01 * e.wake : 0);
@@ -1459,8 +1528,8 @@
         if (e.mixer) {
           const moving = s === 'chase' || s === 'roam' || s === 'hunt';
           play(e, s === 'down' ? (e.actions.death ? 'death' : 'idle') : s === 'attack' ? (e.actions.attack ? 'attack' : 'walk') : moving ? 'walk' : (e.actions.idle ? 'idle' : 'walk'), s === 'down' || s === 'attack');
-          if (e.actions.walk) e.actions.walk.timeScale = moving ? Math.max(.5, (e.spd || 1) / (e.type === 'crawler' ? 2 : 1.3)) : .3;
-          e.mixer.update(s === 'sleep' ? 0 : dt);
+          if (e.actions.walk) e.actions.walk.timeScale = e.still ? 0 : moving ? Math.max(.5, (e.spd || 1) / (e.type === 'crawler' ? 2 : 1.3)) : .3;
+          e.mixer.update(s === 'sleep' ? 0 : mdt);
         }
       }
       // blows land on whoever is in reach when they fall, judged on each survivor's own screen
@@ -1636,7 +1705,7 @@
       else rebuildCompartmentDressing();
       stage = 0; power = false; keyTaken = false; breakerT = 0; lever = 0; braking = false; stopped = false; rearOn = true; rearOff = 0; speed = TRACK.SPEED;
       track = (seed % 997) * 3; halt = 0; haltAt = Infinity; junctionAt = -1e9; clock = 0; nextId = 1; brakeFails = 0; creep = 0; verdictShown = '';
-      spawnT = 20; faceT = rand(8, 16); roofT = rand(14, 24); paT = 0; lampLevel = 0; boardAt = from === 'done' ? -1e9 : track - (TAIL - TRACK.REF_Z) + 4;
+      spawnT = 20; behindT = rand(35, 60); behindN = 0; faceT = rand(8, 16); roofT = rand(14, 24); paT = 0; lampLevel = 0; boardAt = from === 'done' ? -1e9 : track - (TAIL - TRACK.REF_Z) + 4;
       cageOpen = false; gunCases.forEach(c => { if (c.userData.cage) c.userData.cage.visible = true; });
       Object.assign(st, defaultState());
       rear.position.z = 0; rear.visible = true;
@@ -1681,6 +1750,8 @@
       load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, clearEnemies, stopSound, act, interaction, openCage,
       show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
+      // QA and screenshots: stand a sleeper up in the aisle behind the survivors now (host or solo).
+      creep: () => authoritative ? behindYou(0, lastTargets, true) : false,
       grid: () => grid(st),
       resolve: (p, r) => resolve(st, p, r),
       blocks: (x, y, z) => blocks(st, x, y, z),

@@ -392,6 +392,20 @@
     const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map();
     let mother = null, noiseT = 0, spawnT = 0, lastTargets = [], beatPhase = 0, beatRate = 52 / 60;
     let debris = [], debrisT = 4, debrisId = 1, fallen = 0, buriedShown = false;
+    // The creepier creatures (creature-ai.js): stop-motion, stillness under a torch, eyes in the beam, the Bellringer
+    // standing behind you.
+    const CAI = typeof self !== 'undefined' && self.HollowCreatureAI && self.HollowCreatureAI.createDread ? self.HollowCreatureAI : null;
+    const dread = CAI ? CAI.createDread(THREE) : null;
+    const creepy = () => !env.creepy || !!env.creepy();
+    const sees = (ax, az, bx, bz) => clear(g, ax, az, bx, bz);
+    const EYES = Object.freeze({
+      ringer: Object.freeze({ at: [.06, 0, .08], size: .06, color: 0xe6eed8 }),
+      drowned: Object.freeze({ at: [.05, 0, .12], size: .05, color: 0xc4f0dc }),
+      ashen: Object.freeze({ at: [.05, 0, .08], size: .06, color: 0xff8a3a }),
+      mother: Object.freeze({ at: [.15, 0, .2], size: .16, color: 0xfff0c4 })
+    });
+    let behindT = 45, behindN = 0;
+    const lookedAt = (e, list, torchOnly) => list.some(t => !t.hidden && (!torchOnly || t.torch) && CAI.looking(t.x, t.z, t.yaw || 0, !!t.torch, e.pos.x, e.pos.z) && clear(g, t.x, t.z, e.pos.x, e.pos.z));
 
     /* ---------- textures: drawn once on canvases ---------- */
     function tex(c, repeat, srgb) {
@@ -1255,6 +1269,20 @@
       if (e.state === 'dead') { e.deadT += dt; return; }
       if (e.state === 'down') { if (e.t > K.down) { e.state = 'rise'; e.t = 0; e.hp = Math.round(K.hp * .45); e.dead = false; if (env.voice) env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1); if (env.banner) env.banner('SHE RISES AGAIN', { tone: 'danger', kicker: 'Keep running', duration: 2.2 }); } return; }
       if (e.state === 'rise') { if (e.t > (e.type === 'mother' ? 2.6 : 1.5)) { e.state = 'roam'; e.t = 0; } return; }
+      e.still = false;
+      if (CAI && e.lurkT > 0) {
+        // Put behind someone: it stands quite still, face to them. Seen for a breath, or come too close to, it screams and comes.
+        let near = null, nd = Infinity;
+        for (const t of targets) { if (t.hidden) continue; const d = Math.hypot(t.x - e.pos.x, t.z - e.pos.z); if (d < nd) { nd = d; near = t; } }
+        e.lurkT -= dt;
+        if (near) e.yaw = angle(e.yaw, Math.atan2(near.x - e.pos.x, near.z - e.pos.z), Math.min(1, dt * 4));
+        e.lurkSeen = near && lookedAt(e, targets, false) ? (e.lurkSeen || 0) + dt : 0;
+        if (!near || nd < 3 || e.hitAt > vis - 1 || e.lurkT <= 0 || e.lurkSeen > .5) {
+          e.lurkT = 0; e.lurkSeen = 0; e.state = 'hunt'; e.lost = 0; if (near) e.goal = { x: near.x, z: near.z };
+          if (env.voice) env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, 1);
+          if (near && near.local && env.glitch) env.glitch();
+        } else { e.still = true; return; }
+      }
       // Who it can see (the Hollow Mother always knows where the nearest survivor is).
       let best = null, bd = Infinity;
       for (const t of targets) {
@@ -1275,6 +1303,12 @@
         return;
       }
       if (e.state === 'attack') return;
+      // Caught in a torch across the nave: it stands stock still and stares back, then comes on in a lurch.
+      if (CAI && e.state === 'hunt' && e.type !== 'drowned' && best) {
+        const far = bd > (e.type === 'mother' ? 14 : 6);
+        e.caught = CAI.caughtStep(e.caught, far && lookedAt(e, targets, true), dt, e.type === 'mother' ? 1.2 : CAI.CAUGHT.budget);
+        if (e.caught.still) { e.still = true; e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 8)); return; }
+      }
       if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (env.voice) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6); }
       // Where to: the survivor or the noise; otherwise somewhere near.
       let goal = e.state === 'hunt' ? e.goal : null;
@@ -1290,7 +1324,8 @@
       const f = fieldTo(goal.x, goal.z), step = downhill(g, f, e.pos.x, e.pos.z, goal);
       const dx = step.x - e.pos.x, dz = step.z - e.pos.z, d = Math.hypot(dx, dz);
       if (d < .05) return;
-      const speed = (e.state === 'hunt' ? K.chase : K.walk) * (inWater(e.pos.x, e.pos.z, st.water) && e.type !== 'drowned' ? .7 : 1) * (st.stage === 'escape' && e.type !== 'mother' ? 1.08 : 1);
+      const speed = (e.state === 'hunt' ? K.chase : K.walk) * (inWater(e.pos.x, e.pos.z, st.water) && e.type !== 'drowned' ? .7 : 1) * (st.stage === 'escape' && e.type !== 'mother' ? 1.08 : 1)
+        * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1);
       const k = Math.min(d, speed * dt), ox = e.pos.x, oz = e.pos.z;
       e.pos.x += dx / d * k; e.pos.z += dz / d * k;
       for (const o of bodies) if (o !== e && o.state !== 'dead') {
@@ -1301,6 +1336,33 @@
       const moved = Math.hypot(e.pos.x - ox, e.pos.z - oz);
       e.stuck = moved < k * .2 ? e.stuck + dt : 0; if (e.stuck > 2) { e.wander = null; e.stuck = 0; }
       e.yaw = angle(e.yaw, Math.atan2(dx, dz), Math.min(1, dt * 8));
+    }
+
+    // Behind you: a Bellringer from far off is simply standing a few metres behind a survivor's back. It waits, stock
+    // still; seen for a breath (or come too close to), it screams and comes, and the torch dies for a heartbeat.
+    function behindYou(dt, targets, force) {
+      if (!CAI) return false;
+      if (!force) {
+        behindT -= dt;
+        if (behindT > 0 || st.stage === 'escape' || st.stage === 'rupture' || (env.scareAuto && !env.scareAuto())) return false;
+      }
+      const live = targets.filter(t => !t.hidden), t = live[Math.random() * live.length | 0];
+      if (!t || (!force && bodies.some(e => e.state !== 'dead' && e.state !== 'down' && e.type !== 'mother' && Math.hypot(e.pos.x - t.x, e.pos.z - t.z) < 9))) { behindT = 8; return false; }
+      for (const [x, z] of CAI.behindSpots(t.x, t.z, t.yaw || 0, frameN + behindN)) {
+        const p = resolve(g, { x, z }, KINDS.ringer.radius);
+        if (solidAt(g, p.x, p.z) || Math.hypot(p.x - t.x, p.z - t.z) < 4.5 || !CAI.inPlainSight(sees, t.x, t.z, p.x, p.z, .9)) continue;
+        if (live.some(o => !CAI.outOfView(o.x, o.z, o.yaw || 0, p.x, p.z) && clear(g, o.x, o.z, p.x, p.z))) continue;
+        let e = bodies.find(o => o.type === 'ringer' && o.state === 'roam' && live.every(v => Math.hypot(v.x - o.pos.x, v.z - o.pos.z) > 16 && !lookedAt(o, live, false)));
+        if (!e) { e = spawnIf('ringer', p.x, p.z); if (!e) { behindT = 8; return false; } e.state = 'roam'; e.t = 0; }
+        e.pos.x = e.tx = p.x; e.pos.z = e.tz = p.z; e.yaw = e.tyaw = Math.atan2(t.x - p.x, t.z - p.z);
+        e.lurkT = rand(7, 10); e.lurkSeen = 0; e.goal = null; e.wander = null; behindN++; behindT = rand(70, 110);
+        if (t.local) {
+          const [v, pan] = place(p.x, p.z, 12); chainSound(p.x, p.z, .5); tone('sine', 62, 48, 1.1, .05 * Math.max(.4, v), 0, pan);
+          if (env.caption) env.caption('[A bell rope creaks, close behind you.]');
+        }
+        return true;
+      }
+      behindT = 6; return false;
     }
 
     /* ---------- the level's own state and its moments ---------- */
@@ -1569,6 +1631,7 @@
           if (escapeSpawnT <= 0) { escapeSpawnT = rand(9, 14); const p = resolve(g, { x: CENTRE.x + rand(-6, 6), z: CENTRE.z - 12 }, .5); spawnIf('ashen', p.x, p.z); }
         }
         for (const e of bodies) think(e, dt, targets);
+        behindYou(dt, targets, false);
         heard.length = 0;
         for (let i = bodies.length - 1; i >= 0; i--) if (bodies[i].state === 'dead' && bodies[i].deadT > 7) { live.remove(bodies[i].g); bodies.splice(i, 1); }
         if (gridDirty) { gridDirty = false; fields.clear(); if (env.gridChanged) env.gridChanged(); }
@@ -1713,18 +1776,23 @@
         light(l, e.level() * f);
       }
       // Bodies: their place, their pose.
+      const eye = me ? { x: me.x, z: me.z, yaw: me.yaw, torch: me.torch && !(env.torchOut && env.torchOut()) } : null;
       for (const e of bodies) {
         const K = KINDS[e.type], f = e.g;
         f.position.set(e.pos.x, 0, e.pos.z); f.rotation.y = e.yaw;
         const s = e.state;
+        // Stop-motion at a distance (for her, further off); eyes that hold the torch.
+        const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > (e.type === 'mother' ? 9 : 5);
+        const mdt = dread ? dread.hold(e, f, dt, creepy() && far && (s === 'hunt' || s === 'roam' && e.type !== 'drowned')) : dt;
+        if (dread) dread.shine(e, eye, EYES[e.type], s === 'hunt' || s === 'attack' || e.lurkT > 0 ? 1 : s === 'roam' ? .6 : 0, sees);
         if (e.mixer) {
           const has = n => !!e.actions[n];
           if (s === 'dead' || s === 'down') play(e, has('death') ? 'death' : 'walk', has('death'));
           else if (s === 'attack') play(e, has('attack') ? 'attack' : 'walk', has('attack'));
           else if (s === 'rise') play(e, has('idle') ? 'idle' : 'walk');
           else play(e, 'walk');
-          const walk = e.actions.walk; if (walk) walk.timeScale = s === 'hunt' ? (e.type === 'mother' ? 1.5 : 1.9) : s === 'attack' && !has('attack') ? 2.4 : s === 'rise' ? .3 : .8;
-          e.mixer.update(dt * (s === 'dead' && !has('death') ? 0 : 1));
+          const walk = e.actions.walk; if (walk) walk.timeScale = e.still ? 0 : s === 'hunt' ? (e.type === 'mother' ? 1.5 : 1.9) : s === 'attack' && !has('attack') ? 2.4 : s === 'rise' ? .3 : .8;
+          e.mixer.update(mdt * (s === 'dead' && !has('death') ? 0 : 1));
         } else {
           e.inner.position.y = s === 'attack' ? .15 : Math.abs(Math.sin(vis * 6 + e.id)) * (s === 'hunt' ? .08 : .03);
           e.inner.rotation.x = s === 'attack' ? .5 : 0;
@@ -1884,7 +1952,7 @@
     // from: 'start' (down the stair from the level before) or 'back' (should anyone come down again: as fresh).
     function build(worldSeed, from = 'start') {
       clearEnemies(); stopSound();
-      entered = from; g = grid(); st = initialState(worldSeed | 0 || 1); nextId = 1; vis = 0; wrongN = 0;
+      entered = from; g = grid(); st = initialState(worldSeed | 0 || 1); nextId = 1; vis = 0; wrongN = 0; behindT = rand(40, 70); behindN = 0;
       dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; fields.clear();
       winchSpawned = false; wrongSpawned = 0; waveT = 14; escapeSpawnT = 10; gridDirty = false; rupturedT = -1; tearT = -1; burstShown = false; fellDone = false; ventHurtT = 0; rockHurtT = 0; debrisT = 4;
       if (!arch.children.length) architecture();
@@ -1920,6 +1988,8 @@
       load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, clearEnemies, stopSound,
       show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
+      // QA and screenshots: stand a Bellringer behind the survivors now (host or solo).
+      creep: () => authoritative ? behindYou(0, lastTargets, true) : false,
       grid: () => g,
       resolve: (p, r) => resolve(g, p, r),
       blocks: (x, y, z) => blocks(g, x, y, z),

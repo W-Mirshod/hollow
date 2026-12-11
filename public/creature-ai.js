@@ -237,6 +237,84 @@
     return clamp((beam - .9) / .08, 0, 1) * clamp((faces - .55) / .3, 0, 1) * near * far;
   }
 
+  // Is a survivor looking at a point: in front of them, within the torch's reach (or a few metres in the dark)?
+  function looking(px, pz, pyaw, torch, x, z) {
+    const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
+    if (d < 1e-3) return true;
+    return d < (torch ? 21 : 7) && (-Math.sin(pyaw) * dx - Math.cos(pyaw) * dz) / d > .68;
+  }
+
+  // Is a whole body (radius r, at b) in plain sight from a: the line to its middle and to either side of it clear?
+  // seen(ax, az, bx, bz) is the level's line of sight. A thing half behind a door jamb is not "standing behind you".
+  function inPlainSight(seen, ax, az, bx, bz, r) {
+    const dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz) || 1, px = -dz / d * r, pz = dx / d * r;
+    return seen(ax, az, bx, bz) && seen(ax, az, bx + px, bz + pz) && seen(ax, az, bx - px, bz - pz);
+  }
+
+  /* Caught in a look: a hunter that is looked at stands stock still for a while (its budget of stillness), then comes on
+     again in a lurch, faster for a moment. s: what the caller kept from last time ({ budget, lurch, still }); returns
+     the same shape. The budget refills slowly while no one looks; lurch counts down the burst. */
+  const CAUGHT = Object.freeze({ budget: 1.6, refill: .25, lurch: .7, speed: 1.6 });
+  function caughtStep(s, watched, dt, budgetMax) {
+    s = s || {}; dt = Math.max(0, finite(dt, 0));
+    const max = finite(budgetMax, CAUGHT.budget);
+    let budget = clamp(finite(s.budget, max), 0, max), lurch = Math.max(0, finite(s.lurch, 0) - dt), still = false;
+    if (watched && budget > 0) { budget = Math.max(0, budget - dt); still = true; }
+    else {
+      if (!watched) budget = Math.min(max, budget + dt * CAUGHT.refill);
+      if (s.still) lurch = CAUGHT.lurch;
+    }
+    return { still, budget, lurch };
+  }
+
+  /* For the levels that keep their own creatures (L3, L4, L5): the stop-motion hold and the eyeshine, on THREE objects.
+     THREE comes in from the level, so this file still loads in node. */
+  function createDread(THREE) {
+    let tex = null;
+    function texture() {
+      if (tex) return tex;
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.25, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+      tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+    }
+    // Stop-motion: hold `obj` where it last stood for a beat, then let it catch up at once. Returns how far to advance
+    // the body's animation this frame (0 while held, the whole held span on the frame it lets go), so limbs jerk too.
+    function hold(e, obj, dt, on) {
+      const s = e.dread || (e.dread = { acc: 0, hold: 0, held: false, pos: new THREE.Vector3(), q: new THREE.Quaternion() });
+      if (!on) { s.acc = 0; s.held = false; return dt; }
+      s.acc += dt;
+      if (s.held && s.acc < s.hold && obj.position.distanceToSquared(s.pos) < 1.44) { obj.position.copy(s.pos); obj.quaternion.copy(s.q); return 0; }
+      const out = s.acc; s.acc = 0; s.hold = stutterHold(Math.random(), Math.random());
+      s.pos.copy(obj.position); s.q.copy(obj.quaternion); s.held = true; return out;
+    }
+    // Two points of eyeshine on `head` (spec: { at: [half the eye spacing, up, forward], size, color }).
+    function glintOf(e, head, spec) {
+      if (e.glint !== undefined) return e.glint;
+      if (!head || typeof document === 'undefined') return (e.glint = null);
+      const mat = new THREE.SpriteMaterial({ map: texture(), color: spec.color, transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, fog: false, toneMapped: false });
+      const grp = new THREE.Group(); grp.name = 'eyeshine'; grp.visible = false;
+      for (const side of [-1, 1]) {
+        const sp = new THREE.Sprite(mat); sp.position.set(side * spec.at[0], spec.at[1], spec.at[2]); sp.scale.setScalar(spec.size);
+        sp.raycast = () => {}; grp.add(sp);
+      }
+      head.add(grp); return (e.glint = { grp, mat });
+    }
+    // Eyes catch the viewer's torch (v: { x, z, yaw, torch }); `seen(ax, az, bx, bz)` is the level's line of sight.
+    // boost: harder when the thing is fixed on them; 0 hides the eyes (lying down, rising, gone).
+    function shine(e, v, spec, boost, seen) {
+      let k = 0;
+      if (v && boost > 0) k = eyeshine(v.x, v.z, v.yaw || 0, !!v.torch, e.pos.x, e.pos.z, e.yaw) * boost;
+      if (k > 0 && seen && !seen(v.x, v.z, e.pos.x, e.pos.z)) k = 0;
+      if (k <= 0 && !e.glint) return;
+      const gl = glintOf(e, e.g && e.g.userData.head, spec); if (!gl) return;
+      gl.mat.opacity = Math.min(1, k); gl.grp.visible = gl.mat.opacity > .01;
+    }
+    return Object.freeze({ hold, shine });
+  }
+
   return Object.freeze({ createMotor, cornerAhead, hearRange, searchPlan, flankPoint, dodge, stutterHold, mirrorStep, behindBack,
-    behindSpots, outOfView, eyeshine, BODIES, HEARING, SEARCH, STUTTER, MIRROR, SCARE });
+    behindSpots, outOfView, eyeshine, looking, inPlainSight, caughtStep, createDread, BODIES, HEARING, SEARCH, STUTTER, MIRROR, SCARE, CAUGHT });
 });
