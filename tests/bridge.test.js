@@ -396,14 +396,37 @@ test('fast streams go straight to a partner once the link answers, and fall back
   assert.deepEqual(channel.sent.at(-1).d, [2]);
   api.emit('k', [1]);
   assert.equal(relayed().length, 2, 'one-off events stay on the server');
+  const voice = [];
+  api.on('v', data => voice.push(data));
   channel.hear({ k: 'm', e: 'e', d: 'new', n: 5 });
   channel.hear({ k: 'm', e: 'e', d: 'late', n: 4 });
-  socket.message({ t: 'event', room: 'hollow-test', peer: 'z-peer', e: 'e', d: 'old relay copy' });
-  assert.deepEqual(got, ['new']);
-  rtc.clockNow.at += 2000;
+  // A level frame through the server is handed over too: the game keeps only frames newer by the host's clock.
+  socket.message({ t: 'event', room: 'hollow-test', peer: 'z-peer', e: 'e', d: 'relay copy' });
+  assert.deepEqual(got, ['new', 'relay copy']);
+  // Voice has no clock of its own: a copy through the server just after a direct one would be heard twice.
+  channel.hear({ k: 'm', e: 'v', d: 'hello', n: 6 });
+  socket.message({ t: 'event', room: 'hollow-test', peer: 'z-peer', e: 'v', d: 'hello again' });
+  assert.deepEqual(voice, ['hello']);
+  // The answers to pings come late (the path may have died): pose frames go both ways, voice only directly.
+  rtc.clockNow.at += 500;
+  assert.equal(api.direct(), 1);
+  assert.equal(api.emit('s', [3]), true);
+  assert.deepEqual(channel.sent.at(-1).d, [3]);
+  assert.equal(relayed().length, 3, 'shaky: through the server as well');
+  api.emit('v', 'hi');
+  assert.equal(relayed().length, 3, 'voice is not doubled');
+  // A backed-up channel is a slow path: the server carries the stream instead.
+  channel.hear({ k: 'q' });
+  channel.bufferedAmount = 40 * 1024;
+  const before = channel.sent.length;
+  api.emit('s', [4]);
+  assert.equal(channel.sent.length, before);
+  assert.equal(relayed().length, 4);
+  channel.bufferedAmount = 0;
+  rtc.clockNow.at += 1000;
   assert.equal(api.direct(), 0);
-  api.emit('s', [3]);
-  assert.equal(relayed().length, 3);
+  api.emit('s', [5]);
+  assert.equal(relayed().length, 5);
   // A link that stays silent is closed and tried again, with no limit on the number of tries.
   for (let n = 0; n < 8; n++) { rtc.clockNow.at += 61000; rtc.tick(); rtc.tick(); await h.timer.tick(1200); }
   assert.ok(rtc.made.length >= 8, 'still trying after many failures: ' + rtc.made.length);

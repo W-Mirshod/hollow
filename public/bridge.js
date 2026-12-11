@@ -168,7 +168,36 @@
   // lost packet holds up all that follow. The server still carries the handshake and everything that must arrive, and
   // the fast streams too whenever any partner has no live direct link (a strict network, an older page).
   var FAST = { s: true, e: true, o: true, h: true, oh: true, v: true };
+  // Streams whose receivers keep only what is newer by the sender's clock (or a running total): a copy through the
+  // server as well as the direct one is harmless. Voice is not one of them: a second copy would be heard twice.
+  var HEDGE = { s: true, e: true, o: true, h: true, oh: true };
   var ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
+  // The game server's own relay (TURN over UDP), for networks where the two players cannot reach each other: GET ice
+  // hands out short-lived credentials. Until they arrive, or without one, the public STUN servers alone.
+  var iceServers = ICE, iceUntil = 0, iceLoading = false;
+  function loadIce() {
+    if (iceLoading || Date.now() < iceUntil || typeof fetch !== 'function') return;
+    iceLoading = true;
+    fetch(new URL('ice', base).href, { cache: 'no-store' }).then(function (response) { return response.ok ? response.json() : null; }).then(function (data) {
+      if (data && Array.isArray(data.iceServers) && data.iceServers.length) {
+        iceServers = data.iceServers;
+        iceUntil = Date.now() + Math.max(60, Math.min(86400, Number(data.ttl) || 3600)) * 800;
+      }
+    }).catch(function () {}).then(function () { iceLoading = false; });
+  }
+  // Whether a working link goes through the relay (a candidate of type 'relay' in the pair in use).
+  function checkRelay(link) {
+    if (!link.pc.getStats) return;
+    link.pc.getStats().then(function (stats) {
+      var pair = null, kinds = {};
+      stats.forEach(function (r) {
+        if (r.type === 'transport' && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId) || pair;
+        if (r.type === 'local-candidate' || r.type === 'remote-candidate') kinds[r.id] = r.candidateType;
+      });
+      if (!pair) stats.forEach(function (r) { if (!pair && r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r; });
+      if (pair) link.relay = kinds[pair.localCandidateId] === 'relay' || kinds[pair.remoteCandidateId] === 'relay';
+    }).catch(function () {});
+  }
   function makeFastLane(record) {
     var Peer = window.RTCPeerConnection;
     var links = new Map(), tries = new Map(), nextAt = new Map(), timer = null, serial = 0;
@@ -198,8 +227,11 @@
       try { if (link.channel && link.channel.readyState === 'open') { link.channel.send(message); return true; } } catch (_) {}
       return false;
     }
-    // Live: the other side has answered a ping lately. An open channel alone can be a dead path for many seconds.
-    function live(link) { return !!(link && link.channel && link.channel.readyState === 'open' && link.heard > 0 && Date.now() - link.heard < 1600); }
+    // Live: the other side has answered a ping lately (pings go four times a second). An open channel alone can be a
+    // dead path for many seconds. Shaky: live, but the last answer is late, so the path may just have died: a stream
+    // that can be told apart by its own clock goes both ways until the answers are prompt again.
+    function live(link) { return !!(link && link.channel && link.channel.readyState === 'open' && link.heard > 0 && Date.now() - link.heard < 900); }
+    function shaky(link) { return Date.now() - link.heard > 400; }
     function attach(peer, link, channel) {
       link.channel = channel;
       channel.onopen = function () { put(link, '{"k":"p"}'); };
@@ -209,7 +241,7 @@
         try { message = JSON.parse(event.data); } catch (_) { return; }
         if (!object(message)) return;
         if (message.k === 'p') put(link, '{"k":"q"}');
-        else if (message.k === 'q') { link.heard = Date.now(); tries.delete(peer); nextAt.delete(peer); }
+        else if (message.k === 'q') { if (!link.heard) checkRelay(link); link.heard = Date.now(); tries.delete(peer); nextAt.delete(peer); }
         else if (message.k === 'm' && FAST[message.e] === true && message.n > (link.last[message.e] || 0)) {
           // Unordered: one that arrives after a newer one of its kind is out of date.
           link.last[message.e] = message.n;
@@ -221,8 +253,8 @@
     function open(peer, id) {
       drop(peer);
       var pc;
-      try { pc = new Peer({ iceServers: ICE }); } catch (_) { return null; }
-      var link = { id: id, pc: pc, channel: null, heard: 0, born: Date.now(), last: {}, at: {}, chain: Promise.resolve(), caller: false, ready: false, answered: false, sentAt: 0 };
+      try { pc = new Peer({ iceServers: iceServers }); } catch (_) { return null; }
+      var link = { id: id, pc: pc, channel: null, heard: 0, born: Date.now(), last: {}, at: {}, chain: Promise.resolve(), caller: false, ready: false, answered: false, sentAt: 0, relay: false };
       links.set(peer, link);
       pc.onicecandidate = function (event) { if (event.candidate && links.get(peer) === link) signal(peer, { id: id, ice: event.candidate }); };
       pc.ondatachannel = function (event) { attach(peer, link, event.channel); };
@@ -264,10 +296,11 @@
       // Follows the room's membership: links to those who left are closed, newcomers are called.
       sync: function () {
         if (!Peer || !record.me) return;
+        if (record.others.size) loadIce();
         links.forEach(function (_, peer) { if (!record.others.has(peer)) drop(peer); });
         tries.forEach(function (_, peer) { if (!record.others.has(peer)) { tries.delete(peer); nextAt.delete(peer); } });
         record.others.forEach(function (_, peer) { if (record.me < peer && !links.has(peer) && !tries.has(peer)) call(peer); });
-        if (!timer && record.others.size) timer = setInterval(tick, 500);
+        if (!timer && record.others.size) timer = setInterval(tick, 250);
         else if (timer && !record.others.size) { clearInterval(timer); timer = null; }
       },
       signal: function (data, peer) {
@@ -293,19 +326,26 @@
           else if (data.ice) step(link, function () { return link.pc.addIceCandidate(data.ice); });
         }
       },
-      // True when the message went to everyone directly; false sends it through the server instead.
+      // True when the message went to everyone directly; false sends it through the server instead (as well, for a
+      // hedged stream on a shaky link). A backed-up channel is a slow path: the server carries the stream meanwhile.
       send: function (event, data) {
         if (FAST[event] !== true || !record.others.size) return false;
-        var all = true;
-        record.others.forEach(function (_, peer) { if (!live(links.get(peer))) all = false; });
+        var all = true, steady = true;
+        record.others.forEach(function (_, peer) {
+          var link = links.get(peer);
+          if (!live(link) || link.channel.bufferedAmount > 32 * 1024) all = false;
+          else if (shaky(link)) steady = false;
+        });
         if (!all) return false;
         var message = JSON.stringify({ k: 'm', e: event, d: data, n: ++serial });
-        links.forEach(function (link) { if (link.channel.bufferedAmount <= 32 * 1024) put(link, message); });
-        return true;
+        links.forEach(function (link) { put(link, message); });
+        return steady || HEDGE[event] !== true;
       },
-      // A copy still on its way through the server after the direct link took over is older than what has arrived.
-      stale: function (event, peer) { var link = links.get(peer); return !!link && Date.now() - (link.at[event] || 0) < 500; },
+      // A voice frame still on its way through the server after the direct link took over is older than what has
+      // arrived. The hedged streams are told apart by their own clocks, so every copy is handed over.
+      stale: function (event, peer) { var link = links.get(peer); return HEDGE[event] !== true && !!link && Date.now() - (link.at[event] || 0) < 500; },
       count: function () { var n = 0; links.forEach(function (link) { if (live(link)) n++; }); return n; },
+      relayed: function () { var n = 0; links.forEach(function (link) { if (live(link) && link.relay) n++; }); return n; },
       close: function () {
         if (timer) clearInterval(timer);
         timer = null;
@@ -461,6 +501,8 @@
       name: name,
       // How many partners are reached directly rather than through the server.
       direct: function () { return record.fast.count(); },
+      // How many of those direct links go through the game server's UDP relay.
+      relayed: function () { return record.fast.relayed(); },
       presence: async function (patch) {
         if (record.state !== 'joined' || !isConnected(connection)) throw error('upstream_error', 'Room is disconnected');
         if (!object(patch)) throw error('invalid_presence', 'Presence must be an object');

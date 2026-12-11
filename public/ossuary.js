@@ -14,6 +14,20 @@
 
   /* ================================================================ rules */
   const N = 35, CELL = 3, H = 3.2;
+
+  // Co-op guests: dead reckoning between the host's frames (ten a second, and now and then held up on a slow link).
+  // A creature's target runs on at its speed between the last two frames, easing off, for at most 0.35 s of travel:
+  // a frame held up shows as nothing, and one that never comes leaves the body standing, not sliding away.
+  function lead(age) { return age <= .1 ? age : .1 + .25 * (1 - Math.exp(-(age - .1) / .25)); }
+  // A frame for body e at (x, z), stamped ts seconds on the host's clock. Before e.tx and e.tz are set to it.
+  function reckonFrame(e, x, z, ts) {
+    if (!Number.isFinite(ts)) { e.vx = e.vz = 0; e.age = 0; return; }
+    if (Number.isFinite(e.hostTs) && ts > e.hostTs) {
+      const span = Math.max(.05, ts - e.hostTs), vx = (x - e.tx) / span, vz = (z - e.tz) / span, ok = span < .6 && Math.hypot(vx, vz) < 12;
+      e.vx = ok ? vx : 0; e.vz = ok ? vz : 0;
+    } else if (!Number.isFinite(e.hostTs)) e.vx = e.vz = 0;
+    e.hostTs = ts; e.age = 0;
+  }
   const at = c => c * CELL + CELL / 2;
 
   // The map, cell by cell (1: rock and bone, 0: open). Rows run north (z 0) to south. Columns 0 and 34 stay solid, so
@@ -183,6 +197,7 @@
   /* ================================================================ the world */
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
+  const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const STATES = Object.freeze(['roam', 'listen', 'seek', 'hunt', 'attack', 'down', 'rise']);
   const POSES = 5;
 
@@ -563,7 +578,7 @@
         let decoder = null; try { decoder = (await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder; } catch (e) { decoder = null; }
         cloneSkinned = skeleton.clone;
         const loader = new GLTFLoader(); if (decoder) loader.setMeshoptDecoder(decoder);
-        const gltf = await loader.loadAsync(new URL('models/eclipse/ghoul.glb', SCRIPT || location.href).href + QUERY);
+        const gltf = await loader.loadAsync(stamped(new URL('models/eclipse/ghoul.glb', SCRIPT || location.href).href));
         gltf.scene.updateMatrixWorld(true);
         const take = gltf.animations[0], clips = {};
         for (const [name, [a, b]] of Object.entries({ idle: [.7, 4.6], walk: [29.46, 30.24], attack: [9.8, 10.85], hit: [7.0, 7.65], death: [8.85, 9.62] }))
@@ -823,7 +838,10 @@
           const watched = s.crumbled <= 0 && observed(g, s.pos, mine, lit, gutter);
           if (!watched) { const d = Math.hypot(s.tx - s.pos.x, s.tz - s.pos.z); s.moved += d; s.pos.x = s.tx; s.pos.z = s.tz; s.yaw = s.tyaw; }
         }
-        if (listener) { const e = listener, k = Math.min(1, dt * 10); e.pos.x += (e.tx - e.pos.x) * k; e.pos.z += (e.tz - e.pos.z) * k; e.yaw = angle(e.yaw, e.tyaw, k); }
+        if (listener) {
+          const e = listener, k = Math.min(1, dt * 10), ahead = e.dead ? 0 : lead(e.age = (e.age || 0) + dt);
+          e.pos.x += (e.tx + (e.vx || 0) * ahead - e.pos.x) * k; e.pos.z += (e.tz + (e.vz || 0) * ahead - e.pos.z) * k; e.yaw = angle(e.yaw, e.tyaw, k);
+        }
       }
       // Blows land on whoever is in reach when they fall, judged on each survivor's own screen.
       const me = ctx.local;
@@ -965,7 +983,8 @@
         e ? [e.id, Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10)] : 0,
         stills.slice(0, 16).map(s => [s.id, Math.round(s.pos.x * 10), Math.round(s.pos.z * 10), Math.round(s.yaw * 100), s.pose, s.crumbled > 0 ? 1 : 0, s.attackN])];
     }
-    function apply(data) {
+    // ts: the host's clock when it sent the frame, in seconds (absent from an older page).
+    function apply(data, ts) {
       if (!Array.isArray(data) || data.length < 8 || !Array.isArray(data[7])) return;
       const num = v => Number.isFinite(v) ? v : 0;
       gutter = !!data[0]; gutterWarn = data[1] ? 1 : 0;
@@ -978,7 +997,7 @@
       const L = data[6];
       if (Array.isArray(L) && L.length >= 7 && L.every(Number.isFinite)) {
         if (!listener) spawnListener(L[1] / 10, L[2] / 10, L[0]);
-        const e = listener; e.tx = L[1] / 10; e.tz = L[2] / 10; e.tyaw = L[3] / 100; const st = STATES[L[4]] || 'roam';
+        const e = listener; reckonFrame(e, L[1] / 10, L[2] / 10, ts); e.tx = L[1] / 10; e.tz = L[2] / 10; e.tyaw = L[3] / 100; const st = STATES[L[4]] || 'roam';
         if (st !== e.state) { e.state = st; e.t = 0; e.dead = st === 'down'; if (st === 'down' && clock - e.hitAt < 1.6 && env.onKill) env.onKill(e, false); }
         e.attackN = L[5]; e.hp = L[6] / 10;
       }

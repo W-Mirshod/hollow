@@ -1,8 +1,9 @@
 /* Live updates for open tabs, without ever interrupting a game.
 
-   The server stamps every local file in index.html with ?v=<version>, one hash of all public files. Once a minute
-   (and when the tab comes back into view) this asks for index.html and compares that version with the one this tab
-   loaded. When it moved on, each local stylesheet and script is checked by its ETag:
+   The server stamps every local file in index.html with ?v=<its own content stamp> and writes window.HollowAssets:
+   the version of the whole set (v) and every file's stamp (f). Once a minute (and when the tab comes back into view)
+   this asks for index.html and compares that version with the one this tab loaded. When it moved on, the new page's
+   stamps say which files changed (a page without them: each local stylesheet and script is checked by its ETag):
    - a changed stylesheet is swapped in place: the new one loads beside the old, then the old is removed, so the look
      changes mid-game with no flash and nothing else touched;
    - changed page markup or a changed script cannot be swapped into a running game. The tab reloads by itself only at
@@ -14,7 +15,9 @@
   var STAMP_RE = /\?v=[\w-]+/g, THREE_RE = /vendor\/three@[^/"]+\//g;
   var loaded = currentVersion(), baseline = null, pending = false, busy = false, lastInput = Date.now();
 
+  var ASSETS_RE = /<script>window\.HollowAssets=(\{.*?\});<\/script>/;
   function currentVersion() {
+    if (window.HollowAssets && window.HollowAssets.v) return window.HollowAssets.v;
     var el = document.querySelector('link[rel="stylesheet"][href*="?v="], script[src*="?v="]');
     var m = el && /\?v=([\w-]+)/.exec(el.getAttribute('href') || el.getAttribute('src'));
     return m ? m[1] : null;
@@ -35,7 +38,12 @@
   function hash(text) { var h = 0; for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0; return h; }
   function fetchIndex() {
     return fetch('./', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.ok ? r.text() : Promise.reject(); })
-      .then(function (html) { var m = /\?v=([\w-]+)/.exec(html); return { version: m ? m[1] : null, markup: hash(html.replace(STAMP_RE, '').replace(THREE_RE, '')) }; });
+      .then(function (html) {
+        var a = ASSETS_RE.exec(html), stamps = null;
+        try { stamps = a ? JSON.parse(a[1]) : null; } catch (e) { stamps = null; }
+        var m = /\?v=([\w-]+)/.exec(html);
+        return { version: stamps ? stamps.v : m ? m[1] : null, stamps: stamps && stamps.f, markup: hash(html.replace(ASSETS_RE, '').replace(STAMP_RE, '').replace(THREE_RE, '')) };
+      });
   }
   // CSS is served with its fonts stamped, so a stylesheet's tag moves with every version: compare scripts by tag, and
   // stylesheets by their text with the stamps taken out.
@@ -67,9 +75,23 @@
         // The first look: if the server already moved on since this page loaded, nothing says which file changed,
         // so the safe reload waits for an idle menu; otherwise record what this tab is running.
         if (now.version !== loaded) { pending = true; return; }
+        var mine = window.HollowAssets && window.HollowAssets.f;
+        if (mine && now.stamps) { baseline = { markup: now.markup, stamps: Object.assign({}, mine) }; return; }
         return signatures(loaded).then(function (sig) { baseline = { markup: now.markup, files: sig }; });
       }
       if (!now.version || now.version === loaded) return;
+      if (baseline.stamps && now.stamps) {
+        if (now.markup !== baseline.markup) pending = true;
+        assets().forEach(function (file) {
+          var next = now.stamps[file];
+          if (!next || next === baseline.stamps[file]) return;
+          if (/\.css$/.test(file)) swapStylesheet(file, next);
+          else pending = true;
+          baseline.stamps[file] = next;
+        });
+        loaded = now.version;
+        return;
+      }
       return signatures(now.version).then(function (sig) {
         if (now.markup !== baseline.markup) pending = true;
         Object.keys(sig).forEach(function (file) {

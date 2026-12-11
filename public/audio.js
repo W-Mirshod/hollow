@@ -820,30 +820,30 @@
       }
       recorded.set(name, entry);
     }
-    // Fetches the recordings under `base` (ending in "/"). Resolves to the number of throats loaded; a throat that
-    // cannot be fetched or decoded stays synthesized.
+    // Fetches the recordings under `base` (ending in "/"), all at once. Resolves to the number of throats loaded; a
+    // throat that cannot be fetched or decoded stays synthesized. `query`: appended to each URL, or a function that
+    // stamps a URL.
     function loadBank(base, query = '') {
       if (loading) return loading;
       if (typeof context.decodeAudioData !== 'function' || typeof fetch !== 'function') return Promise.resolve(0);
       const get = async file => {
-        const response = await fetch(base + file + query);
+        const response = await fetch(typeof query === 'function' ? query(base + file) : base + file + query);
         if (!response.ok) throw new Error(file + ': HTTP ' + response.status);
         return response;
       };
       loading = (async () => {
         const index = await (await get('bank.json')).json();
         const Offline = typeof OfflineAudioContext === 'function' ? OfflineAudioContext : null;
-        let loaded = 0;
-        for (const [name, cues] of Object.entries(index)) {
+        const done = await Promise.all(Object.entries(index).map(async ([name, cues]) => {
           try {
             const bytes = await (await get(name + '.mp3')).arrayBuffer();
             // Decoded at the recordings' own rate: about a third less memory than the speakers' rate would take.
             const decoder = Offline ? new Offline(1, 1, BANK_RATE) : context;
             adopt(name, await new Promise((resolve, reject) => decoder.decodeAudioData(bytes, resolve, reject)), cues);
-            loaded++;
-          } catch (error) { console.warn('[The Hollow] creature voice skipped:', name, error); }
-        }
-        return loaded;
+            return 1;
+          } catch (error) { console.warn('[The Hollow] creature voice skipped:', name, error); return 0; }
+        }));
+        return done.reduce((a, b) => a + b, 0);
       })().catch(error => { loading = null; throw error; });
       return loading;
     }

@@ -2,7 +2,9 @@
  * DOM, so surface() returns its maps as raw RGBA pixels, which are handed back without copying. */
 'use strict';
 self.window = self;
-importScripts('visuals.js' + self.location.search);
+// prepaint.js names visuals.js's own stamp (the page's copy); an older page stamps both files alike.
+const visualsStamp = new URLSearchParams(self.location.search).get('visuals');
+importScripts('visuals.js' + (visualsStamp ? '?v=' + encodeURIComponent(visualsStamp) : self.location.search));
 
 self.onmessage = ({ data }) => {
   const visuals = self.HollowVisuals;

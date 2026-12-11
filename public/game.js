@@ -34,11 +34,13 @@ if(!qualityProfiles[qualityLevel])qualityLevel='medium';
 let renderScale=qualityProfiles[qualityLevel].ratio,frameAverage=16.7,renderCalls=0,renderedFrames=0,renderRequested=true,lastRenderedState='';
 // Auto quality walks these rungs (tier, render scale), best first. Each tier's default ratio is one of them.
 const AUTO_RUNGS=[['high',1.25],['high',1],['medium',1],['medium',.85],['medium',.75],['low',.8],['low',.7],['low',.6],['low',.55]];
-let autoBest=0,autoMs=0,autoFrames=0,autoSettle=3;
+let autoBest=0,autoMs=0,autoFrames=0,autoSettle=3,autoPending=-1;
 // Auto starts one rung better than where it last settled on this device, so a slow machine skips most of the climb down.
 const autoStart=(()=>{if(preferences.quality!=='auto')return null;const top=AUTO_RUNGS.findIndex(r=>r[0]===qualityLevel);
   let saved=NaN;try{saved=parseInt(localStorage.getItem('hollow.autoRung'),10);}catch(e){}
-  return Number.isFinite(saved)&&saved>top+1?AUTO_RUNGS[Math.min(AUTO_RUNGS.length,saved)-1]:null;})();
+  if(!(Number.isFinite(saved)&&saved>top+1))return null;const at=Math.min(AUTO_RUNGS.length-1,saved);
+  // One rung better, but never across a tier: a tier change rebuilds every material, so it would come mid-play.
+  return AUTO_RUNGS[AUTO_RUNGS[at-1][0]===AUTO_RUNGS[at][0]?at-1:at];})();
 if(autoStart){qualityLevel=autoStart[0];renderScale=autoStart[1];}
 
 /* ---------- renderer ---------- */
@@ -821,11 +823,14 @@ let eclipseSentAt=0;
 function eclipseNet(){
   if(!NET.g||!NET.inGame||NET.over||!isEclipse())return;
   const now=performance.now();if(now-eclipseSentAt<100)return;eclipseSentAt=now;
-  if(NET.role==='host')NET.g.emit('e',[NET.gen,eclipseWorld.frame()]);
+  if(NET.role==='host')NET.g.emit('e',[NET.gen,eclipseWorld.frame(),Math.round(now)]);
   else{const list=eclipseWorld.report();if(list)NET.g.emit('h',[NET.gen,list]);}
 }
 const eclipseFrom=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isEclipse()?REMOTES.get(peer):null;
-function onEclipseFrame(d,peer){const r=eclipseFrom(d,peer);if(r&&r.role==='host'&&NET.role==='guest')eclipseWorld.apply(d[1]);}
+// A frame may come twice (straight from the host and through the server while the direct link is shaky): only one newer
+// by the host's clock is applied.
+const levelFrameTs=(r,key,d)=>{const ts=Number(d[2]);if(!Number.isFinite(ts))return NaN;if(ts<=(r[key]||0))return null;r[key]=ts;return ts/1000;};
+function onEclipseFrame(d,peer){const r=eclipseFrom(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'eTs',d);if(ts!==null)eclipseWorld.apply(d[1],ts);}
 function onEclipseKit(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host'&&eclipseWorld.canTake({x:r.raw.x,z:r.raw.z},8))eclipseWorld.activate();}
 function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host')eclipseWorld.applyHits(peer,d[1]);}
 
@@ -930,11 +935,11 @@ let ossuarySentAt=0;
 function ossuaryNet(){
   if(!NET.g||!NET.inGame||NET.over||!isOssuary()||!ossuaryWorld)return;
   const now=performance.now();if(now-ossuarySentAt<100)return;ossuarySentAt=now;
-  if(NET.role==='host')NET.g.emit('o',[NET.gen,ossuaryWorld.frame()]);
+  if(NET.role==='host')NET.g.emit('o',[NET.gen,ossuaryWorld.frame(),Math.round(now)]);
   else{const list=ossuaryWorld.report();if(list)NET.g.emit('oh',[NET.gen,list]);}
 }
 const ossuaryPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isOssuary()&&ossuaryWorld?REMOTES.get(peer):null;
-function onOssuaryFrame(d,peer){const r=ossuaryPeer(d,peer);if(r&&r.role==='host'&&NET.role==='guest')ossuaryWorld.apply(d[1]);}
+function onOssuaryFrame(d,peer){const r=ossuaryPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'oTs',d);if(ts!==null)ossuaryWorld.apply(d[1],ts);}
 function onOssuaryRelic(d,peer){const r=ossuaryPeer(d,peer),i=Array.isArray(d)?d[1]:-1;
   if(r&&NET.role==='host'&&Number.isInteger(i)&&i>=0&&i<3&&HollowOssuary.canTake(HollowOssuary.RELICS[i],{x:r.raw.x,z:r.raw.z},3))ossuaryWorld.take(i);}
 function onOssuaryGate(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host'&&ossuaryWorld.canStart({x:r.raw.x,z:r.raw.z},3))ossuaryWorld.start();}
@@ -1757,6 +1762,7 @@ function setHell(){
   document.body.classList.toggle('eclipse-floor',isEclipse());
   if(isEclipse()){eclipseLevel().show();eclipseWorld.keepSky();}else eclipseWorld?.hide();
   if(isOssuary())ossuaryLevel().show();else ossuaryWorld?.hide();
+  if(isEclipse()||isOssuary())setTimeout(warmLevel,0);
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   torchOn=!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
 }
@@ -1904,7 +1910,7 @@ function newGameAt(index){
 // Everything after a floor's world is built: the kit, the survivor at the lobby pedestal, the creatures, a checkpoint.
 // arrive: 'start' (at the entrance, as ever) or 'back' (come back up from the level after, just inside the way on).
 function startFloor(kit,arrive='start'){
-  resetSurvivor(kit);
+  settleQuality();resetSurvivor(kit);
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
   danger=0;ambientT=14;$('flash').style.opacity=0;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
   visited=new Uint8Array(W*W);
@@ -2103,7 +2109,7 @@ function initAudio(){
   const air=noiseSrc(true),af=AC.createBiquadFilter();af.type='bandpass';af.frequency.value=260;af.Q.value=0.7;
   const ag=AC.createGain();ag.gain.value=0.25;air.connect(af);af.connect(ag);ag.connect(droneGain);air.start();
   creatureAudio=HollowAudio.create({context:AC,output:master,noiseBuffer:noiseBuf});
-  creatureAudio.loadBank(new URL('audio/creatures/',document.baseURI).href,ASSET_QUERY).catch(e=>console.warn('[The Hollow] creature voices unavailable:',e));
+  creatureAudio.loadBank(new URL('audio/creatures/',document.baseURI).href,url=>window.HollowStamp?HollowStamp(url,ASSET_QUERY):url+ASSET_QUERY).catch(e=>console.warn('[The Hollow] creature voices unavailable:',e));
   playerAudio=HollowPlayerAudio.create({context:AC,output:bodyOut(),noiseBuffer:noiseBuf});
   weaponAudio=HollowWeaponAudio.create({context:AC,output:master,noiseBuffer:noiseBuf});
 }
@@ -2289,7 +2295,7 @@ document.addEventListener('pointerlockchange',()=>{if(!(controls?controls.touch:
 function releaseInput(){useHeld=false;for(const k in keys)keys[k]=false;mouseDown=false;fireQueued=false;aiming=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;P.jumpBuffer=0;P.running=false;}
 addEventListener('blur',()=>{if(state==='play')pause();releaseInput();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(state==='play')pause();releaseInput();}});
-function pause(){if(state==='pause')return;audioPause();prevState=state;state='pause';releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?'Direct link':'Through the server';el.classList.toggle('slow',!!n&&d<n);}showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
+function pause(){if(state==='pause')return;if(!NET.inGame)settleQuality();audioPause();prevState=state;state='pause';releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,rl=NET.g&&NET.g.relayed?NET.g.relayed():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?(rl?'Relay link (UDP)':'Direct link'):'Through the server';el.classList.toggle('slow',!!n&&d<n);}showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
 addEventListener('resize',()=>{renderRequested=true;renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
 // A lost GPU device (WebGPU) or WebGL context pauses play; the renderer is rebuilt on the same canvas once the
 // device is back, because WebGPURenderer cannot restore a lost backend itself.
@@ -2345,6 +2351,14 @@ function autoQuality(rawDt){
   if(avg>21){autoBest=Math.max(autoBest,next(at,1));to=next(at,1);if(avg>40)to=next(to,1);}
   else if(avg<12){const up=next(at,-1);if(up>=autoBest)to=up;}
   if(to===at)return;
+  // Within a tier only the render scale moves (cheap). A new tier changes shadows, fog and lights, which rebuilds every
+  // material in one frame: seconds on a big level, for everyone in a co-op game when this is the host. It waits for a
+  // moment when nobody is playing through it (settleQuality): the next floor, and a pause or death alone.
+  if(AUTO_RUNGS[to][0]!==qualityLevel){autoPending=to;return;}
+  autoPending=-1;applyQuality(AUTO_RUNGS[to][0],AUTO_RUNGS[to][1]);try{localStorage.setItem('hollow.autoRung',String(to));}catch(e){}
+}
+function settleQuality(){
+  if(autoPending<0||preferences.quality!=='auto')return;const to=autoPending;autoPending=-1;
   applyQuality(AUTO_RUNGS[to][0],AUTO_RUNGS[to][1]);try{localStorage.setItem('hollow.autoRung',String(to));}catch(e){}
 }
 for(const [id,key] of [['settingsQuality','quality'],['settingsSensitivity','sensitivity'],['settingsVolume','volume'],['settingsMotion','motion'],['settingsEffects','effects'],['settingsAimAssist','aimAssist'],['settingsVibration','vibration'],['settingsFullscreen','fullscreen']]){
@@ -3545,7 +3559,7 @@ const kill={on:false,hold:false,m:null,x:0,y:0,z:0,yaw:0,fx:0,fz:-1,rx:1,rz:0,fa
   local:new THREE.Vector3(),off:new THREE.Vector3(),eye:new THREE.Vector3(),view:new THREE.Vector3(),dir:new THREE.Vector3(),voice:'stalker',shadows:[]};
 const KILL_JOINTS=HollowKillCam.JOINTS;
 function caught(m){
-  if(!localInDanger())return;
+  if(!localInDanger())return;if(!NET.inGame)settleQuality();
   if(state==='pause'){showScreen(null);}
   state='caught';caughtT=0;caughtBy=m;torchOn=true;mouseDown=false;
   stopAudio();$('hud').hidden=true;$('msg').style.opacity=0;msgTimer=0;
@@ -3711,6 +3725,21 @@ async function warmPlayPipelines(){
     if(state==='menu'){monsters.forEach(m=>m.g.visible=false);weaponModels.forEach(g=>g.visible=false);}
     if(!NET.inGame){avatar.visible=false;avatar.userData.weapons.forEach((g,i)=>g.visible=i===RIGS[0].weapon);}
   }
+}
+// On arriving at the Eclipse or the Ossuary (and again once its models are in): one background compile of everything
+// the level may draw, under its own lights. Without it each new sight (a building, a grave type, the first creature
+// of a kind) built its pipelines in the frame it appeared: a hitch on its own, and on the host a freeze for everyone.
+let levelWarmToken=0;
+async function warmLevel(){
+  const token=++levelWarmToken,world=isEclipse()?eclipseWorld:isOssuary()?ossuaryWorld:null;
+  if(!world||typeof renderer.compileAsync!=='function'||graphicsDown)return;
+  try{
+    if(typeof world.load==='function')await world.load();
+    if(token!==levelWarmToken||world!==(isEclipse()?eclipseWorld:isOssuary()?ossuaryWorld:null))return;
+    const undo=typeof world.prewarm==='function'?world.prewarm():null;
+    try{scene.updateMatrixWorld(true);await renderer.compileAsync(scene,camera);}
+    finally{if(undo)undo();renderRequested=true;}
+  }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
 }
 function updateAtmosphere(dt){
   if(realism)realism.update(state==='pause'?0:dt);
@@ -3918,7 +3947,7 @@ const REMOTES=new Map(),MAX_GUESTS=3;
 function newRemote(peer){return {present:false,peer,role:'',nm:'Partner',lastNm:'',gn:-1,al:1,out:0,sh:0,lastSh:0,ff:0,ffApplied:0,rv:0,rvApplied:0,rg:'',rp:0,tk:[],lk:[],lb:[0,0,0,0],lastLb:0,dm:[],dmApplied:new Array(MAX_MON).fill(0),ph:'',seed:0,mc:0,mon:null,el:0,
   raw:{x:0,z:0,y:0,yaw:0,pitch:0,torch:false,run:false,crouch:false,hidden:false,reload:false,aim:false,health:100,weapon:0},pos:new THREE.Vector3(),vx:0,vz:0,yaw:0,pitch:0,stepD:0,seen:false,actions:[],actionAck:0,grants:[],gk:0,rig:null,
   // ts: the sender's clock on the newest pose taken (s); clock, track: when and where to draw them; rt: the sender time drawn this frame
-  ts:-1,monTs:-1,rt:null,py:0,lastPr:null,clock:HollowNet.createClock(),track:HollowNet.createTrack(),monTracks:null};}
+  ts:-1,monTs:-1,rt:null,py:0,lastPr:null,clock:HollowNet.createClock({extrapolate:.35}),track:HollowNet.createTrack({capacity:48}),monTracks:null};}
 const partners=()=>[...REMOTES.values()].filter(r=>r.present);
 const anyPartner=()=>partners().length>0;
 const inRound=r=>r.present&&r.gn===NET.gen;
@@ -3985,17 +4014,28 @@ function coopRevived(r){
 const RIGS=[];
 function makeRig(){
   const avatar=HollowVisuals.makeSurvivor(THREE);avatar.visible=false;scene.add(avatar);const rig=avatar.userData;
-  const spot=physical(new THREE.SpotLight(0xfff1d6,0,22,0.42,0.55),5,0.5);spot.position.set(0,0,-0.06);rig.torch.add(spot);
-  const tgt=new THREE.Object3D();tgt.position.set(0.1,-0.25,-6);rig.torch.add(tgt);spot.target=tgt;
-  const flash=physical(new THREE.PointLight(0xffb060,0,10),5,1);
+  // A partner's torch and muzzle lights hang in the scene, not in the avatar: three.js leaves out the lights under a
+  // hidden object, and a change in the set of lights rebuilds every material at once (seconds on a big level). So a
+  // partner going down, escaping or being watched never touches the lights; placeRigLights follows the avatar, and
+  // they go on and off only at the start and end of a round (rigLights). A rig made mid-round lights up from the next.
+  const spot=physical(new THREE.SpotLight(0xfff1d6,0,22,0.42,0.55),5,0.5);scene.add(spot);
+  const tgt=new THREE.Object3D();scene.add(tgt);spot.target=tgt;
+  const flash=physical(new THREE.PointLight(0xffb060,0,10),5,1);scene.add(flash);
   const [labelCv]=cv(256,64),labelTex=new THREE.CanvasTexture(labelCv);
   const label=new THREE.Sprite(new THREE.SpriteMaterial({map:labelTex,transparent:true,depthWrite:false,fog:false}));label.scale.set(0.9,0.225,1);label.position.y=2.12;avatar.add(label);
-  const o={avatar,spot,flash,label,labelTex,labelCv,weapon:-1,owner:null,grave:makeGrave(labelTex)};setAvatarWeapon(o,0);
-  spot.visible=NET.inGame;flash.visible=NET.inGame&&qualityLevel!=='low';RIGS.push(o);return o;
+  const o={avatar,spot,tgt,flash,muzzle:null,label,labelTex,labelCv,weapon:-1,owner:null,grave:makeGrave(labelTex)};setAvatarWeapon(o,0);
+  spot.visible=false;flash.visible=false;RIGS.push(o);return o;
 }
 function setAvatarWeapon(o,i){
   if(i===o.weapon)return;o.weapon=i;o.avatar.userData.setWeapon(i);
-  const w=o.avatar.userData.weapons[i]||o.avatar.userData.weapons[0];w.add(o.flash);o.flash.position.copy(w.userData.muzzlePosition);
+  o.muzzle=o.avatar.userData.weapons[i]||o.avatar.userData.weapons[0];
+}
+// The partner's torch beam and muzzle flash, moved to where the avatar holds them (in the scene: see makeRig).
+function placeRigLights(o){
+  if(!(o.spot.userData.level>0)&&!(o.flash.userData.level>0))return;
+  o.avatar.updateWorldMatrix(true,true);const torch=o.avatar.userData.torch;
+  torch.localToWorld(o.spot.position.set(0,0,-0.06));torch.localToWorld(o.tgt.position.set(0.1,-0.25,-6));
+  if(o.muzzle)o.muzzle.localToWorld(o.flash.position.copy(o.muzzle.userData.muzzlePosition));
 }
 function setAvatarName(o,n){const x=o.labelCv.getContext('2d');x.clearRect(0,0,256,64);x.font='30px "Special Elite",monospace';x.textAlign='center';x.textBaseline='middle';
   x.fillStyle='rgba(0,0,0,.55)';const w=Math.min(250,x.measureText(n).width+24);x.fillRect(128-w/2,12,w,40);x.fillStyle='#9fc1ff';x.fillText(n,128,33);o.labelTex.needsUpdate=true;}
@@ -4194,7 +4234,7 @@ function coopAdvance(dir=1){
 }
 // arrive: 'start' at the entrance, or 'back' just inside the way on (the group came back from the level after).
 function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
-  initAudio();
+  initAudio();settleQuality();
   NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
   runToken++;$('ceRank').textContent='';
   rigLights(true);
@@ -4301,7 +4341,7 @@ function notePose(r,ts){
 // still, a creature standing): its last pose is kept, and noted again at ts so nothing is drawn sliding to it.
 function readMon(r,list,ts){
   if(!r.mon)r.mon=new Array(MAX_MON).fill(null);
-  if(!r.monTracks)r.monTracks=Array.from({length:MAX_MON},()=>HollowNet.createTrack({capacity:16}));
+  if(!r.monTracks)r.monTracks=Array.from({length:MAX_MON},()=>HollowNet.createTrack({capacity:48}));
   r.monTs=ts;
   for(let i=0;i<MAX_MON;i++){
     const v=i<list.length?list[i]:null;
@@ -4388,7 +4428,7 @@ function guestMonsters(dt){
     m.spotCD=Math.max(0,(m.spotCD||0)-dt);
     m.state=chase?'chase':stalk?'stalk':up?'roost':fl&64?'search':'wander';m.listenT=fl&128?.2:0;if(fl&4)m.stagger=Math.max(m.stagger,0.1);m.stagger=Math.max(0,m.stagger-dt);
     // Drawn between the host's snapshots at this frame's playout time, with a light ease over the seams.
-    const ox=m.pos.x,oz=m.pos.z,sm=NET.smp,got=R.rt!==null&&R.monTracks&&R.monTracks[i].sample(R.rt,sm,.1);
+    const ox=m.pos.x,oz=m.pos.z,sm=NET.smp,got=R.rt!==null&&R.monTracks&&R.monTracks[i].sample(R.rt,sm,.35);
     const tx=got?sm.x:x,tz=got?sm.z:z,far=Math.hypot(tx-ox,tz-oz)>4,k=far?1:HollowNet.ease(28,dt);
     m.pos.x+=(tx-ox)*k;m.pos.z+=(tz-oz)*k;m.yaw=angLerp(m.yaw,got?sm.yaw:yaw,k);
     const moved=far?0:Math.hypot(m.pos.x-ox,m.pos.z-oz);
@@ -4427,8 +4467,8 @@ function netTick(dt){
   const spectating=state==='spect'||(state==='pause'&&prevState==='spect'),seen=spectating?spectRemote():null;
   // each partner's avatar + sounds
   for(const R of REMOTES.values()){const o=R.rig;if(!o)continue;
-    if(!(R.present&&R.gn===NET.gen&&R.seen)){o.avatar.visible=false;o.grave.visible=false;continue;}
-    const ox=R.pos.x,oz=R.pos.z,sm=NET.smp,got=R.rt!==null&&R.track.sample(R.rt,sm,.1);
+    if(!(R.present&&R.gn===NET.gen&&R.seen)){o.avatar.visible=false;o.grave.visible=false;setLight(o.spot,0);setLight(o.flash,0);continue;}
+    const ox=R.pos.x,oz=R.pos.z,sm=NET.smp,got=R.rt!==null&&R.track.sample(R.rt,sm,.35);
     const tx=got?sm.x:R.raw.x,tz=got?sm.z:R.raw.z,far=Math.hypot(tx-ox,tz-oz)>4,k=far?1:HollowNet.ease(30,dt);
     R.pos.x+=(tx-ox)*k;R.pos.z+=(tz-oz)*k;R.py+=((got?sm.y:R.raw.y||0)-R.py)*k;R.yaw=angLerp(R.yaw,got?sm.yaw:R.raw.yaw,k);R.pitch+=((got?sm.pitch:R.raw.pitch)-R.pitch)*k;
     const moved=far?0:Math.hypot(R.pos.x-ox,R.pos.z-oz);
@@ -4444,7 +4484,7 @@ function netTick(dt){
     R.stepD+=moved;if(R.stepD>(R.raw.run?1.1:0.75)){R.stepD=0;if(R.al&&!R.out)sStepAt(R.pos.x,R.pos.z,R.raw.run?0.3:0.13);}
     if(R.sh>R.lastSh){const n=Math.min(3,R.sh-R.lastSh),wid=R.raw.weapon;R.lastSh=R.sh;for(let q=0;q<n;q++)setTimeout(()=>sShotAt(R.pos.x,R.pos.z,wid),q*90);setLight(o.flash,preferences.effects?2.5:0);if(preferences.effects)o.avatar.userData.fire();
       if(NET.role==='host'){const noise=weaponDefs[R.raw.weapon]?.noise||30;alertMonsters(noise,R.raw.x,R.raw.z,0);rouseByShot(R.raw.x,R.raw.z,noise);}}
-    setLight(o.flash,o.flash.userData.level*Math.max(0,1-dt*30));
+    setLight(o.flash,o.flash.userData.level*Math.max(0,1-dt*30));placeRigLights(o);
     if(R.rv<R.rvApplied)R.rvApplied=R.rv;else if(R.rv>R.rvApplied){R.rvApplied=R.rv;if(NET.myAl===false&&!NET.myOut&&!NET.over)coopRevived(R);}
     if(R.ff<R.ffApplied)R.ffApplied=R.ff;else if(R.ff-R.ffApplied>.01){const d=R.ff-R.ffApplied;R.ffApplied=R.ff;hurtByPartner(Math.min(d,100),R);}
     // ammo boxes the partner took
@@ -5220,6 +5260,10 @@ initBoard();initNet().then(resumeCoop);renderBoards();
 loop();
 // menu.js lights the title and replays a Play/Multiplay click made while the game was loading.
 window.HollowReady=true;try{performance.mark('hollow:ready');}catch(e){}window.dispatchEvent(new Event('hollow:ready'));
+// The creature voices are decoded on the first tap or key (audio needs one); their bytes come now, while the menu is
+// up, under the same stamped URLs, so that first Play finds them in the browser's cache.
+setTimeout(()=>{if(!window.HollowStamp||typeof fetch!=='function')return;const base=new URL('audio/creatures/',document.baseURI).href,stamp=url=>HollowStamp(url,ASSET_QUERY);
+  fetch(stamp(base+'bank.json')).then(r=>r.ok?r.json():{}).then(index=>Object.keys(index).forEach(name=>fetch(stamp(base+name+'.mp3')).then(r=>r.arrayBuffer()).catch(()=>{}))).catch(()=>{});},1500);
 } catch(error) {
   console.error('[The Hollow] Startup failed:',error);
   document.querySelectorAll('.screen').forEach(screen=>screen.hidden=true);

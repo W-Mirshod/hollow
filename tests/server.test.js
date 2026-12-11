@@ -179,7 +179,7 @@ const decode = response => response.headers['content-encoding'] === 'br' ? zlib.
   : response.headers['content-encoding'] === 'gzip' ? zlib.gunzipSync(response.body) : response.body;
 const threeVersion = JSON.parse(require('node:fs').readFileSync(path.join(path.dirname(require.resolve('three/webgpu')), '..', 'package.json'), 'utf8')).version;
 
-test('index.html stamps local assets with one content version; versioned URLs are compressed and cached forever', async t => {
+test('index.html stamps each local asset with its own content stamp; stamped URLs are compressed and cached forever', async t => {
   const f = await fixture(t);
   const publicDir = f.configuration.publicDir, script = 'window.fixture = true;\n'.repeat(200);
   await Promise.all([
@@ -198,13 +198,19 @@ test('index.html stamps local assets with one content version; versioned URLs ar
   assert.equal(index.headers['content-encoding'], 'br');
   assert.equal(index.headers['cache-control'], 'no-cache', 'index.html always revalidates');
   const html = decode(index).toString();
-  const version = (html.match(/game\.js\?v=([\w-]+)"/) || [])[1];
-  assert.ok(version, html);
-  for (const ref of [`href="styles.css?v=${version}"`, `src="boot.mjs?v=${version}"`, `"./vendor/three@${threeVersion}/build/three.webgpu.js"`,
+  // The page carries every file's stamp and the version of the whole set, before its first script.
+  const assets = JSON.parse((html.match(/<script>window\.HollowAssets=(.*?);<\/script>/) || [])[1] || 'null');
+  assert.ok(assets && assets.v && assets.f['game.js'] && assets.f['assets/mark.svg'] === undefined, html);
+  assert.ok(html.indexOf('window.HollowAssets') < html.indexOf('<script type="importmap"'));
+  const version = assets.v, own = assets.f['game.js'];
+  assert.notEqual(assets.f['game.js'], assets.f['boot.mjs']);
+  for (const ref of [`href="styles.css?v=${assets.f['styles.css']}"`, `src="boot.mjs?v=${assets.f['boot.mjs']}"`, `src="game.js?v=${own}"`, `"./vendor/three@${threeVersion}/build/three.webgpu.js"`,
     `href="vendor/three@${threeVersion}/build/three.core.js"`, 'src="https://cdn.example/x.js"', 'href="#top"']) assert.ok(html.includes(ref), ref);
+  // The whole set's version still names every file's current content.
+  assert.equal((await fetchRaw(f, `/game.js?v=${version}`)).headers['cache-control'], 'public, max-age=31536000, immutable');
 
   // The current version is cached forever, compressed by the client's preference; any other spelling revalidates.
-  const forever = await fetchRaw(f, `/game.js?v=${version}`, { 'Accept-Encoding': 'gzip, br' });
+  const forever = await fetchRaw(f, `/game.js?v=${own}`, { 'Accept-Encoding': 'gzip, br' });
   assert.equal(forever.headers['cache-control'], 'public, max-age=31536000, immutable');
   assert.equal(forever.headers['content-encoding'], 'br');
   assert.equal(forever.headers.vary, 'Accept-Encoding');
@@ -223,8 +229,8 @@ test('index.html stamps local assets with one content version; versioned URLs ar
   assert.equal((await fetchRaw(f, '/game.js?v=stale')).headers['cache-control'], 'no-cache');
 
   // A versioned stylesheet stamps its fonts to match; data URLs and the unversioned file are left alone.
-  const css = decode(await fetchRaw(f, `/styles.css?v=${version}`)).toString();
-  assert.ok(css.includes(`url("fonts/a.woff2?v=${version}")`) && css.includes('url(data:image/png;base64,AAAA)'), css);
+  const css = decode(await fetchRaw(f, `/styles.css?v=${assets.f['styles.css']}`)).toString();
+  assert.ok(css.includes(`url("fonts/a.woff2?v=${version}")`) && css.includes('url(data:image/png;base64,AAAA)'), 'a missing font falls back to the set version: ' + css);
   assert.ok(decode(await fetchRaw(f, '/styles.css')).toString().includes('url("fonts/a.woff2")'));
 
   // three.js is versioned by its package: the pinned version is immutable, another one revalidates.
@@ -238,9 +244,12 @@ test('index.html stamps local assets with one content version; versioned URLs ar
   // Changing any public file changes the version (rechecked at most once a second), and the old one stops being cached.
   await new Promise(resolve => setTimeout(resolve, 1100));
   await fs.writeFile(path.join(publicDir, 'game.js'), script + '// changed\n');
-  const next = (decode(await fetchRaw(f, '/')).toString().match(/game\.js\?v=([\w-]+)"/) || [])[1];
-  assert.ok(next && next !== version);
+  const after = decode(await fetchRaw(f, '/')).toString(), next = (after.match(/game\.js\?v=([\w-]+)"/) || [])[1];
+  assert.ok(next && next !== own);
+  assert.ok(after.includes(`src="boot.mjs?v=${assets.f['boot.mjs']}"`), 'an unchanged file keeps its stamp: nothing to download again');
+  assert.equal((await fetchRaw(f, `/game.js?v=${own}`)).headers['cache-control'], 'no-cache');
   assert.equal((await fetchRaw(f, `/game.js?v=${version}`)).headers['cache-control'], 'no-cache');
+  assert.equal((await fetchRaw(f, `/boot.mjs?v=${assets.f['boot.mjs']}`)).headers['cache-control'], 'public, max-age=31536000, immutable');
   const fresh = await fetchRaw(f, `/game.js?v=${next}`);
   assert.equal(fresh.headers['cache-control'], 'public, max-age=31536000, immutable');
   assert.ok(decode(fresh).toString().endsWith('// changed\n'));
@@ -626,4 +635,36 @@ test('heartbeat removes clients that no longer pong', async t => {
   await serverClosed;
   assert.equal(f.app.rooms.size, 0);
   assert.equal((await f.request('/health')).status, 200);
+});
+
+test('ice hands out STUN alone without a relay secret, and short-lived relay credentials with one', async t => {
+  const plain = await fixture(t);
+  const none = await plain.request('/ice');
+  assert.equal(none.status, 200);
+  assert.equal(none.headers['cache-control'], 'no-store');
+  assert.ok(none.json().iceServers.every(server => String(server.urls).startsWith('stun:')));
+  const relay = await fixture(t, { turnSecret: 'test-secret', turnHost: 'turn.example' });
+  const body = (await relay.request('/ice')).json(), turn = body.iceServers.find(server => Array.isArray(server.urls));
+  assert.deepEqual(turn.urls, ['turn:turn.example:3478?transport=udp', 'turn:turn.example:3478?transport=tcp']);
+  const [expiry] = turn.username.split(':');
+  assert.ok(Number(expiry) > Date.now() / 1000 + 11 * 3600 && Number(expiry) < Date.now() / 1000 + 13 * 3600);
+  assert.equal(turn.credential, require('node:crypto').createHmac('sha1', 'test-secret').update(turn.username).digest('base64'));
+  assert.equal(body.ttl, 12 * 3600);
+});
+
+test('passing events over budget are dropped, but state still gets through', async t => {
+  const f = await fixture(t);
+  const a = new WebSocket(f.wsURL), b = new WebSocket(f.wsURL);
+  await Promise.all([once(a, 'open'), once(b, 'open')]);
+  const seen = [];
+  b.on('message', raw => seen.push(JSON.parse(raw)));
+  for (const ws of [a, b]) ws.send(JSON.stringify({ t: 'join', room: 'budget' }));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  for (let i = 0; i < 700; i++) a.send(JSON.stringify({ t: 'emit', room: 'budget', e: 's', d: i }));
+  a.send(JSON.stringify({ t: 'presence', room: 'budget', pr: { still: 'here' } }));
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const events = seen.filter(m => m.t === 'event').length;
+  assert.ok(events >= 400 && events < 700, 'a burst of 400 passes, the rest is dropped: ' + events);
+  assert.ok(seen.some(m => m.t === 'peer' && m.pr && m.pr.still === 'here'), 'presence over budget still arrives');
+  a.close(); b.close();
 });

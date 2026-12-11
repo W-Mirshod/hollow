@@ -7,7 +7,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const { isIP } = require('node:net');
-const { randomBytes, createHash } = require('node:crypto');
+const { randomBytes, createHash, createHmac } = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const ROOM_RE = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
@@ -173,6 +173,18 @@ function createGameServer(options = {}) {
   const trustProxy = options.trustProxy ?? process.env.TRUST_PROXY === '1';
   const maxRoomsPerConnection = options.maxRoomsPerConnection ?? 2;
   const maxRooms = options.maxRooms ?? 1024;
+  // The co-op relay (coturn with use-auth-secret): credentials good for twelve hours, in the TURN REST scheme
+  // (username "expiry:tag", password base64 HMAC-SHA1 of the username under the shared secret).
+  const turnSecret = options.turnSecret ?? process.env.TURN_SECRET ?? '';
+  const turnHost = options.turnHost ?? process.env.TURN_HOST ?? '';
+  const turnTtl = 12 * 3600;
+  const STUN = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
+  function iceServers() {
+    if (!turnSecret || !turnHost) return { iceServers: STUN, ttl: 3600 };
+    const username = Math.floor(Date.now() / 1000 + turnTtl) + ':hollow' + randomBytes(4).toString('hex');
+    const credential = createHmac('sha1', turnSecret).update(username).digest('base64');
+    return { ttl: turnTtl, iceServers: [...STUN, { urls: ['turn:' + turnHost + ':3478?transport=udp', 'turn:' + turnHost + ':3478?transport=tcp'], username, credential }] };
+  }
   const logError = options.logError || (error => console.error('[hollow]', error.message));
   const scores = Object.create(null);
   const lastPost = new Map();
@@ -327,37 +339,54 @@ function createGameServer(options = {}) {
     }
     return out;
   }
-  function assetVersion() {
+  // The version of the whole set of public files, and each file's own stamp (the start of its content hash). A URL
+  // carrying either is cached forever; pages stamp each file with its own, so an update re-downloads only the files
+  // whose content changed, not every script, model and recording.
+  function assetState() {
     const now = Date.now();
-    if (version && now - version.checkedAt < 1000) return version.value;
-    const previous = version, state = { checkedAt: now, signature: null, value: null };
-    state.value = publicFiles().then(async files => {
+    if (version && now - version.checkedAt < 1000) return version.result;
+    const previous = version, state = { checkedAt: now, signature: null, result: null };
+    state.result = publicFiles().then(async files => {
       files.sort((a, b) => a.rel < b.rel ? -1 : 1);
       const signature = state.signature = files.map(f => f.rel + ':' + f.stats.size + ':' + f.stats.mtimeMs).join('|');
-      if (previous && previous.signature === signature) return previous.value;
-      const hash = createHash('sha1');
+      if (previous && previous.signature === signature) return previous.result;
+      const hash = createHash('sha1'), stamps = new Map();
       for (const f of files) {
         const id = f.stats.size <= MAX_CACHED_FILE ? (await loadAsset(f.filename, f.stats)).rep.etag : f.stats.size + ':' + f.stats.mtimeMs;
+        if (f.stats.size <= MAX_CACHED_FILE) stamps.set(f.rel, stampOf(id));
         hash.update(f.rel + '\0' + id + '\0');
       }
-      return hash.digest('base64url').slice(0, 12);
+      return { value: hash.digest('base64url').slice(0, 12), stamps };
     });
-    state.value.catch(() => { if (version === state) version = null; });
+    state.result.catch(() => { if (version === state) version = null; });
     version = state;
-    return state.value;
+    return state.result;
   }
+  const assetVersion = () => assetState().then(state => state.value);
+  // '"<hash>"' -> its first 12 characters.
+  const stampOf = etag => etag.slice(1, 13);
 
-  // index.html: point the import map and preloads at the cache-forever three.js path and stamp every local script,
-  // stylesheet and font with ?v=<version>. boot.mjs carries its own ?v= onto everything it loads.
+  // index.html: point the import map and preloads at the cache-forever three.js path, stamp every local script,
+  // stylesheet and font with ?v=<its own stamp>, and hand the page the stamps of everything it may load later
+  // (window.HollowAssets: v the whole set's version, f each file's stamp), so scripts can stamp what they fetch.
   const LOCAL_REF_RE = /\b(src|href)="(?![a-z][\w+.-]*:|\/\/|#)([^"?#]+\.(?:m?js|css|woff2))"/gi;
-  function renderIndex(html, assetsVersion) {
-    return html.replace(/\bvendor\/three\//g, 'vendor/three@' + threeVersion + '/')
-      .replace(LOCAL_REF_RE, (match, attribute, ref) => ref.startsWith('vendor/') ? match : `${attribute}="${ref}?v=${assetsVersion}"`);
+  const MAPPED_RE = /\.(?:m?js|css|woff2|glb|mp3|json)$/;
+  function renderIndex(html, state) {
+    const stampFor = ref => state.stamps.get(ref.replace(/^\.\//, '')) || state.value, map = {};
+    for (const [rel, stamp] of state.stamps) if (MAPPED_RE.test(rel)) map[rel] = stamp;
+    const tag = '<script>window.HollowAssets=' + JSON.stringify({ v: state.value, f: map }).replace(/</g, '\\u003c') + ';</script>';
+    const out = html.replace(/\bvendor\/three\//g, 'vendor/three@' + threeVersion + '/')
+      .replace(LOCAL_REF_RE, (match, attribute, ref) => ref.startsWith('vendor/') ? match : `${attribute}="${ref}?v=${stampFor(ref)}"`);
+    const at = out.search(/<script\b/i);
+    return at < 0 ? out : out.slice(0, at) + tag + out.slice(at);
   }
   // A versioned stylesheet stamps its fonts the same way, so they match the preloads in index.html.
   const CSS_URL_RE = /url\((["']?)(?![a-z][\w+.-]*:|\/\/|#)([^"')?#]+)\1\)/gi;
-  function renderStylesheet(css, assetsVersion) {
-    return css.replace(CSS_URL_RE, (match, quote, ref) => `url(${quote}${ref}?v=${assetsVersion}${quote})`);
+  function renderStylesheet(css, state, cssRel) {
+    return css.replace(CSS_URL_RE, (match, quote, ref) => {
+      const rel = path.posix.normalize(path.posix.join(path.posix.dirname(cssRel), ref));
+      return `url(${quote}${ref}?v=${state.stamps.get(rel) || state.value}${quote})`;
+    });
   }
 
   function warmAssets() {
@@ -402,7 +431,7 @@ function createGameServer(options = {}) {
     // player's browser loads the game without asking the server again. index.html is always revalidated.
     const isIndex = !isVendor && filename === indexFile;
     const requested = isVendor ? null : requestQuery(req).get('v');
-    const currentVersion = isIndex || requested ? await assetVersion() : null;
+    const current = isIndex || requested ? await assetState() : null, currentVersion = current && current.value;
     if (isVendor) headers['Cache-Control'] = vendor.versioned ? (vendor.current ? IMMUTABLE : 'no-cache') : 'public, max-age=86400';
     else if (!isIndex && requested && requested === currentVersion) headers['Cache-Control'] = IMMUTABLE;
 
@@ -421,8 +450,13 @@ function createGameServer(options = {}) {
 
     const entry = await loadAsset(filename, stats);
     let rep = entry.rep;
-    if (isIndex) rep = await derive(entry, 'index:' + currentVersion, html => renderIndex(html, currentVersion));
-    else if (extension === '.css' && headers['Cache-Control'] === IMMUTABLE) rep = await derive(entry, 'css:' + currentVersion, css => renderStylesheet(css, currentVersion));
+    // A file's own stamp names its content: cached forever too.
+    if (!isVendor && !isIndex && requested && requested === stampOf(rep.etag)) headers['Cache-Control'] = IMMUTABLE;
+    if (isIndex) rep = await derive(entry, 'index:' + currentVersion, html => renderIndex(html, current));
+    else if (extension === '.css' && headers['Cache-Control'] === IMMUTABLE) {
+      const cssRel = path.relative(publicDir, filename).split(path.sep).join('/');
+      rep = await derive(entry, 'css:' + currentVersion, css => renderStylesheet(css, current, cssRel));
+    }
     else headers['Last-Modified'] = stats.mtime.toUTCString();
 
     const accepted = acceptedEncodings(req);
@@ -468,6 +502,7 @@ function createGameServer(options = {}) {
         return json(req, res, 200, { ok: true, improved, best: { escaped: best.escaped, time: best.time, score: best.score, kills: best.kills } });
       }
       if (pathname === '/health' && (req.method === 'GET' || req.method === 'HEAD')) return send(req, res, 200, 'text/plain; charset=utf-8', 'ok');
+      if (pathname === '/ice' && (req.method === 'GET' || req.method === 'HEAD')) return json(req, res, 200, iceServers(), { 'Cache-Control': 'no-store' });
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(req, res, 405, { error: 'method not allowed' }, { Allow: 'GET, HEAD' });
       if (pathname === '/favicon.ico') return send(req, res, 204, 'image/x-icon', '');
       await serveAsset(req, res, pathname);
@@ -517,21 +552,24 @@ function createGameServer(options = {}) {
     ws.peerId = 'p' + randomBytes(9).toString('hex');
     ws.rooms = new Set();
     ws.alive = true;
-    ws.budget = 200;
+    ws.budget = 400;
     ws.budgetAt = Date.now();
     ws.on('pong', () => { ws.alive = true; });
     // Protocol and payload-limit errors belong to this client, not the process.
     ws.on('error', () => {});
     ws.on('message', (raw, isBinary) => {
       const now = Date.now();
-      // 100 messages a second, 200 in a burst: a player sends 30 pose frames a second and state changes besides.
-      ws.budget = Math.min(200, ws.budget + (now - ws.budgetAt) * 0.1);
+      // 200 messages a second, 400 in a burst: a player sends 30 pose frames a second, ten level frames, voice, and state
+      // changes besides, and a slow link hands over seconds of them at once. Over budget, passing events are dropped
+      // (the next replaces them); state, joins and leaves still count until a client is plainly flooding.
+      ws.budget = Math.min(400, ws.budget + (now - ws.budgetAt) * 0.2);
       ws.budgetAt = now;
-      if (ws.budget < 1) return;
-      ws.budget -= 1;
+      if (ws.budget < -200) return;
       let message;
       try { if (isBinary) return; message = JSON.parse(raw.toString()); }
-      catch { return out(ws, { t: 'error', code: 'invalid_message' }); }
+      catch { ws.budget -= 1; return out(ws, { t: 'error', code: 'invalid_message' }); }
+      if (ws.budget < 1 && message && message.t === 'emit') return;
+      ws.budget -= 1;
       if (!message || typeof message !== 'object' || Array.isArray(message) || typeof message.room !== 'string' || !ROOM_RE.test(message.room)) return;
       if (message.t === 'join') {
         let room = rooms.get(message.room);

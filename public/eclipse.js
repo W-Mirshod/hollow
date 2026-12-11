@@ -23,6 +23,20 @@
   const WAVES = Object.freeze([0, 60, 135]); // night seconds at which waves 1, 2 and 3 begin
   const ARMOR = 100;
 
+  // Co-op guests: dead reckoning between the host's frames (ten a second, and now and then held up on a slow link).
+  // A creature's target runs on at its speed between the last two frames, easing off, for at most 0.35 s of travel:
+  // a frame held up shows as nothing, and one that never comes leaves the body standing, not sliding away.
+  function lead(age) { return age <= .1 ? age : .1 + .25 * (1 - Math.exp(-(age - .1) / .25)); }
+  // A frame for body e at (x, z), stamped ts seconds on the host's clock. Before e.tx and e.tz are set to it.
+  function reckonFrame(e, x, z, ts) {
+    if (!Number.isFinite(ts)) { e.vx = e.vz = 0; e.age = 0; return; }
+    if (Number.isFinite(e.hostTs) && ts > e.hostTs) {
+      const span = Math.max(.05, ts - e.hostTs), vx = (x - e.tx) / span, vz = (z - e.tz) / span, ok = span < .6 && Math.hypot(vx, vz) < 12;
+      e.vx = ok ? vx : 0; e.vz = ok ? vz : 0;
+    } else if (!Number.isFinite(e.hostTs)) e.vx = e.vz = 0;
+    e.hostTs = ts; e.age = 0;
+  }
+
   // name, model file, node, weight, collision radius, height, may lean
   const GRAVES = Object.freeze([
     ...[1, 2, 3, 4, 5, 6, 7].map(i => ['tomb' + i, 'tombs', 'tomb' + i, 9, .5, 1.4, true]),
@@ -235,6 +249,8 @@
   /* ================================================================ the world and the show */
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
+  // Each model under its own content stamp (prepaint.js), else this script's.
+  const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
 
   function create(env) {
     const THREE = env.THREE, TSL = env.TSL, scene = env.scene;
@@ -540,9 +556,15 @@
         cloneSkinned = skeleton.clone;
         const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
         const base = new URL('models/eclipse/', SCRIPT || location.href);
+        // The files download together, but the work on each one (baking its parts, cutting its clips) waits for a
+        // quiet moment and goes one model at a time: this runs while the floor before is played.
+        let gate = Promise.resolve();
+        const quiet = () => new Promise(resolve => typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: 250 }) : setTimeout(resolve, 16));
+        const turn = () => (gate = gate.then(quiet));
         await Promise.all(MODELS.map(async name => {
           try {
-            const gltf = await loader.loadAsync(new URL(name + '.glb', base).href + QUERY);
+            const gltf = await loader.loadAsync(stamped(new URL(name + '.glb', base).href));
+            await turn();
             gltf.scene.updateMatrixWorld(true);
             if (SKINNED.has(name)) {
               const clips = {};
@@ -596,7 +618,43 @@
       doors = mesh('gate/doors', GATE.x, 0, GATE.z, 0, 1);
       for (const w of layout.wings) mesh(w.kind === 1 ? 'fence/fence' : 'fence/brokenL', w.x, 0, w.z, 0, 1);
       for (const side of [-1, 1]) mesh('fence/post', GATE.x + side * (7 + 12 * FENCE), 0, GATE.z, 0, 1);
+      // Every kind of scenery made now, not the first time one comes near: a new mesh mid-walk built its pipelines
+      // and uploaded its textures in that frame. Sizes as refill() asks for them.
+      const cap = env.quality() === 'low' ? 90 : 200;
+      for (const type of GRAVES) instancer(type[1] + '/' + type[2], cap, false);
+      instancer('tree/tree', 40, false); instancer('tree2/snag', 220, false);
+      for (const key of ['fence/fence', 'fence/brokenL', 'fence/brokenR']) instancer(key, 130, false);
+      instancer('fence/post', 60, false);
       dirty = true;
+    }
+
+    // Before a compile pass (game.js warmLevel): everything this level may draw is drawn once, so the engine builds
+    // its pipelines in the background now instead of in one frame mid-play: every kind of scenery, the buildings, the
+    // fire and the burial mounds, and one body of each kind deep under the ground. Returns the undo.
+    function prewarm() {
+      if (!shown) return () => {};
+      const hidden = [], bodies = [];
+      group.traverse(o => {
+        if (o.visible === false) { o.visible = true; hidden.push(o); }
+        if (o.isInstancedMesh && o.count === 0) o.count = 1;
+      });
+      if (loaded) for (const kind of KIND_IDS) {
+        const pool = pools.get(kind) || pools.set(kind, []).get(kind);
+        let body = pool.pop();
+        if (!body) {
+          stocked.set(kind, (stocked.get(kind) || 0) + 1);
+          body = makeBody(kind);
+          if (!body.ready) continue;
+          body.g.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+        }
+        body.g.visible = true; body.g.position.set(view.x < 1e8 ? view.x : CENTRE.x, -40, view.z < 1e8 ? view.z : CENTRE.z);
+        group.add(body.g); bodies.push(body);
+      }
+      return () => {
+        for (const o of hidden) o.visible = false;
+        for (const body of bodies) { group.remove(body.g); pools.get(body.kind).push(body); }
+        dirty = true;
+      };
     }
 
     const view = { x: 1e9, z: 1e9 };
@@ -1161,7 +1219,9 @@
     // The first time a body is made and drawn, the engine builds its skeleton and shaders and the frame stalls: with new
     // kinds arriving each wave, everyone froze about once a minute. So the whole cast is made ahead, one body at a time,
     // drawn for two frames deep under the ground, and kept in the pools.
-    const STOCK = { zombie: 25, ghoul: 25, crawler: 25, burnt: 25, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
+    // A horde of 100 rises (25 of each ground kind) while the night's dead still lie there (a body returns to its
+    // pool 7.5 s after it falls): ten more of each, so none is copied mid-fight.
+    const STOCK = { zombie: 35, ghoul: 35, crawler: 35, burnt: 35, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
     const stocked = new Map();
     let staged = null;
     function stockUp(me) {
@@ -1231,8 +1291,9 @@
       for (const e of enemies.values()) {
         if (authoritative) think(e, dt, ctx.targets);
         else if (!e.dead) {
-          const k = 1 - Math.exp(-dt * 12);
-          e.pos.x += (e.tx - e.pos.x) * k; e.pos.z += (e.tz - e.pos.z) * k; e.pos.y += (e.ty - e.pos.y) * k; e.yaw = angle(e.yaw, e.tyaw, k);
+          const k = 1 - Math.exp(-dt * 12), ahead = lead(e.age = (e.age || 0) + dt);
+          const gx = e.tx + (e.vx || 0) * ahead, gz = e.tz + (e.vz || 0) * ahead;
+          e.pos.x += (gx - e.pos.x) * k; e.pos.z += (gz - e.pos.z) * k; e.pos.y += (e.ty - e.pos.y) * k; e.yaw = angle(e.yaw, e.tyaw, k);
         }
         if (!enemies.has(e.id)) continue;
         // Each survivor's own machine decides whether a blow lands on them.
@@ -1484,7 +1545,8 @@
         Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10)]);
       return [PHASES.indexOf(phase), Math.round(clock * 10), Math.round(night * 10), Math.round(dawn * 10), gateOpen ? 1 : 0, bossDone ? 1 : 0, list.slice(0, 112)];
     }
-    function apply(data) {
+    // ts: the host's clock when it sent the frame, in seconds (absent from an older page).
+    function apply(data, ts) {
       if (!Array.isArray(data) || !Array.isArray(data[6])) return;
       const next = PHASES[data[0]]; if (!next) return;
       if (next !== phase) {
@@ -1499,6 +1561,8 @@
       if (phase === 'dawn') dawn = Math.max(dawn, num(data[3]) / 10);
       gateOpen = !!data[4]; bossDone = !!data[5];
       const seen = new Set();
+      // At most eight new bodies a frame: the rest of a crowd that appears at once (the horde) comes on the next ones.
+      let fresh = 0;
       for (const v of data[6].slice(0, 112)) {
         if (!Array.isArray(v) || v.length < 9 || v.some(n => !Number.isFinite(n))) continue;
         const type = KIND_IDS[v[1]]; if (!type) continue;
@@ -1508,11 +1572,13 @@
         if (e && e.type !== type) { release(e); e = null; }
         const state = STATES[st] || 'walk';
         if (!e) {
-          if (state === 'dead') continue;
+          if (state === 'dead' || fresh >= 8) { seen.delete(id); continue; }
+          fresh++;
           e = spawn(type, x / 10, z / 10, y / 10, id); e.yaw = yaw / 100; e.seenAttack = attacks;
           if (state !== 'rise') { e.state = state; e.t = 0; }
           if (type === 'colossus') boss = e;
         }
+        reckonFrame(e, x / 10, z / 10, ts);
         e.tx = x / 10; e.tz = z / 10; e.ty = y / 10; e.tyaw = yaw / 100; e.attackN = attacks; e.hp = hp / 10;
         if (state === 'dead') {
           if (!e.dead) { const mine = clockAll - e.hitAt < 1.6; die(e); if (mine) env.onKill(e, false); }
@@ -1561,7 +1627,7 @@
     }
 
     return {
-      load, build, update, camera, bodyBlocks, frameHead, trace, hit, laser, frame, apply, report, applyHits, activate, clearEnemies,
+      load, build, update, camera, bodyBlocks, frameHead, trace, hit, laser, frame, apply, report, applyHits, activate, clearEnemies, prewarm,
       show: () => setShown(true), hide: () => setShown(false), stopSound,
       resolve: (p, r) => layout && layout.resolve(p, r),
       blocks: (x, y, z) => !!layout && layout.blocks(x, y, z),

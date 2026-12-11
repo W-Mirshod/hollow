@@ -28,6 +28,7 @@
   };
   const SCRIPT = (document.currentScript && document.currentScript.src) || '';
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
+  const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const smooth = (a, b, v) => { const x = clamp((v - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
   const hash = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
@@ -200,7 +201,7 @@
       const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
       const base = new URL('models/heads/', SCRIPT || location.href), models = new Map();
       await Promise.all([...new Set(Object.values(KINDS).map(k => k.model))].map(async name => {
-        try { models.set(name, (await loader.loadAsync(new URL(name + '.glb', base).href + QUERY)).scene); }
+        try { models.set(name, (await loader.loadAsync(stamped(new URL(name + '.glb', base).href))).scene); }
         catch (error) { console.warn('[The Hollow] head model skipped:', name, error); }
       }));
       for (const [kind, spec] of Object.entries(KINDS)) if (models.has(spec.model)) templates.set(kind, dress(kind, spec, models.get(spec.model)));

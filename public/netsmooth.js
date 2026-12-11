@@ -27,7 +27,10 @@
       extrapolate: .1,    // how far past the newest snapshot the picture may run on before it holds
       catchUp: .3,        // the picture may run this much fast to shed delay,
       fallBack: .15,      // and this much slow to gain it,
-      snap: 1             // unless it is further out than this: then it jumps
+      behind: .25,        // but once it is this far behind (snapshots held up, then arriving at once) it closes the
+      recover: 8,         // gap at this rate, at most
+      rush: 2,            // this much fast (three times real time): a stall ends in a quick catch-up, not a long lag
+      snap: 1             // further out than this, it jumps
     }, options);
     const lateness = new Float32Array(o.samples), sorted = new Float32Array(o.samples);
     let filled, cursor, sinceSort, late, interval, lastTs, bucketMin, prevMin, bucketAt, base, offset, lastNow, starved;
@@ -66,6 +69,7 @@
       const dt = lastNow === null ? 0 : clamp(now - lastNow, 0, .25); lastNow = now;
       const want = base + delay(), error = want - offset;
       if (Math.abs(error) > o.snap) offset = want;
+      else if (error < -o.behind) offset += Math.max(error * (1 - Math.exp(-o.recover * dt)), -o.rush * dt);
       else offset += clamp(error, -o.catchUp * dt, o.fallBack * dt);
       let t = now - offset;
       // Nothing new has come: run on a moment, then hold there and catch up smoothly once snapshots return, rather
@@ -112,7 +116,9 @@
       const newest = head;
       if (ts >= T[newest]) {
         copy(newest, out);
-        const ahead = Math.min(ts - T[newest], extrapolate || 0);
+        // Past the newest snapshot it runs on at the last speed for 0.1 s, then eases off: never more than 0.2 s of
+        // travel however long the wait, so a body that stopped is not carried far past where it stood.
+        const late = Math.min(ts - T[newest], extrapolate || 0), ahead = late <= .1 ? late : .1 + .1 * (1 - Math.exp(-(late - .1) / .1));
         if (ahead > 0 && count > 1 && !C[newest]) {
           const prev = at(1), span = T[newest] - T[prev];
           if (span > 1e-4 && span < .3) {

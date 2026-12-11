@@ -32,6 +32,18 @@
 
   const script = document.currentScript;
   const version = script && script.src ? new URL(script.src).search : '';
+  // A URL with its own content stamp (window.HollowAssets, written into the page by the server), so an update
+  // re-downloads only what changed. Without a stamp for it, `fallback` (a script's own ?v=...). Used by every loader.
+  window.HollowStamp = function (url, fallback) {
+    const assets = window.HollowAssets;
+    try {
+      const href = new URL(url, document.baseURI).href, root = new URL('.', document.baseURI).href;
+      const stamp = assets && assets.f && href.startsWith(root) && assets.f[decodeURIComponent(href.slice(root.length).split(/[?#]/)[0])];
+      if (stamp) return href.split(/[?#]/)[0] + '?v=' + stamp;
+    } catch (e) {}
+    return url + (fallback || '');
+  };
+  const visualsStamp = window.HollowAssets && window.HollowAssets.f && window.HollowAssets.f['visuals.js'];
   const quality = startingQuality();
   const workers = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
   const queue = [], takers = [], waiting = new Set(STARTUP);
@@ -59,7 +71,9 @@
       kinds.forEach(arrived);
       settledWorker();
     };
-    try { worker = new Worker('texture-worker.js' + version); } catch (e) { end(); continue; }
+    // The worker loads visuals.js under the page's own stamp for it, so both share one cached copy.
+    const workerURL = window.HollowStamp('texture-worker.js', version);
+    try { worker = new Worker(workerURL + (visualsStamp ? (workerURL.includes('?') ? '&' : '?') + 'visuals=' + visualsStamp : '')); } catch (e) { end(); continue; }
     worker.onmessage = ({ data }) => {
       if (data.done) return end();
       if (data.settled) return settledWorker();

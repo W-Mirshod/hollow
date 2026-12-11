@@ -133,8 +133,31 @@ test('with nothing arriving the picture runs on briefly, holds, and then catches
     const drawn = clock.time(local);
     fastest = Math.max(fastest, (drawn - prev) * 60); prev = drawn;
   }
-  assert.ok(fastest <= 1.31, `time runs at most 30% fast while catching up (${fastest.toFixed(2)}x)`);
+  assert.ok(fastest <= 3.01, `time runs at most three times fast while catching up: no jump (${fastest.toFixed(2)}x)`);
   assert.ok(clock.delay < .07, 'and the delay is shed again');
+});
+
+test('a stall of a second ends in a quick catch-up, not seconds of a frozen picture', () => {
+  // 30 snapshots a second of something walking at 3 m/s; the link holds 1.2 s of them up, then delivers them at once.
+  for (const stall of [.6, 1.2]) {
+    const clock = Net.createClock(), track = Net.createTrack({ capacity: 48 }), out = {};
+    let local = 0, sent = 0, frozen = 0, caughtUp = null, prevX = null;
+    const send = s => { if (clock.observe(s, s + .05)) track.push(s, s * 3, 0, 0, 0, 0); };
+    for (; sent < 2; sent += 1 / 30) send(sent);
+    const stallFrom = sent, stallTo = sent + stall;
+    for (let f = 0; f < 60 * 6; f++) {
+      local = 2.05 + f / 60;
+      // what has arrived by now: everything sent before the stall, the held frames all at once when it ends
+      while (sent + .05 <= local && (sent < stallFrom || local >= stallTo + .05)) { send(sent); sent += 1 / 30; }
+      const t = clock.time(local);
+      track.sample(t, out, .35);
+      if (local > stallTo + .05 && prevX !== null && Math.abs(out.x - prevX) < 1e-6) frozen += 1 / 60;
+      if (local > stallTo + .05 && caughtUp === null && (track.newest - t) < .2) caughtUp = local - (stallTo + .05);
+      prevX = out.x;
+    }
+    assert.ok(frozen < .05, `after a ${stall} s stall nothing stays frozen once snapshots return (${frozen.toFixed(2)} s)`);
+    assert.ok(caughtUp !== null && caughtUp < .7, `and the picture is current again within 0.7 s (${caughtUp && caughtUp.toFixed(2)} s)`);
+  }
 });
 
 test('a track interpolates position and facing, cuts on a teleport, and refuses stale snapshots', () => {

@@ -11,6 +11,8 @@ const IS_TOUCH = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoi
 // The server stamps boot.mjs with ?v=<version> (see index.html); everything loaded from here carries the same stamp,
 // which the server marks cache-forever, so a returning player's browser starts the game without asking for files.
 const VERSION = new URL(import.meta.url).search;
+// Each file's own stamp when the page has one (prepaint.js), so an update re-downloads only the files that changed.
+const stamped = file => window.HollowStamp ? window.HollowStamp(file, VERSION) : file + VERSION;
 
 // A fallback (software) WebGPU adapter rasterises on the CPU, where 4x MSAA costs about a third of every frame.
 // prepaint.js may already have asked for the adapter while the engine downloaded; that answer is used once.
@@ -39,7 +41,7 @@ async function createRenderer({ forceWebGL = false } = {}) {
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = src + VERSION;
+    script.src = stamped(src);
     script.async = false;
     script.addEventListener('load', () => resolve(), { once: true });
     script.addEventListener('error', () => reject(new Error('A local game asset could not be loaded: ' + src)), { once: true });
@@ -75,10 +77,10 @@ try {
   window.THREE = THREE;
   window.TSL = TSL;
   // Everything before game.js needs only THREE: it runs while the GPU device is being set up.
-  const scripts = Promise.all(BOOT_ORDER.slice(0, -1).map(entry => entry.endsWith('.mjs') ? import('./' + entry + VERSION) : loadScript(entry)));
+  const scripts = Promise.all(BOOT_ORDER.slice(0, -1).map(entry => entry.endsWith('.mjs') ? import(stamped('./' + entry)) : loadScript(entry)));
   scripts.catch(() => {});
   // Optional effect modules: a failure only disables that layer, never the game.
-  const effects = Promise.allSettled([import('./postfx.mjs' + VERSION), import('./atmosphere.mjs' + VERSION), import('./realism.mjs' + VERSION)]);
+  const effects = Promise.allSettled([import(stamped('./postfx.mjs')), import(stamped('./atmosphere.mjs')), import(stamped('./realism.mjs'))]);
   const renderer = await createRenderer();
   performance.mark('hollow:renderer');
   window.HollowRenderer = renderer;

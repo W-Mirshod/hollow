@@ -6,6 +6,10 @@ services:
     stop_grace_period: 15s
     environment:
       TRUST_PROXY: "1"
+      # The co-op relay below: hollow hands out short-lived credentials for it at /ice. TURN_SECRET lives in .env
+      # (untracked); without it the game offers STUN only, as before.
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_HOST: horror.wmirshod.uz
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3077/health',{signal:AbortSignal.timeout(3000)}).then(async r=>process.exit(r.ok&&(await r.text())==='ok'?0:1)).catch(()=>process.exit(1))"]
       interval: 20s
@@ -16,6 +20,40 @@ services:
       - hollow_data:/data
     networks:
       - web
+
+  # TURN relay for co-op players whose networks cannot reach each other directly: their direct WebRTC link then runs
+  # over UDP through this server instead of falling back to TCP through the game server, where one lost packet holds
+  # up everything behind it. Host networking: UDP 3478 (and TCP 3478) plus relay ports 49160-49260 must be open in
+  # the firewall (AWS security group). Relaying to private addresses is refused.
+  coturn:
+    image: coturn/coturn:4.6
+    container_name: hollow-turn
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env}
+      - --realm=horror.wmirshod.uz
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49260
+      - --external-ip=${TURN_PUBLIC_IP:?set TURN_PUBLIC_IP in .env}/${TURN_PRIVATE_IP:?set TURN_PRIVATE_IP in .env}
+      - --no-multicast-peers
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --total-quota=60
+      - --user-quota=8
+      - --stale-nonce=600
 
 volumes:
   hollow_data:

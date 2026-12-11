@@ -36,13 +36,17 @@ test('auto quality steps down under load, back up with headroom, and remembers w
   // Each call is one 2 s window (40 x 50 ms, 250 x 8 ms) fed inside one evaluate, so real frames cannot interleave.
   const slow=await page.evaluate(()=>HollowTest.autoQualityFrames(50,40));
   // 50 ms frames (20 FPS) are far over budget: two rungs at once. At DPR 1 high at 125% and 100% look the same, so
-  // the first rung that differs is medium at 100%, then medium at 85%. The ward drops its per-cell variation live.
-  expect(slow).toMatchObject({quality:'medium',renderScale:.85,wardDetail:1,autoBest:2});
+  // the first rung that differs is medium at 100%, then medium at 85%. A new tier rebuilds every material in one
+  // frame, so mid-play it waits: the rung is applied at the next quiet moment (here a pause), ward detail and all.
+  expect(slow).toMatchObject({quality:'high',renderScale:1.25,wardDetail:2,autoBest:2});
+  await page.keyboard.press('Escape');await expect(page.locator('#pause')).toBeVisible();
+  expect(await perf(page)).toMatchObject({quality:'medium',renderScale:.85,wardDetail:1});
+  await page.locator('#resumeBtn').click();
   await expect.poll(()=>page.evaluate(()=>document.getElementById('fpsText').textContent),{message:'the HUD shows the stepped-down tier and scale'}).toMatch(/MEDIUM 85%$/);
   expect(await page.evaluate(()=>localStorage.getItem('hollow.autoRung'))).toBe('3');
 
   const fast=await page.evaluate(()=>[HollowTest.autoQualityFrames(8,250),HollowTest.autoQualityFrames(8,250)]);
-  expect(fast[0],'8 ms frames step back up one rung').toMatchObject({quality:'medium',renderScale:1});
+  expect(fast[0],'8 ms frames step back up one rung, within the tier at once').toMatchObject({quality:'medium',renderScale:1});
   expect(fast[1],'but never onto the high rung that was too slow').toMatchObject({quality:'medium',renderScale:1,autoBest:2});
 
   const frames=(await perf(page)).frames;
