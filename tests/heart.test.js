@@ -146,9 +146,14 @@ test('the game boots heart.js before game.js, checks it, and plays it as the las
   assert.match(game, /code:'L5',name:'The Hollow Heart'/);
 });
 
-test('the kit carries named things between levels, and a carried conductor\'s key opens the door', () => {
+test('the conductor\'s key carried in from The Last Train opens the cathedral door', () => {
   const game = fs.readFileSync(path.join(__dirname, '../public/game.js'), 'utf8');
-  assert.match(game, /carried:carried\.slice\(\)/);
-  assert.match(game, /carried:carriedFrom\(k\.carried\)/);
-  assert.match(game, /CONDUCTOR_KEY='conductor key'/);
+  const train = fs.readFileSync(path.join(__dirname, '../public/train.js'), 'utf8');
+  // L4 puts 'conductor-key' in the kit's items; L5 reads the same id and opens the door with it.
+  assert.match(train, /KEY_ITEM = 'conductor-key'/);
+  assert.match(game, /items:carried\.slice\(\)/);
+  assert.match(game, /CONDUCTOR_KEY='conductor-key'/);
+  assert.match(game, /if\(carries\(CONDUCTOR_KEY\)&&\(!NET\.inGame\|\|NET\.role==='host'\)\)heartWorld\?\.giveKey\(\)/);
+  // The Hollow Heart takes S2's place, right after the train on the route.
+  assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR:f/);
 });
