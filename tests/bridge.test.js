@@ -337,6 +337,86 @@ test('passing events are sent as they are, heard as they arrive, and dropped rat
   assert.equal(api.emit('s', [4]), false);
 });
 
+// A stand-in for WebRTC: records the handshake and lets the test play the far side of the data channel.
+function fakeRtc(h) {
+  const made = [], clockNow = { at: 1000 }, intervals = new Set();
+  class Channel {
+    constructor() { this.readyState = 'connecting'; this.bufferedAmount = 0; this.sent = []; }
+    send(text) { this.sent.push(JSON.parse(text)); }
+    close() { this.readyState = 'closed'; }
+    open() { this.readyState = 'open'; this.onopen?.(); }
+    hear(value) { this.onmessage({ data: JSON.stringify(value) }); }
+  }
+  h.context.RTCPeerConnection = class {
+    constructor() { this.connectionState = 'new'; this.remote = null; this.closed = false; made.push(this); }
+    createDataChannel(label, options) { this.options = options; return this.channel = new Channel(); }
+    async createOffer() { return { type: 'offer', sdp: 'offer-sdp' }; }
+    async createAnswer() { return { type: 'answer', sdp: 'answer-sdp' }; }
+    async setLocalDescription(value) { this.localDescription = value; }
+    async setRemoteDescription(value) { this.remote = value; }
+    async addIceCandidate() {}
+    close() { this.closed = true; }
+  };
+  h.context.Date = { now: () => clockNow.at };
+  h.context.setInterval = callback => { const timer = { callback }; intervals.add(timer); return timer; };
+  h.context.clearInterval = timer => intervals.delete(timer);
+  return { made, clockNow, intervals, Channel };
+}
+
+test('fast streams go straight to a partner once the link answers, and fall back to the server when it goes quiet', async () => {
+  const h = harness(), rtc = fakeRtc(h);
+  const { api, socket } = await join(h, 'hollow-test', [{ peer: 'z-peer', pr: {} }]);
+  const got = [], relayed = () => socket.sent.filter(m => m.t === 'emit' && m.e !== 'rtc');
+  api.on('e', data => got.push(data));
+  await flush();
+  const offer = socket.sent.find(m => m.e === 'rtc');
+  assert.equal(offer.d.to, 'z-peer');
+  assert.equal(offer.d.sdp.type, 'offer');
+  const { channel, options } = rtc.made[0];
+  assert.equal(options.ordered, false);
+  assert.equal(options.maxRetransmits, 0);
+  channel.open();
+  api.emit('s', [1]);
+  assert.equal(relayed().length, 1, 'open but not yet answering: through the server');
+  channel.hear({ k: 'q' });
+  assert.equal(api.direct(), 1);
+  assert.equal(api.emit('s', [2]), true);
+  assert.equal(relayed().length, 1);
+  assert.deepEqual(channel.sent.at(-1).d, [2]);
+  api.emit('k', [1]);
+  assert.equal(relayed().length, 2, 'one-off events stay on the server');
+  channel.hear({ k: 'm', e: 'e', d: 'new', n: 5 });
+  channel.hear({ k: 'm', e: 'e', d: 'late', n: 4 });
+  socket.message({ t: 'event', room: 'hollow-test', peer: 'z-peer', e: 'e', d: 'old relay copy' });
+  assert.deepEqual(got, ['new']);
+  rtc.clockNow.at += 2000;
+  assert.equal(api.direct(), 0);
+  api.emit('s', [3]);
+  assert.equal(relayed().length, 3);
+  socket.message({ t: 'left', room: 'hollow-test', peer: 'z-peer' });
+  assert.equal(rtc.made[0].closed, true);
+  assert.equal(rtc.intervals.size, 0);
+});
+
+test('a call from a partner is answered, and leaving closes the link', async () => {
+  const h = harness(), rtc = fakeRtc(h);
+  const { api, socket } = await join(h, 'hollow-test', [{ peer: 'a-peer', pr: {} }]);
+  assert.equal(rtc.made.length, 0, 'the lower id calls');
+  socket.message({ t: 'event', room: 'hollow-test', peer: 'a-peer', e: 'rtc', d: { to: 'local-peer', id: 'a-peer.1', sdp: { type: 'offer', sdp: 'x' } } });
+  await flush();
+  const answer = socket.sent.find(m => m.e === 'rtc');
+  assert.equal(answer.d.sdp.type, 'answer');
+  assert.equal(answer.d.id, 'a-peer.1');
+  const channel = new rtc.Channel();
+  rtc.made[0].ondatachannel({ channel });
+  channel.open();
+  channel.hear({ k: 'q' });
+  assert.equal(api.direct(), 1);
+  await api.leave();
+  assert.equal(rtc.made[0].closed, true);
+  assert.equal(rtc.intervals.size, 0);
+});
+
 test('a presence is serialized once: the text checked for size is the text sent', async () => {
   const h = harness();
   const { api, socket } = await join(h);

@@ -163,9 +163,139 @@
     record.lastError = failure;
     record.subscribers.forEach(function (listener) { if (listener.err) safely(listener.err, failure); });
   }
+  // The fast lane: the streams that are replaced a moment later (poses, creatures, voice) go straight from player to
+  // player over an unordered, never-resent WebRTC data channel. Through the server they cross to it and back, and one
+  // lost packet holds up all that follow. The server still carries the handshake and everything that must arrive, and
+  // the fast streams too whenever any partner has no live direct link (a strict network, an older page).
+  var FAST = { s: true, e: true, o: true, h: true, oh: true, v: true };
+  var ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
+  function makeFastLane(record) {
+    var Peer = window.RTCPeerConnection;
+    var links = new Map(), tries = new Map(), timer = null, serial = 0;
+    function signal(to, data) {
+      data.to = to;
+      try { send(record.transport, { t: 'emit', room: record.name, e: 'rtc', d: data }); } catch (_) {}
+    }
+    function drop(peer) {
+      var link = links.get(peer);
+      if (!link) return;
+      links.delete(peer);
+      try { if (link.channel) link.channel.close(); } catch (_) {}
+      try { link.pc.close(); } catch (_) {}
+    }
+    function put(link, message) {
+      try { if (link.channel && link.channel.readyState === 'open') { link.channel.send(message); return true; } } catch (_) {}
+      return false;
+    }
+    // Live: the other side has answered a ping lately. An open channel alone can be a dead path for many seconds.
+    function live(link) { return !!(link && link.channel && link.channel.readyState === 'open' && link.heard > 0 && Date.now() - link.heard < 1600); }
+    function attach(peer, link, channel) {
+      link.channel = channel;
+      channel.onopen = function () { put(link, '{"k":"p"}'); };
+      channel.onmessage = function (event) {
+        if (links.get(peer) !== link || typeof event.data !== 'string' || event.data.length > 16384) return;
+        var message;
+        try { message = JSON.parse(event.data); } catch (_) { return; }
+        if (!object(message)) return;
+        if (message.k === 'p') put(link, '{"k":"q"}');
+        else if (message.k === 'q') { link.heard = Date.now(); tries.delete(peer); }
+        else if (message.k === 'm' && FAST[message.e] === true && message.n > (link.last[message.e] || 0)) {
+          // Unordered: one that arrives after a newer one of its kind is out of date.
+          link.last[message.e] = message.n;
+          link.at[message.e] = Date.now();
+          deliver(record, message.e, message.d, peer);
+        }
+      };
+    }
+    function open(peer, id) {
+      drop(peer);
+      var pc;
+      try { pc = new Peer({ iceServers: ICE }); } catch (_) { return null; }
+      var link = { id: id, pc: pc, channel: null, heard: 0, born: Date.now(), last: {}, at: {}, chain: Promise.resolve() };
+      links.set(peer, link);
+      pc.onicecandidate = function (event) { if (event.candidate && links.get(peer) === link) signal(peer, { id: id, ice: event.candidate }); };
+      pc.ondatachannel = function (event) { attach(peer, link, event.channel); };
+      return link;
+    }
+    function step(link, work) { link.chain = link.chain.then(work).catch(function () {}); }
+    // The one with the lower id calls, so two players never call each other at once.
+    function call(peer) {
+      var link = open(peer, record.me + '.' + (++serial));
+      if (!link) return;
+      tries.set(peer, (tries.get(peer) || 0) + 1);
+      attach(peer, link, link.pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
+      step(link, async function () {
+        await link.pc.setLocalDescription(await link.pc.createOffer());
+        signal(peer, { id: link.id, sdp: link.pc.localDescription });
+      });
+    }
+    function tick() {
+      var now = Date.now();
+      record.others.forEach(function (_, peer) {
+        var link = links.get(peer);
+        if (link) {
+          put(link, '{"k":"p"}');
+          var failed = link.pc.connectionState === 'failed' || link.pc.connectionState === 'closed';
+          if (failed || now - Math.max(link.born, link.heard) > 12000) drop(peer);
+        } else if (record.me < peer && (tries.get(peer) || 0) < 4) call(peer);
+      });
+    }
+    return {
+      // Follows the room's membership: links to those who left are closed, newcomers are called.
+      sync: function () {
+        if (!Peer || !record.me) return;
+        links.forEach(function (_, peer) { if (!record.others.has(peer)) drop(peer); });
+        tries.forEach(function (_, peer) { if (!record.others.has(peer)) tries.delete(peer); });
+        record.others.forEach(function (_, peer) { if (record.me < peer && !links.has(peer) && !tries.has(peer)) call(peer); });
+        if (!timer && record.others.size) timer = setInterval(tick, 500);
+        else if (timer && !record.others.size) { clearInterval(timer); timer = null; }
+      },
+      signal: function (data, peer) {
+        if (!Peer || !object(data) || data.to !== record.me || typeof data.id !== 'string' || !record.others.has(peer)) return;
+        var link = links.get(peer);
+        if (data.sdp && data.sdp.type === 'offer') {
+          if (!(peer < record.me)) return;
+          link = open(peer, data.id);
+          if (!link) return;
+          step(link, async function () {
+            await link.pc.setRemoteDescription(data.sdp);
+            await link.pc.setLocalDescription(await link.pc.createAnswer());
+            signal(peer, { id: link.id, sdp: link.pc.localDescription });
+          });
+        } else if (link && link.id === data.id) {
+          if (data.sdp) step(link, function () { return link.pc.setRemoteDescription(data.sdp); });
+          else if (data.ice) step(link, function () { return link.pc.addIceCandidate(data.ice); });
+        }
+      },
+      // True when the message went to everyone directly; false sends it through the server instead.
+      send: function (event, data) {
+        if (FAST[event] !== true || !record.others.size) return false;
+        var all = true;
+        record.others.forEach(function (_, peer) { if (!live(links.get(peer))) all = false; });
+        if (!all) return false;
+        var message = JSON.stringify({ k: 'm', e: event, d: data, n: ++serial });
+        links.forEach(function (link) { if (link.channel.bufferedAmount <= 32 * 1024) put(link, message); });
+        return true;
+      },
+      // A copy still on its way through the server after the direct link took over is older than what has arrived.
+      stale: function (event, peer) { var link = links.get(peer); return !!link && Date.now() - (link.at[event] || 0) < 500; },
+      count: function () { var n = 0; links.forEach(function (link) { if (live(link)) n++; }); return n; },
+      close: function () {
+        if (timer) clearInterval(timer);
+        timer = null;
+        Array.from(links.keys()).forEach(drop);
+        tries.clear();
+      }
+    };
+  }
+  function deliver(record, event, data, peer) {
+    var handlers = record.events[event];
+    if (handlers && peer !== record.me) handlers.forEach(function (handler) { try { handler(data, peer); } catch (_) {} });
+  }
   function closeRoom(record, failure) {
     if (record.state === 'closed') return;
     record.state = 'closed';
+    record.fast.close();
     clearTimeout(record.joinTimer);
     record.joinTimer = null;
     if (rooms[record.name] === record) delete rooms[record.name];
@@ -224,16 +354,19 @@
       record.resolve = record.reject = null;
       notifyConnections(record);
       record.fire();
+      record.fast.sync();
     } else if (message.t === 'peer' && typeof message.peer === 'string' && message.peer !== record.me && object(message.pr)) {
       record.others.set(message.peer, Object.freeze(message.pr));
       record.fire();
+      record.fast.sync();
     } else if (message.t === 'left' && typeof message.peer === 'string') {
       record.others.delete(message.peer);
       record.fire();
+      record.fast.sync();
     } else if (message.t === 'event' && typeof message.peer === 'string' && typeof message.e === 'string') {
       // Passing events are handed over as they arrive, not batched with the peer list: their timing is the point.
-      var handlers = record.events[message.e];
-      if (handlers && message.peer !== record.me) handlers.forEach(function (handler) { try { handler(message.d, message.peer); } catch (_) {} });
+      if (message.e === 'rtc') record.fast.signal(message.d, message.peer);
+      else if (!record.fast.stale(message.e, message.peer)) deliver(record, message.e, message.d, message.peer);
     } else if (message.t === 'full') closeRoom(record, error('limit_reached', message.code === 'room_limit' ? 'Too many open rooms' : message.code === 'server_busy' ? 'The server is busy' : 'Room full'));
     else if (message.t === 'error') closeRoom(record, error(message.code || 'upstream_error', 'The server rejected the room request'));
   }
@@ -296,8 +429,11 @@
         record.subscribers.forEach(function (listener) { safely(listener.cb, change); });
       }, 0);
     };
+    record.fast = makeFastLane(record);
     record.api = Object.freeze({
       name: name,
+      // How many partners are reached directly rather than through the server.
+      direct: function () { return record.fast.count(); },
       presence: async function (patch) {
         if (record.state !== 'joined' || !isConnected(connection)) throw error('upstream_error', 'Room is disconnected');
         if (!object(patch)) throw error('invalid_presence', 'Presence must be an object');
@@ -332,6 +468,7 @@
       // are pose frames, and the next one replaces it.
       emit: function (event, data) {
         if (record.state !== 'joined' || !isConnected(connection) || typeof event !== 'string' || data === undefined) return false;
+        if (record.fast.send(event, data)) return true;
         if (connection.ws.bufferedAmount > 16 * 1024) return false;
         try { send(connection, { t: 'emit', room: name, e: event, d: data }); return true; } catch (_) { return false; }
       },
@@ -343,6 +480,7 @@
       leave: async function () {
         if (record.state !== 'closed' && isConnected(connection)) try { send(connection, { t: 'leave', room: name }); } catch (_) {}
         record.state = 'closed';
+        record.fast.close();
         clearTimeout(record.joinTimer);
         clearTimeout(record.notifyTimer);
         record.joinTimer = record.notifyTimer = null;
