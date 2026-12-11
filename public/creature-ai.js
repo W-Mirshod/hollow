@@ -172,5 +172,71 @@
     return (slot % 2 ? 1 : -1) * (.9 + .8 * f) * clamp((distance - 3) / 3, 0, 1);
   }
 
-  return Object.freeze({ createMotor, cornerAhead, hearRange, searchPlan, flankPoint, dodge, BODIES, HEARING, SEARCH });
+  /* Stop-motion: a stalking body does not move smoothly. Its pose is held for a beat and then jumps on, like a film
+     with frames cut out of it, and now and then it holds dead still for longer before the next jerk. r: a 0..1 random
+     draw. Returns how long (s) to hold the current frame. */
+  const STUTTER = Object.freeze({ min: .06, max: .17, freeze: .14, freezeMin: .35, freezeMax: .8 });
+  function stutterHold(r, r2) {
+    r = clamp(finite(r, .5), 0, 1); r2 = clamp(finite(r2, .5), 0, 1);
+    if (r < STUTTER.freeze) return STUTTER.freezeMin + (STUTTER.freezeMax - STUTTER.freezeMin) * r2;
+    return STUTTER.min + (STUTTER.max - STUTTER.min) * r2;
+  }
+
+  /* "One stopped every time I stopped." A stalker that is not being looked at keeps pace with its prey: it walks when
+     they walk and stops a moment after they stop, and its last step lands just after theirs. Returns
+     { move, lateStep, still }: whether it may move this step, whether to play the one late footstep now, and the new
+     still-timer to keep. still: seconds the prey has stood still (the caller keeps it); watched: it is being looked at. */
+  const MIRROR = Object.freeze({ stop: .3, rush: 3.1, rushFrom: 5 });
+  function mirrorStep(still, preyMoving, dt, watched) {
+    still = Math.max(0, finite(still, 0)); dt = Math.max(0, finite(dt, 0));
+    if (preyMoving) return { move: !watched, lateStep: false, still: 0 };
+    const next = still + dt;
+    return { move: !watched && next < MIRROR.stop, lateStep: !watched && still < MIRROR.stop && next >= MIRROR.stop, still: next };
+  }
+  // Behind someone's back (facing away and not looking), it closes faster than it walks: you turn round and it is nearer.
+  function behindBack(px, pz, pyaw, mx, mz) {
+    const dx = mx - px, dz = mz - pz, d = Math.hypot(dx, dz);
+    if (d < 1e-3) return false;
+    // Survivor forward is (-sin yaw, -cos yaw).
+    return (-Math.sin(pyaw) * dx - Math.cos(pyaw) * dz) / d < -.2;
+  }
+
+  /* The scare director's "behind you": places to put a creature where the survivor is not looking, a few metres
+     behind them, so that when they turn round it is standing there. Survivor at (px, pz) facing yaw. Returns
+     candidate [x, z] points, best first (straight behind, then fanning out, nearer and further); the caller checks
+     each is open floor with a clear line to the survivor and out of everyone's sight. */
+  const SCARE = Object.freeze({ first: [45, 75], gap: [70, 120], retry: 6, far: 14, hold: .45, close: 4.2, wait: 7, breath: [.6, 1.3] });
+  function behindSpots(px, pz, yaw, seed) {
+    const r = seeded(finite(seed, 7) | 0), out = [], bx = Math.sin(yaw), bz = Math.cos(yaw);
+    const side = r() < .5 ? -1 : 1;
+    for (const d of [7.5, 6.5, 9, 5.5]) {
+      for (const a of [0, .3 * side, -.3 * side, .62 * side, -.62 * side]) {
+        const c = Math.cos(a), s = Math.sin(a), x = bx * c - bz * s, z = bx * s + bz * c;
+        out.push([px + x * d, pz + z * d]);
+      }
+    }
+    return out;
+  }
+  // Is a point out of a survivor's view (behind the edge of their sight, which reaches a little past the screen edge)?
+  function outOfView(px, pz, pyaw, x, z) {
+    const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
+    if (d < 1e-3) return false;
+    return (-Math.sin(pyaw) * dx - Math.cos(pyaw) * dz) / d < Math.cos(1.45);
+  }
+
+  /* Eyeshine: eyes catch a torch like an animal's at night, only when the beam is on them and they face it. Returns
+     0..1. Survivor at (px, pz) facing pyaw with the torch on; creature at (mx, mz) facing myaw (forward sin/cos). */
+  function eyeshine(px, pz, pyaw, torch, mx, mz, myaw) {
+    if (!torch) return 0;
+    const dx = mx - px, dz = mz - pz, d = Math.hypot(dx, dz);
+    if (d < 2.5 || d > 26) return 0;
+    const beam = (-Math.sin(pyaw) * dx - Math.cos(pyaw) * dz) / d; // 1: dead centre of the beam
+    const faces = -(Math.sin(myaw) * dx + Math.cos(myaw) * dz) / d; // 1: looking straight back down it
+    if (beam < .9 || faces < .55) return 0;
+    const near = clamp((d - 2.5) / 3, 0, 1), far = clamp((26 - d) / 8, 0, 1);
+    return clamp((beam - .9) / .08, 0, 1) * clamp((faces - .55) / .3, 0, 1) * near * far;
+  }
+
+  return Object.freeze({ createMotor, cornerAhead, hearRange, searchPlan, flankPoint, dodge, stutterHold, mirrorStep, behindBack,
+    behindSpots, outOfView, eyeshine, BODIES, HEARING, SEARCH, STUTTER, MIRROR, SCARE });
 });

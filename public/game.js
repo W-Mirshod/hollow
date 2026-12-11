@@ -2026,7 +2026,8 @@ const monsters=[];
 for(let i=0;i<MAX_MON;i++){const kind=MONSTER_ORDER[i],g=makeMonster(kind);g.visible=false;scene.add(g);
   monsters.push({g,kind,stats:RULES.MONSTERS[kind],pos:new THREE.Vector3(),yaw:0,state:'wander',path:[],repath:0,lastSeen:new THREE.Vector3(),lost:0,searchT:0,stepT:rnd(0,0.6),spotCD:0,hp:RULES.MONSTERS[kind].hp,dead:true,deadT:0,stagger:0,voiceT:rnd(2,6),stalkT:0,watchT:0,flank:i%2?1:-1,lungeT:0,lungeCD:0,lungeBoost:0,attackT:0,screamT:0,senseT:0,seenTarget:null,anim:HollowMonsterAnim.create(kind,{seed:i}),animYaw:0,watched:false,
     motor:CAI.createMotor(kind,RULES.MONSTERS[kind]),tgV:[0,0],plan:null,planI:0,listenT:0,dodgeT:0,
-    dormant:false,sleep:0,rate:0,rouser:null,wakeIn:-1,riseT:0,stirred:false,lay:[0,0,0,0,0,0],layR:.36,roost:false,hang:0,crawlT:0,calm:0});}
+    dormant:false,sleep:0,rate:0,rouser:null,wakeIn:-1,riseT:0,stirred:false,lay:[0,0,0,0,0,0],layR:.36,roost:false,hang:0,crawlT:0,calm:0,
+    recoilT:0,recoils:0,stillT:0,lurkT:0,lurkSeen:0,lurkFor:true,lurkBreath:0,vanishT:-1,stutAcc:0,stutHold:0,stutHeld:false,stutPos:new THREE.Vector3(),stutQ:new THREE.Quaternion(),glint:undefined});}
 // Sculpted faces (heads.js) go on once their models arrive; a failure leaves the procedural heads.
 const ASSET_QUERY=((document.currentScript&&document.currentScript.src)||'').match(/\?.*$/)?.[0]||'';
 function faceFor(m,seed){if(window.HollowHeads){m.face=HollowHeads.create(THREE,m.g,m.kind,seed);m.face.attach();}return m;}
@@ -2079,6 +2080,7 @@ function resetMonster(m,x,z,yaw){
   m.voiceT=rnd(2,6);m.stepT=rnd(.2,.8);m.stalkT=0;m.watchT=0;m.lungeT=0;m.lungeCD=0;m.lungeBoost=0;m.watched=false;m.anim.reset();m.animYaw=m.yaw;
   m.dormant=false;m.sleep=0;m.rate=0;m.rouser=null;m.wakeIn=-1;m.riseT=0;m.shotDmg=0;clearHits(m);
   m.roost=false;m.hang=0;m.crawlT=0;m.calm=0;m.motor?.reset();m.plan=null;m.planI=0;m.listenT=0;m.dodgeT=0;if(m.tgV){m.tgV[0]=m.tgV[1]=0;}
+  m.recoilT=0;m.recoils=0;m.stillT=0;m.lurkT=0;m.lurkSeen=0;m.vanishT=-1;m.stutAcc=0;m.stutHeld=false;
   m.g.position.copy(m.pos);m.g.rotation.set(0,m.yaw,0);m.g.visible=true;m.g.userData.speed=0;m.g.userData.eyeMat.color.setHex(m.g.userData.eyeColor||0xff2a14);
 }
 // Sleepers lie along corridor walls and between the furniture, mostly well away from the lobby, never in a refuge and
@@ -2972,6 +2974,96 @@ function hangPose(m){
   g.quaternion.slerp(_hangQ,k);
   g.position.x+=(m.pos.x-Math.sin(m.yaw)*half-g.position.x)*k;g.position.y+=(H-ROOST.y-g.position.y)*k;g.position.z+=(m.pos.z-Math.cos(m.yaw)*half-g.position.z)*k;
 }
+// Backing out of the torch beam: it slides away from its prey still facing them, its legs still walking forward.
+function recoilStep(m,prey,dt){
+  m.recoilT=Math.max(0,m.recoilT-dt);
+  if(prey){
+    const ax=m.pos.x-prey.x,az=m.pos.z-prey.z,d=Math.hypot(ax,az)||1,step=4.2*dt,nx=m.pos.x+ax/d*step,nz=m.pos.z+az/d*step;
+    if(movementClear(m.pos.x,m.pos.z,nx,nz,m.stats.radius)){m.pos.x=nx;m.pos.z=nz;}
+    else{const sx=m.pos.x-az/d*step*m.flank,sz=m.pos.z+ax/d*step*m.flank;if(movementClear(m.pos.x,m.pos.z,sx,sz,m.stats.radius)){m.pos.x=sx;m.pos.z=sz;}else m.recoilT=0;}
+    m.yaw=angLerp(m.yaw,Math.atan2(prey.x-m.pos.x,prey.z-m.pos.z),Math.min(1,dt*6));
+  }
+  if(m.recoilT<=0){m.path=[];m.repath=0;}
+}
+
+/* ---------- the scare director: "behind you" ----------
+   Every minute or two of quiet, one creature that is far off and unseen is put a few metres behind a survivor, out
+   of everyone's sight, facing them, perfectly still. It breathes once. Turn round and it is standing there: held in
+   the torch it is gone in a flicker of the bulb (or, in the dark, it backs away into it); come too close and it
+   attacks; ignore it and it starts to follow you. Host / solo only: guests see what the host's creatures do. Off in
+   QA sessions unless a test calls HollowTest.scare(). */
+let scareCD=0,scareFloor=-1,scareAuto=true,torchGlitch=0;
+const LURKERS=['stalker','shrieker','warden','crawler'];
+function scareDirector(dt){
+  if(scareFloor!==floor){scareFloor=floor;scareCD=rnd(...CAI.SCARE.first);}
+  if(!scareAuto||state!=='play'||ownWorld())return;
+  if((scareCD-=dt)>0)return;
+  scareCD=tryLurk(false)?rnd(...CAI.SCARE.gap):CAI.SCARE.retry;
+}
+function seenByAnyone(x,z,tgs){return tgs.some(c=>!CAI.outOfView(c.x,c.z,c.yaw,x,z)&&los(c.x,c.z,x,z));}
+function tryLurk(force){
+  if(state!=='play'||ownWorld())return false;
+  if(!force&&(danger>.22||grace>0||P.hidden||currentShelter()))return false;
+  let busy=false;for(const o of monsters)if(!o.dead&&!o.dormant&&(o.state==='lurk'||!force&&o.state==='chase')){busy=true;break;}
+  if(busy)return false;
+  const tgs=targets().filter(c=>!c.hidden);if(!tgs.length)return false;
+  const tg=tgs[Math.floor(Math.random()*tgs.length)];
+  let pick=null,rank=9;
+  for(const m of monsters){
+    if(m.dead||!m.spawned||m.dormant||m.roost||m.boss||m.hang>.05||m.riseT>0||!LURKERS.includes(m.kind))continue;
+    if(m.state!=='wander'&&m.state!=='search'&&!(force&&m.state==='stalk'))continue;
+    if(!force&&tgs.some(c=>Math.hypot(c.x-m.pos.x,c.z-m.pos.z)<CAI.SCARE.far))continue;
+    if(seenByAnyone(m.pos.x,m.pos.z,tgs))continue;
+    const r=LURKERS.indexOf(m.kind);if(r<rank){rank=r;pick=m;}
+  }
+  if(!pick)return false;
+  for(const [x,z] of CAI.behindSpots(tg.x,tg.z,tg.yaw,(Math.random()*1e9)|0)){
+    if(!openCell(Math.floor(x/S),Math.floor(z/S))||!movementClear(x,z,x,z,pick.stats.radius+.1))continue;
+    if(specialRooms.some(r=>r.shelter&&RULES.insideRoom(r,x,z)))continue;
+    if(!los(tg.x,tg.z,x,z)||!movementClear(tg.x,tg.z,x,z,.2))continue;
+    if(seenByAnyone(x,z,tgs)||tgs.some(c=>Math.hypot(c.x-x,c.z-z)<4.5))continue;
+    placeLurk(pick,x,z,tg);return true;
+  }
+  return false;
+}
+function placeLurk(m,x,z,tg){
+  m.pos.set(x,0,z);m.yaw=Math.atan2(tg.x-x,tg.z-z);m.animYaw=m.yaw;
+  m.state='lurk';m.lurkT=0;m.lurkSeen=0;m.lurkFor=tg.local;m.lurkBreath=rnd(...CAI.SCARE.breath);m.vanishT=-1;
+  m.path=[];m.plan=null;m.listenT=0;m.recoilT=0;m.recoils=0;m.stillT=0;m.seenTarget=null;m.heardTarget=null;m.lost=0;
+  m.motor?.reset();m.g.position.copy(m.pos);m.g.rotation.set(0,m.yaw,0);m.g.userData.speed=0;m.stutHeld=false;
+}
+// Gone: somewhere far from everyone and out of their sight, back to wandering.
+function relocateFar(m){
+  const tgs=targets();
+  for(let tries=0;tries<60;tries++){
+    const cx=1+Math.floor(Math.random()*(W-2)),cz=1+Math.floor(Math.random()*(W-2));if(!openCell(cx,cz))continue;
+    const [x,z]=center(cx,cz);
+    if(tgs.some(c=>Math.hypot(c.x-x,c.z-z)<18)||seenByAnyone(x,z,tgs)||specialRooms.some(r=>r.shelter&&RULES.insideRoom(r,x,z)))continue;
+    m.pos.set(x,0,z);m.g.position.copy(m.pos);m.stutHeld=false;break;
+  }
+  m.state='wander';m.path=[];m.repath=0;m.motor?.reset();m.vanishT=-1;
+}
+function updateLurk(m,dt){
+  m.lurkT+=dt;m.g.userData.speed=0;m.g.userData.chasing=false;m.watched=false;
+  const tgs=targets(),tg=tgs.find(c=>c.local===m.lurkFor&&!c.hidden)||tgs.find(c=>!c.hidden);
+  if(!tg){m.state='wander';m.path=[];updateMonsterAudio(m,dt,0);return;}
+  const d=Math.hypot(tg.x-m.pos.x,tg.z-m.pos.z);
+  if(m.vanishT>=0){if((m.vanishT-=dt)<0)relocateFar(m);updateMonsterAudio(m,dt,0);return;}
+  m.yaw=angLerp(m.yaw,Math.atan2(tg.x-m.pos.x,tg.z-m.pos.z),Math.min(1,dt*1.5));
+  const seen=watchingMonster(m,tg)&&los(tg.x,tg.z,m.pos.x,m.pos.z);
+  if(seen){m.watched=true;m.lurkSeen+=dt;}
+  if(m.lurkBreath>0&&(m.lurkBreath-=dt)<=0&&!seen){
+    sCreature(m,'breath',.75);
+    if(tg.local&&captionT<=0){captionText='[Breathing, close behind you.]';captionT=4;}
+  }
+  if(d<CAI.SCARE.close){m.state='chase';m.lastSeen.set(tg.x,0,tg.z);m.lost=0;m.repath=0;chargeCue(m,tg.local);}
+  else if(m.lurkSeen>=CAI.SCARE.hold){
+    if(tg.local&&torchOn){torchGlitch=.5;sClick();m.vanishT=.2;}
+    else{m.state='stalk';m.stalkT=0;m.watchT=0;m.recoils=1;m.recoilT=rnd(1,1.4);m.path=[];m.stillT=0;}
+  }else if(m.lurkT>CAI.SCARE.wait){m.state='stalk';m.stalkT=0;m.watchT=0;m.recoils=0;m.recoilT=0;m.path=[];m.repath=0;m.stillT=0;m.lastSeen.set(tg.x,0,tg.z);}
+  m.g.position.copy(m.pos);m.g.rotation.y=m.yaw;
+  updateMonsterAudio(m,dt,0);
+}
 function updateMonster(m,dt){
   if(m.boss){updateBoss(m,dt);return;}
   if(m.motor){if(!m.motor.state.used)m.motor.stop();m.motor.state.used=false;}
@@ -2983,6 +3075,7 @@ function updateMonster(m,dt){
   if(m.hang>.05){m.g.userData.speed=0;updateMonsterAudio(m,dt,0);return;}
   // Getting up off the floor: it cannot move or strike until it stands.
   if(m.riseT>0){m.riseT=Math.max(0,m.riseT-dt);m.g.userData.speed=0;m.lungeT=Math.max(0,m.lungeT-dt);updateMonsterAudio(m,dt,0);return;}
+  if(m.state==='lurk'){updateLurk(m,dt);return;}
   resolve(m.pos,m.stats.radius);
   const previousState=m.state,sneaky=m.kind==='stalker'||m.kind==='crawler';
   m.spotCD=Math.max(0,m.spotCD-dt);m.stagger=Math.max(0,m.stagger-dt);m.attackT=Math.max(0,m.attackT-dt);m.screamT=Math.max(0,m.screamT-dt);m.lungeT=Math.max(0,m.lungeT-dt);
@@ -3000,7 +3093,7 @@ function updateMonster(m,dt){
   if(sees){
     const distance=Math.hypot(tg.x-m.pos.x,tg.z-m.pos.z);
     if(sneaky&&m.state!=='chase'&&distance>(m.kind==='crawler'?2.6:3.1)){
-      if(m.state!=='stalk'){m.stalkT=0;m.watchT=0;m.repath=0;m.path=[];}
+      if(m.state!=='stalk'){m.stalkT=0;m.watchT=0;m.repath=0;m.path=[];m.recoils=0;m.recoilT=0;m.stillT=0;}
       m.state='stalk';
     }else m.state='chase';
     m.lost=0;m.lastSeen.set(tg.x,0,tg.z);
@@ -3008,24 +3101,39 @@ function updateMonster(m,dt){
     // Only a footstep, not a sprint: it stops what it was doing and comes to look where the sound came from.
     if(m.state!=='search'||Math.hypot(heard.x-m.lastSeen.x,heard.z-m.lastSeen.z)>3){const fresh=m.state!=='search';m.lastSeen.set(heard.x,0,heard.z);beginSearch(m,false);if(fresh)m.listenT=.35;}
   }else if(heard&&m.state!=='chase'){
-    if(m.state!=='stalk'){m.stalkT=0;m.watchT=0;m.repath=0;}
+    if(m.state!=='stalk'){m.stalkT=0;m.watchT=0;m.repath=0;m.recoils=0;m.recoilT=0;m.stillT=0;}
     m.state=sneaky?'stalk':'chase';m.lastSeen.set(heard.x,0,heard.z);m.lost=0;
   }
   if(sees){m.tgV[0]=tg.vx||0;m.tgV[1]=tg.vz||0;m.listenT=0;}
   const oldX=m.pos.x,oldZ=m.pos.z;let speed=m.stats.walk;
   if(m.state==='stalk'){
-    m.stalkT+=dt;if(!sees&&!heard)m.lost+=dt;
     const watched=sees&&watchingMonster(m,tg);m.watched=watched;
+    const prey=tg||heard,ld=prey?Math.hypot(prey.x-m.pos.x,prey.z-m.pos.z):1e9;
+    // It keeps pace with its prey: the clock that ends the stalk only runs while they move or look at it.
+    if(!prey||prey.moving||watched)m.stalkT+=dt;if(!sees&&!heard)m.lost+=dt;
     m.watchT=watched?m.watchT+dt:Math.max(0,m.watchT-dt*2);
+    if(m.recoilT>0)recoilStep(m,prey,dt);
+    // A Stalker caught in a torch beam from further off does not come on into it: it backs away out of the light,
+    // still facing you, and comes round another way. Twice; the third time it runs at the light.
+    else if(watched&&m.kind==='stalker'&&tg.torch&&ld>6.5&&m.recoils<2&&m.watchT>.3){m.recoils++;m.recoilT=rnd(.75,1.15);m.watchT=0;m.path=[];
+      if(tg.local)sCreature(m,'chatter',.55);}
     // A brief, crooked stare is a warning, not an indefinitely frozen enemy.
-    if(m.watchT>1.35||m.stalkT>(m.kind==='crawler'?8:12)){m.state='chase';m.repath=0;}
+    else if(m.watchT>1.35||m.stalkT>(m.kind==='crawler'?8:12)){m.state='chase';m.repath=0;}
     else if(m.lost>4)beginSearch(m);
     else if(watched&&m.kind==='stalker'){
-      m.yaw=angLerp(m.yaw,Math.atan2(tg.x-m.pos.x,tg.z-m.pos.z),Math.min(1,dt*3));
+      // Looked at, it does not move at all, not even to turn: only its head follows you.
     }else{
-      speed=m.kind==='crawler'?.9:1.7;m.repath-=dt;
-      if(m.repath<=0){stalkRoute(m,sees?tg:null);m.repath=1.1;}
-      followPath(m,speed,dt);
+      // "One stopped every time I stopped": unseen, it walks when they walk and stops a beat after they stop, its
+      // last step landing just after theirs; behind their back it closes the gap faster than it walks.
+      const mir=CAI.mirrorStep(m.stillT,prey?prey.moving:true,dt,watched&&m.kind==='stalker');m.stillT=mir.still;
+      if(mir.lateStep&&prey&&prey.local&&ld<16)sCreature(m,'step',.55);
+      if(mir.move){
+        speed=m.kind==='crawler'?.9:1.7;
+        if(prey&&ld>CAI.MIRROR.rushFrom&&CAI.behindBack(prey.x,prey.z,prey.yaw,m.pos.x,m.pos.z))speed=m.kind==='crawler'?2.2:CAI.MIRROR.rush;
+        m.repath-=dt;
+        if(m.repath<=0){stalkRoute(m,sees?tg:null);m.repath=1.1;}
+        followPath(m,speed,dt);
+      }
     }
   }
   if(m.state==='chase'){
@@ -3102,6 +3210,7 @@ function updateThreats(dt){
 function updateMonsters(dt){
   let target=0;nearestD=99;
   const st0=state;
+  if(!aiFrozen)scareDirector(dt);
   for(const m of monsters){
     if(!aiFrozen){
       // Sub-step fast movers (lunging crawlers reach ~10 m/s) so no step skips collision or attack checks.
@@ -3111,7 +3220,7 @@ function updateMonsters(dt){
       if(state!==st0)return;
     }
     if(m.dead||m.dormant||m.state==='roost')continue;const d=Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z);nearestD=Math.min(nearestD,d);
-    target=Math.max(target,m.state==='chase'?Math.max(0,1-d/32):m.state==='stalk'?Math.max(0,1-d/6)*.18:Math.max(0,1-d/14)*.35);
+    if(m.state==='lurk')continue;target=Math.max(target,m.state==='chase'?Math.max(0,1-d/32):m.state==='stalk'?Math.max(0,1-d/6)*.18:Math.max(0,1-d/14)*.35);
   }
   danger+=(target-danger)*Math.min(1,dt*2);
 }
@@ -3119,10 +3228,19 @@ function updateMonsters(dt){
 const animIn={speed:0,state:'wander',lunge:0,stagger:0,turn:0,watched:false,time:0,effects:true,dead:false,listen:false};
 function animateMonster(m,dt){
   const u=m.g.userData;if(m.dead)u.glow.intensity=0;if(!m.g.visible)return;
-  const sp=u.speed||0,close=state==='caught'&&m===caughtBy;
+  const close=state==='caught'&&m===caughtBy,sly=m.state==='stalk'||m.state==='lurk';
+  // Stop-motion while it stalks or lurks: the frame is held, then the body jumps on to where it has got to.
+  const stut=sly&&preferences.effects===true&&!close&&!m.dead&&!m.dormant&&m.hang<=0&&state!=='caught';
+  if(stut){
+    m.stutAcc+=dt;
+    // (A held frame never trails the real body by much more than a metre: then it jumps.)
+    if(m.stutHeld&&m.stutAcc<m.stutHold&&m.g.position.distanceToSquared(m.stutPos)<1.44){m.g.position.copy(m.stutPos);m.g.quaternion.copy(m.stutQ);eyeshine(m);return;}
+    dt=m.stutAcc;m.stutAcc=0;m.stutHold=CAI.stutterHold(Math.random(),Math.random());
+  }else{m.stutAcc=0;m.stutHeld=false;}
+  const sp=u.speed||0;
   u.phase+=dt*sp*4.8; // the crawler speed burst in updateMonster still reads it
   let dy=m.yaw-m.animYaw;dy-=Math.round(dy/(2*Math.PI))*2*Math.PI;m.animYaw=m.yaw;
-  animIn.speed=state==='caught'?0:sp;animIn.state=close?'chase':m.state;
+  animIn.speed=state==='caught'?0:sp;animIn.state=close?'chase':m.state==='lurk'?'stalk':m.state;
   animIn.lunge=m.lungeBoost>0?1:(m.lungeT||0);animIn.stagger=m.stagger||0;animIn.turn=dt>0?dy/dt:0;
   animIn.watched=m.watched===true;animIn.listen=m.listenT>0;animIn.time=t;animIn.effects=preferences.effects===true;animIn.dead=m.dead===true||m.dormant===true;
   const pose=m.anim.update(dt,animIn);
@@ -3133,6 +3251,33 @@ function animateMonster(m,dt){
   if(m.face)animateFace(m,dt,pose,close&&kill.on);
   if(close&&kill.on)killPlace(m);
   if(pose.footstep&&!m.dead)onMonsterFootstep(m,pose.stepIntensity);
+  if(stut){m.stutPos.copy(m.g.position);m.stutQ.copy(m.g.quaternion);m.stutHeld=true;}
+  eyeshine(m);
+}
+// Eyeshine: in the dark the eyes are dull, but a torch beam full on them turns up two pale points, like an animal's
+// at the roadside. Two additive sprites on the head joint, made the first time they are needed.
+const GLINT_AT={warden:[.072,.108,.24],stalker:[.053,.106,.18],crawler:[.055,.06,.2],shrieker:[.046,.19,.22]};
+let glintTex=null;
+function glintFor(m){
+  if(m.glint!==undefined)return m.glint;
+  const at=GLINT_AT[m.kind],head=m.g.userData.head;if(!at||!head)return m.glint=null;
+  if(!glintTex){const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d'),gr=x.createRadialGradient(16,16,0,16,16,16);
+    gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.25,'rgba(230,255,220,.75)');gr.addColorStop(1,'rgba(200,255,190,0)');x.fillStyle=gr;x.fillRect(0,0,32,32);
+    glintTex=new THREE.CanvasTexture(c);glintTex.colorSpace=THREE.SRGBColorSpace;}
+  const mat=new THREE.SpriteMaterial({map:glintTex,color:0xe2f5d2,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,toneMapped:false});
+  const grp=new THREE.Group();grp.name='eyeshine';grp.visible=false;
+  for(const side of [-1,1]){const sp=new THREE.Sprite(mat);sp.position.set(side*at[0],at[1],at[2]);sp.scale.setScalar(m.kind==='warden'?.075:.06);sp.raycast=()=>{};sp.castShadow=false;grp.add(sp);}
+  head.add(grp);return m.glint={grp,mat};
+}
+function eyeshine(m){
+  if(m.glint===null)return;
+  let k=0;
+  if(!m.dead&&!m.dormant&&state==='play'&&m.hang<=.05)k=CAI.eyeshine(P.pos.x,P.pos.z,P.yaw,torchOn&&torchGlitch<=0,m.pos.x,m.pos.z,m.yaw);
+  if(k>0&&!los(P.pos.x,P.pos.z,m.pos.x,m.pos.z))k=0;
+  if(k<=0&&!m.glint)return;
+  const g=glintFor(m);if(!g)return;
+  // A stalking or lurking body's eyes catch the light harder: they are fixed on you.
+  g.mat.opacity=Math.min(1,k*(m.state==='stalk'||m.state==='lurk'?1:.6));g.grp.visible=g.mat.opacity>.01;
 }
 
 // The face over the body: lip movement with its voice, the silent scream while stared at, the head that snaps round to
@@ -3142,7 +3287,7 @@ let crackAt=-99;
 function animateFace(m,dt,pose,killing){
   const f=faceIn,d=Math.hypot(camera.position.x-m.pos.x,camera.position.z-m.pos.z),alive=!m.dead&&!m.dormant;
   f.voice=m.voiceId!=null&&creatureAudio?creatureAudio.level(m.voiceId):null;
-  f.mouth=pose.mouth;f.lunge=animIn.lunge;f.chasing=m.state==='chase';f.stalking=m.state==='stalk';
+  f.mouth=pose.mouth;f.lunge=animIn.lunge;f.chasing=m.state==='chase';f.stalking=m.state==='stalk'||m.state==='lurk';
   f.watched=alive&&state==='play'&&m.state!=='chase'&&d<10&&playerSees(m);
   f.dead=m.dead===true;f.dormant=m.dormant===true;f.kill=killing;f.still=aiFrozen&&!killing;f.effects=preferences.effects===true;
   // It looks at whoever is watching this screen once it has noticed anything, or when they come close.
@@ -3845,6 +3990,8 @@ function updateTorch(dt){
   if(preferences.effects&&battery<.15)f=.93+.07*Math.sin(t*1.8);
   const base=4*(.65+.35*Math.min(1,battery/.3));
   if(isOssuary()&&ossuaryWorld)f*=ossuaryWorld.torch;
+  // The bulb dies for a moment (the scare director's vanish): a stutter, near-dark, a stutter back.
+  if(torchGlitch>0){torchGlitch=Math.max(0,torchGlitch-dt);f*=torchGlitch>.12&&torchGlitch<.42?.02:Math.sin(torchGlitch*140)>0?1:.2;}
   setLight(spot,torchOn?base*f:0);setLight(bounce,torchOn?.32*f:0);setLight(fpTorchLight,torchOn?.8*f:0);
   const l=torchOn?f:0.08;lensMat.color.setRGB(l,l*0.92,l*0.8);
 }
@@ -4673,7 +4820,7 @@ function onFast(d,peer){
 }
 // Each partner's playout time for this frame (HollowNet clock): the moment on their clock that is drawn now.
 function netClocks(){const now=performance.now()/1000;for(const R of REMOTES.values())R.rt=R.clock.time(now);}
-const monFrame=m=>[r2(m.pos.x),r2(m.pos.z),r2(m.yaw),(m.state==='chase'?1:0)|(m.dead?2:0)|(m.stagger>0?4:0)|(m.state==='stalk'?8:0)|(m.dormant?16:0)|(m.roost?32:0)|(m.state==='search'?64:0)|(m.listenT>0?128:0),r2(m.hp)];
+const monFrame=m=>[r2(m.pos.x),r2(m.pos.z),r2(m.yaw),(m.state==='chase'?1:0)|(m.dead?2:0)|(m.stagger>0?4:0)|(m.state==='stalk'||m.state==='lurk'?8:0)|(m.dormant?16:0)|(m.roost?32:0)|(m.state==='search'?64:0)|(m.listenT>0?128:0),r2(m.hp)];
 // Two streams. Pose frames (this survivor and, from the host, the creatures) go thirty times a second as passing
 // events (onFast reads them). Everything else is state: sent when it changes and five times a second regardless, and
 // kept by the server for anyone who joins late. Both carry ts, this machine's clock, so a receiver can order them and
@@ -5168,6 +5315,8 @@ function monsterVoice(m,dt){
   if(m.lungeT>v.lunge+.05)audioOnLunge(m);
   v.lunge=m.lungeT;
   // The two spiders weep once they have found someone, and go on weeping as they close in.
+  // A lurker makes no sound but the one breath the scare director gives it.
+  if(m.state==='lurk'){v.state='lurk';return;}
   const weeps=WEEPERS.has(m.kind),hunting=m.state==='chase'||m.state==='stalk';
   v.cryT=(v.cryT||0)-dt;
   if(weeps&&hunting&&v.cryT<=0&&d<40&&t-cryAt>1.2){cryAt=t;v.cryT=rnd(4.5,7);m.voiceT=Math.max(m.voiceT,rnd(2.4,3.2));sCreature(m,'cry');}
@@ -5466,8 +5615,12 @@ window.HollowGame=Object.freeze({snapshot});
 // For liveupdate.js: whether a reload now would interrupt anything.
 window.HollowLive=Object.freeze({state:()=>state,inRoom:()=>!!(NET.g||NET.inGame||NET.joining)});
 if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('qa')==='1'){
+  // Scripted scares stay off in QA sessions (they would move creatures under a test's feet) unless a test asks.
+  scareAuto=false;
   window.HollowTest=Object.freeze({
     snapshot,maze:()=>grid.map(row=>row.slice()),
+    // The scare director's "behind you" now (returns whether a creature was placed); scareAuto(true) lets it run by itself.
+    scare:()=>tryLurk(true),scareAuto:value=>{scareAuto=!!value;},
     colliders:()=>roomProps.map(p=>({...p})),
     pose:({x,z,y=0,yaw=0,pitch=0})=>{P.pos.set(x,y,z);P.vel.set(0,0,0);P.velY=0;P.yaw=yaw;P.pitch=pitch;P.onGround=y===0;},
     silence:()=>{hideMonsters();grace=100000;},
