@@ -828,7 +828,7 @@
       const rib = (x, z, span, along, h) => { const r = span / 2, spring = h - r; ribs.push({ geo: new THREE.TorusGeometry(r - .1, .16, 5, 18, Math.PI), m: M(x, spring, z, 0, along === 'x' ? 0 : Math.PI / 2, 0), c: [.75, .7, .62] });
         for (const s of [-1, 1]) ribs.push({ geo: new THREE.BoxGeometry(.5, spring, .5), m: along === 'x' ? M(x + s * (r - .25), spring / 2, z) : M(x, spring / 2, z + s * (r - .25)), c: [.7, .65, .58] }); };
       for (let cz = 9; cz <= 25; cz += 2) { rib(at(5), at(cz), 9, 'x', 9); rib(at(29), at(cz), 9, 'x', 9); }
-      for (let cx = 13; cx <= 21; cx += 2) rib(at(cx), at(29) + 1.5, 12, 'z', 11);
+      for (const cx of [13, 15, 19, 21]) rib(at(cx), at(29) + 1.5, 12, 'z', 11);   // none down the middle: the door and the stair up stay clear
       rib(at(17), at(26), 9, 'x', 9);
       for (const cx of [8, 26]) rib(at(cx), at(17), 9, 'z', 9);
       add(merge(ribs), m.trim);
