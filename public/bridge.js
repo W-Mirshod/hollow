@@ -171,7 +171,18 @@
   var ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
   function makeFastLane(record) {
     var Peer = window.RTCPeerConnection;
-    var links = new Map(), tries = new Map(), timer = null, serial = 0;
+    var links = new Map(), tries = new Map(), nextAt = new Map(), timer = null, serial = 0;
+    // Its candidates gathered (or 1.2 s gone): the description then says everything the other side needs in one
+    // message, which can be sent again if it is lost. The server may drop a passing event on a backed-up connection.
+    function gathered(pc) {
+      return new Promise(function (resolve) {
+        if (pc.iceGatheringState === 'complete') { resolve(); return; }
+        var wait = setTimeout(done, 1200);
+        function done() { clearTimeout(wait); pc.onicegatheringstatechange = null; resolve(); }
+        pc.onicegatheringstatechange = function () { if (pc.iceGatheringState === 'complete') done(); };
+      });
+    }
+    function describe(peer, link) { link.sentAt = Date.now(); signal(peer, { id: link.id, sdp: link.pc.localDescription }); }
     function signal(to, data) {
       data.to = to;
       try { send(record.transport, { t: 'emit', room: record.name, e: 'rtc', d: data }); } catch (_) {}
@@ -198,7 +209,7 @@
         try { message = JSON.parse(event.data); } catch (_) { return; }
         if (!object(message)) return;
         if (message.k === 'p') put(link, '{"k":"q"}');
-        else if (message.k === 'q') { link.heard = Date.now(); tries.delete(peer); }
+        else if (message.k === 'q') { link.heard = Date.now(); tries.delete(peer); nextAt.delete(peer); }
         else if (message.k === 'm' && FAST[message.e] === true && message.n > (link.last[message.e] || 0)) {
           // Unordered: one that arrives after a newer one of its kind is out of date.
           link.last[message.e] = message.n;
@@ -211,7 +222,7 @@
       drop(peer);
       var pc;
       try { pc = new Peer({ iceServers: ICE }); } catch (_) { return null; }
-      var link = { id: id, pc: pc, channel: null, heard: 0, born: Date.now(), last: {}, at: {}, chain: Promise.resolve() };
+      var link = { id: id, pc: pc, channel: null, heard: 0, born: Date.now(), last: {}, at: {}, chain: Promise.resolve(), caller: false, ready: false, answered: false, sentAt: 0 };
       links.set(peer, link);
       pc.onicecandidate = function (event) { if (event.candidate && links.get(peer) === link) signal(peer, { id: id, ice: event.candidate }); };
       pc.ondatachannel = function (event) { attach(peer, link, event.channel); };
@@ -222,11 +233,18 @@
     function call(peer) {
       var link = open(peer, record.me + '.' + (++serial));
       if (!link) return;
-      tries.set(peer, (tries.get(peer) || 0) + 1);
+      // A link that never answers is tried again, at longer intervals: networks change (Wi-Fi, a hotspot) mid-game.
+      var count = (tries.get(peer) || 0) + 1;
+      tries.set(peer, count);
+      nextAt.set(peer, Date.now() + Math.min(60000, 4000 * Math.pow(2, count - 1)));
+      link.caller = true;
       attach(peer, link, link.pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
       step(link, async function () {
         await link.pc.setLocalDescription(await link.pc.createOffer());
-        signal(peer, { id: link.id, sdp: link.pc.localDescription });
+        await gathered(link.pc);
+        if (links.get(peer) !== link) return;
+        link.ready = true;
+        describe(peer, link);
       });
     }
     function tick() {
@@ -237,7 +255,9 @@
           put(link, '{"k":"p"}');
           var failed = link.pc.connectionState === 'failed' || link.pc.connectionState === 'closed';
           if (failed || now - Math.max(link.born, link.heard) > 12000) drop(peer);
-        } else if (record.me < peer && (tries.get(peer) || 0) < 4) call(peer);
+          // No answer yet: the offer, or the answer to it, may have been lost on the way.
+          else if (link.caller && link.ready && !link.answered && now - link.sentAt >= 2000) describe(peer, link);
+        } else if (record.me < peer && now >= (nextAt.get(peer) || 0)) call(peer);
       });
     }
     return {
@@ -245,7 +265,7 @@
       sync: function () {
         if (!Peer || !record.me) return;
         links.forEach(function (_, peer) { if (!record.others.has(peer)) drop(peer); });
-        tries.forEach(function (_, peer) { if (!record.others.has(peer)) tries.delete(peer); });
+        tries.forEach(function (_, peer) { if (!record.others.has(peer)) { tries.delete(peer); nextAt.delete(peer); } });
         record.others.forEach(function (_, peer) { if (record.me < peer && !links.has(peer) && !tries.has(peer)) call(peer); });
         if (!timer && record.others.size) timer = setInterval(tick, 500);
         else if (timer && !record.others.size) { clearInterval(timer); timer = null; }
@@ -255,15 +275,21 @@
         var link = links.get(peer);
         if (data.sdp && data.sdp.type === 'offer') {
           if (!(peer < record.me)) return;
+          // The same offer again: the answer to it was lost, so it goes once more.
+          if (link && link.id === data.id) { if (link.ready) describe(peer, link); return; }
           link = open(peer, data.id);
           if (!link) return;
-          step(link, async function () {
-            await link.pc.setRemoteDescription(data.sdp);
-            await link.pc.setLocalDescription(await link.pc.createAnswer());
-            signal(peer, { id: link.id, sdp: link.pc.localDescription });
+          var answering = link;
+          step(answering, async function () {
+            await answering.pc.setRemoteDescription(data.sdp);
+            await answering.pc.setLocalDescription(await answering.pc.createAnswer());
+            await gathered(answering.pc);
+            if (links.get(peer) !== answering) return;
+            answering.ready = true;
+            describe(peer, answering);
           });
         } else if (link && link.id === data.id) {
-          if (data.sdp) step(link, function () { return link.pc.setRemoteDescription(data.sdp); });
+          if (data.sdp) { if (link.caller && !link.answered) { link.answered = true; step(link, function () { return link.pc.setRemoteDescription(data.sdp); }); } }
           else if (data.ice) step(link, function () { return link.pc.addIceCandidate(data.ice); });
         }
       },
@@ -285,6 +311,7 @@
         timer = null;
         Array.from(links.keys()).forEach(drop);
         tries.clear();
+        nextAt.clear();
       }
     };
   }

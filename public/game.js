@@ -2286,7 +2286,7 @@ document.addEventListener('pointerlockchange',()=>{if(!(controls?controls.touch:
 function releaseInput(){useHeld=false;for(const k in keys)keys[k]=false;mouseDown=false;fireQueued=false;aiming=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;P.jumpBuffer=0;P.running=false;}
 addEventListener('blur',()=>{if(state==='play')pause();releaseInput();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(state==='play')pause();releaseInput();}});
-function pause(){if(state==='pause')return;audioPause();prevState=state;state='pause';releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
+function pause(){if(state==='pause')return;audioPause();prevState=state;state='pause';releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?'Direct link':'Through the server';el.classList.toggle('slow',!!n&&d<n);}showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
 addEventListener('resize',()=>{renderRequested=true;renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
 // A lost GPU device (WebGPU) or WebGL context pauses play; the renderer is rebuilt on the same canvas once the
 // device is back, because WebGPURenderer cannot restore a lost backend itself.
@@ -4337,6 +4337,7 @@ function sendNet(force){
   const ff={};for(const id in NET.ff)ff[id]=r2(NET.ff[id]);
   const pk={gn:NET.gen,ph:live?'play':'lobby',al:NET.myAl===false?0:1,out:NET.myOut?(NET.myWay===-1?2:1):0,ff,tk:NET.tk.slice(0,32),lk:NET.lk.slice(0,16),lb:NET.lb};
   if(live)pk.vm=packVisited();
+  if(NET.g.direct)pk.dl=NET.g.direct();
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
   if(live&&NET.rvPeer){pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/REVIVE_TIME*10));}
   if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}

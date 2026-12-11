@@ -353,14 +353,14 @@ function fakeRtc(h) {
     async createOffer() { return { type: 'offer', sdp: 'offer-sdp' }; }
     async createAnswer() { return { type: 'answer', sdp: 'answer-sdp' }; }
     async setLocalDescription(value) { this.localDescription = value; }
-    async setRemoteDescription(value) { this.remote = value; }
+    async setRemoteDescription(value) { this.remote = value; this.remotes = (this.remotes || 0) + 1; }
     async addIceCandidate() {}
     close() { this.closed = true; }
   };
   h.context.Date = { now: () => clockNow.at };
   h.context.setInterval = callback => { const timer = { callback }; intervals.add(timer); return timer; };
   h.context.clearInterval = timer => intervals.delete(timer);
-  return { made, clockNow, intervals, Channel };
+  return { made, clockNow, intervals, Channel, tick: () => { for (const timer of [...intervals]) timer.callback(); } };
 }
 
 test('fast streams go straight to a partner once the link answers, and fall back to the server when it goes quiet', async () => {
@@ -368,11 +368,22 @@ test('fast streams go straight to a partner once the link answers, and fall back
   const { api, socket } = await join(h, 'hollow-test', [{ peer: 'z-peer', pr: {} }]);
   const got = [], relayed = () => socket.sent.filter(m => m.t === 'emit' && m.e !== 'rtc');
   api.on('e', data => got.push(data));
-  await flush();
+  await h.timer.tick(1200);
   const offer = socket.sent.find(m => m.e === 'rtc');
   assert.equal(offer.d.to, 'z-peer');
   assert.equal(offer.d.sdp.type, 'offer');
   const { channel, options } = rtc.made[0];
+  // No answer came: the same offer goes again, and a late answer is applied once.
+  rtc.clockNow.at += 2100;
+  rtc.tick();
+  assert.equal(socket.sent.filter(m => m.e === 'rtc' && m.d.sdp).length, 2);
+  assert.equal(socket.sent.filter(m => m.e === 'rtc').at(-1).d.id, offer.d.id);
+  for (let n = 0; n < 2; n++) socket.message({ t: 'event', room: 'hollow-test', peer: 'z-peer', e: 'rtc', d: { to: 'local-peer', id: offer.d.id, sdp: { type: 'answer', sdp: 'y' } } });
+  await flush();
+  assert.equal(rtc.made[0].remotes, 1);
+  rtc.clockNow.at += 2100;
+  rtc.tick();
+  assert.equal(socket.sent.filter(m => m.e === 'rtc' && m.d.sdp).length, 2, 'answered: no more offers');
   assert.equal(options.ordered, false);
   assert.equal(options.maxRetransmits, 0);
   channel.open();
@@ -393,8 +404,11 @@ test('fast streams go straight to a partner once the link answers, and fall back
   assert.equal(api.direct(), 0);
   api.emit('s', [3]);
   assert.equal(relayed().length, 3);
+  // A link that stays silent is closed and tried again, with no limit on the number of tries.
+  for (let n = 0; n < 8; n++) { rtc.clockNow.at += 61000; rtc.tick(); rtc.tick(); await h.timer.tick(1200); }
+  assert.ok(rtc.made.length >= 8, 'still trying after many failures: ' + rtc.made.length);
   socket.message({ t: 'left', room: 'hollow-test', peer: 'z-peer' });
-  assert.equal(rtc.made[0].closed, true);
+  assert.equal(rtc.made.at(-1).closed, true);
   assert.equal(rtc.intervals.size, 0);
 });
 
@@ -403,10 +417,15 @@ test('a call from a partner is answered, and leaving closes the link', async () 
   const { api, socket } = await join(h, 'hollow-test', [{ peer: 'a-peer', pr: {} }]);
   assert.equal(rtc.made.length, 0, 'the lower id calls');
   socket.message({ t: 'event', room: 'hollow-test', peer: 'a-peer', e: 'rtc', d: { to: 'local-peer', id: 'a-peer.1', sdp: { type: 'offer', sdp: 'x' } } });
-  await flush();
+  await h.timer.tick(1200);
   const answer = socket.sent.find(m => m.e === 'rtc');
   assert.equal(answer.d.sdp.type, 'answer');
   assert.equal(answer.d.id, 'a-peer.1');
+  // The caller asks again (our answer was lost): the same answer goes again, on the same connection.
+  socket.message({ t: 'event', room: 'hollow-test', peer: 'a-peer', e: 'rtc', d: { to: 'local-peer', id: 'a-peer.1', sdp: { type: 'offer', sdp: 'x' } } });
+  await flush();
+  assert.equal(socket.sent.filter(m => m.e === 'rtc' && m.d.sdp).length, 2);
+  assert.equal(rtc.made.length, 1);
   const channel = new rtc.Channel();
   rtc.made[0].ondatachannel({ channel });
   channel.open();

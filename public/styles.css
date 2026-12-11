@@ -787,6 +787,9 @@ body:has(#hud[hidden]) .voice-panel { left: auto; right: var(--safe-right); }
 /* Co-op pause: the room code in the corner opposite voice chat, with the panel kept clear of it. */
 .pause-room { position: absolute; left: var(--safe-left); top: var(--safe-top); display: flex; align-items: baseline; gap: 10px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 11px; color: var(--ash); }
 .pause-room[hidden] { display: none; }
+.pause-room small { font-size: 11px; color: #7fcf8f; }
+.pause-room small:empty { display: none; }
+.pause-room small.slow { color: #e8b85a; }
 .pause-room b { font: 700 22px/1 var(--font-ui); letter-spacing: .12em; color: var(--bone); user-select: all; }
 #pause:has(.pause-room:not([hidden])) { padding-top: calc(var(--safe-top) + 52px); }
 /* Phones and tablets in play: under the map, as the thumbs have both lower corners. Portrait: under the left buttons. */
