@@ -765,7 +765,7 @@ function eclipseStep(dt){
   const world=eclipseLevel(),mine=localInDanger();
   // One survivor's E arms everyone. Whoever could not take it at that moment (down, spectating, a missed message) gets
   // the helmet as soon as they are standing; a broken one (armorUsed) still does not come back.
-  if(mine&&world.phase!=='day'&&!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;torchOn=true;showMsg('Armour on · +100 shield.',2.5);}
+  if(mine&&world.phase!=='day'&&!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;torchOn=true;showMsg('+100',2);}
   const targets=[];
   if(mine&&!P.hidden)targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
@@ -779,7 +779,7 @@ function eclipseStep(dt){
 }
 function takeKit(){
   const world=eclipseLevel();
-  if(!world.loaded){showMsg('The ground is still waking. Give it a moment.',2);world.load();return;}
+  if(!world.loaded){showMsg('…',2);world.load();return;}
   if(NET.inGame&&NET.role==='guest'){NET.g?.emit('k',[NET.gen]);return;}
   world.activate();
 }
@@ -810,10 +810,10 @@ function eclipseHUD(){
   const s=eclipseWorld.status(P.pos),north=P.pos.z>HollowEclipse.GATE.z?'north':'south';
   $('objectivePips').hidden=true;
   $('locationText').textContent=s.phase==='day'?'THE GREAT CEMETERY':s.phase==='dawn'?'THE LONG NIGHT ENDS':'THE ECLIPSE';
-  $('objectiveText').textContent=s.phase==='day'?`WALK INTO THE LIGHT · ${Math.round(s.toKit)} m`:s.phase==='ritual'?'THE SUN IS BEING EATEN':
-    s.phase==='dawn'?(s.gateOpen?`${s.horde?`HORDE CHARGES IN ${s.horde}s · `:''}LEAVE BY THE GATE · ${Math.round(s.toGate)} m ${north}`:'THE GATE IS OPENING'):
-    s.boss?'KILL THE COLOSSUS':s.wave===3?'SURVIVE · THE LAST WAVE':`SURVIVE · WAVE ${s.wave} OF 3 · ${s.left}s`;
-  $('escapeStatus').textContent=!s.loaded?'Waking the graves…':'';
+  $('objectiveText').textContent=s.phase==='day'?`${Math.round(s.toKit)} m`:s.phase==='ritual'?'':
+    s.phase==='dawn'?(s.gateOpen?`${s.horde?s.horde+'s · ':''}${Math.round(s.toGate)} m ${north}`:''):
+    s.boss?'':s.wave===3?'3 / 3':`${s.wave} / 3 · ${s.left}s`;
+  $('escapeStatus').textContent=!s.loaded?'…':'';
   const bar=$('bossBar'),show=!!s.boss;if(bar.hidden===show)bar.hidden=!show;
   const name=bar.querySelector('.boss-name'),title=show?'The Colossus':'The Gravekeeper';if(name.textContent!==title)name.textContent=title;
   if(show){$('bossFill').style.width=(s.boss.hp/s.boss.max*100).toFixed(1)+'%';bar.classList.remove('enraged');}
@@ -914,15 +914,13 @@ function startBoneGate(){
 const OSSUARY_AREAS=[[1,9,9,19,'THE DROWNED CRYPT'],[12,9,22,19,'THE CHOIR NAVE'],[25,9,33,19,'THE HANGING GALLERY'],[14,0,20,6,'THE BONE GATE'],
   [14,28,20,34,'THE STAIR'],[0,7,34,8,'THE NORTH GALLERY'],[0,20,34,27,'THE CHARNEL WALKS']];
 function ossuaryHUD(){
-  const O=HollowOssuary,s=ossuaryWorld.status(),cx=Math.floor(P.pos.x/S),cz=Math.floor(P.pos.z/S);
+  const s=ossuaryWorld.status(),cx=Math.floor(P.pos.x/S),cz=Math.floor(P.pos.z/S);
   const area=OSSUARY_AREAS.find(([x0,z0,x1,z1])=>cx>=x0&&cx<=x1&&cz>=z0&&cz<=z1);
   $('locationText').textContent=area?area[4]:'THE OSSUARY';
   const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<s.relics);
   $('objectivePips').hidden=s.gate>0;if($('legendObj').textContent!=='relic')$('legendObj').textContent='relic';
-  const have=ossuaryWorld.relics,next=O.RELICS.filter(r=>!have[r.id]).sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z))[0];
-  $('objectiveText').textContent=s.gate===2?'THE GATE IS OPEN · UP THE STAIR, NORTH':s.gate===1?`HOLD OUT · THE BONE GATE RISES · ${s.left}s`:
-    s.relics===3?'SET THE RELICS IN THE BONE GATE · NORTH':`${s.relics} / 3 RELICS · ${next?next.where:''}`;
-  $('escapeStatus').textContent=s.gutter?'THE CANDLES ARE OUT':s.warn?'THE CANDLES ARE GUTTERING':'';
+  $('objectiveText').textContent=s.gate===2?'RUN':s.gate===1?`${s.left}s`:`${s.relics} / 3`;
+  $('escapeStatus').textContent='';
   const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
 }
 function drawOssuaryMarks(c,k){
@@ -1155,7 +1153,7 @@ function refreshRoomLights(){
 }
 function currentShelter(){return specialRooms.find(r=>r.shelter&&RULES.insideRoom(r,P.pos.x,P.pos.z));}
 function doorAction(d,action){
-  if(d.health<=0){showMsg('The lock is destroyed. Find another shelter.',2.5);return;}
+  if(d.health<=0){showMsg('Broken',2);return;}
   const inside=RULES.insideRoom(d.room,P.pos.x,P.pos.z);
   if(action==='open'){d.open=true;d.locked=false;}
   else if(action==='close'){d.open=false;d.locked=false;}
@@ -1164,10 +1162,9 @@ function doorAction(d,action){
   else if(inside&&!d.locked){d.locked=true;}
   else if(d.locked&&inside){d.locked=false;d.open=true;}
   else if(!d.locked){d.open=true;}
-  else {showMsg('Locked from inside.',1.7);return;}
+  else return;
   d.revision++;sMetal(0,d.locked?290:420,.16);
   for(const m of monsters)m.repath=0;
-  showMsg(d.locked?'Door locked. Crouch and turn your torch off.':d.open?'Door open. Listen before leaving.':'Door closed. Use again from inside to lock.',2.8);
 }
 function findInteraction(){
   let found=null,best=3.1;
@@ -1198,26 +1195,26 @@ function requestLoot(l){
 function collectLoot(l){
   if(l.taken)return;
   if(l.type==='fuse'&&(!NET.inGame||NET.role==='host'))alertMonsters(24,l.x,l.z,5);
-  if(l.type==='medical'&&P.health>=100){showMsg('Health is full. Save this kit for later.',2);return;}
+  if(l.type==='medical'&&P.health>=100){showMsg('100%',1.5);return;}
   if(l.type==='weapon'){l.taken=true;l.g.visible=false;takeWeapon(l.weapon);return;}
   l.taken=true;l.g.visible=false;sPickup(l.type);
   rewardLoot(l.type);
 }
 function rewardLoot(type){
-  if(type==='fuse'){fuses=roomLoot.filter(v=>v.type==='fuse'&&v.taken).length;showMsg(fuses===3?TEXT().all:`${TEXT().kick} recovered · ${fuses}/3.`,3.5);}
-  else if(type==='medical'){P.health=Math.min(100,P.health+45);showMsg('Field dressing · +45 health.',2);}
-  else if(type==='laser'){lasers=Math.min(LZ.max,lasers+1);showMsg(`Laser burst charge · ${lasers} carried · ${controls&&controls.touch?'LASER':'G'} fires it.`,3);}
-  else if(type==='ammo'){const drop=RULES.AMMO_DROPS.ammo;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;showMsg(ammoText(drop),3);}
-  else {const drop=RULES.AMMO_DROPS.supplies;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;decoys=Math.min(5,decoys+1);battery=1;showMsg('Supplies secured · ammunition, battery and a decoy.',3);}
+  if(type==='fuse'){fuses=roomLoot.filter(v=>v.type==='fuse'&&v.taken).length;showMsg(`${fuses} / 3`,2);}
+  else if(type==='medical'){P.health=Math.min(100,P.health+45);showMsg('+45%',2);}
+  else if(type==='laser'){lasers=Math.min(LZ.max,lasers+1);showMsg(`×${lasers}`,2);}
+  else if(type==='ammo'){const drop=RULES.AMMO_DROPS.ammo;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;showMsg(ammoText(drop),2);}
+  else {const drop=RULES.AMMO_DROPS.supplies;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;decoys=Math.min(5,decoys+1);battery=1;showMsg('+',1.5);}
   if(automaticLoot(type)&&mag===0&&reserve>0)startReload();
 }
 // Rounds for a gun not found yet are kept for it: they are in its reserve when it turns up. amounts: by gun id.
 function ammoText(amounts){
-  const got=weaponDefs.map((w,i)=>owned[i]&&amounts[w.id]?`+${amounts[w.id]} ${WEAPON_ROUNDS[w.id]||w.id}`:'').filter(Boolean).join(' / ');
-  return `Ammunition · ${got}.`+(owned.every(Boolean)?'':' Spare rounds packed for guns not found yet.');
+  const n=amounts[weaponDefs[weaponIndex].id];
+  return n?'+'+n:'+';
 }
 function queueAction(action){
-  if(NET.actions.length>=32){showMsg('Waiting for the host to confirm your actions.',2);return false;}
+  if(NET.actions.length>=32){showMsg('…',2);return false;}
   NET.actions.push({...action,n:++NET.actionSeq});return true;
 }
 function interact(){
@@ -1225,7 +1222,7 @@ function interact(){
   if(interaction.type==='kit'){takeKit();return;}
   if(interaction.type==='back'){goBack();return;}
   if(interaction.type==='relic'){takeRelic(interaction.item);return;}
-  if(interaction.type==='bonegate'){if(ossuaryWorld.canStart(P.pos))startBoneGate();else showMsg(`The bone gate has three empty hollows. ${3-ossuaryWorld.status().relics} more relic${ossuaryWorld.status().relics===2?'':'s'} to find.`,2.6);return;}
+  if(interaction.type==='bonegate'){if(ossuaryWorld.canStart(P.pos))startBoneGate();return;}
   if(interaction.type==='door'){
     const d=interaction.item;
     if(NET.inGame&&NET.role==='guest'){
@@ -1236,18 +1233,17 @@ function interact(){
     doorAction(d);
   }else if(interaction.type==='loot'){
     const l=interaction.item;
-    if(l.type==='medical'&&P.health>=100){showMsg('Health is full. Save this kit for later.',2);return;}
+    if(l.type==='medical'&&P.health>=100){showMsg('100%',1.5);return;}
     requestLoot(l);
   }else if(interaction.type==='record'){
       const note=interaction.item;readNotes.add(note.id);captionText=note.title+' — '+note.text;captionT=18;sMetal(0,680,.035);
-    }else if(fuses<3)showMsg(`${TEXT().locked} Recover ${more(3-fuses)} from marked rooms.`,3);
+    }else if(fuses<3)showMsg(`${fuses} / 3`,2);
   else if(NET.inGame&&NET.role==='guest')queueAction({type:'exit'});
   else powerExit();
 }
 function powerExit(){
   if(fuses<3||exitPowered)return;
   exitPowered=true;exitRelease=FLOOR().release;alarmT=0;sMetal(0,90,.22);
-  showMsg(TEXT().powered,5);
   // The cemetery gate is chained to the bell: it calls the Gravekeeper, not the floor.
   if(FLOOR().boss&&!NET.inGame){bossAwaken();return;}
   // The lift and the floodgate below are loud enough to wake most of a floor.
@@ -1259,7 +1255,7 @@ function throwDecoy(){
   for(let d=1;d<11;d+=.25){if(blocksRay(P.pos.x+fx*d,1,P.pos.z+fz*d))break;dist=d;}
   const x=P.pos.x+fx*dist,z=P.pos.z+fz*dist;decoyEvents.push({x,z,remaining:5,pulse:0});
   if(NET.inGame&&NET.role==='guest')queueAction({type:'decoy',x:r2(x),z:r2(z)});
-  showMsg(`Noise decoy thrown · ${decoys} remaining. Move away quietly.`,2.5);
+  showMsg(`×${decoys}`,1.5);
 }
 /* ---------- the laser burst ---------- */
 // The charges lie along the way: FLOOR().lasers of them in corridor cells spread from near the start to the far side (a
@@ -1281,7 +1277,7 @@ function placeLaserPickups(){
 }
 function fireLaser(){
   if(state!=='play'||laserCD>0)return;
-  if(lasers<=0){showMsg('No laser charges. More lie along the corridors: red stars on the floor plan.',2.6);sClick();return;}
+  if(lasers<=0){showMsg('×0',1.5);sClick();return;}
   lasers--;laserCD=LZ.cooldown;laserFlashT=.3;
   laserBlast(P.pos.x,P.pos.y,P.pos.z,null);
   if(NET.inGame){NET.lb=[NET.lb[0]+1,r2(P.pos.x),r2(P.pos.z),r2(P.pos.y)];sendNet(true);}
@@ -1324,8 +1320,7 @@ function laserStep(dt){
   }
   if(shot)dopaShotEnd();
   for(const b of laserBlasts)if(b.t>HL.SWEEP&&b.mine){
-    const left=lasers?`${lasers} charge${lasers===1?'':'s'} left`:'no charges left',burned=b.boss?` · the Gravekeeper burned (−${b.boss})`:'';
-    showMsg(b.kills?`Laser burst · ${b.kills} cut down${burned} · ${left}.`:burned?`Laser burst${burned} · ${left}.`:`Laser burst · nothing in reach · ${left}.`,3);
+    showMsg(`×${lasers}`,1.5);
   }
   laserBlasts=laserBlasts.filter(b=>b.t<=HL.SWEEP);
 }
@@ -1380,7 +1375,7 @@ function updateRooms(dt){
   damageT=Math.max(0,damageT-dt);hitMarkerT=Math.max(0,hitMarkerT-dt);noticeT=Math.max(0,noticeT-dt);
   for(const d of roomDoors){d.angle=lerp(d.angle,d.open?-Math.PI/2:0,1-Math.exp(-dt*10));d.hinge.rotation.y=d.angle;}
   if(exitPowered&&!exitOpen&&!bossHolds()){
-    if(!NET.inGame||NET.role==='host'){exitRelease=Math.max(0,exitRelease-dt);if(exitRelease===0){exitOpen=true;showMsg(TEXT().opened,4);}}
+    if(!NET.inGame||NET.role==='host'){exitRelease=Math.max(0,exitRelease-dt);if(exitRelease===0){exitOpen=true;showMsg('RUN',3);}}
     else exitRelease=Math.max(0,exitRelease-dt);   // a guest counts down between the host's updates; the host opens the gate
     alarmT-=dt;if(alarmT<=0){alarmT=3.2;sWardSound('alarm',(W-2)*S+S/2,(W-2)*S+S/2);if(!NET.inGame||NET.role==='host')alertMonsters(100,(W-2)*S+S/2,(W-2)*S+S/2);}
   }
@@ -1414,9 +1409,6 @@ const weaponDefs=RULES.WEAPONS;
 // The touch weapon wheel's labels: the gun's own name without its model number ("Carbine", "Coach gun").
 const WHEEL_NAMES=weaponDefs.map(w=>String(w.name).split(' · ').pop());
 // HUD slot labels, the action shown over the rounds, and what an ammunition pickup calls each gun's rounds.
-const WEAPON_TAG={rifle:'AR',pistol:'M9',shotgun:'SG',smg:'SMG',magnum:'.44',marksman:'DMR',lmg:'LMG',crossbow:'XB',coach:'DB',flare:'FLR',nailgun:'NG'};
-const WEAPON_ACTION={rifle:'AUTOMATIC',pistol:'SEMI-AUTOMATIC',shotgun:'PUMP ACTION',smg:'AUTOMATIC',magnum:'REVOLVER',marksman:'BOLT ACTION',lmg:'BELT FED',crossbow:'SILENT · BOLTS CAN BE RECOVERED',coach:'DOUBLE BARREL',flare:'SINGLE SHOT · LIGHTS AND LURES',nailgun:'PNEUMATIC'};
-const WEAPON_ROUNDS={rifle:'carbine',pistol:'sidearm',shotgun:'shells',smg:'SMG',magnum:'.44',marksman:'.308',lmg:'belt',crossbow:'bolts',coach:'buckshot',flare:'flares',nailgun:'nails'};
 const weaponModels=weaponDefs.map(w=>HollowVisuals.makeWeapon(THREE,w.id));
 let weaponIndex=0,weapons=weaponDefs.map(w=>({mag:w.capacity,reserve:w.reserve}));
 let gun=weaponModels[0],gunMag=gun.userData.magazine,muzzleFlash=gun.userData.muzzleFlash;
@@ -1871,7 +1863,6 @@ function takeWeapon(index){
   if(index!==weaponIndex)selectWeapon(index);else{mag=weapons[index].mag;reserve=weapons[index].reserve;}
   playStinger('pickup','weapon');
   hud.banner('NEW WEAPON',{tone:'objective',kicker:w.name,duration:2.6});
-  showMsg(`${w.name} · ${weapons[index].mag} loaded, ${weapons[index].reserve} spare. ${index+1} or Q switches weapons.`,3.4);
 }
 function newGame(){
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
@@ -1895,7 +1886,7 @@ const startCarry=index=>index?{kit:startKit(index),score:{points:0,kills:0},elap
 function pickedFloor(id){return Math.floor(finiteNumber(Number($(id)?.value),0,0,FLOOR_LIST.length-1));}
 function fillFloorPickers(){
   for(const id of ['startFloor','coopFloor']){const sel=$(id);if(!sel||sel.options.length)continue;
-    ROUTE.forEach((i,n)=>{const f=FLOOR_LIST[i],o=document.createElement('option');o.value=String(i);o.textContent=`${n+1} · ${f.code} ${f.name}`;sel.appendChild(o);});
+    ROUTE.forEach((i,n)=>{const f=FLOOR_LIST[i],o=document.createElement('option');o.value=String(i);o.textContent=f.code;sel.appendChild(o);});
     sel.addEventListener('change',()=>{for(const other of ['startFloor','coopFloor'])if($(other)&&other!==id)$(other).value=sel.value;});}
 }
 fillFloorPickers();
@@ -1925,11 +1916,10 @@ function startFloor(kit,arrive='start'){
   if(FLOOR_LIST[nextFloor(floor)]?.ossuary)ossuaryLevel().load();
   grace=10;state='play';
   setupBoss();checkpointBanner=!!FLOOR().outdoor;showBackMark();
-  const restored=restoreLevel(known,back);
+  restoreLevel(known,back);
   checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase},arrive,levels:LEVELS.save()};
   if(resumable(checkpoint))saveCampaign();
   if(scoreBase.points>0)hud.score(scoreBase.points);
-  showMsg(restored?returnText(back):TEXT().intro,floor?7:6);
 }
 // Builds floor `index` with a new layout and carries `kit` onto it (descending, a retry, Continue, QA).
 // A level already visited this run is built again from its own seed.
@@ -2004,14 +1994,6 @@ function showBackMark(){
     scene.add(backMark);
   }
   if(backMark)backMark.visible=on;
-}
-function returnText(back){
-  const f=FLOOR();
-  const prev=FLOOR_LIST[prevFloor(floor)];
-  if(isEclipse())return `${f.code} · ${f.name}. The sun is up and the north gate stands open. Behind you, the stair-head leads down to ${prev.code}.`;
-  if(isOssuary())return `${f.code} · ${f.name} again. ${back?'The bone gate stands open behind you.':'The relics are where you set them.'} The stair to the south leads back up to ${prev.code}.`;
-  const way=prev?` The doors you first came in by lead back to ${prev.code}.`:'';
-  return `${f.code} · ${f.name} again. ${back?'The way on is open behind you.':exitOpen?'The way on is still open.':'What you took is still gone.'} Some of the dead have got up again.${way}`;
 }
 // Back through the way in, to the level before: arriving just inside its way on, with everything carried.
 function goBack(){
@@ -2092,7 +2074,7 @@ function checkpointFrom(s){
 }
 function updateContinue(){
   const b=$('continueBtn'),s=savedCampaign();if(!b)return;
-  b.hidden=!s;if(s)b.textContent=`Continue · ${FLOOR_LIST[s.floor].code} ${FLOOR_LIST[s.floor].name}`;
+  b.hidden=!s;if(s)b.textContent=`Continue ${FLOOR_LIST[s.floor].code}`;
 }
 
 /* ---------- audio ---------- */
@@ -2208,7 +2190,7 @@ addEventListener('keydown',e=>{
     const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:'melee',KeyM:'map',Space:'jump',Escape:'pause'};
     if(actions[e.code])inputAction(actions[e.code],true);
     const slotKey=/^Digit[1-9]$/.test(e.code)?Number(e.code.slice(-1)):e.code==='Digit0'?10:e.code==='Minus'?11:e.code==='Equal'?12:0;
-    if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);else showMsg(`No ${weaponDefs[i].name} yet. Guns lie where their owners fell.`,2.2);}
+    if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);}
     if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
     if(NET.g&&e.code==='KeyT')voiceChat?.toggleMic();
@@ -2244,7 +2226,7 @@ function inputAction(action,pressed){
   if(action==='crouch'){if(pressed&&P.onGround&&LOCO.slide()){slideT=LOCO.state.slideT;P.crouching=true;P.stamina=LOCO.state.stamina;}crouchHeld=pressed;}
   if(!pressed)return;
   if(action==='jump')P.jumpBuffer=.16;
-  if(action==='torch'&&state==='play'){if(battery>.01){torchOn=!torchOn;sClick();}else showMsg('Battery depleted. Leave the torch off to recharge.',2);}
+  if(action==='torch'&&state==='play'){if(battery>.01){torchOn=!torchOn;sClick();}else showMsg('0%',1.5);}
   if(action==='reload'&&state==='play')startReload();
   if(action==='weapon'&&state==='play')selectWeapon(weaponIndex+1,1);
   if(action==='interact')interact();
@@ -2256,7 +2238,7 @@ function inputAction(action,pressed){
 const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;},
   onSelectWeapon:i=>{if(state==='play'&&owned[i])selectWeapon(i);},haptics:preferences.vibration,fullscreen:preferences.fullscreen}):null;
 // On a phone, the tap that starts or resumes play also asks for the full screen (and, on Android, landscape).
-function lock(){if(controls?controls.touch:IS_TOUCH){controls?.immersive();return;}try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>showMsg('Click the game to capture the mouse.',2));}catch(e){}}
+function lock(){if(controls?controls.touch:IS_TOUCH){controls?.immersive();return;}try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}
 function showScreen(id){renderRequested=true;['name','menu','pause','dead','win','coop','coopEnd','descend'].forEach(s=>$(s).hidden=s!==id);$('hud').hidden=!(id===null&&state==='play');
   // A button that closed its own screen keeps focus until the browser's next focus fix-up (a whole frame on slow GPUs),
   // and the key handler ignores buttons: release it now so the next key reaches the game.
@@ -2300,7 +2282,7 @@ addEventListener('resize',()=>{renderRequested=true;renderer.setSize(innerWidth,
 // A lost GPU device (WebGPU) or WebGL context pauses play; the renderer is rebuilt on the same canvas once the
 // device is back, because WebGPURenderer cannot restore a lost backend itself.
 let graphicsDown=false;
-function graphicsLost(){if(graphicsDown)return;graphicsDown=true;if(['play','spect'].includes(state))pause();showMsg('Graphics paused. Waiting for your device to restore the display.',6);}
+function graphicsLost(){if(graphicsDown)return;graphicsDown=true;if(['play','spect'].includes(state))pause();showMsg('…',6);}
 // Replaces three's default handler (a console error, then no more renders): the game pauses and recovers instead.
 function watchDevice(r){r.onDeviceLost=info=>{r._isDeviceLost=true;if(r!==renderer)return;console.warn('[The Hollow] Graphics device lost:',info&&info.message);graphicsLost();if(info&&info.api==='WebGPU')restoreGraphics();};}
 async function restoreGraphics(){
@@ -2314,8 +2296,7 @@ async function restoreGraphics(){
     // A restored WebGL context is shared with the new renderer and the old objects died with it: only a lost
     // WebGPU device is released explicitly.
     old.setAnimationLoop(null);if(old.backend.isWebGPUBackend)old.dispose().catch(()=>{});
-    showMsg('Display restored. Resume when ready.',4);
-  }catch(error){console.warn('[The Hollow] Graphics could not be restored:',error);showMsg('The display could not be restored. Reload the page to continue.',8);}
+  }catch(error){console.warn('[The Hollow] Graphics could not be restored:',error);showMsg('↻',8);}
 }
 watchDevice(renderer);
 canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();graphicsLost();});
@@ -2582,7 +2563,7 @@ function wakeEffects(m){
   if(d<16&&simulationTime-wakeStingT>2.5){wakeStingT=simulationTime;playStinger('scare','wake');flashDanger();camFX.addTrauma(.15+.3*(1-d/16));}
   if(d<40&&simulationTime-wakeBannerT>5){wakeBannerT=simulationTime;
     hud.banner(monsters.filter(o=>o.riseT>0||o.wakeIn>=0).length>1?'THEY\'RE WAKING UP':'IT\'S AWAKE',{tone:'danger',duration:1.9});}
-  if(!sleepHint){sleepHint=true;showMsg('Something you passed was only sleeping. Light, footsteps and gunfire wake them. Crouch past with the torch off.',4.5);}
+  sleepHint=true;
 }
 // Sleepers breathe and murmur; one that is close to waking chatters its teeth, a warning to back off.
 function sleeperVoice(m,dt){
@@ -2601,7 +2582,6 @@ function damagePlayer(m){
   sCreature(m,'attack');sThud(P.pos.x,1,P.pos.z,.16,90);
   dopaHurt(m);
   if(P.health<=0){caught(m);return;}
-  showMsg(m.kind==='warden'?'The Warden hits hard. Run, lock a door, hide.':`${m.stats.name} attack · find cover or a medical kit.`,2.5);
   playerAudio?.hurt(m.stats.damage);
 }
 function watchingMonster(m,tg){
@@ -2731,7 +2711,6 @@ function updateMonster(m,dt){
     if(sees&&m.kind==='shrieker'&&m.screamT<=0){
       m.screamT=16;if(previousState==='chase')sCreature(m,'scream');m.anim.scream(1.6);
       alertMonsters(28,m.pos.x,m.pos.z);m.lastSeen.set(tg.x,0,tg.z);
-      if(tg.local)showMsg('A Shrieker called the others. Change direction.',2.8);
     }
     speed=m.stats.chase*(m.stagger>0?(m.kind==='warden'?.85:.35):1);
     if(m.kind==='crawler')speed*=Math.sin(t*8+m.g.userData.phase*.2)>.15?1.12:.62;
@@ -2752,7 +2731,7 @@ function updateMonster(m,dt){
         if(tgs.some(c=>c.torch&&RULES.insideRoom(locked.room,c.x,c.z)))m.lost=0;
         locked.health-=dt*(locked.locked?(m.kind==='warden'?6:2):(m.kind==='warden'?10:6));
         if(m.attackT<=0){m.attackT=1.3;m.lungeT=.3;m.anim.attack();sThud(locked.box.x,1,locked.box.z,.35,m.kind==='warden'?75:150);}
-        if(locked.health<=0){locked.open=true;locked.locked=false;locked.revision++;m.repath=0;showMsg('An isolation lock broke. Find another shelter.',3);}
+        if(locked.health<=0){locked.open=true;locked.locked=false;locked.revision++;m.repath=0;showMsg('Broken',2);}
       }else{m.repath-=dt;if(m.repath<=0){setPathTo(m,locked.box.x,locked.box.z+S);m.repath=.8;}followPath(m,speed,dt);}
     }else if(sees&&m.canWalkStraight){
       // In the open the pack spreads: the closest runs straight in, the others cut across or come round the side; a
@@ -2852,7 +2831,7 @@ function animateFace(m,dt,pose,killing){
 function startReload(){
   const w=weaponDefs[weaponIndex];
   if(state!=='play'||reloadT>0||mag>=w.capacity)return;
-  if(reserve<=0&&!infiniteAmmo()){showMsg('No spare ammunition. Search rooms and dead ends.',2);return;}
+  if(reserve<=0&&!infiniteAmmo()){showMsg('0',1.5);return;}
   reloadT=w.reload;aiming=false;sReload();
 }
 const _o=new THREE.Vector3(),_d=new THREE.Vector3(),_shotDir=new THREE.Vector3(),_shotQuat=new THREE.Quaternion(),_shotEuler=new THREE.Euler(0,0,0,'YXZ');
@@ -2868,7 +2847,7 @@ function fire(){
   if(reloadT>0||P.hidden||isEclipse()&&eclipseWorld.cinematic)return;
   fireQueued=false;
   const w=weaponDefs[weaponIndex];
-  if(mag<=0){sDry();fireT=.3;semiFired=true;if(reserve>0||infiniteAmmo())startReload();else showMsg('Weapon empty. Switch weapons or find supplies.',2);return;}
+  if(mag<=0){sDry();fireT=.3;semiFired=true;if(reserve>0||infiniteAmmo())startReload();else showMsg('0',1.5);return;}
   mag--;weapons[weaponIndex].mag=mag;fireT=w.interval;gunKick=1;flashT=w.bolt?0:.045;semiFired=true;sShot();NET.shots++;controls?.haptic(w.recoil>=.05||w.pellets>1?'heavy':'fire');
   if(!NET.inGame||NET.role==='host'){alertMonsters(w.noise,P.pos.x,P.pos.z,0);rouseByShot(P.pos.x,P.pos.z,w.noise);}
   _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);
@@ -2911,7 +2890,7 @@ function fire(){
       didHit=true;if(atm)atm.blood(hit.x,hit.y,hit.z,{dir:_d,amount:w.pellets>1?.4:1});else puff(hit,true);
       const R=best.mate;NET.ff[R.peer]=(NET.ff[R.peer]||0)+RULES.weaponDamage(w.id,best.head,distance,'partner')*FRIENDLY_FIRE;
       R.rig.avatar.userData.flinch(_d.x*Math.cos(R.yaw)-_d.z*Math.sin(R.yaw));
-      if(!hitPartner)showMsg(`You hit ${R.nm}! Friendly fire is on.`,1.6);hitPartner=true;
+      if(!hitPartner)showMsg(R.nm,1.2);hitPartner=true;
     }else if(best&&best.foe){
       didHit=true;const {e,head}=best.foe,f=foes.get(e)||{damage:0,head:false,distance,dir:_d.clone()};
       f.damage+=RULES.weaponDamage(w.id,head,distance,'stalker');f.head=f.head||head;foes.set(e,f);
@@ -3013,7 +2992,7 @@ function dropBolt(hit,best,wall){
 function recoverBolts(n){
   const i=weaponDefs.findIndex(w=>w.id==='crossbow');if(i<0||!n)return;
   if(i===weaponIndex){reserve+=n;weapons[i]={mag,reserve};}else weapons[i].reserve+=n;
-  showMsg(n>1?`${n} crossbow bolts recovered.`:'Crossbow bolt recovered.',1.6);sPickup();
+  showMsg(`+${n}`,1.2);sPickup();
 }
 // B: a gun-butt bash. Quiet and close: it finishes a sleeping creature outright, and staggers and shoves an awake one.
 function meleeBash(){
@@ -3042,7 +3021,6 @@ function meleeBash(){
   }else hitMonster(m,dmg,null,false,1,info);
   hitMarkerT=.16;audioHitTick();
   if(weaponAudio)weaponAudio.impact('flesh',{x:bodies[k].x,y:1,z:bodies[k].z,distance:1});
-  if(sleeping&&(m.dead||guest))showMsg(`Silent takedown · the ${m.stats.name} never woke.`,2);
 }
 
 // info (fire(), hitzones.js): { region, side, dirX, dirZ (the shot's direction), stagger, knockX, knockZ (m/s),
@@ -3071,8 +3049,7 @@ function hitMonster(m,dmg,from,headshot,strength,info){
     m.dead=true;m.roost=false;m.dormant=false;m.wakeIn=-1;m.riseT=0;m.deadT=0;m.g.userData.eyeMat.color.set(0x120000);m.g.userData.glow.intensity=0;sCreature(m,'death');
     m.anim.die(shot);fxKill=1;
     const left=monsters.filter((o,i)=>i<monCount&&!o.dead).length;
-    showMsg(left?`${m.stats.name} down · ${left} threats remain.`:'The corridors are silent. Restore the exit power.',2.5);
-  }else if(m.kind==='warden'&&noticeT<=0){noticeT=12;showMsg('It barely flinched. Save ammunition: break sight, lock a room, hide.',3.2);}
+  }
 }
 /* ---------- the Gravekeeper (S2's boss) ---------- */
 // It walks outside the 20-body pool, and so outside co-op (which never leaves B1): monsters[MAX_MON], added the first
@@ -3118,7 +3095,6 @@ function bossRise(m){
   sRumble(m.pos.x,m.pos.z,rise+.4);sCreature(m,'wake');graveDirt(m.pos.x,m.pos.z,6);
   hud.banner('THE GRAVEKEEPER',{tone:'danger',kicker:'It keeps the gate',duration:3.6});
   if(localInDanger()){const d=Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z);camFX.addTrauma(.5+.35*Math.max(0,1-d/25));playStinger('scare','gravekeeper');flashDanger();}
-  showMsg('Something climbed out of the grave before the gate. The gate will not open while it walks.',4.5);
 }
 function graveDirt(x,z,n){if(atm)for(let i=0;i<n;i++)atm.debris(x+rnd(-.9,.9),.12,z+rnd(-1.2,1.2),{dir:BOSS_UP,color:0x3a2c20,sparks:0});}
 function bellStep(dt){
@@ -3143,7 +3119,6 @@ function bossStrike(m,damage,message){
   const blow=Object.create(m),before=P.health;blow.stats=Object.assign({},m.stats,{damage});
   damagePlayer(blow);
   if(caughtBy===blow)caughtBy=m;
-  if(P.health<before&&P.health>0&&message)showMsg(message,3);
   return P.health<before;
 }
 function bossSlam(m){
@@ -3162,7 +3137,6 @@ function bossEnrage(m){
   hud.banner('THE GRAVEKEEPER IS ENRAGED',{tone:'danger',kicker:'The dead answer it',duration:3});wakeBannerT=simulationTime;
   m.g.userData.eyeMat.color.setHex(0xff4a1c);
   if(localInDanger()){camFX.addTrauma(.5);flashDanger();}
-  showMsg('It screamed, and the graves around the gate are opening. Keep moving.',4);
 }
 function bossSummon(m){
   const list=FLOOR().boss.summons;m.summoned=0;
@@ -3185,7 +3159,7 @@ function bossDown(m){
   bellSwing=Math.max(bellSwing,.8);bellNext=bellT;
   audioAfter(.9,()=>{sThud(m.pos.x,.3,m.pos.z,1,55);sRumble(m.pos.x,m.pos.z,1.6);if(localInDanger())camFX.addTrauma(.45);graveDirt(m.pos.x,m.pos.z,5);});
   if(localInDanger())camFX.addTrauma(.5);
-  showMsg('It went down into the earth it came from. The gate is unchaining. RUN.',5);
+  showMsg('RUN',3);
 }
 function updateBoss(m,dt){
   if(!FLOOR().boss||m.act==='gone')return;
@@ -3246,7 +3220,7 @@ function updateBoss(m,dt){
         const fx=door.box.x,fz=door.box.z+1.3,dd=Math.hypot(fx-m.pos.x,fz-m.pos.z);
         if(dd<.6){m.yaw=angLerp(m.yaw,Math.atan2(door.box.x-m.pos.x,door.box.z-m.pos.z),Math.min(1,dt*4));door.health-=dt*(door.locked?8:14);m.bashT-=dt;
           if(m.bashT<=0){m.bashT=1.1;m.lungeT=.3;m.anim.attack();sThud(door.box.x,1,door.box.z,.6,65);if(Math.hypot(P.pos.x-door.box.x,P.pos.z-door.box.z)<8)camFX.addTrauma(.2);}
-          if(door.health<=0){door.open=true;door.locked=false;door.revision++;showMsg('It tore the door off. Get out of there.',3);}}
+          if(door.health<=0){door.open=true;door.locked=false;door.revision++;}}
         else{m.repath-=dt;if(m.repath<=0){bossPath(m,fx,fz);m.repath=.5;}bossFollow(m,speed,dt);}
       }else if(movementClear(m.pos.x,m.pos.z,tx,tz,BOSS_NAV)){bossMove(m,tx,tz,speed,dt,3);m.path=[];}
       else{m.repath-=dt;if(m.repath<=0){bossPath(m,tx,tz);m.repath=.45;}bossFollow(m,speed,dt);}
@@ -3476,7 +3450,7 @@ function updatePickups(){
   }
   for(const l of laserPickups){
     if(l.taken||l.pending||!pickupReach(l,P.pos))continue;
-    if(lasers>=LZ.max){if(laserFullT<=0){laserFullT=4;showMsg(`Laser charges full · ${LZ.max} carried. Use one first.`,2);}continue;}
+    if(lasers>=LZ.max){if(laserFullT<=0){laserFullT=4;showMsg(`×${LZ.max}`,1.5);}continue;}
     if(NET.inGame&&NET.role==='guest'){if(queueAction({type:'lpick',id:l.id}))l.pending=NET.actionSeq;continue;}
     l.taken=true;l.g.visible=false;NET.lk.push(l.id);rewardLoot('laser');sPickup('laser');
   }
@@ -3539,7 +3513,7 @@ function updateHealthPacks(){
 
 /* ---------- torch ---------- */
 function updateTorch(dt){
-  if(torchOn){battery-=dt/420;if(battery<=0){battery=0;torchOn=false;sClick();showMsg('Torch depleted. Stay hidden while it recharges.');}}
+  if(torchOn){battery-=dt/420;if(battery<=0){battery=0;torchOn=false;sClick();showMsg('0%',1.5);}}
   else battery=Math.min(1,battery+dt/100);
   let f=1;
   if(preferences.effects&&battery<.15)f=.93+.07*Math.sin(t*1.8);
@@ -3623,7 +3597,7 @@ function updateCaught(dt,force){
   state='dead';hideMonsters();eclipseWorld?.clearEnemies();ossuaryWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
   const lasted=Math.round(elapsed*10)/10,m=Math.floor(lasted/60),s=Math.floor(lasted%60),own=runScore();
   $('deadText').textContent=`${caughtBy?.ossuary?`${caughtBy.stats.name} took you in the dark among the bones.`:caughtBy?.eclipse?`${caughtBy.stats.name} dragged you down among the graves.`:p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
-  $('retryDark').textContent=resumable(checkpoint)?`Retry ${FLOOR().code} · ${FLOOR().name}`:'Re-enter the ward';
+  $('retryDark').textContent=resumable(checkpoint)?`Retry ${FLOOR().code}`:'Retry';
   showScreen('dead');recordRun({mode:'solo',escaped:false,time:elapsed,kills:own.kills,score:own.points},'deadRank');try{document.exitPointerLock();}catch(e){}
 }
 // The kill pose on the creature's joints (the rest of the live pose stays: legs keep their stance).
@@ -3793,7 +3767,7 @@ function updateHUD(){
     const T=TEXT();
     $('locationText').textContent=active?(room?room.name:T.areas[P.pos.z<36?0:P.pos.z<72?1:2]):'';
     $('horrorCaption').textContent=active?captionText:'';
-    $('escapeStatus').textContent=active&&exitPowered?(exitOpen?T.released:bossHolds()?'THE GRAVEKEEPER HOLDS THE GATE':T.releasing+' · '+Math.ceil(exitRelease)+'s'):'';
+    $('escapeStatus').textContent=active&&exitPowered&&!exitOpen&&!bossHolds()?Math.ceil(exitRelease)+'s':'';
     document.body.classList.toggle('reading-record',active&&captionT>0&&captionText[0]!=='[');
   if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,weapons:{names:WHEEL_NAMES,owned,current:weaponIndex}});
   if(!active)return;
@@ -3805,41 +3779,31 @@ function updateHUD(){
   $('stamBar').style.width=(P.stamina*100).toFixed(1)+'%';$('stamBar').style.background=P.exhausted?'var(--hp-bad)':'';$('stamRow').style.opacity=1;
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
   {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';$('healthBar').style.width=P.health+'%';$('healthBar').style.background=hp;$('healthText').textContent=Math.ceil(P.health)+'%';$('healthText').style.color=hp;const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}
-  $('noiseBar').style.width=Math.round(P.noise*100)+'%';$('stanceText').textContent=P.hidden?'CONCEALED':slideT>0?'SLIDING':P.crouching?'CROUCHED':P.running?'SPRINTING':P.onGround?'STANDING':'AIRBORNE';
-  const remaining=roomLoot.filter(l=>l.type==='fuse'&&!l.taken).sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z));
-  const nearest=remaining[0];
-  if(!isEclipse()&&!isOssuary())$('objectiveText').textContent=exitOpen?T.go:bossHolds()?'KILL THE GRAVEKEEPER · then run for the gate':exitPowered?'THE ALARM IS DRAWING THEM HERE':fuses===3?T.ready:`${fuses} / 3 ${T.tags} · ${nearest?nearest.room.name.slice(5):'search marked rooms'}`;
+  $('noiseBar').style.width=Math.round(P.noise*100)+'%';
+  if(!isEclipse()&&!isOssuary())$('objectiveText').textContent=exitOpen?'RUN':bossHolds()||exitPowered?'':`${fuses} / 3`;
   if(!isEclipse()&&!isOssuary()){const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);$('objectivePips').hidden=exitOpen||bossHolds();if($('legendObj').textContent!==T.one)$('legendObj').textContent=T.one;}
-  $('floorText').textContent=FLOOR().code+' · '+FLOOR().name.toUpperCase();$('wingText').textContent=T.wing;
-  $('fpsText').textContent=Math.round(1000/frameAverage)+' FPS · '+qualityLevel.toUpperCase()+(renderScale<1?' '+Math.round(renderScale*100)+'%':'');
-  $('laserTxt').textContent=`LASER ×${lasers}`+(touch?'':' · G');$('laserTxt').classList.toggle('empty',!lasers);
+  $('floorText').textContent=FLOOR().code;
+  $('fpsText').textContent=Math.round(1000/frameAverage)+' FPS';
+  $('laserTxt').textContent=(touch?'':'G ')+`×${lasers}`;$('laserTxt').classList.toggle('empty',!lasers);
   $('weaponName').textContent=w.name;$('magTxt').textContent=mag;$('resTxt').textContent='/ '+(infiniteAmmo()?'∞':reserve);$('magTxt').style.color=mag===0?'var(--ember)':'';
   $('ammoLbl').classList.toggle('busy',reloadT>0);
-  $('ammoLbl').textContent=reloadT>0?`RELOADING · ${reloadT.toFixed(1)}s`:aiming?'AIMING':WEAPON_ACTION[w.id]||(w.automatic?'AUTOMATIC':'SEMI-AUTOMATIC');
-  if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=(i<9?i+1:i===9?0:i===10?'-':'=')+' '+(WEAPON_TAG[v.id]||v.id.toUpperCase());$('weaponSlots').appendChild(slot);});}
+  $('ammoLbl').textContent=reloadT>0?`${reloadT.toFixed(1)}s`:'';
+  if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=String(i<9?i+1:i===9?0:i===10?'-':'=');$('weaponSlots').appendChild(slot);});}
   [...$('weaponSlots').children].forEach((slot,i)=>{slot.classList.toggle('selected',i===weaponIndex);slot.classList.toggle('locked',!owned[i]);slot.title=owned[i]?weaponDefs[i].name:'Not found yet';});
   $('reticleHit').style.opacity=hitMarkerT>0?1:0;$('cross').classList.toggle('aiming',aiming);
-  let prompt='';const key=touch?'USE':'[E]';
+  // Prompts are the key alone; a revive in progress is its percent; a gate still missing pieces shows its count.
+  let prompt='';const key=touch?'USE':'E';
   if(interaction){
-    if(interaction.type==='door'){const d=interaction.item,inside=RULES.insideRoom(d.room,P.pos.x,P.pos.z);prompt=d.open?`${key} Close isolation door`:d.locked?(inside?`${key} Unlock & open · lock integrity ${Math.ceil(d.health)}%`:'Door locked from inside'):inside?`${key} Lock door · crouch + torch OFF to hide`:`${key} Open isolation door`;}
-    if(interaction.type==='loot'){const type=interaction.item.type;prompt=`${key} ${type==='fuse'?T.take:type==='medical'?'Use field dressing · +45 health':type==='weapon'?'Take the '+weaponDefs[interaction.item.weapon].name:'Collect ammunition, battery & decoy'}`;}
-    if(interaction.type==='kit')prompt=`${key} Press to continue`;
-    if(interaction.type==='back'){const b=FLOOR_LIST[prevFloor(floor)];prompt=`${key} Go back to ${b.code} · ${b.name}`;}
-    if(interaction.type==='relic')prompt=`${key} Take ${HollowOssuary.RELICS[interaction.item].name} · the dead will hear it`;
-    if(interaction.type==='bonegate')prompt=ossuaryWorld.canStart(P.pos)?`${key} Set the three relics in the bone gate · it is loud`:`The bone gate · ${3-ossuaryWorld.status().relics} relic${ossuaryWorld.status().relics===2?'':'s'} missing`;
-    if(interaction.type==='record')prompt=captionT>6?'':`${key} Read ${readNotes.has(interaction.item.id)?'case note again':'case note'}`;
-    if(interaction.type==='revive'){const R=interaction.item;prompt=NET.rvPeer===R.peer?`REVIVING ${R.nm.toUpperCase()} · ${Math.min(99,Math.floor(NET.rvT/REVIVE_TIME*100))}% · keep holding`:`Hold ${key} for ${REVIVE_TIME}s · revive ${R.nm}`;}
-        if(interaction.type==='exit')prompt=fuses===3?`${key} ${T.start} · ${FLOOR().boss?'the bell will toll':'alarm will sound'}`:T.need(3-fuses);
-  }else if([...roomLoot.filter(l=>automaticLoot(l.type)),...ammoBoxes].some(l=>!l.taken&&pickupReach(l,P.pos,2.4)))prompt='WALK OVER · ammunition collects automatically';
-  else if(laserPickups.some(l=>!l.taken&&pickupReach(l,P.pos,2.4)))prompt=lasers>=LZ.max?`LASER CHARGES FULL · ${LZ.max} carried`:'WALK OVER · laser burst charge';
-  else if(P.hidden)prompt='CONCEALED · Stay quiet. Listen for footsteps to fade.';
-  else if(currentShelter())prompt='SHELTER · Close and lock the door. Crouch. Torch off.';
+    const t=interaction.type,it=interaction.item;
+    if(t==='revive')prompt=NET.rvPeer===it.peer?Math.min(99,Math.floor(NET.rvT/REVIVE_TIME*100))+'%':key;
+    else if(t==='door')prompt=it.locked&&!it.open&&!RULES.insideRoom(it.room,P.pos.x,P.pos.z)?'':key;
+    else if(t==='bonegate')prompt=ossuaryWorld.canStart(P.pos)?key:`${ossuaryWorld.status().relics} / 3`;
+    else if(t==='record')prompt=captionT>6?'':key;
+    else if(t==='exit')prompt=fuses===3?key:`${fuses} / 3`;
+    else prompt=key;
+  }
   $('interactionPrompt').textContent=prompt;
-  $('controlsHint').textContent=touch?'Left stick: move · Drag right: look · USE: interact':
-    P.hidden?'E unlock & leave · Keep your torch off until the footsteps fade':
-    mag===0?(lasers?'R reload · B bash · Q or wheel: switch gun · G laser burst · V throw a noise decoy':'R reload · B bash · Q or wheel: switch gun · V throw a noise decoy'):
-    P.running?'C while sprinting: slide · Fire any time · Release SHIFT to aim':
-    simulationTime<20?'WASD move · SHIFT sprint · C crouch · E use · F torch · G laser burst · M floor plan':'';
+  $('controlsHint').textContent='';
 }
 function stepSurvival(dt){
   simulationTime+=dt;updatePlayer(dt);updateRooms(dt);updateHorror(dt);updateThreats(dt);hitsStep(dt);
@@ -3961,12 +3925,11 @@ const nameList=list=>list.map(r=>r.nm).join(', ');
 // Awake creatures in a co-op round: 12 for two survivors, two more for each extra one (B1's sleepers fill the slots left).
 // Co-op adds hunters to each floor's own: four for a pair (twelve on B1), two more for each player after.
 const coopHunters=players=>Math.min(MAX_MON,FLOOR().active+4+2*Math.max(0,Math.min(4,players)-2));
-const HUNTER_WORDS={12:'Twelve',14:'Fourteen',16:'Sixteen'};
 // The partner a spectator watches: the chosen one while they live, else the first living partner.
 function spectRemote(){let r=NET.spect?REMOTES.get(NET.spect):null;if(!r||!liveRemote(r)){r=partners().find(liveRemote)||null;NET.spect=r?r.peer:null;}if(r)NET.watched=r;return r;}
 const NOBODY={nm:'Partner',pos:new THREE.Vector3(),raw:{},yaw:0,pitch:0,py:0,al:0};
 function watched(){return spectRemote()||NET.watched||NOBODY;}
-function cycleSpect(){const live=partners().filter(liveRemote);if(live.length<2)return;const i=live.findIndex(r=>r.peer===NET.spect);const r=live[(i+1)%live.length];NET.spect=r.peer;NET.watched=r;showMsg(`Watching ${r.nm}.`,2);}
+function cycleSpect(){const live=partners().filter(liveRemote);if(live.length<2)return;const i=live.findIndex(r=>r.peer===NET.spect);const r=live[(i+1)%live.length];NET.spect=r.peer;NET.watched=r;showMsg(r.nm,1.5);}
 function seeded(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 function buildMazeSeeded(seed){worldSeed=seed;prebuiltSeed=0;const o=Math.random;Math.random=seeded(seed);try{buildMaze();}finally{Math.random=o;}}
 const r2=v=>Math.round(v*100)/100;
@@ -4004,7 +3967,7 @@ function updateRevive(dt){
   if(!R){NET.rvPeer=null;NET.rvT=0;return;}
   if(R.peer!==NET.rvPeer){NET.rvPeer=R.peer;NET.rvT=0;}
   NET.rvT+=dt;
-  if(NET.rvT>=REVIVE_TIME){NET.rv[R.peer]=(NET.rv[R.peer]||0)+1;NET.rvPeer=null;NET.rvT=0;useHeld=false;sendNet(true);sPickup('medical');showMsg(`You brought ${R.nm} back.`,3);}
+  if(NET.rvT>=REVIVE_TIME){NET.rv[R.peer]=(NET.rv[R.peer]||0)+1;NET.rvPeer=null;NET.rvT=0;useHeld=false;sendNet(true);sPickup('medical');showMsg(R.nm,1.5);}
 }
 // A partner finished reviving us: up out of the grave where we fell, with some health and a moment's grace.
 function coopRevived(r){
@@ -4013,7 +3976,7 @@ function coopRevived(r){
   torchOn=battery>.01;gunOut=true;gun.visible=true;camFX.reset();releaseInput();
   if(state==='pause')prevState='play';else{state='play';showScreen(null);if(document.pointerLockElement!==canvas)lock();}
   if(droneGain)fadeTo(droneGain,0.07,1);
-  sendNet(true);showMsg(`${r.nm} brought you back · ${REVIVE_HEALTH}% health.`,4);
+  sendNet(true);showMsg(`${REVIVE_HEALTH}%`,2);
 }
 const RIGS=[];
 function makeRig(){
@@ -4063,7 +4026,7 @@ async function initNet(){
 function coopErr(t){$('coopErr').textContent=t||'';}
 async function openCoop(){
   state='menu';showScreen('coop');coopErr('');
-  {const kept=NET.g?null:savedRoom(),b=$('coopRejoin');b.hidden=!kept||!kept.away;if(kept)b.textContent=`Rejoin room ${kept.code}`;}
+  {const kept=NET.g?null:savedRoom(),b=$('coopRejoin');b.hidden=!kept||!kept.away;if(kept)b.textContent=`Rejoin ${kept.code}`;}
   if(NET.roomState!=='ok'){coopErr('Connecting…');await initNet();coopErr('');}
   if(NET.g){$('coopChoose').hidden=true;$('coopLobby').hidden=false;renderLobby();}
   else{$('coopChoose').hidden=false;$('coopLobby').hidden=true;}
@@ -4178,12 +4141,12 @@ function readRemote(peer,pr){
     }
     if(pr.ph==='lobby'&&NET.inGame&&state==='coopEnd'){$('ceWait').textContent=`Waiting for ${r.nm} to start another round.`;}
   }
-  if(!was){r.lastSh=r.sh;r.lastLb=r.lb[0];r.ffApplied=r.ff;r.rvApplied=r.rv;if(NET.inGame)showMsg(`${r.nm} is here.`,2.5);}
+  if(!was){r.lastSh=r.sh;r.lastLb=r.lb[0];r.ffApplied=r.ff;r.rvApplied=r.rv;if(NET.inGame)showMsg(`+ ${r.nm}`,2);}
 }
 function partnerLeft(r){
   if(NET.inGame&&state!=='coopEnd'){
     if(r.role==='host'&&NET.role==='guest'){coopShowEnd('The host left','The room stays open for an hour. Wait here and you carry on when the host rejoins, or leave and use Rejoin later.',true);}
-    else showMsg(anyPartner()?`${r.nm} left the game.`:`${r.nm} left the game. You’re on your own.`,4);
+    else showMsg(`− ${r.nm}`,2);
   }else if(NET.inGame&&state==='coopEnd'&&NET.role==='guest'&&r.role==='host'){$('ceWait').textContent='The host left the game.';$('ceAgain').hidden=true;}
 }
 // A partner is ready in the lobby once their presence arrives and they are not still finishing a round.
@@ -4192,14 +4155,14 @@ function renderLobby(){
   if(!NET.g)return;
   const ul=$('coopPlayers');ul.textContent='';
   const add=(name,tag)=>{const li=document.createElement('li');li.textContent=name;const sp=document.createElement('span');sp.textContent=tag;li.appendChild(sp);ul.appendChild(li);};
-  add(playerName||'Guest',NET.role==='host'?'you · host · ready':'you · ready');
+  add(playerName||'Guest',NET.role==='host'?'host':'');
   const list=partners().sort((a,b)=>(b.role==='host')-(a.role==='host'));
-  for(const r of list)add(r.nm,(r.role==='host'?'host':'partner')+(remoteReady(r)?' · ready':' · not ready'));
-  if(!hostRemote()&&NET.role==='guest'){const li=document.createElement('li');li.style.color='var(--ash)';li.textContent='Looking for the host…';ul.appendChild(li);}
-  else if(1+list.length<4){const li=document.createElement('li');li.style.color='var(--ash)';li.textContent=list.length?`Room for ${3-list.length} more. Share the code.`:'Waiting for your partner to join…';ul.appendChild(li);}
+  for(const r of list)add(r.nm,(r.role==='host'?'host ':'')+(remoteReady(r)?'✓':'…'));
+  if(!hostRemote()&&NET.role==='guest'){const li=document.createElement('li');li.style.color='var(--ash)';li.textContent='…';ul.appendChild(li);}
+  else if(1+list.length<4){const li=document.createElement('li');li.style.color='var(--ash)';li.textContent='…';ul.appendChild(li);}
   $('coopStartRow').hidden=NET.role!=='host';
   const resume=resumable(NET.retry)?FLOOR_LIST[NET.retry.floor]:null;
-  $('coopStart').textContent=resume?`Resume ${resume.code} · ${resume.name}`:'Enter together';$('coopFloor').parentElement.hidden=!!resume;
+  $('coopStart').textContent=resume?`Resume ${resume.code}`:'Start';$('coopFloor').parentElement.hidden=!!resume;
   $('coopStart').disabled=!(list.length&&list.every(remoteReady));
   const host=hostRemote();
   if(NET.role==='guest'&&host&&!NET.inGame)coopErr(`Connected. Waiting for ${host.nm} to start the game.`);
@@ -4270,13 +4233,12 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed,arrive:NET.arrive,levels:LEVELS.save()};NET.retry=null;rememberRoom(false);
   // The Gravekeeper fight is solo only: in co-op S2's gate opens on its crypt keys and release alone.
   if(boss){boss.act='gone';boss.g.visible=false;boss.dead=true;boss.spawned=false;}
-  showBackMark();const restored=restoreLevel(known,back);
+  showBackMark();restoreLevel(known,back);
   if(scoreBase.points>0)hud.score(scoreBase.points);
   if(droneGain)fadeTo(droneGain,0.07,1);
   state='play';showScreen(null);lock();
   sendNet(true);
-  const goal=isEclipse()||isOssuary()?TEXT().intro:floor?`${FLOOR().code} · ${FLOOR().name}. Find the three ${TEXT().many} together.`:'Recover the fuses together.';
-  showMsg(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas?`${floor?FLOOR().code+' · '+FLOOR().name+'. ':''}Click the screen to take control.`:restored?returnText(back):isEclipse()||isOssuary()?goal:`${goal} ${HUNTER_WORDS[hunters]||hunters} threats are hunting, and more lie sleeping.`,5);
+  if(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas)showMsg('Click',5);
 }
 // Each survivor records their own result once a run, when it ends: everyone fell, the last floor was escaped, or the
 // host left. escaped means out through the last floor's gate.
@@ -4292,9 +4254,7 @@ function coopLocalDone(how){
   torch.visible=false;gun.visible=false;gunOut=false;$('flash').style.opacity=0;
   sendNet(true);
   const mate=spectRemote();
-  if(mate){state='spect';const more=partners().filter(liveRemote).length>1?' Press Space to switch.':'';
-    const next=FLOOR_LIST[how==='back'?prevFloor(floor):nextFloor(floor)],on=next?` Once everyone is out or down, ${NET.myOut?'you all go':'anyone who got out takes you'} ${how==='back'?'back':'on'} to ${next.code}.`:'';
-    showMsg((NET.myOut?`You’re out. Watching ${mate.nm} through their eyes.`:`You’re down. A partner can bring you back by holding ${controls&&controls.touch?'USE':'E'} over your grave for ${REVIVE_TIME} seconds. Watching ${mate.nm}.`)+on+more,7);}
+  if(mate){state='spect';showMsg(mate.nm,3);}
   else coopFinish();
 }
 function hurtByPartner(d,r){
@@ -4302,8 +4262,8 @@ function hurtByPartner(d,r){
   takeDamage(d);damageT=Math.max(damageT,.9);
   {const dx=r.pos.x-P.pos.x,dz=r.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.4);camFX.addTrauma(.35);}
   if(P.health<=0){mouseDown=false;stopAudio();if(state==='pause')showScreen(null);state='play';coopLocalDone('dead');
-    if(state==='spect')showMsg(`${r.nm} shot you down. A partner can revive you at your grave. Watching ${watched().nm}.`,5);return;}
-  playerAudio?.hurt(d);showMsg(`${r.nm} shot you!`,2);
+    return;}
+  playerAudio?.hurt(d);
 }
 function coopFinish(){
   if(NET.over)return;
@@ -4329,7 +4289,7 @@ function coopShowEnd(title,text,hostGone){
   $('ceText').textContent=text;
   $('ceAgain').hidden=NET.role!=='host'||hostGone;
   if(hostGone){NET.retry=NET.cp;NET.returning=true;}
-  $('ceAgain').textContent=resumable(NET.retry)?`Retry ${FLOOR_LIST[NET.retry.floor].code} · ${FLOOR_LIST[NET.retry.floor].name}`:'Play again';
+  $('ceAgain').textContent=resumable(NET.retry)?`Retry ${FLOOR_LIST[NET.retry.floor].code}`:'Again';
   const host=hostRemote();
   $('ceWait').textContent=hostGone?'':NET.role==='host'?(anyPartner()?'':'Everyone else left.'):`Waiting for ${host?host.nm:'the host'} to start another round.`;
   showScreen('coopEnd');try{document.exitPointerLock();}catch(e){}
@@ -4423,7 +4383,7 @@ function guestMonsters(dt){
       const lasered=simulationTime-(m.laserT??-99)<2.5;
       m.anim.die(lasered?{dirX:m.laserDir.x,dirZ:m.laserDir.z,yaw:m.yaw,force:1.8,region:'neck',gib:true}:{dirX:m.pos.x-P.pos.x,dirZ:m.pos.z-P.pos.z,yaw:m.yaw});
       if(lasered){m.laserT=-99;laserGore(m,m.laserDir,1.15,true);}
-      const left=R.mon.slice(0,monCount).filter(q=>q&&!(q[3]&2)).length;showMsg(left?`It went down. ${left} still walking.`:'It went down. The corridors are silent.',3);}
+      const left=R.mon.slice(0,monCount).filter(q=>q&&!(q[3]&2)).length;}
     if(m.dead){if(m.g.visible)m.deadT+=dt;continue;}
     if(m.dormant&&!asleep){m.state=chase?'chase':'wander';wakeEffects(m);}
     if(m.dormant){sleeperVoice(m,dt);continue;}
@@ -4506,7 +4466,7 @@ function netTick(dt){
   myGrave.visible=iAmDown;
   if(iAmDown){myGrave.position.set(P.pos.x,P.pos.y,P.pos.z);myGrave.rotation.y=P.yaw;const nm=(playerName||'You').slice(0,18);if(nm!==myGraveName){myGraveName=nm;setAvatarName(myGraveLabel,nm);}
     const helper=partners().find(r=>liveRemote(r)&&r.rg===NET.myPeer),key=helper?helper.peer+':'+helper.rp:'';
-    if(key!==NET.rvSeen){NET.rvSeen=key;if(helper)showMsg(`${helper.nm} is reviving you · ${helper.rp*10}%`,1.5);}}
+    if(key!==NET.rvSeen){NET.rvSeen=key;if(helper)showMsg(`${helper.rp*10}%`,1.5);}}
   if(state==='play')updateRevive(dt);else{NET.rvPeer=null;NET.rvT=0;}
   // round over once every survivor is out or down
   if(!NET.over&&NET.inGame){

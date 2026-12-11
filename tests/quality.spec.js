@@ -42,7 +42,8 @@ test('auto quality steps down under load, back up with headroom, and remembers w
   await page.keyboard.press('Escape');await expect(page.locator('#pause')).toBeVisible();
   expect(await perf(page)).toMatchObject({quality:'medium',renderScale:.85,wardDetail:1});
   await page.locator('#resumeBtn').click();
-  await expect.poll(()=>page.evaluate(()=>document.getElementById('fpsText').textContent),{message:'the HUD shows the stepped-down tier and scale'}).toMatch(/MEDIUM 85%$/);
+  await expect.poll(()=>page.evaluate(()=>document.getElementById('fpsText').textContent),{message:'the HUD shows the frame rate'}).toMatch(/^\d+ FPS$/);
+  expect(await perf(page),'the stepped-down tier holds after resuming').toMatchObject({quality:'medium',renderScale:.85});
   expect(await page.evaluate(()=>localStorage.getItem('hollow.autoRung'))).toBe('3');
 
   const fast=await page.evaluate(()=>[HollowTest.autoQualityFrames(8,250),HollowTest.autoQualityFrames(8,250)]);

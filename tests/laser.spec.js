@@ -70,7 +70,7 @@ test('G sends beams out on every side: everything in reach dies headless, a body
     return {s,body,hud:document.getElementById('laserTxt').textContent,cues:s.audioLog.filter(c=>c.cue==='laser').length};
   },a);
   expect(before.s.lasers,'one charge to start a run').toBe(LASER.start);
-  expect(before.hud).toBe('LASER ×1 · G');
+  expect(before.hud).toBe('G ×1');
   expect(before.s.enemies.slice(0,6).map(e=>e.dead)).toEqual([false,false,false,false,false,false]);
   expect(before.s.enemies[5].dormant).toBe(true);
   await frames(page,2);
@@ -96,17 +96,17 @@ test('G sends beams out on every side: everything in reach dies headless, a body
   expect(after.s.score.kills-before.s.score.kills).toBe(4);
   expect(after.s.score.points).toBeGreaterThan(before.s.score.points);
   expect(after.s.audioLog.filter(c=>c.cue==='laser'&&c.kind==='own').length).toBe(before.cues+1);
-  expect(after.msg).toBe('Laser burst · 4 cut down · no charges left.');
-  expect(after.hud).toBe('LASER ×0 · G');expect(after.empty).toBe(true);
+  expect(after.msg).toBe('×0');
+  expect(after.hud).toBe('G ×0');expect(after.empty).toBe(true);
   expect(after.s.gore.chunks+after.s.gore.pools).toBeGreaterThan(0);
   // The noise brings the survivors of it running.
   expect(e[3].state).toBe('chase');
   await page.screenshot({path:path.join(SHOTS,'laser-after.png')});
-  // Out of charges: G does nothing but say where more lie.
+  // Out of charges: G does nothing but show the empty count.
   const cues=after.s.audioLog.filter(c=>c.cue==='laser').length;
   await page.evaluate(()=>HollowTest.advance(1.5));
   await page.keyboard.press('g');
-  await expect(page.locator('#msg')).toContainText('No laser charges');
+  await expect(page.locator('#msg')).toHaveText('×0');
   const spent=await page.evaluate(()=>{HollowTest.advance(.5);return HollowGame.snapshot();});
   expect(spent.lasers).toBe(0);expect(spent.laser.cutting).toBe(0);
   expect(spent.audioLog.filter(c=>c.cue==='laser').length).toBe(cues);
@@ -133,9 +133,9 @@ test('charges lie along the corridors, the same for a seed; walking over one tak
   const other=await page.evaluate(seed=>{HollowTest.build(seed);HollowTest.silence();return HollowGame.snapshot().laserPickups;},s.seed+7);
   expect(other).not.toEqual(s.laserPickups);
   await page.evaluate(seed=>{HollowTest.build(seed);HollowTest.silence();HollowTest.freezeAI(true);},s.seed);
-  // The floor plan marks them; close by, the prompt says what it is.
+  // The floor plan marks them.
   await page.keyboard.press('m');
-  await expect(page.locator('#interactionPrompt')).toContainText('red stars = laser charges');
+  await expect(page.locator('#map')).toHaveClass(/expanded/);
   await frames(page,2);
   await page.screenshot({path:path.join(SHOTS,'laser-map.png')});
   await page.keyboard.press('m');
@@ -144,19 +144,18 @@ test('charges lie along the corridors, the same for a seed; walking over one tak
     if(HollowTest.navClear(x,z,l.x,l.z,.32))return {x,z,yaw:Math.atan2(dx,dz),pitch:-.35};}return null;},first);
   expect(spot).toBeTruthy();
   await page.evaluate(spot=>{HollowTest.pose(spot);HollowTest.advance(.1);},spot);
-  await expect(page.locator('#interactionPrompt')).toContainText('WALK OVER · laser burst charge');
   await frames(page,2);
   await page.screenshot({path:path.join(SHOTS,'laser-pickup.png')});
   const took=await page.evaluate(l=>{HollowTest.pose({x:l.x,z:l.z});HollowTest.advance(.2);return {s:HollowGame.snapshot(),msg:document.getElementById('msg').textContent,hud:document.getElementById('laserTxt').textContent};},first);
   expect(took.s.lasers).toBe(2);
   expect(took.s.laserPickups[0]).toMatchObject({taken:true,visible:false});
-  expect(took.msg).toContain('Laser burst charge · 2 carried');expect(took.hud).toBe('LASER ×2 · G');
+  expect(took.msg).toBe('×2');expect(took.hud).toBe('G ×2');
   // Taken once: standing there again gives nothing more.
   expect(await page.evaluate(()=>{HollowTest.advance(.3);return HollowGame.snapshot().lasers;})).toBe(2);
   // Full: the charge stays where it is until there is room for it.
   const full=await page.evaluate(l=>{HollowTest.lasers(5);HollowTest.pose({x:l.x,z:l.z});HollowTest.advance(.2);return {s:HollowGame.snapshot(),msg:document.getElementById('msg').textContent};},second);
   expect(full.s.lasers).toBe(LASER.max);expect(full.s.laserPickups[1]).toMatchObject({taken:false,visible:true});
-  expect(full.msg).toContain('Laser charges full');
+  expect(full.msg).toBe(`×${LASER.max}`);
   const room=await page.evaluate(()=>{HollowTest.lasers(4);HollowTest.advance(.2);return HollowGame.snapshot();});
   expect(room.lasers).toBe(LASER.max);expect(room.laserPickups[1]).toMatchObject({taken:true,visible:false});
 });
@@ -170,13 +169,13 @@ test('the charges carried go down to the next floor, and a retry starts the floo
   const used=await page.evaluate(()=>{HollowTest.action('laser',true);HollowTest.action('laser',false);HollowTest.advance(1.4);HollowTest.action('laser',true);HollowTest.action('laser',false);HollowTest.advance(1);return HollowGame.snapshot();});
   expect(used.lasers).toBe(1);
   expect(used.laser.last).toMatchObject({mine:true,kills:0});
-  expect(await page.locator('#msg').textContent()).toBe('Laser burst · nothing in reach · 1 charge left.');
+  expect(await page.locator('#msg').textContent()).toBe('×1');
   expect(await page.evaluate(()=>{
     const p=HollowGame.snapshot().position;HollowTest.health(1);HollowTest.enemy(1,{x:p.x+.9,z:p.z,state:'chase',yaw:-Math.PI/2});HollowTest.freezeAI(false);
     for(let i=0;i<40&&HollowGame.snapshot().state==='play';i++)HollowTest.advance(.05);return HollowGame.snapshot().state;
   })).toBe('caught');
   await expect.poll(async()=>(await snapshot(page)).state,{timeout:180000}).toBe('dead');
-  await expect(page.locator('#retryDark')).toHaveText('Retry S1 · The Overgrown Garden');
+  await expect(page.locator('#retryDark')).toHaveText('Retry S1');
   await page.locator('#retryDark').click();
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.seed!==b2.seed;},{timeout:90000}).toBe(true);
   const retry=await snapshot(page);
@@ -201,7 +200,7 @@ test('the Gravekeeper takes one burst and keeps coming; the one that finishes it
   expect(first.boss).toMatchObject({dead:false,hp:90-LASER.boss});
   expect(first.boss.hits.gibbed).toBe(false);
   expect(first.last).toMatchObject({boss:LASER.boss,kills:0});
-  expect(first.msg).toContain(`the Gravekeeper burned (−${LASER.boss})`);
+  expect(first.msg).toBe('×0');
   const second=await page.evaluate(s=>{const T=HollowTest;T.boss('hit',40);T.boss('pose',{x:s.x,z:s.z});T.pose({x:s.px,z:s.pz,yaw:Math.atan2(s.x-s.px,s.z-s.pz)});T.health(100);const hp=T.boss().hp;
     T.lasers(1);T.action('laser',true);T.action('laser',false);T.advance(1);T.health(100);
     // (Its fall is its own AI's to play: the QA freeze holds that back, as in tests/above-ground.spec.js.)

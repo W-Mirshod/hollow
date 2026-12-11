@@ -19,14 +19,14 @@ async function ready(page,name,scores,settings){
 
 async function expectMenuLayout(page,viewport){
   await page.setViewportSize(viewport);
-  const menu=page.locator('#menu'),board=menu.locator('.scores-detail .board');
+  const menu=page.locator('#menu');
   await menu.evaluate(node=>node.scrollTop=0);
-  await expect(menu.locator('aside.scores-detail')).toBeVisible();
-  // Visibility must not depend on expanding anything; mobile boards may be below the fold.
-  await expect(board).toBeVisible();
-  await expect(menu.locator('.menu-foot .who #whoName')).toBeVisible();
+  // Minimal menu: no title and no scoreboard on the main screen, just the actions and the player's name.
+  await expect(menu.locator('#menuTitle')).toHaveCount(0);
+  await expect(menu.locator('aside.scores-detail')).toBeHidden();
+  await expect(menu.locator('.menu-foot .who #changeName #whoName')).toBeVisible();
   await expect(menu.locator('.menu-foot .who #changeName')).toHaveAccessibleName('Change player name');
-  await expect(menu.locator('.menu-list button')).toHaveText(['Play','Multiplay','How to play']);
+  await expect(menu.locator('.menu-list button')).toHaveText(['Play','Multiplay','?']);
   await expect(menu.getByRole('button',{name:'Story',exact:true})).toHaveCount(0);
   for(const [id,name] of [['startDarkBtn','Play'],['coopBtn','Multiplay'],['howToBtn','How to play']]){
     const action=menu.getByRole('button',{name,exact:true});
@@ -38,26 +38,24 @@ async function expectMenuLayout(page,viewport){
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     {message:'No horizontal page overflow at '+viewport.width+'x'+viewport.height}).toBe(true);
   if(viewport.width===1280){
-    await expect(board).toBeInViewport();
     await expect(menu.locator('.menu-foot')).toBeInViewport({ratio:1});
     await expect.poll(async()=>{
       const foot=await menu.locator('.menu-foot').boundingBox(),actions=await menu.locator('.menu-list').boundingBox();
       return !!foot&&!!actions&&foot.y>=actions.y+actions.height;
     },{message:'Player line sits below the desktop actions'}).toBe(true);
-    await expect.poll(async()=>{
-      const box=await board.boundingBox(),title=await menu.locator('#menuTitle').boundingBox();
-      return !!box&&!!title&&box.x>=viewport.width/2&&box.x>title.x&&box.x+box.width<=viewport.width+1&&box.y>=0&&box.y<viewport.height/2;
-    },{message:'Desktop leaderboard sits in the upper-right'}).toBe(true);
   }
 }
 
-test('menu keeps actions in view, leaderboard visible and help in a dialog across viewports',async({page})=>{
+test('menu keeps actions in view, the scoreboard off the main screen and help in a dialog across viewports',async({page})=>{
   await page.route('**/api/scores',route=>route.fulfill({json:[]}));
   await ready(page,'Menu QA');
   const help=page.locator('#howTo'),opener=page.locator('#howToBtn'),board=page.locator('#menu .scores-detail .board');
   await expect(board.locator('.boardScope')).toHaveText('All players');
   await expect(board.locator('h2')).toHaveText('Scoreboard');
   await expect(board.locator('.empty')).toContainText('No scores yet');
+  // The level picker has no label text: its options are the floor codes alone.
+  await expect(page.locator('#startFloor')).toHaveAccessibleName('Level');
+  await expect(page.locator('#startFloor option').first()).toHaveText('B1');
   for(const viewport of viewports){
     await expectMenuLayout(page,viewport);
     await expect(help).toBeHidden();
@@ -74,7 +72,7 @@ test('menu keeps actions in view, leaderboard visible and help in a dialog acros
   await page.mouse.click(8,8);await expect(help).toBeHidden();
   await opener.click();await expect(help).toBeVisible();
   await help.getByRole('button',{name:'Close',exact:true}).click();await expect(help).toBeHidden();
-  await expect(board).toBeVisible();
+  await expect(board).toBeHidden();
 });
 
 // Alpha of the torch's darkness layer at a viewport point: low inside the beam, near-opaque outside.
@@ -105,8 +103,8 @@ test('calm settings keep the torch steady and hide the watcher',async({page})=>{
   await expect(page.locator('html')).toHaveClass(/calm-entry/);
   await expect(page.locator('#menu .watcher')).toBeHidden();
   await expect(canvas).toHaveCount(1);
-  const title=await page.locator('#menuTitle').boundingBox();
-  await expect.poll(()=>shade(canvas,title.x+title.width*.4,title.y+title.height*.4),{message:'The resting light sits on the title'}).toBeLessThan(60);
+  // With no title on the menu, the light rests at its fixed spot (public/menu.js restingPoint).
+  await expect.poll(()=>shade(canvas,1280*.32,800*.42),{message:'The resting light sits at its resting point'}).toBeLessThan(60);
 });
 
 for(const source of ['shared','local fallback']){
@@ -134,14 +132,14 @@ for(const source of ['shared','local fallback']){
     await expect(board.locator('.boardMine')).toHaveText('Your best: #12 of 12 · escaped in 2:50.0');
     if(source==='local fallback'){
       await expect(board.locator('.boardFoot')).toHaveText('Scores are saved on this browser.');
-      await expect(page.locator('#menuShare')).toBeVisible();
+      await expect(page.locator('#menuShare')).toHaveJSProperty('hidden',false);
       await expect(page.locator('#menuCode')).toHaveText(/^HOLLOW-/);
     }
     for(const viewport of viewports)await expectMenuLayout(page,viewport);
   });
 }
 
-test('co-op and fallen runs show on the main screen with scores, and both of the player\u2019s bests stay listed',async({page})=>{
+test('co-op and fallen runs are listed on the menu scoreboard with scores, and both of the player\u2019s bests stay listed',async({page})=>{
   const name='Board QA',uid='menu_board_qa';
   const run=(i,fields)=>({uid:'menu_other_'+i,name:'Player '+i,mode:'solo',partner:'',escaped:false,time:300,kills:0,score:900-(i-3)*50,at:i,...fields});
   const served=[
@@ -176,7 +174,8 @@ test('short name entry, name changes, co-op and immediate entry preserve navigat
   await expect(page.locator('#name')).toBeVisible();await expect(page.locator('#name .board')).toHaveCount(0);
   await expect(page.locator('#nameSave')).toBeInViewport();
   await page.locator('#nameSave').click();await expect(page.locator('#nameErr')).toContainText('at least 2');
-  await page.getByLabel('Your name',{exact:true}).fill('New guest');await page.locator('#nameSave').click();
+  await expect(page.locator('#nameSave')).toHaveText('OK');await expect(page.locator('#playerName')).toHaveAttribute('placeholder','Name');
+  await page.getByRole('textbox',{name:'Name',exact:true}).fill('New guest');await page.locator('#nameSave').click();
   await expect(page.locator('#menu')).toBeVisible();await expect(page.locator('#whoName')).toHaveText('New guest');
   await page.getByRole('button',{name:'Change player name'}).click();await expect(page.locator('#playerName')).toHaveValue('New guest');
   await page.locator('#nameSave').click();await page.locator('#coopBtn').click();await expect(page.locator('#coop')).toBeVisible();

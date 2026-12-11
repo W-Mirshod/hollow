@@ -909,3 +909,13 @@ body.touch-mode #msg, body.touch-mode .feedback-stack #msg, body.touch-mode .fee
 /* iPhone Safari gives a page no full screen: say how to get one (menu.js shows this on menus only). */
 #iosFull { position: fixed; z-index: 10; left: 50%; bottom: max(8px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(236, 229, 216, .3); background: rgba(8, 12, 11, .94); color: #f0ecdf; font: 600 12px/1.35 var(--font-ui); text-align: center; }
 #iosFull[hidden], body:not(:has(#hud[hidden])) #iosFull { display: none; }
+
+/* Minimal text: icons, bars, numbers and buttons carry the HUD and menus; labels and prose stay out of the way. */
+.vital-top span, #stanceText, #locationText, #wingText, .telemetry-rule, .map-legend, #controlsHint, .touch-look-caption,
+#objectivePips, #deadText, #winText, #descendNote, .hfx-banner-kicker { display: none !important; }
+#interactionPrompt { min-width: 2.2em; padding: 6px 12px; font: 700 18px/1.2 var(--font-ui); text-align: center; }
+.menu-shell { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "foot"; }
+.menu-board { display: none; }
+.menu-list { margin-top: 0; }
+#howToBtn { min-width: 48px; justify-content: center; }
+.entry .who .link { margin-left: 0; }

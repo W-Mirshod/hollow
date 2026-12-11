@@ -239,7 +239,7 @@ test('medical kits and fuses still require E, and a full-health kit is not consu
   expect(spare).toBeTruthy();await page.evaluate(()=>HollowTest.health(100));
   await pose(page,{x:spare.x,z:spare.z});await advance(page,.2);await page.keyboard.press('e');
   expect(pickup(await snapshot(page),spare)).toMatchObject({taken:false,pending:false});
-  await expect(page.locator('#msg')).toHaveText('Health is full. Save this kit for later.');
+  await expect(page.locator('#msg')).toHaveText('100%');
 });
 
 test('Warden damage and contact cannot shove a stationary player through an outer wall or corner',async({page})=>{

@@ -763,7 +763,7 @@
     let lastGutter = false, lastWarn = 0;
     function gutterShow() {
       if (gutterWarn && !lastWarn) { whoosh(900, 1.4, .06, 0, 1.2, 120); if (env.voice) { const me = env.local(); if (me) env.voice('shrieker', 'breath', me.x, 1.7, me.z, .7); } }
-      if (gutter && !lastGutter) { whoosh(300, .9, .05, 0, .8, 80); env.msg && env.msg('The candles gutter. Something moves in the dark.', 2.2); }
+      if (gutter && !lastGutter) { whoosh(300, .9, .05, 0, .8, 80); }
       if (!gutter && lastGutter) tone('sine', 140, 110, .8, .02);
       lastGutter = gutter; lastWarn = gutterWarn;
     }
@@ -941,7 +941,6 @@
       if (e.hp > 0) return false;
       e.state = 'down'; e.t = 0; e.hp = 0; e.dead = true;
       if (env.voice) env.voice('warden', 'death', e.pos.x, 2.2, e.pos.z, 1);
-      if (env.msg) env.msg('The Listener falls. It will not stay down.', 2.6);
       return true;
     }
     // The laser burst: the Still in reach crumble to bone for a while; the Listener is cut down.

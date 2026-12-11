@@ -51,7 +51,7 @@ async function resume(page){
 }
 async function collectFuse(page,fuse){
   await pose(page,{x:fuse.x,z:fuse.z+1,yaw:0});
-  await expect(page.locator('#interactionPrompt')).toContainText('fuse');
+  await expect(page.locator('#interactionPrompt')).toHaveText('E');
   await page.keyboard.press('e');
   await expect.poll(async()=>(await snapshot(page)).loot.find(item=>item.id===fuse.id).taken).toBe(true);
   await expect.poll(async()=>{const s=await snapshot(page);return s.horror.fuses===s.fuses;}).toBe(true);
@@ -60,7 +60,7 @@ async function readRecord(page,record){
   await pose(page,{x:record.x,z:record.z+1,yaw:0});
   // A displayed record suppresses the prompt, but E remains a live interaction.
   const current=(await snapshot(page)).notes;
-  if(!current||current.startsWith('['))await expect(page.locator('#interactionPrompt')).toContainText('Read');
+  if(!current||current.startsWith('['))await expect(page.locator('#interactionPrompt')).toHaveText('E');
   await page.keyboard.press('e');
   await expect(page.locator('#horrorCaption')).toHaveText(record.title+' — '+RECORDS[record.id].text);
 }
@@ -140,7 +140,7 @@ test('case notes preserve live gameplay and unique read count; restart clears di
     // Gameplay notices must stay visible even when a case note is on screen.
     const kit=initial.loot.find(item=>item.id==='infirmary:medical');
     await pose(page,{x:kit.x,z:kit.z+1,yaw:0});await page.keyboard.press('e');
-    await expect(page.locator('#msg')).toHaveText('Health is full. Save this kit for later.');
+    await expect(page.locator('#msg')).toHaveText('100%');
     await expect(page.locator('#msg')).toBeVisible();
     await pose(page,{x:record.x,z:record.z+1,yaw:0});
   await expect(page.locator('body')).toHaveClass(/reading-record/);
@@ -168,12 +168,12 @@ test('case notes preserve live gameplay and unique read count; restart clears di
   await expect.poll(async()=>(await snapshot(page)).exitPowered).toBe(true);
   const releasing=await snapshot(page);
   expect(releasing.exitOpen).toBe(false);expect(releasing.exitRelease).toBeGreaterThan(0);
-  await expect(page.locator('#escapeStatus')).toContainText('RELEASING SHUTTER');
+  await expect(page.locator('#escapeStatus')).toHaveText(/^\d+s$/);
   await expect.poll(async()=>(await snapshot(page)).exitOpen,{timeout:150000,intervals:[250,500,1000]}).toBe(true);
   const opened=await snapshot(page);
   expect(opened.exitRelease).toBe(0);
   expect(opened.simulationTime-releasing.simulationTime).toBeGreaterThanOrEqual(releasing.exitRelease-.05);
-  await expect(page.locator('#escapeStatus')).toHaveText('RELEASE COMPLETE · RUN');
+  await expect(page.locator('#escapeStatus')).toBeEmpty();await expect(page.locator('#objectiveText')).toHaveText('RUN');
   // Leave a visible note dirty immediately before restarting, even if its earlier caption expired.
   await readRecord(page,record);
   await pause(page);await page.locator('#pauseMenuBtn').click();await start(page);

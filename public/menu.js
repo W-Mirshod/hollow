@@ -230,7 +230,7 @@
   if (!/iPhone|iPod/.test(navigator.userAgent) || navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
   const tip = document.createElement('button');
   tip.type = 'button'; tip.id = 'iosFull';
-  tip.textContent = 'Full screen: tap Share, then “Add to Home Screen”  ×';
+  tip.textContent = 'Share → Add to Home Screen  ×';
   tip.addEventListener('click', () => tip.remove());
   document.body.appendChild(tip);
 })();

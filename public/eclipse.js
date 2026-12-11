@@ -1284,7 +1284,7 @@
         if (authoritative && loaded && dawn >= HORDE.from) raiseHorde(ctx.targets);
         if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: 'A hundred rise at the altar', duration: 4 }); }
         if (was < HORDE.charge && dawn >= HORDE.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', CENTRE.x, 2, CENTRE.z, 1); env.banner('RUN', { tone: 'danger', kicker: 'The horde is coming', duration: 3 }); }
-        if (dawn > 4 && !gateOpen) { gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('The north gate is open. Get out.', 5); }
+        if (dawn > 4 && !gateOpen) { gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('RUN', 3); }
       }
 
       frameN++;

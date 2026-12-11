@@ -130,7 +130,7 @@ test('a real shotgun headshot kills a crawler with HEADSHOT, points, score and s
       T.action('fire',true);T.advance(.05);T.action('fire',false);
       const s=G.snapshot();
       return {weapon:s.weapon,dead:s.enemies[index].dead,streak:s.streak,label:s.hud.label,score:s.hud.score,pops:s.hud.active.pops,
-        markers:s.hud.active.markers,hitstop:s.hitstop,dopamine:s.dopamine,message:document.getElementById('msg').textContent,
+        markers:s.hud.active.markers,hitstop:s.hitstop,dopamine:s.dopamine,
         audio:s.audioLog.filter(e=>e.n>n0)};
     };
     const first=shoot(2);T.advance(.9);const second=shoot(5);T.action('aim',false);T.silence();
@@ -150,8 +150,6 @@ test('a real shotgun headshot kills a crawler with HEADSHOT, points, score and s
   // The post-processing kill flash scales with the streak (a lone headshot stays below the full flash).
   expect(first.dopamine.killFlash).toBeGreaterThan(.6);
   expect(first.dopamine.killFlash).toBeLessThan(1);
-  // The kill message is unchanged (every other monster is silenced, so none remain).
-  expect(first.message).toMatch(/^(Crawler down · \d+ threats remain\.|The corridors are silent\. Restore the exit power\.)$/);
   expect(second.dead).toBe(true);
   expect(second.streak.count).toBe(2);
   expect(second.label).toBe('DOUBLE KILL');

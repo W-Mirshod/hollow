@@ -102,10 +102,10 @@ test('a lost WebGL context pauses play and a rebuilt renderer resumes after rest
   await boot(page,'/?qa=1&renderer=webgl');await play(page);
   await page.evaluate(()=>{window.__first=HollowRenderer;window.__lose=HollowRenderer.backend.gl.getExtension('WEBGL_lose_context');window.__lose.loseContext();});
   await expect.poll(async()=>(await snapshot(page)).state).toBe('pause');
-  await expect(page.locator('#msg')).toContainText('Graphics paused');
+  await expect(page.locator('#msg')).toHaveText('…');
   await page.evaluate(()=>window.__lose.restoreContext());
   await expect.poll(()=>page.evaluate(()=>window.HollowRenderer!==window.__first)).toBe(true);
-  await expect(page.locator('#msg')).toContainText('Display restored');
+  await expect(page.locator('#msg'),'the display was restored, not given up on').not.toHaveText('↻');
   expect(await backend(page)).toEqual({global:'webgl2',snapshot:'webgl2',webgpu:false});
   await page.locator('#resumeBtn').click();
   await expect.poll(async()=>(await snapshot(page)).state).toBe('play');
@@ -121,7 +121,7 @@ test('a lost WebGPU device pauses play and resumes on a new device',async({page}
   await page.evaluate(()=>{window.__first=HollowRenderer;HollowRenderer.backend.device.destroy();HollowRenderer.onDeviceLost({api:'WebGPU',message:'QA device loss',reason:'unknown'});});
   await expect.poll(async()=>(await snapshot(page)).state).toBe('pause');
   await expect.poll(()=>page.evaluate(()=>window.HollowRenderer!==window.__first&&window.HollowRenderer.backend.device!==window.__first.backend.device)).toBe(true);
-  await expect(page.locator('#msg')).toContainText('Display restored');
+  await expect(page.locator('#msg'),'the display was restored, not given up on').not.toHaveText('↻');
   expect(await backend(page)).toEqual({global:'webgpu',snapshot:'webgpu',webgpu:true});
   await page.locator('#resumeBtn').click();
   await expect.poll(async()=>(await snapshot(page)).state).toBe('play');

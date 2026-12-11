@@ -77,15 +77,15 @@ test('a run starts with the sidearm alone; the carbine lies in the B1 armory and
   await expect(page.locator('#weaponSlots span.locked')).toHaveCount(10);
   await expect(page.locator('body')).toHaveAttribute('data-floor','B1');
   await expect(page.locator('#floorTint')).toHaveCSS('opacity','0');
-  await expect(page.locator('#weaponSlots span.selected')).toHaveText('2 M9');
-  // A gun not found yet cannot be drawn: its key says so, and Q stays on the sidearm.
-  await page.keyboard.press('1');await expect(page.locator('#msg')).toContainText('No AR-27');
+  await expect(page.locator('#weaponSlots span.selected')).toHaveText('2');
+  // A gun not found yet cannot be drawn: its key does nothing, and Q stays on the sidearm.
+  await page.keyboard.press('1');expect((await snapshot(page)).weapon).toBe('pistol');
   await page.keyboard.press('q');expect((await snapshot(page)).weapon).toBe('pistol');
   const rifle=s.loot.find(l=>l.type==='weapon'&&l.weapon==='rifle');
   expect(rifle).toMatchObject({id:'armory:rifle',weapon:'rifle',taken:false,visible:true});
   expect(s.loot.filter(l=>l.type==='weapon').map(l=>[l.id,l.visible]),'B1 hides the carbine and the KV-9').toEqual([['armory:rifle',true],['stores:smg',true]]);
   await pose(page,await approach(page,rifle));
-  await expect(page.locator('#interactionPrompt')).toContainText('Take the AR-27');
+  await expect(page.locator('#interactionPrompt')).toHaveText('E');
   await page.screenshot({path:'artifacts/campaign-rifle-found.png'});
   await page.keyboard.press('e');
   await expect.poll(async()=>(await snapshot(page)).weapon).toBe('rifle');
@@ -95,12 +95,11 @@ test('a run starts with the sidearm alone; the carbine lies in the B1 armory and
   expect(armed.hud.banner).toBe('NEW WEAPON');
   expect(armed.loot.find(l=>l.id==='armory:rifle')).toMatchObject({taken:true,visible:false});
   await expect(page.locator('#weaponSlots span.locked')).toHaveCount(9);
-  await expect(page.locator('#msg')).toContainText('AR-27 · Carbine · 30 loaded');
   await page.screenshot({path:'artifacts/campaign-new-weapon.png'});
   // Q now cycles through the two guns carried and never onto the shotgun, which waits on B2 · The Hollow.
   await page.keyboard.press('q');await expect.poll(async()=>(await snapshot(page)).weapon).toBe('pistol');
   await page.keyboard.press('q');await expect.poll(async()=>(await snapshot(page)).weapon).toBe('rifle');
-  await page.keyboard.press('3');await expect(page.locator('#msg')).toContainText('No SG-8');
+  await page.keyboard.press('3');
   expect((await snapshot(page)).weapon).toBe('rifle');
 });
 
@@ -214,12 +213,11 @@ test('the B1 shutter leads down to B2 with everything carried; death there retri
   expect(save).toMatchObject({v:2,floor:1,arrive:'start',kit:{health:60,owned:[true,true,false,false,false,false,false],weapon:0}});
   expect(Object.keys(save.levels.levels),'B1 is remembered as it was left').toEqual(['0']);
   await page.evaluate(()=>HollowTest.silence());
-  await expect(page.locator('#floorText')).toHaveText('B2 · THE HOLLOW');
-  await expect(page.locator('#wingText')).toHaveText('BW / CISTERN LEVEL');
+  await expect(page.locator('#floorText')).toHaveText('B2');
   await expect(page.locator('body')).toHaveAttribute('data-floor','B2');
   await expect(page.locator('body')).toHaveAttribute('data-level','hollow');
   await expect(page.locator('#floorTint')).toHaveCSS('opacity','1');
-  await expect(page.locator('#objectiveText')).toContainText('KEYS');
+  await expect(page.locator('#objectiveText')).toHaveText('0 / 3');
   await page.screenshot({path:'artifacts/campaign-b2.png'});
   // The shotgun lies somewhere on B2; the guns not taken stay locked until they are found.
   await pose(page,await approach(page,b2guns.find(l=>l.weapon==='shotgun')));await page.keyboard.press('e');
@@ -233,7 +231,7 @@ test('the B1 shutter leads down to B2 with everything carried; death there retri
     HollowTest.advance(.2);return HollowGame.snapshot().state;
   })).toBe('caught');
   await expect.poll(async()=>(await snapshot(page)).state,{timeout:90000}).toBe('dead');
-  await expect(page.locator('#retryDark')).toHaveText('Retry B2 · The Hollow');
+  await expect(page.locator('#retryDark')).toHaveText('Retry B2');
   await expect(page.locator('#deadText')).toContainText('down to B2 · The Hollow');
   await page.screenshot({path:'artifacts/campaign-retry.png'});
   await page.locator('#retryDark').click();
@@ -246,7 +244,7 @@ test('the B1 shutter leads down to B2 with everything carried; death there retri
   // The checkpoint outlives the page: after a reload, Continue on the main menu resumes B2 with the same kit.
   await page.reload();await page.waitForFunction(()=>!!window.HollowTest);
   await expect(page.locator('#continueBtn')).toBeVisible();
-  await expect(page.locator('#continueBtn')).toHaveText('Continue · B2 The Hollow');
+  await expect(page.locator('#continueBtn')).toHaveText('Continue B2');
   await page.screenshot({path:'artifacts/campaign-continue.png'});
   await page.locator('#continueBtn').click();
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===1;},{timeout:60000}).toBe(true);
@@ -273,17 +271,16 @@ test('kills bank across floors, and B2\'s surface floodgate leads up into the S1
   const guns=b3.loot.filter(l=>l.type==='weapon');
   expect(guns.filter(l=>b3.owned.includes(l.weapon)).map(l=>l.visible),'guns already carried are not lying on B2').toEqual([false,false]);
   expect(guns.filter(l=>!b3.owned.includes(l.weapon)).map(l=>[l.weapon,l.visible])).toEqual([['marksman',true],['lmg',true],['magnum',true],['smg',true]]);
-  await expect(page.locator('#floorText')).toHaveText('B2 · THE HOLLOW');
-  await expect(page.locator('#wingText')).toHaveText('BW / CISTERN LEVEL');
+  await expect(page.locator('#floorText')).toHaveText('B2');
   await expect(page.locator('body')).toHaveAttribute('data-floor','B2');
   await page.screenshot({path:'artifacts/campaign-b3.png'});
   for(const key of b3.loot.filter(l=>l.type==='fuse')){
     await pose(page,await approach(page,key));
-    await expect(page.locator('#interactionPrompt')).toContainText('floodgate key');
+    await expect(page.locator('#interactionPrompt')).toHaveText('E');
     await page.keyboard.press('e');
     await expect.poll(async()=>(await snapshot(page)).loot.find(l=>l.id===key.id).taken).toBe(true);
   }
-  await expect(page.locator('#objectiveText')).toHaveText('3 / 3 KEYS · open the surface floodgate');
+  await expect(page.locator('#objectiveText')).toHaveText('3 / 3');
   await pose(page,{x:100.5,z:100.5,yaw:-Math.PI/2});await page.keyboard.press('e');
   await expect.poll(async()=>(await snapshot(page)).exitPowered).toBe(true);
   const open=await page.evaluate(()=>{for(let i=0;i<3;i++)HollowTest.advance(10);HollowTest.pose({x:100.5,z:100.5,yaw:-Math.PI/2});return HollowGame.snapshot();});
@@ -303,7 +300,7 @@ test('kills bank across floors, and B2\'s surface floodgate leads up into the S1
   expect(s1).toMatchObject({floorCode:'S1',score:kill,savedFloor:2,owned:['rifle','pistol','shotgun'],fuses:0,exitOpen:false,boss:null});
   expect(s1.checkpoint).toMatchObject({floor:2,owned:['rifle','pistol','shotgun']});
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('hollow.campaign')).floor)).toBe(2);
-  await expect(page.locator('#floorText')).toHaveText('S1 · THE OVERGROWN GARDEN');
+  await expect(page.locator('#floorText')).toHaveText('S1');
   await expect(page.locator('body')).toHaveAttribute('data-floor','S1');
   await page.screenshot({path:'artifacts/campaign-s1.png'});
 });
@@ -372,7 +369,7 @@ test('levels are linked both ways: back through the doors you came in by, onto t
   await page.evaluate(()=>HollowTest.advance(.3));
   await expect.poll(async()=>(await snapshot(page)).ammoPickups[box.id].taken).toBe(true);
   await pose(page,{x:1.2,z:7.5,yaw:Math.PI/2});
-  await expect(page.locator('#interactionPrompt')).toContainText('Go back to B1 · Blackwater Ward');
+  await expect(page.locator('#interactionPrompt')).toHaveText('E');
   await page.keyboard.press('e');
   await expect(page.locator('#descendWay')).toHaveText('Going back');
   await expect(page.locator('#descendCode')).toHaveText('B1');
@@ -394,7 +391,8 @@ test('levels are linked both ways: back through the doors you came in by, onto t
   expect(again.levels['0'].visits).toBe(2);
   // B1's own entrance stays shut: there is no level before it.
   await page.evaluate(()=>{HollowTest.back();HollowTest.silence();HollowTest.pose({x:1.2,z:7.5,yaw:Math.PI/2});HollowTest.advance(.1);});
-  await expect(page.locator('#interactionPrompt')).not.toContainText('Go back');
+  await page.keyboard.press('e');await page.evaluate(()=>HollowTest.advance(.3));
+  await expect(page.locator('#descend')).toBeHidden();expect((await snapshot(page)).floor).toBe(0);
 });
 
 test('The Ossuary is played third and linked both ways: down from B2, up to S1, and back down into its opened gate',async({page})=>{

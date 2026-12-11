@@ -44,10 +44,10 @@ async function frames(page,count=3,timeout=45000){
   const from=(await snapshot(page)).performance.frames;
   await expect.poll(async()=>(await snapshot(page)).performance.frames-from,{intervals:[100,250,500],timeout}).toBeGreaterThanOrEqual(count);
 }
-async function takeKeys(page,word){
+async function takeKeys(page){
   for(const key of (await snapshot(page)).loot.filter(l=>l.type==='fuse')){
     await pose(page,await approach(page,key));
-    await expect(page.locator('#interactionPrompt')).toContainText(word);
+    await expect(page.locator('#interactionPrompt')).toHaveText('E');
     await page.keyboard.press('e');
     await expect.poll(async()=>(await snapshot(page)).loot.find(l=>l.id===key.id).taken).toBe(true);
   }
@@ -69,8 +69,7 @@ test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys an
   expect(s1.rooms).toHaveLength(12);expect(s1.loot.filter(l=>l.type==='fuse')).toHaveLength(3);
   expect(s1.loot.filter(l=>l.type==='weapon').map(l=>l.id)).toEqual(['g-potting:marksman','g-orangery:rifle','g-rose:magnum']);
   expect(s1.enemies.length,'the whole 20-body pool: nine awake and eleven asleep').toBe(20);
-  await expect(page.locator('#floorText')).toHaveText('S1 · THE OVERGROWN GARDEN');
-  await expect(page.locator('#wingText')).toHaveText('BW / THE OLD GARDEN');
+  await expect(page.locator('#floorText')).toHaveText('S1');
   await expect(page.locator('body')).toHaveAttribute('data-floor','S1');
   await expect(page.locator('#bossBar')).toBeHidden();
   // Dying in the garden goes back to the start of the garden with the kit carried up.
@@ -79,7 +78,7 @@ test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys an
     HollowTest.advance(.2);return HollowGame.snapshot().state;
   })).toBe('caught');
   await expect.poll(async()=>(await snapshot(page)).state,{timeout:180000}).toBe('dead');
-  await expect(page.locator('#retryDark')).toHaveText('Retry S1 · The Overgrown Garden');
+  await expect(page.locator('#retryDark')).toHaveText('Retry S1');
   await expect(page.locator('#deadText')).toContainText('S1 · The Overgrown Garden');
   await page.locator('#retryDark').click();
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===2&&s.seed!==s1.seed;},{timeout:60000}).toBe(true);
@@ -88,11 +87,11 @@ test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys an
   expect(retry.checkpoint).toMatchObject({floor:2,owned:['rifle','pistol','shotgun']});
   // Three gate keys wind the garden gate open: the alarm, thirty seconds, then on into the churchyard.
   await pose(page,GATE);
-  await expect(page.locator('#interactionPrompt')).toContainText('The garden gate needs 3 more keys');
-  await takeKeys(page,'gate key');
-  await expect(page.locator('#objectiveText')).toHaveText('3 / 3 KEYS · open the garden gate');
+  await expect(page.locator('#interactionPrompt')).toHaveText('0 / 3');
+  await takeKeys(page);
+  await expect(page.locator('#objectiveText')).toHaveText('3 / 3');
   await pose(page,GATE);
-  await expect(page.locator('#interactionPrompt')).toContainText('Wind the garden gate open · alarm will sound');
+  await expect(page.locator('#interactionPrompt')).toHaveText('E');
   await page.keyboard.press('e');
   await expect.poll(async()=>(await snapshot(page)).exitPowered).toBe(true);
   const open=await page.evaluate(GATE=>{HollowTest.silence();for(let i=0;i<4;i++)HollowTest.advance(8);HollowTest.pose(GATE);return HollowGame.snapshot();},GATE);
@@ -111,7 +110,7 @@ test('S1, the Overgrown Garden: a checkpoint under the moon with its own keys an
   expect(s2.rooms).toHaveLength(13);
   expect(s2.enemies.length,'the Gravekeeper walks outside the pool: eight awake, nine asleep, three graves free').toBe(17);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('hollow.campaign')).floor)).toBe(4);
-  await expect(page.locator('#floorText')).toHaveText('S2 · BLACKWATER GRAVEYARD');
+  await expect(page.locator('#floorText')).toHaveText('S2');
   await expect(page.locator('body')).toHaveAttribute('data-floor','S2');
 });
 
@@ -121,17 +120,17 @@ test('S2: the cemetery gate tolls the bell and raises the Gravekeeper, which hol
   expect(s2.boss).toMatchObject({act:'grave',visible:false});expect(s2.hud.banner).toBe('CHECKPOINT REACHED');
   // Supplies lie around the edges of the gate plot.
   expect(s2.loot.filter(l=>l.id.startsWith('arena-')).map(l=>l.type).sort()).toEqual(['medical','medical','supplies','supplies']);
-  await takeKeys(page,'crypt key');
-  await expect(page.locator('#objectiveText')).toHaveText('3 / 3 KEYS · unchain the cemetery gate');
+  await takeKeys(page);
+  await expect(page.locator('#objectiveText')).toHaveText('3 / 3');
   await pose(page,GATE);
-  await expect(page.locator('#interactionPrompt')).toContainText('Unchain the cemetery gate · the bell will toll');
+  await expect(page.locator('#interactionPrompt')).toHaveText('E');
   const before=(await snapshot(page)).audioLog.at(-1)?.n||0;
   await page.keyboard.press('e');
   await expect.poll(async()=>(await snapshot(page)).exitPowered).toBe(true);
   // (The QA wake ends the grace silence() granted, so its blows land; the gate has already called it.)
   const toll=await page.evaluate(()=>HollowTest.boss('wake'));
   expect(toll).toMatchObject({act:'toll',holding:true,visible:false});
-  await expect(page.locator('#objectiveText')).toHaveText('KILL THE GRAVEKEEPER · then run for the gate');
+  await expect(page.locator('#objectiveText')).toHaveText('');
   // The bell tolls, and the Gravekeeper climbs out of its grave before the gate.
   const rise=await page.evaluate(()=>{HollowTest.advance(1.6);HollowTest.freezeAI(true);const s=HollowGame.snapshot();return {boss:s.boss,banner:s.hud.banner,state:s.state};});
   expect(rise.boss).toMatchObject({act:'rise',visible:true,dead:false,hp:90});expect(rise.boss.sink).toBeLessThan(-1);
@@ -140,7 +139,7 @@ test('S2: the cemetery gate tolls the bell and raises the Gravekeeper, which hol
   const up=await page.evaluate(()=>{HollowTest.freezeAI(false);HollowTest.advance(3);HollowTest.health(100);HollowTest.freezeAI(true);return HollowGame.snapshot();});
   expect(up.boss).toMatchObject({act:'hunt',sink:0,holding:true});
   await expect(page.locator('#bossBar')).toBeVisible();
-  await expect(page.locator('#escapeStatus')).toHaveText('THE GRAVEKEEPER HOLDS THE GATE');
+  await expect(page.locator('#escapeStatus')).toHaveText('');
   // While it walks the gate stays chained, however long the survivor holds out; it chases, charges and slams.
   const held=await page.evaluate(FIGHT,40);
   expect(held.snapshot.exitOpen).toBe(false);expect(held.minRelease,'the release does not run down').toBe(35);
@@ -159,7 +158,7 @@ test('S2: the cemetery gate tolls the bell and raises the Gravekeeper, which hol
   await expect(page.locator('#bossBar')).toBeHidden();
   const open=await page.evaluate(GATE=>{HollowTest.freezeAI(false);HollowTest.silence();HollowTest.advance(4);HollowTest.pose(GATE);const s=HollowGame.snapshot();return {open:s.exitOpen,banner:s.hud.banner};},GATE);
   expect(open).toEqual({open:true,banner:'CEMETERY GATE OPEN · RUN'});
-  await expect(page.locator('#objectiveText')).toHaveText('RUN · the cemetery gate');
+  await expect(page.locator('#objectiveText')).toHaveText('RUN');
   // Out of the cemetery gate: the run is won and the saved checkpoint cleared.
   await page.keyboard.down('w');
   try{await expect.poll(async()=>(await snapshot(page)).state,{timeout:90000}).toBe('win');}finally{await page.keyboard.up('w');}
@@ -197,7 +196,7 @@ test('death in the Gravekeeper\'s fight retries S2 from the start, and Continue 
   await expect.poll(async()=>(await snapshot(page)).state,{timeout:180000}).toBe('dead');
   await expect(page.locator('#deadText')).toContainText('The Gravekeeper buried you alive.');
   await expect(page.locator('#deadText')).toContainText('out in S2 · Blackwater Graveyard');
-  await expect(page.locator('#retryDark')).toHaveText('Retry S2 · Blackwater Graveyard');
+  await expect(page.locator('#retryDark')).toHaveText('Retry S2');
   await expect(page.locator('#bossBar')).toBeHidden();
   await page.locator('#retryDark').click();
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===3&&s.seed!==s2.seed;},{timeout:60000}).toBe(true);
@@ -205,7 +204,7 @@ test('death in the Gravekeeper\'s fight retries S2 from the start, and Continue 
   expect(retry).toMatchObject({floorCode:'S2',fuses:0,exitPowered:false,exitOpen:false,owned:['rifle','pistol','shotgun'],savedFloor:3});
   expect(retry.boss).toMatchObject({act:'grave',hp:90,phase:1,visible:false});
   await page.reload();await page.waitForFunction(()=>!!window.HollowTest);
-  await expect(page.locator('#continueBtn')).toHaveText('Continue · S2 Blackwater Graveyard');
+  await expect(page.locator('#continueBtn')).toHaveText('Continue S2');
   await page.locator('#continueBtn').click();
   await expect.poll(async()=>{const s=await snapshot(page);return s.state==='play'&&s.floor===3;},{timeout:60000}).toBe(true);
   const resumed=await snapshot(page);

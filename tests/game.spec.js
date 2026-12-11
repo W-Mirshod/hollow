@@ -53,7 +53,7 @@ test('inertial movement, jump, crouch, slide, aiming and all three weapons work'
   await expect.poll(async()=>(await state(page)).onGround).toBe(true);
   await page.keyboard.down('c');await expect.poll(async()=>(await state(page)).crouching).toBe(true);await page.keyboard.up('c');
   await pose(page,{x:13,z:7.5,yaw:Math.PI/2});await page.keyboard.down('w');await page.keyboard.down('Shift');
-  await expect.poll(async()=>(await state(page)).running,{message:'Shift+W sprints'}).toBe(true);await page.keyboard.down('c');await expect.poll(()=>page.locator('#stanceText').textContent()).toBe('SLIDING');await page.keyboard.up('c');await page.keyboard.up('w');await page.keyboard.up('Shift');
+  await expect.poll(async()=>(await state(page)).running,{message:'Shift+W sprints'}).toBe(true);await page.keyboard.down('c');await expect.poll(async()=>(await state(page)).player.sliding,{message:'C while sprinting slides'}).toBe(true);await page.keyboard.up('c');await page.keyboard.up('w');await page.keyboard.up('Shift');
   await page.keyboard.press('2');await expect.poll(async()=>(await state(page)).weapon).toBe('pistol');
   await page.mouse.down({button:'right'});await expect.poll(async()=>(await state(page)).aiming).toBe(true);await page.mouse.up({button:'right'});
   await page.mouse.down();await page.waitForTimeout(650);await page.mouse.up();await expect.poll(async()=>(await state(page)).mag,{message:'the queued pistol click fires once on the next frame'}).toBe(11);
@@ -118,7 +118,7 @@ test('different enemy damage, armor, medical aid, the fuse-powered descent, the 
   expect(b2).toMatchObject({floorCode:'B2',fuses:0,exitPowered:false,exitOpen:false,health:opened.health,owned:['rifle','pistol','shotgun'],savedFloor:1});
   expect(b2.checkpoint).toMatchObject({floor:1,owned:['rifle','pistol','shotgun']});expect(b2.score).toEqual(opened.score);
   expect(b2.seed).not.toBe(opened.seed);expect(b2.rooms).toHaveLength(13);
-  await expect(page.locator('#floorText')).toHaveText('B2 · THE HOLLOW');
+  await expect(page.locator('#floorText')).toHaveText('B2');
   // B2's surface floodgate: three keys, a 25-second release, then up into the open air (S1).
   await page.evaluate(()=>HollowTest.silence());
   const b3=await state(page);expect(b3).toMatchObject({floor:1,floorCode:'B2',fuses:0,savedFloor:1});

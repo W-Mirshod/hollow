@@ -81,9 +81,9 @@ for(const gun of GUNS){
     // On the plan from the start, as its own silhouette, until it is taken.
     await expect.poll(async()=>(await snapshot(page)).mapGuns.find(g=>g.id===loot.id)?.kind).toBe(gun.id);
     expectPlan(await plan(page));
-    await page.keyboard.press(gun.key);await expect(page.locator('#msg')).toContainText(`No ${def.name}`);
+    await page.keyboard.press(gun.key);expect((await snapshot(page)).weapon,'a gun not found yet cannot be drawn').toBe('pistol');
     await page.evaluate(at=>HollowTest.pose(at),await approach(page,loot));
-    await expect(page.locator('#interactionPrompt')).toContainText(`Take the ${def.name}`);
+    await expect(page.locator('#interactionPrompt')).toHaveText('E');
     await page.evaluate(()=>{const s=HollowGame.snapshot();HollowTest.torch(true);HollowTest.pose({x:s.position.x,z:s.position.z,yaw:s.yaw,pitch:-.55});});
     await frames(page,3);
     await page.screenshot({path:`artifacts/guns-${gun.id}-found.png`,style:'#msg,#interactionPrompt{visibility:hidden!important}'});
@@ -98,7 +98,7 @@ for(const gun of GUNS){
     // Its number key draws it again after the sidearm; Q cycles between the two.
     await page.keyboard.press('2');await expect.poll(async()=>(await snapshot(page)).weapon).toBe('pistol');
     await page.keyboard.press(gun.key);await expect.poll(async()=>(await snapshot(page)).weapon).toBe(gun.id);
-    await expect(page.locator('#weaponSlots span.selected')).toHaveText(`${gun.key} ${gun.tag}`);
+    await expect(page.locator('#weaponSlots span.selected')).toHaveText(gun.key);
     await expect(page.locator('#weaponName')).toHaveText(def.name);
     await page.keyboard.press('q');await expect.poll(async()=>(await snapshot(page)).weapon).toBe('pistol');
     await page.keyboard.press('q');await expect.poll(async()=>(await snapshot(page)).weapon).toBe(gun.id);
