@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#070605">
+  <!-- Added to a phone's home screen it opens full screen, with no browser bars (the only full screen iPhone Safari gives a page). -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="The Hollow">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.json">
   <meta name="description" content="The Hollow: Blackwater Ward. Beneath the manor, an abandoned treatment wing has lost power. Scavenge supplies, evade the monsters, and restore the exit to escape.">
   <title>The Hollow: Blackwater Ward</title>
   <link rel="preload" href="fonts/cormorant.woff2" as="font" type="font/woff2" crossorigin>
@@ -46,6 +53,7 @@
   <link rel="preload" href="visuals.js" as="script">
   <link rel="preload" href="heads.js" as="script">
   <link rel="preload" href="controls.js" as="script">
+  <link rel="preload" href="aimassist.js" as="script">
   <link rel="preload" href="chaos.js" as="script">
   <link rel="preload" href="hudfx.js" as="script">
   <link rel="preload" href="killcam.js" as="script">
@@ -191,7 +199,7 @@
         <dt><kbd>T</kbd> / <kbd>Y</kbd></dt><dd>Co-op voice: your mic on or off / hear your partners</dd>
         <dt><kbd>Esc</kbd></dt><dd>Pause &amp; settings</dd>
       </dl>
-      <p class="touch-instructions">Touch: left stick to move, drag right to look. Use the labeled buttons.</p>
+      <p class="touch-instructions">Touch: put your left thumb down anywhere low on the left to move, and push past the ring to sprint. Drag the right side, or drag while holding FIRE, to look. Hold WEAPON to pick any gun. Best sideways; Add to Home Screen plays full screen.</p>
       <form method="dialog"><button type="submit" class="howto-close">Close</button></form>
     </div>
   </dialog>
@@ -251,6 +259,9 @@
       <label class="setting" for="settingsSensitivity"><span>Look sensitivity<small>Mouse and touch</small></span><input type="range" id="settingsSensitivity" min="0.4" max="2.5" step="0.05" value="1" aria-label="Look sensitivity"></label>
       <label class="setting" for="settingsVolume"><span>Master volume<small>Headphones help locate nearby threats</small></span><input type="range" id="settingsVolume" min="0" max="1" step="0.05" value="0.7" aria-label="Master volume"></label>
       <label class="setting" for="settingsMotion"><span>Camera motion<small>Weapon sway, head bob and recoil movement</small></span><input type="checkbox" id="settingsMotion" checked></label>
+      <label class="setting touch-setting" for="settingsAimAssist"><span>Aim assist<small>Touch: the view eases onto a creature you are shooting at</small></span><input type="checkbox" id="settingsAimAssist" checked></label>
+      <label class="setting touch-setting" for="settingsVibration"><span>Vibration<small>Touch: shots, hits and kills (Android)</small></span><input type="checkbox" id="settingsVibration" checked></label>
+      <label class="setting touch-setting" for="settingsFullscreen"><span>Full screen<small>Touch: hide the browser bars when play starts</small></span><input type="checkbox" id="settingsFullscreen" checked></label>
       <label class="setting effects-setting" for="settingsEffects"><span>Disturbing effects<small id="settingsEffectsHelp">Off: steady lights, softer sounds.<br>Red health corners remain.</small></span><input type="checkbox" id="settingsEffects" checked aria-label="Disturbing effects" aria-describedby="settingsEffectsHelp"></label>
     </div>
     <p class="rules">A slow step is a quiet step. Lock a shelter from inside, crouch, then turn your torch off to hide. Watch the noise meter. The Warden is slow, but a stand-up fight costs precious ammunition.</p>

@@ -1,0 +1,11 @@
+{
+  "name": "The Hollow: Blackwater Ward",
+  "short_name": "The Hollow",
+  "description": "A first-person co-op survival horror game.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070605",
+  "theme_color": "#070605"
+}

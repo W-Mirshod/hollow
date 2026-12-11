@@ -213,7 +213,7 @@ test('phone supports simultaneous real move/look/fire touches and portrait/lands
     await start(page);await expect(page.locator('#touchControls')).toBeVisible();await pose(page,{x:13,z:7.5,yaw:Math.PI/2});
     const cdp=await context.newCDPSession(page);
     const center=async selector=>{const r=await page.locator(selector).boundingBox();return{x:r.x+r.width/2,y:r.y+r.height/2};};
-    const stick=await center('#touchMove'),fire=await center('.touch-fire');
+    const stick=await center('#touchMove .joystick-ring'),fire=await center('.touch-fire');
     const t=(id,x,y)=>({id,x,y,radiusX:4,radiusY:4,force:1});
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[t(1,stick.x,stick.y),t(2,500,160),t(3,fire.x,fire.y)]});
     await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[t(1,stick.x,stick.y-40),t(2,529,149),t(3,fire.x,fire.y)]});

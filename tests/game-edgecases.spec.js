@@ -145,10 +145,10 @@ test.describe('mobile gestures',()=>{
     await expect(page.locator('.touch-jump')).toHaveAccessibleName('Jump');
     const cdp=await context.newCDPSession(page);
     await pose(page,{x:13,z:7.5,yaw:Math.PI/2,pitch:0});
-    const before=await snapshot(page),stick=await center(page,'#touchMove'),fire=await center(page,'.touch-fire'),aim=await center(page,'.touch-aim');
-    const points=[{id:1,x:stick.x,y:stick.y-38},{id:2,x:280,y:350},{id:3,...fire},{id:4,...aim}];
+    const before=await snapshot(page),stick=await center(page,'#touchMove .joystick-ring'),fire=await center(page,'.touch-fire'),aim=await center(page,'.touch-aim');
+    const points=[{id:1,...stick},{id:2,x:280,y:350},{id:3,...fire},{id:4,...aim}];
     await touch(cdp,'touchStart',points);
-    points[1].x+=25;points[1].y-=14;await touch(cdp,'touchMove',points);
+    points[0].y-=38;points[1].x+=25;points[1].y-=14;await touch(cdp,'touchMove',points);
     await expect.poll(async()=>{
       const s=await snapshot(page);return s.mag<before.mag&&s.aiming&&s.input.mouseDown&&s.input.touchY>.5&&s.position.x<before.position.x-.15;
     },{timeout:90000}).toBe(true);

@@ -148,7 +148,14 @@ The Warden takes 28 carbine body hits at full health. Ammunition is limited: ret
 | Co-op voice: your mic / hear partners | T / Y |
 | Pause / settings | Esc |
 
-On phones and tablets, use the left virtual stick to move and drag the right side to look. Labeled buttons provide fire, aim, jump, crouch, sprint, reload, interaction, torch, weapon switching, map, decoy, laser burst (with the charges left), and pause. Portrait and landscape layouts are supported; landscape gives you more room to see.
+On phones and tablets, put your left thumb down anywhere in the lower left and the move stick comes to it; push it out past its ring, straight ahead, to sprint (the **Sprint** button still works too). Drag the right side to look. **FIRE** and **AIM** also turn the view while you hold them, so you can fire and aim with one thumb. Labeled buttons provide fire, aim, jump, crouch, sprint, reload, interaction, torch, weapon switching, gun-butt bash (**Bash**), map, decoy, laser burst (with the charges left), and pause. Tap **Weapon** for the next gun, or hold it to open a wheel of every gun you carry and slide onto one (or tap it with another finger).
+
+Touch play has three settings, in **Settings**, shown only on touch devices:
+- **Aim assist** (on by default): the view slows a little while it passes over a creature in your line of sight, and eases toward it while you hold **FIRE** or **AIM**. It never turns you through a wall or picks a target behind one.
+- **Vibration** (on by default): a short tick per shot, a heavier one for the shotgun and other big guns, and a buzz when you are hurt or make a kill, on phones that allow it (Android Chrome; iPhone Safari does not).
+- **Full screen** (on by default): starting or resuming play hides the browser bars and, where the browser allows it (Android), turns the game sideways. On iPhone, use Share, then Add to Home Screen, and open the game from there for a full screen.
+
+Portrait and landscape layouts are supported; landscape gives you more room to see, and portrait shows a one-time hint saying so. While you play, the page does not scroll, refresh on a pull or zoom on a pinch or double tap. Phones start on the lowest detail tier (no post-processing or shadows), and on that tier the Eclipse horde's distant creatures animate at a lower rate.
 
 Hold Fire for the automatic carbine. The sidearm and shotgun fire once per press/tap. Sprint, aim, and crouch are hold actions; release them to return to your normal stance. The torch slowly recharges while switched off.
 

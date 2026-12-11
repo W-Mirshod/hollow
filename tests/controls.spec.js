@@ -74,16 +74,16 @@ test.describe('touch controls',()=>{
   test('phone detection shows every play action',async({page})=>{
     await setup(page);
     expect(await page.evaluate(()=>testControls.touch)).toBe(true);
-    await expect(page.locator('.touch-button:visible')).toHaveCount(13);
+    await expect(page.locator('.touch-button:visible')).toHaveCount(14);
     await page.evaluate(()=>testControls.update({state:'play'}));
-    await expect(page.locator('.touch-button:visible')).toHaveCount(13);
+    await expect(page.locator('.touch-button:visible')).toHaveCount(14);
     await expect(page.locator('.touch-jump')).toHaveAccessibleName('Jump');
   });
 
   test('real simultaneous move, look and fire capture separate pointers and clamp diagonal speed',async({page,context,browserName})=>{
     test.skip(browserName!=='chromium','Real multi-touch injection uses Chromium CDP.');
     await setup(page);
-    const cdp=await context.newCDPSession(page),stick=await center(page,'#touchMove'),fire=await center(page,'.touch-fire');
+    const cdp=await context.newCDPSession(page),stick=await center(page,'#touchMove .joystick-ring'),fire=await center(page,'.touch-fire');
     const points=[{id:1,...stick},{id:2,x:460,y:180},{id:3,...fire}];
     await touch(cdp,'touchStart',points);
     expect(await page.evaluate(()=>inputLog.pointers.every(p=>document.querySelector(p.selector).hasPointerCapture(p.id)))).toBe(true);
@@ -99,7 +99,8 @@ test.describe('touch controls',()=>{
     log=await page.evaluate(()=>inputLog);
     expect(Math.hypot(...log.moves.at(-1))).toBeCloseTo(1,6);
     expect(log.actions).toEqual([['fire',true]]);
-    expect(log.looks).toHaveLength(1);
+    // FIRE doubles as a look pad: dragging it turns the view, here by exactly the drag.
+    expect(log.looks).toEqual([[29,-11],[-180,-130]]);
     await touch(cdp,'touchEnd');
     log=await page.evaluate(()=>inputLog);
     expect(log.moves.at(-1)).toEqual([0,0]);
@@ -116,8 +117,10 @@ test.describe('touch controls',()=>{
           testControls.destroy();inputLog={actions:[],moves:[],looks:[],pointers:[]};
           testControls=makeControls();testControls.update({active:true,state:'play'});
         });
-        const stick=await center(page,'#touchMove'),fire=await center(page,'.touch-fire'),crouch=await center(page,'.touch-crouch');
-        await touch(cdp,'touchStart',[{id:1,x:stick.x,y:stick.y-35},{id:2,...fire},{id:3,...crouch}]);
+        const stick=await center(page,'#touchMove .joystick-ring'),fire=await center(page,'.touch-fire'),crouch=await center(page,'.touch-crouch');
+        // The stick comes to the thumb, so it moves only once the thumb does.
+        await touch(cdp,'touchStart',[{id:1,...stick},{id:2,...fire},{id:3,...crouch}]);
+        await touch(cdp,'touchMove',[{id:1,x:stick.x,y:stick.y-35},{id:2,...fire},{id:3,...crouch}]);
         expect((await page.evaluate(()=>inputLog.moves)).at(-1)[1]).toBeGreaterThan(.5);
         if(cause==='cancel')await touch(cdp,'touchCancel');
         else await page.evaluate(cause=>{
@@ -170,7 +173,7 @@ test.describe('touch controls',()=>{
     await setup(page);
     for(const [width,height] of [[320,568],[390,844],[568,320],[844,390],[768,1024]]){
       await page.setViewportSize({width,height});
-      const bounds=await page.locator('.touch-button,#touchMove').evaluateAll(nodes=>nodes.filter(n=>!n.hidden).map(n=>({name:n.id||n.dataset.action,...n.getBoundingClientRect().toJSON()})));
+      const bounds=await page.locator('.touch-button,#touchMove .joystick-ring').evaluateAll(nodes=>nodes.filter(n=>!n.hidden).map(n=>({name:n.id||n.dataset.action||'move stick',...n.getBoundingClientRect().toJSON()})));
       for(const r of bounds){
         const note=r.name+' at '+width+'×'+height;
         expect(r.width,note).toBeGreaterThanOrEqual(44);expect(r.height,note).toBeGreaterThanOrEqual(44);
@@ -182,6 +185,81 @@ test.describe('touch controls',()=>{
         expect(overlapX>2&&overlapY>2,a.name+' overlaps '+b.name+' at '+width+'×'+height).toBe(false);
       }
     }
+  });
+
+  test('the move stick comes to the thumb and pushing it past the ring straight ahead sprints',async({page,context,browserName})=>{
+    test.skip(browserName!=='chromium','Real multi-touch injection uses Chromium CDP.');
+    await setup(page);const cdp=await context.newCDPSession(page);
+    const zone=await page.locator('#touchMove').boundingBox(),home=await center(page,'#touchMove .joystick-ring');
+    // Well away from the ring's home, but inside the stick's area.
+    const start={x:Math.min(zone.x+zone.width-70,home.x+120),y:Math.max(zone.y+70,home.y-90)};
+    await touch(cdp,'touchStart',[{id:1,...start}]);
+    const moved=await center(page,'#touchMove .joystick-ring');
+    expect(Math.abs(moved.x-start.x)).toBeLessThan(2);expect(Math.abs(moved.y-start.y)).toBeLessThan(2);
+    expect(await page.evaluate(()=>inputLog.moves.at(-1)||[0,0])).toEqual([0,0]);
+    await touch(cdp,'touchMove',[{id:1,x:start.x,y:start.y-30}]);
+    let log=await page.evaluate(()=>inputLog);
+    expect(log.moves.at(-1)[1]).toBeGreaterThan(.4);expect(log.actions).toEqual([]);
+    await touch(cdp,'touchMove',[{id:1,x:start.x+6,y:start.y-80}]);
+    log=await page.evaluate(()=>inputLog);
+    expect(log.actions).toEqual([['sprint',true]]);
+    await touch(cdp,'touchMove',[{id:1,x:start.x,y:start.y-20}]);
+    log=await page.evaluate(()=>inputLog);
+    expect(log.actions).toEqual([['sprint',true],['sprint',false]]);
+    await touch(cdp,'touchEnd');
+    const back=await center(page,'#touchMove .joystick-ring');
+    await expect.poll(async()=>Math.hypot(...Object.values(await center(page,'#touchMove .joystick-ring')).map((v,i)=>v-[home.x,home.y][i]))).toBeLessThan(2);
+    expect(back).toBeTruthy();
+  });
+
+  test('a tap on Weapon changes gun, a hold opens the wheel of guns carried',async({page,context,browserName})=>{
+    test.skip(browserName!=='chromium','Real multi-touch injection uses Chromium CDP.');
+    await setup(page);const cdp=await context.newCDPSession(page);
+    await page.evaluate(()=>{window.picked=[];testControls.destroy();inputLog={actions:[],moves:[],looks:[],pointers:[]};
+      testControls=HollowControls.create({canvas:document.getElementById('game'),onAction:(a,p)=>inputLog.actions.push([a,p]),onSelectWeapon:i=>picked.push(i)});
+      testControls.update({active:true,state:'play',touch:true,weapons:{names:['Pistol','Shotgun','Rifle','Crossbow'],owned:[true,true,false,true],current:0}});});
+    await page.locator('.touch-weapon').tap();
+    expect(await page.evaluate(()=>inputLog.actions)).toEqual([['weapon',true],['weapon',false]]);
+    const weapon=await center(page,'.touch-weapon');
+    await touch(cdp,'touchStart',[{id:1,...weapon}]);
+    await expect(page.locator('#touchWheel')).toBeVisible();
+    await expect(page.locator('#touchWheel .wheel-item')).toHaveText(['1Pistol','2Shotgun','4Crossbow']);
+    const items=await page.locator('#touchWheel .wheel-item').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {w:r.width,h:r.height};}));
+    for(const r of items){expect(r.h).toBeGreaterThanOrEqual(44);expect(r.w).toBeGreaterThanOrEqual(44);}
+    const crossbow=await center(page,'#touchWheel .wheel-item[data-weapon="3"]');
+    await touch(cdp,'touchMove',[{id:1,...crossbow}]);
+    await expect(page.locator('#touchWheel .wheel-item[data-weapon="3"]')).toHaveClass(/is-picked/);
+    await touch(cdp,'touchEnd');
+    await expect(page.locator('#touchWheel')).toBeHidden();
+    expect(await page.evaluate(()=>picked)).toEqual([3]);
+    expect(await page.evaluate(()=>inputLog.actions)).toEqual([['weapon',true],['weapon',false]]);
+  });
+
+  test('Bash shows only with a melee attack, haptics follow the setting and the page never scrolls or zooms under play',async({page})=>{
+    await setup(page);
+    await page.evaluate(()=>{window.buzz=[];navigator.vibrate=p=>{buzz.push(p);return true;};});
+    await expect(page.locator('.touch-melee')).toBeVisible();
+    await page.evaluate(()=>testControls.update({melee:false}));
+    await expect(page.locator('.touch-melee')).toBeHidden();
+    await page.evaluate(()=>testControls.update({melee:true}));
+    await page.locator('.touch-melee').tap();
+    expect((await page.evaluate(()=>inputLog.actions)).filter(a=>a[0]==='melee')).toEqual([['melee',true],['melee',false]]);
+    await page.evaluate(()=>{testControls.haptic('fire');testControls.haptic('fire');testControls.haptic('hurt');
+      testControls.setOptions({haptics:false});testControls.haptic('kill');});
+    expect(await page.evaluate(()=>buzz)).toEqual([HollowControls.HAPTICS.fire,HollowControls.HAPTICS.hurt]);
+    const blocked=await page.evaluate(()=>['touchmove','gesturestart','dblclick'].map(type=>{const e=new Event(type,{bubbles:true,cancelable:true});document.body.dispatchEvent(e);return e.defaultPrevented;}));
+    expect(blocked).toEqual([true,true,true]);
+    expect(await page.evaluate(()=>document.documentElement.classList.contains('touch-playing'))).toBe(true);
+    await page.evaluate(()=>testControls.update({active:false}));
+    expect(await page.evaluate(()=>{const e=new Event('touchmove',{bubbles:true,cancelable:true});document.body.dispatchEvent(e);return e.defaultPrevented;})).toBe(false);
+  });
+
+  test('in portrait a one-time hint asks to turn the phone sideways',async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await setup(page);
+    await expect(page.locator('#touchRotate')).toBeVisible();
+    await page.locator('#touchRotate').tap();
+    await expect(page.locator('#touchRotate')).toBeHidden();
   });
 });
 
@@ -217,7 +295,7 @@ test('context prompts never cover phone movement or action buttons',async({page}
     for(const message of ['MAP · amber diamonds = fuses · gun icons = weapons · red stars = laser charges · green squares = shelters · red = exit','USE Lock door · crouch + torch OFF to hide','USE Unlock & open · lock integrity 100%']){
       const geometry=await page.evaluate(message=>{
         const prompt=document.getElementById('interactionPrompt');prompt.textContent=message;
-        return {prompt:prompt.getBoundingClientRect().toJSON(),buttons:[...document.querySelectorAll('.touch-button,#touchMove')].filter(n=>!n.hidden).map(n=>({name:n.id||n.dataset.action,...n.getBoundingClientRect().toJSON()}))};
+        return {prompt:prompt.getBoundingClientRect().toJSON(),buttons:[...document.querySelectorAll('.touch-button,#touchMove .joystick-ring')].filter(n=>!n.hidden).map(n=>({name:n.id||n.dataset.action||'move stick',...n.getBoundingClientRect().toJSON()}))};
       },message);
       const a=geometry.prompt;expect(a.x).toBeGreaterThanOrEqual(0);expect(a.y).toBeGreaterThanOrEqual(0);expect(a.right).toBeLessThanOrEqual(width);expect(a.bottom).toBeLessThanOrEqual(height);
       for(const b of geometry.buttons){const overlapX=Math.min(a.right,b.right)-Math.max(a.left,b.left),overlapY=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);

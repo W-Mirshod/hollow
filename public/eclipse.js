@@ -977,8 +977,18 @@
       }
       pitch += e.kp * (K.boss ? .2 : 1); roll += e.kr * (K.boss ? .2 : 1);
       g.position.set(e.pos.x, y, e.pos.z); g.rotation.set(pitch, e.yaw, roll, 'YXZ');
-      if (b.mixer) b.mixer.update(dt);
-      if (look > 0) lookHead(e, look * (e.flinch > 0 ? .3 : 1));
+      // On phones the far ones step their bones less often: nobody reads a stride forty metres off, and a hundred
+      // skinned mixers a frame is most of a phone's budget. Near ones, the boss and every other tier run each frame.
+      let stepped = true;
+      if (b.mixer) {
+        const far = !K.boss && watcher && env.quality() === 'low' ? Math.hypot(watcher.x - e.pos.x, watcher.z - e.pos.z) : 0;
+        const every = far > 45 ? 3 : far > 22 ? 2 : 1;
+        e.animDt = (e.animDt || 0) + dt;
+        e.animN = (e.animN === undefined ? e.id % 3 : e.animN) + 1;
+        stepped = e.animN >= every;
+        if (stepped) { b.mixer.update(e.animDt); e.animDt = 0; e.animN = 0; }
+      }
+      if (look > 0 && stepped) lookHead(e, look * (e.flinch > 0 ? .3 : 1));
       if (b.sheet) {
         // The shroud comes up with it, then slides off.
         const off = ramp(K.rise * .8, K.rise + 1.2, e.state === 'rise' ? e.t : K.rise + e.t);

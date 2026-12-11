@@ -18,11 +18,12 @@ const PED={x:16.5,z:DZC}, CHAN={x:10.5,z:DZC};
 const LOCO=window.HollowLocomotion.create(RULES.PLAYER),PL=LOCO.constants;
 const EYE=1.6, PR=0.32, MR=0.38;
 const IS_TOUCH=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>1;
-let preferences={quality:'auto',sensitivity:1,volume:.7,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,effects:!matchMedia('(prefers-reduced-motion: reduce)').matches};
+let preferences={quality:'auto',sensitivity:1,volume:.7,aimAssist:true,vibration:true,fullscreen:true,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,effects:!matchMedia('(prefers-reduced-motion: reduce)').matches};
 try{preferences=Object.assign(preferences,JSON.parse(localStorage.getItem('hollow.settings')||'{}'));}catch(e){}
 const finiteNumber=(value,fallback,min=-1e6,max=1e6)=>{const n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;};
 preferences.quality=['auto','low','medium','high'].includes(preferences.quality)?preferences.quality:'auto';
 preferences.sensitivity=finiteNumber(preferences.sensitivity,1,.4,2.5);preferences.volume=finiteNumber(preferences.volume,.7,0,1);preferences.motion=preferences.motion!==false;preferences.effects=preferences.effects!==false;
+preferences.aimAssist=preferences.aimAssist!==false;preferences.vibration=preferences.vibration!==false;preferences.fullscreen=preferences.fullscreen!==false;
 const qualityProfiles={low:{ratio:.8,shadows:false,shadowSize:512},medium:{ratio:1,shadows:true,shadowSize:1024},high:{ratio:1.25,shadows:true,shadowSize:2048}};
 // Auto's starting tier. Desktop Safari on a Retina screen drops frames badly at high, so it starts at medium and
 // climbs only if frames come quickly.
@@ -741,7 +742,7 @@ function takeEclipseKit(){
 // Every blow lands on the armour first.
 function takeDamage(damage){
   const [armor,through,broke]=window.HollowEclipse?HollowEclipse.absorb(P.armor,damage):[0,damage,false];
-  P.armor=armor;P.health=Math.max(0,P.health-through);
+  P.armor=armor;P.health=Math.max(0,P.health-through);controls?.haptic('hurt');
   if(broke){
     sMetal(0,170,.34);sMetal(.07,96,.28);camFX.addTrauma(.6);
     hud.banner('ARMOUR BROKEN',{tone:'danger',kicker:'It will not come back',duration:2.8});
@@ -1405,6 +1406,8 @@ torch.position.set(-0.25,-0.27,-0.44);torch.rotation.set(0.06,-0.07,0);torch.vis
 
 // Seven distinct, fully modeled weapons share the same first-person rig.
 const weaponDefs=RULES.WEAPONS;
+// The touch weapon wheel's labels: the gun's own name without its model number ("Carbine", "Coach gun").
+const WHEEL_NAMES=weaponDefs.map(w=>String(w.name).split(' · ').pop());
 // HUD slot labels, the action shown over the rounds, and what an ammunition pickup calls each gun's rounds.
 const WEAPON_TAG={rifle:'AR',pistol:'M9',shotgun:'SG',smg:'SMG',magnum:'.44',marksman:'DMR',lmg:'LMG',crossbow:'XB',coach:'DB',flare:'FLR',nailgun:'NG'};
 const WEAPON_ACTION={rifle:'AUTOMATIC',pistol:'SEMI-AUTOMATIC',shotgun:'PUMP ACTION',smg:'AUTOMATIC',magnum:'REVOLVER',marksman:'BOLT ACTION',lmg:'BELT FED',crossbow:'SILENT · BOLTS CAN BE RECOVERED',coach:'DOUBLE BARREL',flare:'SINGLE SHOT · LIGHTS AND LURES',nailgun:'PNEUMATIC'};
@@ -1430,6 +1433,46 @@ function selectWeapon(index,step){
   weapons[weaponIndex].mag=mag;weapons[weaponIndex].reserve=reserve;
   gun.visible=false;weaponIndex=index;gun=weaponModels[index];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;
   mag=weapons[index].mag;reserve=weapons[index].reserve;reloadT=0;fireT=.24;gunKick=0;flashT=0;semiFired=false;shotT=9;weaponAudio?.equip(weaponDefs[index].id);
+}
+
+/* ---------- touch aim help (aimassist.js) ---------- */
+// On touch only, and only with Aim assist on: a drag over a creature turns more slowly, and firing or aiming eases
+// the view onto the nearest creature in a small cone that the survivor can see. Never on a mouse, never through walls.
+const AIM=window.HollowAimAssist||null,aimTargets=[],aimPool=[];let aimSel=null,aimScanT=0;
+function aimHelpOn(){return !!AIM&&preferences.aimAssist&&state==='play'&&!!(controls?controls.touch:IS_TOUCH)&&!P.hidden&&!(isEclipse()&&eclipseWorld?.cinematic);}
+function aimClear(x0,y0,z0,x1,y1,z1){
+  const dx=x1-x0,dy=y1-y0,dz=z1-z0,d=Math.hypot(dx,dy,dz);
+  for(let s=.35;s<d-.45;s+=.35){const k=s/d;if(blocksRay(x0+dx*k,y0+dy*k,z0+dz*k))return false;}
+  return true;
+}
+function aimAdd(pos,stats,fly){
+  if(aimTargets.length>=48)return;
+  const t=aimPool[aimTargets.length]||(aimPool[aimTargets.length]={x:0,y:0,z:0,r:0});
+  t.x=pos.x;t.z=pos.z;t.y=(pos.y||0)+(fly?0:stats.height*.6);t.r=stats.radius;aimTargets.push(t);
+}
+function aimScan(){
+  aimTargets.length=0;
+  if(isEclipse()){for(const e of eclipseWorld.enemies())if(!e.dead&&e.state!=='rise'&&e.stats)aimAdd(e.pos,e.stats,!!(e.K&&e.K.fly));}
+  else if(isOssuary()){for(const e of ossuaryLevel().enemies())if(e.hp!==undefined&&e.stats&&e.state!=='down')aimAdd(e.pos,e.stats,false);}
+  for(const m of monsters)if(!m.dead&&!m.dormant&&m.hang<=.3&&m.g&&m.g.visible&&m.stats)aimAdd(m.pos,m.stats,false);
+}
+// The creature under the help this frame, or null. The scan runs ten times a second; sight lines only for the pick.
+function aimPick(){
+  const ex=P.pos.x,ey=P.pos.y+P.eye,ez=P.pos.z,view={x:ex,y:ey,z:ez,yaw:P.yaw,pitch:P.pitch};
+  if(simulationTime-aimScanT>.1||simulationTime<aimScanT){aimScanT=simulationTime;aimScan();}
+  for(let tries=0;tries<3;tries++){
+    const sel=AIM.pick(view,aimTargets,aiming);if(!sel)return null;
+    const t=aimTargets[sel.index];if(aimClear(ex,ey,ez,t.x,t.y,t.z))return sel;
+    aimTargets.splice(sel.index,1);
+  }
+  return null;
+}
+function touchFriction(){return aimSel?AIM.friction(aimSel):1;}
+function touchAim(dt){
+  if(!aimHelpOn()){aimSel=null;return;}
+  aimSel=aimPick();
+  if(!aimSel||!(mouseDown||aiming))return;
+  const s=AIM.pull(aimSel,dt);P.yaw+=s.yaw;P.pitch=Math.max(-1.35,Math.min(1.35,P.pitch+s.pitch));
 }
 
 /* ---------- impacts ---------- */
@@ -2164,7 +2207,7 @@ addEventListener('keydown',e=>{
   }
 },{passive:false});
 addEventListener('keyup',e=>{if(e.code==='AltLeft'||e.code==='AltRight')e.preventDefault();keys[e.code]=false;if(e.code==='KeyE')inputAction('interact',false);if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',false);},{passive:false});
-function look(dx,dy){if(state!=='play')return;const touch=controls?controls.touch:IS_TOUCH;const sensitivity=(touch?3.4/Math.max(320,innerWidth):.0022)*preferences.sensitivity*(aiming?.62:1);P.yaw-=dx*sensitivity;P.pitch=Math.max(-1.35,Math.min(1.35,P.pitch-dy*sensitivity));}
+function look(dx,dy){if(state!=='play')return;const touch=controls?controls.touch:IS_TOUCH;const sensitivity=(touch?3.4/Math.max(320,innerWidth)*touchFriction():.0022)*preferences.sensitivity*(aiming?.62:1);P.yaw-=dx*sensitivity;P.pitch=Math.max(-1.35,Math.min(1.35,P.pitch-dy*sensitivity));}
 addEventListener('mousemove',e=>{
   if(state!=='play'||document.pointerLockElement!==canvas)return;
   look(e.movementX,e.movementY);
@@ -2201,8 +2244,10 @@ function inputAction(action,pressed){
   if(action==='melee')meleeBash();
   if(action==='map'){mapExpanded=!mapExpanded;$('map').classList.toggle('expanded',mapExpanded);mapT=0;}
 }
-const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;}}):null;
-function lock(){if(controls?controls.touch:IS_TOUCH)return;try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>showMsg('Click the game to capture the mouse.',2));}catch(e){}}
+const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;},
+  onSelectWeapon:i=>{if(state==='play'&&owned[i])selectWeapon(i);},haptics:preferences.vibration,fullscreen:preferences.fullscreen}):null;
+// On a phone, the tap that starts or resumes play also asks for the full screen (and, on Android, landscape).
+function lock(){if(controls?controls.touch:IS_TOUCH){controls?.immersive();return;}try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>showMsg('Click the game to capture the mouse.',2));}catch(e){}}
 function showScreen(id){renderRequested=true;['name','menu','pause','dead','win','coop','coopEnd','descend'].forEach(s=>$(s).hidden=s!==id);$('hud').hidden=!(id===null&&state==='play');
   // A button that closed its own screen keeps focus until the browser's next focus fix-up (a whole frame on slow GPUs),
   // and the key handler ignores buttons: release it now so the next key reaches the game.
@@ -2299,11 +2344,12 @@ function autoQuality(rawDt){
   if(to===at)return;
   applyQuality(AUTO_RUNGS[to][0],AUTO_RUNGS[to][1]);try{localStorage.setItem('hollow.autoRung',String(to));}catch(e){}
 }
-for(const [id,key] of [['settingsQuality','quality'],['settingsSensitivity','sensitivity'],['settingsVolume','volume'],['settingsMotion','motion'],['settingsEffects','effects']]){
+for(const [id,key] of [['settingsQuality','quality'],['settingsSensitivity','sensitivity'],['settingsVolume','volume'],['settingsMotion','motion'],['settingsEffects','effects'],['settingsAimAssist','aimAssist'],['settingsVibration','vibration'],['settingsFullscreen','fullscreen']]){
   const el=$(id);if(!el)continue;if(el.type==='checkbox')el.checked=preferences[key];else el.value=preferences[key];
   el.addEventListener('input',()=>{preferences[key]=el.type==='checkbox'?el.checked:key==='quality'?el.value:Number(el.value);try{localStorage.setItem('hollow.settings',JSON.stringify(preferences));}catch(e){}
     if(key==='quality'){try{localStorage.removeItem('hollow.autoRung');}catch(e){}applyQuality(preferences.quality==='auto'?AUTO_TOP:preferences.quality);}
     if(key==='volume'&&master)master.gain.value=preferences.volume;
+    if((key==='vibration'||key==='fullscreen')&&controls)controls.setOptions({haptics:preferences.vibration,fullscreen:preferences.fullscreen});
     if((key==='effects'||key==='motion')&&fx)fx.setOptions({effects:preferences.effects,motion:preferences.motion});
     if(key==='effects'&&atm)atm.setPreferences({effects:preferences.effects});
         if(key==='effects'){renderRequested=true;$('grain').style.opacity=preferences.effects?.027:0;if(!preferences.effects){if(creatureAudio)creatureAudio.stop();$('flash').style.opacity=0;setLight(spot,torchOn?3.6:0);weaponModels.forEach(g=>g.userData.muzzleFlash.visible=false);setLight(muzzleLight,0);setLight(fpFlash,0);RIGS.forEach(o=>setLight(o.flash,0));}refreshRoomLights();}
@@ -2319,6 +2365,7 @@ function groundHeight(x,z,y){
   return ground;
 }
 function updatePlayer(dt){
+  touchAim(dt);
   if(keys.ArrowLeft)P.yaw+=1.9*dt;if(keys.ArrowRight)P.yaw-=1.9*dt;
   if(keys.ArrowUp)P.pitch=Math.min(1.35,P.pitch+1.2*dt);if(keys.ArrowDown)P.pitch=Math.max(-1.35,P.pitch-1.2*dt);
   let ix=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,iz=(keys.KeyW?1:0)-(keys.KeyS?1:0)+touchMove.y;
@@ -2805,7 +2852,7 @@ function fire(){
   fireQueued=false;
   const w=weaponDefs[weaponIndex];
   if(mag<=0){sDry();fireT=.3;semiFired=true;if(reserve>0||infiniteAmmo())startReload();else showMsg('Weapon empty. Switch weapons or find supplies.',2);return;}
-  mag--;weapons[weaponIndex].mag=mag;fireT=w.interval;gunKick=1;flashT=w.bolt?0:.045;semiFired=true;sShot();NET.shots++;
+  mag--;weapons[weaponIndex].mag=mag;fireT=w.interval;gunKick=1;flashT=w.bolt?0:.045;semiFired=true;sShot();NET.shots++;controls?.haptic(w.recoil>=.05||w.pellets>1?'heavy':'fire');
   if(!NET.inGame||NET.role==='host'){alertMonsters(w.noise,P.pos.x,P.pos.z,0);rouseByShot(P.pos.x,P.pos.z,w.noise);}
   _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);
   _shotQuat.setFromEuler(_shotEuler.set(P.pitch,P.yaw,0,'YXZ'));_shotDir.set(0,0,-1).applyQuaternion(_shotQuat);
@@ -3713,7 +3760,7 @@ function updateHUD(){
     $('horrorCaption').textContent=active?captionText:'';
     $('escapeStatus').textContent=active&&exitPowered?(exitOpen?T.released:bossHolds()?'THE GRAVEKEEPER HOLDS THE GATE':T.releasing+' · '+Math.ceil(exitRelease)+'s'):'';
     document.body.classList.toggle('reading-record',active&&captionT>0&&captionText[0]!=='[');
-  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded});
+  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,weapons:{names:WHEEL_NAMES,owned,current:weaponIndex}});
   if(!active)return;
   aboveGroundHUD();
   if(isEclipse())eclipseHUD();
@@ -4618,6 +4665,7 @@ function dopaShotEnd(){
   if(typeof audioOnKill==='function')for(const m of s.list)if(m.dead)audioOnKill({m,headshot:!!m.dopaShotHead,kill:true,armored:false,result:m.dopaResult});
 }
 function dopaKill(m,headshot,distance){
+  controls?.haptic('kill');
   const r=streak.kill(simulationTime,{headshot:!!headshot,kind:m.kind,distance,effects:preferences.effects});
   hud.kill({...r,kind:m.kind,headshot:!!headshot});hud.score(scoreBase.points+streak.snapshot().points);dopaHitstop(r.hitstop);
   if(m.kind==='warden')dopaTrauma(.3);
