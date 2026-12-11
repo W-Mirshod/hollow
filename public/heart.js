@@ -49,6 +49,8 @@
   })());
   const GATE_CELLS = Object.freeze([[16, 9], [17, 9], [18, 9]].map(Object.freeze));
   const BACK_CELLS = Object.freeze([[17, 32], [17, 33]].map(Object.freeze));
+  // The cathedral door between the narthex and the processional: shut until the conductor's key turns in it.
+  const DOOR_CELLS = Object.freeze([[16, 27], [17, 27], [18, 27]].map(Object.freeze));
 
   function buildMap() {
     const g = Array.from({ length: N }, () => new Array(N).fill(1));
@@ -69,6 +71,7 @@
     for (const [x, z] of [[1, 1], [8, 1], [26, 1], [33, 1], [1, 33], [8, 33], [26, 33], [33, 33]]) g[z][x] = 1;
     // The north door (sealed until the heart is dead) and the stair over the drop.
     for (const [x, z] of GATE_CELLS) g[z][x] = 1;
+    for (const [x, z] of DOOR_CELLS) g[z][x] = 1;
     for (const [x, z] of STAIR) g[z][x] = 0;
     return g;
   }
@@ -88,6 +91,10 @@
   const START = Object.freeze({ x: at(17), z: at(30) + .4, yaw: 0 });
   const BACK_ENTRY = START;
   const EXIT = Object.freeze({ x: at(17), z: at(1) });
+  // Where the key is turned (the narthex side of the door), and where the conductor fell (with his key, unless a
+  // survivor brought it down from the train).
+  const CATHEDRAL_DOOR = Object.freeze({ x: at(17), z: 28 * CELL + .3 });
+  const KEY_SPOT = Object.freeze({ x: at(20) + .4, z: at(31) - .2 });
   // The altars round the heart, on its diagonals (the doors are on its axes).
   const ALTARS = Object.freeze([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz], i) => Object.freeze({ id: i, x: CENTRE.x + sx * 9.8, z: CENTRE.z + sz * 9.8 })));
   const ALTAR_REACH = 1.9;
@@ -255,6 +262,11 @@
   function usable(s, p, slack = 0) {
     const near = (o, r = USE_REACH) => Math.hypot(p.x - o.x, p.z - o.z) < r + slack;
     if (s.stage !== 'towers') return null;
+    if (!s.door) {
+      if (!s.key && near(KEY_SPOT, 1.8)) return 'key';
+      if (near(CATHEDRAL_DOOR, 2.8)) return 'door';
+      return null;
+    }
     for (const t of TOWERS) {
       if (s.towers[t.id] || !near(t.bell, 2.6)) continue;
       if (t.key === 'ash') return 'bell:0';
@@ -296,7 +308,7 @@
   // st: the state object (see initialState); ctx: {targets: [{x, z, id}], players, dt}. Returns a list of events.
   function initialState(seed) {
     return { stage: 'towers', clock: 0, seed: seed | 0, towers: [false, false, false, false], winches: [0, 0, 0], winding: [null, null, null], lowered: 0,
-      water: 1, drain: 0, chimes: [], order: chimeOrder(seed), altars: [0, 0, 0, 0], kindle: [0, 0, 0, 0], since: 0, escapeLeft: ESCAPE.time, front: 0 };
+      water: 1, drain: 0, chimes: [], order: chimeOrder(seed), altars: [0, 0, 0, 0], kindle: [0, 0, 0, 0], since: 0, escapeLeft: ESCAPE.time, front: 0, key: false, door: false };
   }
   function step(st, ctx) {
     const dt = ctx.dt, out = [], players = Math.max(1, ctx.players || 1), list = ctx.targets || [];
@@ -339,7 +351,9 @@
     const out = [];
     if (st.stage !== 'towers' || typeof id !== 'string') return out;
     const [what, n] = id.split(':'), i = n === undefined ? -1 : n | 0;
-    if (what === 'bell' && i >= 0 && i < 4 && !st.towers[i]) { st.towers[i] = true; out.push({ type: 'bell', id: i }); }
+    if (what === 'key' && !st.key) { st.key = true; out.push({ type: 'key' }); }
+    else if (what === 'door' && !st.door) { if (st.key) { st.door = true; out.push({ type: 'door' }); } else out.push({ type: 'locked' }); }
+    else if (what === 'bell' && i >= 0 && i < 4 && !st.towers[i]) { st.towers[i] = true; out.push({ type: 'bell', id: i }); }
     else if (what === 'winch' && i >= 0 && i < 3 && st.winches[i] < 1 && st.winding[i] === null) { st.winding[i] = st.clock; out.push({ type: 'winch', id: i }); }
     else if (what === 'sluice' && st.drain === 0) { st.drain = st.clock || .001; out.push({ type: 'sluice' }); }
     else if (what === 'chime' && i >= 0 && i < 4 && !st.towers[3]) {
@@ -493,6 +507,15 @@
       ctx.fillStyle = '#20160f'; ctx.fillRect(0, 0, 128, 128); sign(ctx, kind, 64, 64, 1.1, '#e4c58a');
       return tex(c, null, true);
     }
+    // The station's enamel sign, the conductor's notice on the door.
+    function boardTexture(lines, bg, fg, w = 512, h = 128) {
+      const c = makeCanvas(w, h), ctx = c.getContext('2d');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h); grime(ctx, w, 1800, '#000000', .25);
+      ctx.strokeStyle = fg; ctx.lineWidth = 5; ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      lines.forEach((t, i) => { ctx.font = (i ? '' : 'bold ') + Math.round(h * (i ? .16 : .34)) + 'px serif'; ctx.fillText(t, w / 2, h * (lines.length === 1 ? .52 : i ? .76 : .4)); });
+      return tex(c, null, true);
+    }
     // Soft round glow for sprites (flames, embers, beacons).
     function glowTexture() {
       const c = makeCanvas(64, 64), ctx = c.getContext('2d'), gr = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -595,6 +618,7 @@
     let heartMesh = null, heartInner = null, dais = null, plaque = null, gateMesh = null, waterMesh = null, sluiceWheel = null, flames = null;
     const arteries = [], windows = [], altarFx = [], ventFx = [], winchFx = [], chimeFx = [], bells = [], beacons = [], slabs = [], sconces = [];
     let chainBell = null, chainLinks = [];
+    let doorLeaves = [], doorOpen = 0, doorTarget = 0, keyMesh = null, lockGlow = null;
     const ROTUNDA_TOP = 14, DOME = 15;
     const isRotunda = (cx, cz) => cx >= 9 && cx <= 25 && cz >= 9 && cz <= 25 && Math.hypot(at(cx) - CENTRE.x, at(cz) - CENTRE.z) < R + .6 && !(cz === 9);
     const inStairZone = (cx, cz) => cx >= 9 && cx <= 25 && cz <= 8;
@@ -613,7 +637,7 @@
     function architecture() {
       const m = materials(), T = 4;
       const walls = [], towerWalls = [], floors = [], ceils = [];
-      const open = (cx, cz) => !solidCell(MAP, cx, cz) || GATE_CELLS.some(([a, b]) => a === cx && b === cz);
+      const open = (cx, cz) => !solidCell(MAP, cx, cz) || GATE_CELLS.some(([a, b]) => a === cx && b === cz) || DOOR_CELLS.some(([a, b]) => a === cx && b === cz);
       for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
         if (!open(cx, cz) || inStairZone(cx, cz) && !GATE_CELLS.some(([a, b]) => a === cx && b === cz)) continue;
         const h = GATE_CELLS.some(([a, b]) => a === cx && b === cz) ? 9 : heightOf(cx, cz);
@@ -646,7 +670,7 @@
       add(quads(walls), m.wall); add(quads(towerWalls), m.tower); add(quads(floors), m.floor); add(quads(ceils), m.vault);
       rotunda(m, add); heart(m, add); altars(m, add); cloisters(m, add);
       ash(m, add); chains(m, add); drowned(m, add); whispers(m, add);
-      stair(m, add); backStair(m, add);
+      stair(m, add); backStair(m, add); station(m, add); cathedralDoor(m, add); bones(m, add);
       // Every flame in the level, one merged cloud of sprites... drawn as small additive cones that flicker as one.
       const flameGeo = new THREE.ConeGeometry(.11, .42, 6, 1, true).translate(0, .21, 0);
       flames = new THREE.InstancedMesh(flameGeo, m.flame, Math.max(1, sconces.length));
@@ -718,6 +742,11 @@
       add(merge(trims), m.trim);
       // The oculus: a red eye of light at the top of the dome.
       const eye = new THREE.Mesh(new THREE.CircleGeometry(3.1, 32).rotateX(Math.PI / 2), m.window); eye.position.set(CENTRE.x, ROTUNDA_TOP + DOME - .25, CENTRE.z); arch.add(eye); windows.push({ mesh: eye, tower: -1 });
+      // ...and in it the same eclipse that hung over the town: a black moon with the red ring burning round it.
+      const moon = new THREE.Mesh(new THREE.CircleGeometry(2.35, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x040102, fog: false }));
+      moon.position.set(CENTRE.x + .25, ROTUNDA_TOP + DOME - .4, CENTRE.z - .15); arch.add(moon);
+      const corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.glow, color: 0xff2a10, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      corona.scale.setScalar(9); corona.position.set(CENTRE.x, ROTUNDA_TOP + DOME - .1, CENTRE.z); arch.add(corona);
       // Four tall lancet windows, one toward each tower, dark red until its bell rings.
       for (const t of TOWERS) {
         const dx = t.bell.x - CENTRE.x, dz = t.bell.z - CENTRE.z, a = Math.atan2(dx, dz);
@@ -1012,6 +1041,79 @@
       add(merge(steps), m.wall);
     }
 
+    // The last stop: the platform at the top of the south stair, where the train stands with its doors open.
+    function station(m, add) {
+      const x = at(17), y = 3.6, stone = [], car = [], glass = [];
+      stone.push({ geo: new THREE.BoxGeometry(6, .6, 20), m: M(x - .6, y - .3, 117), c: [.62, .6, .58] });                 // the platform
+      stone.push({ geo: new THREE.BoxGeometry(.35, .12, 20), m: M(x + 2.25, y + .02, 117), c: [.9, .82, .3] });             // its yellow edge
+      stone.push({ geo: new THREE.BoxGeometry(.5, 10, 22), m: M(x - 3.9, 5, 117), c: [.5, .48, .46] });                      // back wall
+      stone.push({ geo: new THREE.BoxGeometry(14, .5, 22), m: M(x + 2, 10, 117), c: [.45, .43, .42] });                     // roof
+      stone.push({ geo: new THREE.BoxGeometry(14, 10, .5), m: M(x + 2, 5, 128), c: [.45, .43, .42] });                       // the far end
+      for (const z of [110, 116, 122]) stone.push({ geo: new THREE.BoxGeometry(.5, 6.4, .5), m: M(x - 1.8, y + 3.2, z), c: [.4, .38, .36] });
+      add(merge(stone), m.rock);
+      // The rails, and the carriage on them: long, dark, every window lit.
+      const rails = [];
+      for (const o of [3.4, 5.0]) rails.push({ geo: new THREE.BoxGeometry(.12, .16, 22), m: M(x + o, .9, 117) });
+      for (let z = 107; z < 128; z += 1.2) rails.push({ geo: new THREE.BoxGeometry(2.6, .14, .3), m: M(x + 4.2, .78, z) });
+      add(merge(rails), m.iron);
+      car.push({ geo: new THREE.BoxGeometry(3.1, 3.4, 15), m: M(x + 4.2, 3.2, 117.5), c: [.16, .22, .2] });
+      car.push({ geo: new THREE.CylinderGeometry(1.7, 1.7, 15, 14, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), m: M(x + 4.2, 4.9, 117.5), c: [.13, .17, .16] });
+      for (const z of [111.5, 123.5]) car.push({ geo: new THREE.CylinderGeometry(.5, .5, .4, 10).rotateZ(Math.PI / 2), m: M(x + 2.75, 1.2, z), c: [.1, .1, .1] });
+      add(merge(car), m.trim);
+      const lit = new THREE.MeshBasicMaterial({ color: 0xffd890, fog: false });
+      for (let i = 0; i < 6; i++) glass.push({ geo: new THREE.PlaneGeometry(1.4, 1.1), m: M(x + 2.63, 3.9, 111.5 + i * 2.3, 0, -Math.PI / 2, 0) });
+      glass.push({ geo: new THREE.PlaneGeometry(1.2, 2.4), m: M(x + 2.63, 3.2, 118.3 + .6, 0, -Math.PI / 2, 0) });         // the open door
+      const win = new THREE.Mesh(merge(glass), lit); arch.add(win);
+      // The sign: the name of the stop nobody gets off at.
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), new THREE.MeshBasicMaterial({ map: boardTexture(['HOLLOW HEART', 'LAST STOP · ALL CHANGE'], '#14261e', '#e8dcb8'), fog: false }));
+      sign.position.set(x - 3.6, 7.2, 113); sign.rotation.y = Math.PI / 2; arch.add(sign);
+      emitters.push({ x: x + 1, y: 7, z: 112, color: 0xffd890, level: () => .9 });
+    }
+    // The cathedral door: two iron-bound leaves across the processional, a lock that wants the conductor's key, and
+    // the conductor himself, fallen against the narthex wall with his lamp still burning.
+    function cathedralDoor(m, add) {
+      const z = 28 * CELL - .2, h = 8.4, w = 4.5;
+      doorLeaves = [];
+      for (const side of [-1, 1]) {
+        const pivot = new THREE.Group(); pivot.position.set(side < 0 ? 16 * CELL : 19 * CELL, 0, z); arch.add(pivot);
+        const parts = [{ geo: new THREE.BoxGeometry(w - .05, h, .28), m: M(-side * w / 2, h / 2, 0), c: [.55, .4, .3] }];
+        for (const y of [1.2, 4.2, 7.2]) parts.push({ geo: new THREE.BoxGeometry(w - .1, .22, .36), m: M(-side * w / 2, y, 0), c: [.25, .23, .22] });
+        for (let i = 0; i < 6; i++) parts.push({ geo: new THREE.SphereGeometry(.07, 5, 4), m: M(-side * (i % 3 + 1) * w / 4, i < 3 ? 1.2 : 7.2, .2), c: [.3, .28, .26] });
+        pivot.add(new THREE.Mesh(merge(parts), m.trim));
+        doorLeaves.push({ pivot, side });
+      }
+      // The lock, glowing once someone holds its key.
+      lockGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.glow, color: 0xffc860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      lockGlow.scale.setScalar(.9); lockGlow.position.set(at(17), 1.4, z + .25); arch.add(lockGlow);
+      // A notice nailed to it.
+      const note = new THREE.Mesh(new THREE.PlaneGeometry(1.6, .8), new THREE.MeshBasicMaterial({ map: boardTexture(['LOCKED', 'by order of the line'], '#d8cbb0', '#2a1a10', 256, 128) }));
+      note.position.set(at(17) + 1.1, 2.6, z + .2); arch.add(note);
+      // The conductor: coat, cap, lamp; his key on the flags beside his hand.
+      const k = KEY_SPOT, body = [];
+      body.push({ geo: new THREE.CapsuleGeometry(.24, 1.2, 4, 8), m: M(k.x + .55, .55, k.z + .5, 0, 0, Math.PI / 2 - .5), c: [.1, .13, .2] });
+      body.push({ geo: new THREE.SphereGeometry(.17, 10, 8), m: M(k.x + 1.25, 1.05, k.z + .55), c: [.7, .6, .55] });
+      body.push({ geo: new THREE.CylinderGeometry(.2, .2, .14, 10), m: M(k.x + 1.32, 1.2, k.z + .55, 0, 0, -.4), c: [.08, .1, .16] });
+      body.push({ geo: new THREE.CapsuleGeometry(.12, .8, 3, 6), m: M(k.x - .1, .15, k.z + .4, Math.PI / 2, 0, .3), c: [.1, .13, .2] });
+      body.push({ geo: new THREE.CylinderGeometry(.12, .16, .36, 8), m: M(k.x + .1, .18, k.z + 1.1), c: [.3, .26, .2] });
+      add(merge(body), m.trim);
+      sconces.push({ x: k.x + .1, y: .42, z: k.z + 1.1 });
+      keyMesh = new THREE.Group(); keyMesh.position.set(k.x, .06, k.z);
+      keyMesh.add(new THREE.Mesh(new THREE.TorusGeometry(.09, .025, 5, 12).rotateX(Math.PI / 2), m.bronze));
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(.05, .03, .3), m.bronze); shaft.position.z = .2; keyMesh.add(shaft);
+      const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.glow, color: 0xffd070, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }));
+      glint.scale.setScalar(.6); glint.position.y = .12; keyMesh.add(glint); arch.add(keyMesh);
+      emitters.push({ x: k.x + .1, y: 1, z: k.z + 1.1, color: 0xffb060, level: () => .8 });
+    }
+    // Bones carried down from the ossuary: stacked in the narthex niches and along the cloisters.
+    function bones(m, add) {
+      const heap = [], spots = [[at(13) + .3, at(29)], [at(13) + .3, at(31) - .5], [at(21) - .3, at(29)], [at(3) + .3, at(9) + .5], [at(31) - .3, at(9) + .5], [at(3) + .3, at(25)], [at(31) - .3, at(25)]];
+      for (const [x, z] of spots) {
+        for (let i = 0; i < 14; i++) heap.push({ geo: new THREE.CylinderGeometry(.04, .05, rand(.35, .6), 5), m: M(x + rand(-.5, .5), rand(.05, .45), z + rand(-.7, .7), rand(-.3, .3), rand(0, 3), Math.PI / 2), c: [.86, .8, .66] });
+        for (let i = 0; i < 6; i++) { const sk = new THREE.SphereGeometry(.13, 8, 6); sk.scale(1, .9, 1.15); heap.push({ geo: sk, m: M(x + rand(-.45, .45), .14 + (i > 3 ? .26 : 0), z + rand(-.6, .6), 0, rand(0, 6), 0), c: [.92, .86, .72] }); }
+      }
+      add(merge(heap), m.trim);
+    }
+
     /* ---------- light: a handful of real lights handed to the nearest flames, and the heart's own ---------- */
     const lights = [];
     let heartLight = null, embers = null, emberData = null;
@@ -1246,6 +1348,17 @@
       else if (t === 'rupture') {
         announce('THE HEART BURSTS', 'Something is coming out of it', 'danger', 3.2); rupturedT = 0;
         if (env.shake) env.shake(.6); burstSound();
+      } else if (t === 'key') {
+        if (keyMesh) keyMesh.visible = false;
+        say(ev.carried ? 'You still have the conductor\'s key. It fits the cathedral door.' : 'The conductor\'s key. It fits the cathedral door.');
+      } else if (t === 'locked') { say('Locked. The conductor fell with the key somewhere in here.'); clank(CATHEDRAL_DOOR.x, CATHEDRAL_DOOR.z, .6); }
+      else if (t === 'door') {
+        if (keyMesh) keyMesh.visible = false;
+        doorTarget = 1; for (const [x, z] of DOOR_CELLS) g[z][x] = 0;
+        fields.clear(); if (env.gridChanged) env.gridChanged();
+        announce('THE DOOR OPENS', 'Ring the four tower bells to wither the heart', 'warn', 3.4);
+        clank(CATHEDRAL_DOOR.x, CATHEDRAL_DOOR.z, 1.6); if (env.shake) env.shake(.2);
+        if (host) noise(CATHEDRAL_DOOR.x, CATHEDRAL_DOOR.z - 3, NOISE.winch);
       } else if (t === 'escape') {
         announce('RUN', 'The north door is open. Up the stair before it falls', 'danger', 3.4);
         if (env.shake) env.shake(1);
@@ -1432,6 +1545,10 @@
       lastTargets = targets; authoritative = ctx.authoritative !== false; players = Math.max(1, ctx.players || 1);
       startDrone(); makeLights();
       const me = ctx.local || (env.local && env.local());
+      // The cathedral door swings back slowly on its hinges; the lock glows while someone holds its key.
+      if (doorOpen < doorTarget) { doorOpen = Math.min(doorTarget, doorOpen + dt * .45); const k = 1 - Math.pow(1 - doorOpen, 3); for (const d of doorLeaves) d.pivot.rotation.y = d.side * -1.45 * k; }
+      if (lockGlow) lockGlow.material.opacity = st.key && !st.door ? .55 + Math.sin(vis * 4) * .25 : 0;
+      if (keyMesh && keyMesh.visible) keyMesh.rotation.y = Math.sin(vis * .7) * .2;
       if (authoritative) {
         noiseT -= dt;
         for (const t of targets) {
@@ -1684,7 +1801,7 @@
     //   water*100, drain, chimes, order, altars*10 x4, kindle*10 x4, since*10, front*100, wrongs,
     //   bodies [[id, kind, x*10, z*10, yaw*100, state, attacks, hp*10]]]
     function frame() {
-      return [STAGES.indexOf(st.stage), Math.round(st.clock * 10), st.towers.reduce((b, v, i) => b | (v ? 1 << i : 0), 0), st.winches.map(v => Math.round(v * 100)),
+      return [STAGES.indexOf(st.stage), Math.round(st.clock * 10), st.towers.reduce((b, v, i) => b | (v ? 1 << i : 0), 0) | (st.key ? 16 : 0) | (st.door ? 32 : 0), st.winches.map(v => Math.round(v * 100)),
         st.winding.reduce((b, v, i) => b | (v !== null ? 1 << i : 0), 0), Math.round(st.lowered * 100), Math.round(st.water * 100), st.drain > 0 ? 1 : 0,
         st.chimes.slice(), st.order.slice(), st.altars.map(v => Math.round(v * 10)), st.kindle.map(v => Math.round(v * 10)), Math.round(st.since * 10), Math.round(st.front * 100), wrongN,
         bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)).slice(0, 14).map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10)])];
@@ -1694,9 +1811,9 @@
       if (!Array.isArray(data) || data.length < 16 || !Array.isArray(data[15])) return;
       const num = v => Number.isFinite(v) ? v : 0;
       if (!nums(data[3], 3) || !nums(data[10], 4) || !nums(data[11], 4) || !Array.isArray(data[8]) || !nums(data[9], 4)) return;
-      const was = { stage: st.stage, towers: st.towers.slice(), winches: st.winches.slice(), winding: st.winding.slice(), lowered: st.lowered, water: st.water, drain: st.drain, chimes: st.chimes.slice(), altars: st.altars.slice(), front: st.front };
+      const was = { stage: st.stage, key: st.key, door: st.door, towers: st.towers.slice(), winches: st.winches.slice(), winding: st.winding.slice(), lowered: st.lowered, water: st.water, drain: st.drain, chimes: st.chimes.slice(), altars: st.altars.slice(), front: st.front };
       st.stage = STAGES[num(data[0])] || st.stage; st.clock = Math.max(st.clock - .5, num(data[1]) / 10);
-      const bits = num(data[2]); st.towers = [0, 1, 2, 3].map(i => !!(bits & 1 << i));
+      const bits = num(data[2]); st.towers = [0, 1, 2, 3].map(i => !!(bits & 1 << i)); st.key = !!(bits & 16); st.door = !!(bits & 32);
       st.winches = data[3].map(v => Math.max(0, Math.min(1, v / 100)));
       const wb = num(data[4]); st.winding = [0, 1, 2].map(i => wb & 1 << i ? (st.winding[i] !== null ? st.winding[i] : st.clock) : null);
       st.lowered = num(data[5]) / 100; st.water = num(data[6]) / 100; st.drain = data[7] ? (st.drain || st.clock || .001) : 0;
@@ -1706,6 +1823,8 @@
       if (st.stage === 'escape') st.escapeLeft = Math.max(0, ESCAPE.time - st.since);
       // What changed is shown as it would have been on the host.
       const ev = [];
+      if (st.key && !was.key && !st.door) ev.push({ type: 'key' });
+      if (st.door && !was.door) ev.push({ type: 'door' });
       if (was.stage !== st.stage) for (let i = STAGES.indexOf(was.stage) + 1; i <= STAGES.indexOf(st.stage); i++) if (i > 0) ev.push({ type: STAGES[i] });
       for (let i = 0; i < 3; i++) { if (st.winding[i] !== null && was.winding[i] === null) ev.push({ type: 'winch', id: i }); if (st.winches[i] >= 1 && was.winches[i] < 1) ev.push({ type: 'winchDone', id: i }); else if (Math.floor(st.winches[i] * WIND) > Math.floor(was.winches[i] * WIND)) ev.push({ type: 'winchTick', id: i }); }
       if (st.lowered >= 1 && was.lowered < 1) ev.push({ type: 'lowered' });
@@ -1779,6 +1898,7 @@
       for (const b of bells) b.ring = 0;
       for (const k of rocks) { k.on = false; k.mesh.visible = false; k.mark.visible = false; }
       if (chainBell) chainBell.gr.position.y = 17.5;
+      doorOpen = doorTarget = 0; for (const d of doorLeaves) d.pivot.rotation.y = 0; if (keyMesh) keyMesh.visible = true;
       // Three Bellringers keep the cloisters; a burnt one walks the narthex.
       if (!guestBuild) {
         spawn('ringer', at(5), at(16), 0, 'roam'); spawn('ringer', at(29), at(18), 0, 'roam'); spawn('ashen', at(17) + 2, at(23), 0, 'roam');
@@ -1794,7 +1914,7 @@
     }
     const status = () => ({ stage: st.stage, towers: st.towers.filter(Boolean).length, rung: st.towers.slice(), winches: st.winches.slice(), lowered: st.lowered, water: st.water,
       chimes: st.chimes.length, order: st.order.slice(), altars: st.altars.filter(v => v > 0).length, burning: st.altars.slice(), kindle: st.kindle.slice(), since: st.since,
-      escapeLeft: Math.ceil(st.escapeLeft), front: st.front, mother: mother ? mother.state : 'none', motherHp: mother ? mother.hp / mother.max : 0, enemies: alive().length, entered });
+      escapeLeft: Math.ceil(st.escapeLeft), front: st.front, key: st.key, door: st.door, mother: mother ? mother.state : 'none', motherHp: mother ? mother.hp / mother.max : 0, enemies: alive().length, entered });
 
     return {
       load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, clearEnemies, stopSound,
@@ -1808,6 +1928,8 @@
       // What a survivor at p could use now ('bell:0', 'winch:1', 'sluice', 'chime:2'), or null.
       usable: (p, slack = 0) => usable(st, p, slack),
       use: id => useNow(id),
+      // A survivor came down from the train already holding the conductor's key.
+      giveKey() { if (!authoritative || st.key) return false; st.key = true; present({ type: 'key', carried: true }, true); return true; },
       locked: p => locked(st, p),
       altarAt: (p, slack = 0) => st.stage === 'ritual' ? altarAt(p, slack) : -1,
       leaving: p => leaving(p, st.stage),
@@ -1816,6 +1938,8 @@
       // For tests and the QA hooks: jump the night forward.
       cheat(what) {
         if (!authoritative) return;
+        if (!st.door) { st.key = true; st.door = true; present({ type: 'door' }, true); }
+        if (what === 'door') return;
         if (what === 'towers') { for (let i = 0; i < 4; i++) if (!st.towers[i]) { st.towers[i] = true; present({ type: 'bell', id: i }, true); } st.winches = [1, 1, 1]; st.lowered = 1; st.water = 0; }
         else if (what === 'ritual') { this.cheat('towers'); for (const ev of step(st, { dt: .01, targets: [], players })) present(ev, true); }
         else if (what === 'escape') { this.cheat('ritual'); st.altars = [9, 9, 9, 9]; for (let i = 0; i < 3; i++) for (const ev of step(st, { dt: i === 2 ? ESCAPE.rupture + .1 : .01, targets: [], players })) present(ev, true); }
@@ -1828,7 +1952,7 @@
   }
 
   return Object.freeze({
-    N, CELL, H, MAP, CENTRE, R, DOOR, HEART_R, AREAS, STAIR, GATE_CELLS, BACK_CELLS, START, BACK_ENTRY, EXIT, ALTARS, ALTAR_REACH, PILLARS, TOWERS,
+    N, CELL, H, MAP, CENTRE, R, DOOR, HEART_R, AREAS, STAIR, GATE_CELLS, BACK_CELLS, DOOR_CELLS, CATHEDRAL_DOOR, KEY_SPOT, START, BACK_ENTRY, EXIT, ALTARS, ALTAR_REACH, PILLARS, TOWERS,
     VENTS, VENT, WINCHES, WIND, SLUICE, DRAIN, WATER, CHIMES, SIGNS, RITUAL, ESCAPE, STAGES, KINDS, STATES, NOISE, USE_REACH,
     grid, at, cellOf, inArea, areaOf, ventPhase, ventAt, chimeOrder, burnFor, frontAt, solidCell, solidAt, inShell, resolve, blocks, clear, field,
     downhill, usable, locked, leaving, stairIndex, altarAt, inWater, noiseOf, initialState, step, use, create: typeof create === 'function' ? create : null
