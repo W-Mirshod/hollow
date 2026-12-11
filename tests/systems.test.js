@@ -201,12 +201,12 @@ test('circle/box wall contacts push out all faces, corners and embedded centers'
   }
 });
 
-test('eleven weapons have distinct immutable stats, limited reserves and bounded distance falloff', () => {
-  assert.equal(rules.WEAPONS.length, 11);
+test('seventeen weapons have distinct immutable stats, limited reserves and bounded distance falloff', () => {
+  assert.equal(rules.WEAPONS.length, 17);
   // Saved kits index guns by position: the original three keep theirs, the newer guns are appended.
   assert.deepEqual(rules.WEAPONS.map(weapon => weapon.id), ['rifle', 'pistol', 'shotgun', 'smg', 'magnum', 'marksman', 'lmg',
-    'crossbow', 'coach', 'flare', 'nailgun']);
-  assert.equal(new Set(rules.WEAPONS.map(weapon => weapon.name)).size, 11);
+    'crossbow', 'coach', 'flare', 'nailgun', 'auto', 'minigun', 'barrett', 'launcher', 'rpg', 'flamer']);
+  assert.equal(new Set(rules.WEAPONS.map(weapon => weapon.name)).size, 17);
   assert.equal(Object.isFrozen(rules.WEAPONS), true);
   for (const weapon of rules.WEAPONS) {
     assert.equal(Object.isFrozen(weapon), true);
@@ -235,6 +235,8 @@ test('each new gun has a role: SMG spray, revolver headshots, a marksman rifle f
   const gun = Object.fromEntries(rules.WEAPONS.map(weapon => [weapon.id, weapon])), M = rules.MONSTERS;
   const hits = (kind, monster, headshot = false, distance = 5) => Math.ceil(M[monster].hp / rules.weaponDamage(kind, headshot, distance, monster));
   const { rifle, pistol, smg, magnum, marksman, lmg } = gun;
+  // The heavy arsenal in The Eclipse's armoury is outside these comparisons; it has its own test below.
+  const carried = rules.WEAPONS.filter(weapon => !rules.HEAVY_WEAPONS.includes(weapon.id));
   // KV-9: faster, quieter, quicker to reload and a bigger magazine than the carbine, but weaker per round and at range.
   assert.equal(smg.automatic, true);
   assert.ok(smg.interval < rifle.interval && smg.damage < rifle.damage && smg.capacity > rifle.capacity);
@@ -248,18 +250,19 @@ test('each new gun has a role: SMG spray, revolver headshots, a marksman rifle f
   assert.ok(hits('magnum', 'warden') > magnum.capacity, 'a Warden still outlasts a full cylinder');
   // M24: five rounds, a slow bolt, pinpoint and the loudest gun; one body shot drops the small creatures, four a Warden.
   assert.equal(marksman.capacity, 5); assert.equal(marksman.automatic, false);
-  assert.ok(rules.WEAPONS.every(weapon => weapon === marksman || (weapon.spread > marksman.spread && weapon.noise < marksman.noise && weapon.interval < marksman.interval)));
+  assert.ok(carried.every(weapon => weapon === marksman || (weapon.spread > marksman.spread && weapon.noise < marksman.noise && weapon.interval < marksman.interval)));
   for (const monster of ['stalker', 'crawler', 'shrieker']) assert.equal(hits('marksman', monster), 1);
   assert.ok(hits('marksman', 'warden') <= 4 && hits('marksman', 'warden', true) <= 3, 'great against the Warden');
   assert.ok(rules.weaponDamage('marksman', true, 5, 'warden') > rules.weaponDamage('marksman', false, 5, 'warden'));
   assert.equal(rules.weaponDamage('marksman', false, 80, 'warden'), rules.weaponDamage('marksman', false, 2, 'warden'), 'no falloff');
   // M249: a 100-round belt and a long reload; it sprays from the hip, climbs harder than the carbine and slows the carrier.
   assert.equal(lmg.capacity, 100); assert.equal(lmg.automatic, true);
-  assert.ok(lmg.reload === Math.max(...rules.WEAPONS.map(weapon => weapon.reload)));
+  assert.ok(lmg.reload === Math.max(...carried.map(weapon => weapon.reload)));
   assert.ok(lmg.spread > 2.5 * rifle.spread && lmg.spread * .4 < 1.25 * rifle.spread, 'wild from the hip, steady aimed');
   assert.ok(lmg.recoil > rifle.recoil && lmg.damage / lmg.interval > rifle.damage / rifle.interval);
   assert.ok(lmg.move > .75 && lmg.move < 1);
-  assert.ok(rules.WEAPONS.filter(weapon => weapon !== lmg).every(weapon => weapon.move === undefined), 'only the M249 slows the survivor');
+  assert.ok(carried.filter(weapon => weapon !== lmg).every(weapon => weapon.move === undefined), 'only the M249 slows the survivor');
+  assert.ok(rules.HEAVY_WEAPONS.every(id => gun[id].move > .6 && gun[id].move < 1), 'every heavy gun slows its carrier');
 });
 
 test('the second wave of guns each has its own job: silent crossbow, double coach gun, flare pistol and nail gun', () => {
@@ -285,6 +288,32 @@ test('the second wave of guns each has its own job: silent crossbow, double coac
   assert.equal(nailgun.automatic, true);
   assert.ok(nailgun.noise < pistol.noise && nailgun.noise < .7 * smg.noise && nailgun.damage < rifle.damage);
   assert.ok(rules.weaponDamage('nailgun', false, 25, 'stalker') < .5 * rules.weaponDamage('nailgun', false, 3, 'stalker'));
+});
+
+test('the heavy arsenal hits hardest, is loud and scarce, and slows whoever carries it', () => {
+  const gun = Object.fromEntries(rules.WEAPONS.map(weapon => [weapon.id, weapon])), M = rules.MONSTERS;
+  const hits = (kind, monster, headshot = false, distance = 5) => Math.ceil(M[monster].hp / rules.weaponDamage(kind, headshot, distance, monster));
+  assert.deepEqual([...rules.HEAVY_WEAPONS], ['auto', 'minigun', 'barrett', 'launcher', 'rpg', 'flamer']);
+  assert.equal(Object.isFrozen(rules.HEAVY_WEAPONS), true);
+  const { shotgun, lmg, marksman, auto, minigun, barrett, launcher, rpg, flamer } = gun;
+  // AA-12: the breacher's boom on an open bolt, from a twelve-shell drum.
+  assert.equal(auto.automatic, true);
+  assert.ok(auto.capacity > shotgun.capacity && auto.interval < shotgun.interval / 3 && auto.pellets >= 6);
+  // M134: the fastest, loudest stream; it has to spin up first and outlasts the M249's belt.
+  assert.ok(rules.WEAPONS.every(weapon => weapon === minigun || weapon.interval > minigun.interval));
+  assert.ok(minigun.capacity > lmg.capacity && minigun.noise > lmg.noise && minigun.spin > 0 && minigun.move <= .75);
+  // M82: one body shot drops a Warden-sized threat fast; louder and steadier than the M24.
+  assert.ok(barrett.damage > 2 * marksman.damage && barrett.noise > marksman.noise && barrett.spread < marksman.spread);
+  assert.ok(hits('barrett', 'warden') <= 2 && barrett.pierce >= 2);
+  // Launchers: their rounds burst (blast names the ordnance); the rocket carries one at a time.
+  assert.equal(launcher.blast, 'shell'); assert.equal(rpg.blast, 'rocket');
+  assert.equal(rpg.capacity, 1); assert.ok(launcher.capacity > 1);
+  // Flamethrower: short ranged, sets things burning, very little per puff.
+  assert.equal(flamer.flame, true); assert.ok(flamer.range > 4 && flamer.range < 15 && flamer.automatic);
+  for (const id of rules.HEAVY_WEAPONS) {
+    assert.ok(rules.AMMO_DROPS.ammo[id] <= Math.max(1, gun[id].capacity / 3), `${id}: ammunition stays scarce`);
+    assert.ok(!Object.values(rules.NEW_WEAPON_ROOMS).some(rooms => id in rooms), `${id} lies in the Eclipse armoury, not the maze`);
+  }
 });
 
 test('the new guns lie in open rooms on the lower floors and ring the Eclipse altar', () => {

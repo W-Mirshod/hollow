@@ -3126,6 +3126,217 @@
           supportHand(THREE, g, hands, [0, -0.04, -0.1], 0.016, 0.022, [-0.42, -0.46, 0.78]);
         }
       };
+    },
+    // AA-12: a fully automatic shotgun, boxy and heavy, fed from a 12-shell drum under the receiver.
+    auto(THREE, g, k) {
+      const { steel, edge, black, polymer, rubber, brass, magazine, bolt } = k;
+      bevel(THREE, g, black, 0, 0.004, -0.02, 0.07, 0.1, 0.34, 0.012);
+      bevel(THREE, g, polymer, 0, -0.012, 0.25, 0.062, 0.09, 0.2, 0.014, -0.06);
+      bevel(THREE, g, rubber, 0, -0.016, 0.352, 0.066, 0.1, 0.016, 0.006);
+      bevel(THREE, g, polymer, 0, -0.1, 0.075, 0.046, 0.13, 0.06, 0.01, -0.25);
+      ring(THREE, g, black, 0, -0.062, 0.02, 0.034, 0.005, 0, Math.PI / 2).scale.set(1, 0.78, 1.05);
+      box(THREE, g, steel, 0, -0.058, 0.03, 0.008, 0.03, 0.012, -0.3);
+      // Carry handle with its sight, and the barrel inside a ventilated shroud.
+      bevel(THREE, g, black, 0, 0.08, -0.02, 0.026, 0.03, 0.22, 0.005);
+      for (const z of [-0.12, 0.08]) box(THREE, g, black, 0, 0.06, z, 0.02, 0.03, 0.02);
+      cyl(THREE, g, steel, 0, 0.012, -0.33, 0.017, 0.017, 0.3, Math.PI / 2, 0, 0, 14);
+      cyl(THREE, g, black, 0, 0.012, -0.3, 0.03, 0.03, 0.22, Math.PI / 2, 0, 0, 12);
+      for (let i = 0; i < 6; i++) box(THREE, g, steel, 0, 0.042, -0.21 - i * 0.032, 0.03, 0.004, 0.014);
+      cyl(THREE, g, black, 0, 0.012, -0.49, 0.022, 0.022, 0.04, Math.PI / 2, 0, 0, 12);
+      box(THREE, g, k.sight, 0, 0.1, -0.12, 0.004, 0.006, 0.004);
+      // The drum.
+      magazine.position.set(0, -0.06, -0.09);
+      cyl(THREE, magazine, black, 0, -0.06, 0, 0.085, 0.085, 0.07, 0, 0, Math.PI / 2, 20);
+      cyl(THREE, magazine, steel, 0, -0.06, 0, 0.03, 0.03, 0.075, 0, 0, Math.PI / 2, 12);
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; box(THREE, magazine, edge, 0.036, -0.06 + Math.sin(a) * 0.06, Math.cos(a) * 0.06, 0.002, 0.012, 0.012); }
+      bevel(THREE, magazine, black, 0, 0.0, 0, 0.05, 0.03, 0.06, 0.006);
+      bolt.position.set(0.04, 0.02, 0.0);
+      box(THREE, bolt, steel, 0, 0, 0, 0.012, 0.016, 0.03);
+      cyl(THREE, g, brass, 0.036, 0.02, -0.05, 0.008, 0.008, 0.002, 0, 0, Math.PI / 2, 8);
+      return {
+        muzzle: new THREE.Vector3(0, 0.012, -0.51), bore: 0.02,
+        grips: { right: [0, -0.07, 0.07], left: [0, -0.02, -0.24] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.07, 0.075], -0.25, 0.022, 0.028, 0.05, [0.38, -0.42, 0.82]);
+          supportHand(THREE, g, hands, [0, -0.02, -0.24], 0.034, 0.024, [-0.42, -0.46, 0.78]);
+        },
+        pose(reload, kick, since) { bolt.position.z = since < 0.1 ? 0.03 * (1 - since / 0.1) : 0; magazine.visible = reload < 0 || reload < 0.3 || reload > 0.6; }
+      };
+    },
+    // M134: a six-barrel rotary gun carried on a sling, the belt running down to a box on the hip. The barrels spin up
+    // before it fires (the game sets g.userData.spin 0..1).
+    minigun(THREE, g, k) {
+      const { steel, edge, black, polymer, brass, rubber, magazine, bolt, od } = k;
+      bevel(THREE, g, od, 0, -0.01, 0.06, 0.13, 0.12, 0.3, 0.02);
+      bevel(THREE, g, black, 0, 0.07, 0.05, 0.05, 0.035, 0.22, 0.008);
+      // A pistol grip at the back and a spade handle on top for the support hand.
+      bevel(THREE, g, polymer, 0, -0.12, 0.17, 0.048, 0.13, 0.06, 0.01, -0.2);
+      ring(THREE, g, black, 0, -0.07, 0.12, 0.034, 0.005, 0, Math.PI / 2).scale.set(1, 0.78, 1.05);
+      link(THREE, g, black, [0, 0.09, -0.06], [0, 0.15, -0.12], 0.01);
+      link(THREE, g, black, [0, 0.15, -0.12], [0, 0.15, -0.22], 0.012);
+      cyl(THREE, g, black, 0, -0.01, -0.1, 0.06, 0.07, 0.05, Math.PI / 2, 0, 0, 18);
+      const barrels = joint(THREE, g, 'barrels', 0, -0.01, -0.12);
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cyl(THREE, barrels, steel, Math.cos(a) * 0.034, Math.sin(a) * 0.034, -0.27, 0.011, 0.011, 0.54, Math.PI / 2, 0, 0, 8); }
+      for (const z of [-0.12, -0.42]) cyl(THREE, barrels, black, 0, 0, z, 0.05, 0.05, 0.02, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, barrels, edge, 0, 0, -0.27, 0.014, 0.014, 0.56, Math.PI / 2, 0, 0, 8);
+      // The belt: links of brass running down and back to the ammunition box.
+      magazine.position.set(0.07, -0.05, 0.0);
+      bevel(THREE, magazine, od, 0.02, -0.18, 0.12, 0.09, 0.14, 0.18, 0.01);
+      for (let i = 0; i < 8; i++) cyl(THREE, magazine, brass, 0.005, -0.01 - i * 0.017, 0.04 + i * 0.008, 0.006, 0.006, 0.05, 0, 0, Math.PI / 2, 6);
+      bolt.position.set(0, 0, 0);
+      box(THREE, bolt, rubber, 0.07, 0.0, 0.2, 0.01, 0.02, 0.02);
+      return {
+        muzzle: new THREE.Vector3(0, -0.01, -0.68), bore: 0.03,
+        view: { hip: [0.02, -0.04, 0.02], aim: [0.02, -0.03, 0.02] },
+        grips: { right: [0, -0.08, 0.17], left: [0, 0.15, -0.18] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.08, 0.17], -0.2, 0.022, 0.028, 0.05, [0.4, -0.45, 0.8]);
+          supportHand(THREE, g, hands, [0, 0.15, -0.18], 0.02, 0.02, [-0.4, -0.3, 0.8]);
+        },
+        pose(reload, kick, since) {
+          const spin = g.userData.spin || 0;
+          barrels.rotation.z += spin * 0.9;
+          magazine.visible = reload < 0 || reload < 0.35 || reload > 0.6;
+        }
+      };
+    },
+    // M82: a .50 calibre anti-materiel rifle. Long barrel, the double muzzle brake, a big scope and a folded bipod.
+    barrett(THREE, g, k) {
+      const { steel, edge, black, polymer, rubber, brass, magazine, bolt } = k;
+      bevel(THREE, g, black, 0, 0.0, 0.0, 0.07, 0.09, 0.42, 0.01);
+      bevel(THREE, g, black, 0, -0.01, 0.3, 0.06, 0.08, 0.2, 0.012);
+      bevel(THREE, g, rubber, 0, -0.012, 0.41, 0.066, 0.11, 0.02, 0.006);
+      bevel(THREE, g, polymer, 0, -0.11, 0.12, 0.046, 0.13, 0.058, 0.01, -0.25);
+      ring(THREE, g, black, 0, -0.06, 0.07, 0.034, 0.005, 0, Math.PI / 2).scale.set(1, 0.78, 1.05);
+      box(THREE, g, steel, 0, -0.056, 0.08, 0.008, 0.03, 0.012, -0.3);
+      cyl(THREE, g, steel, 0, 0.015, -0.5, 0.016, 0.018, 0.62, Math.PI / 2, 0, 0, 12);
+      for (let i = 0; i < 7; i++) cyl(THREE, g, black, 0, 0.015, -0.24 - i * 0.03, 0.026, 0.026, 0.01, Math.PI / 2, 0, 0, 12);
+      bevel(THREE, g, steel, 0, 0.015, -0.84, 0.07, 0.04, 0.09, 0.006);
+      for (const z of [-0.81, -0.86]) box(THREE, g, black, 0, 0.015, z, 0.074, 0.02, 0.012);
+      // The scope on its rail.
+      bevel(THREE, g, black, 0, 0.055, 0.0, 0.03, 0.012, 0.32, 0.004);
+      cyl(THREE, g, black, 0, 0.095, 0.02, 0.022, 0.022, 0.24, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, black, 0, 0.095, -0.13, 0.032, 0.024, 0.07, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, black, 0, 0.095, 0.16, 0.024, 0.03, 0.05, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, k.sight, 0, 0.095, -0.166, 0.026, 0.026, 0.002, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, black, 0, 0.125, 0.02, 0.012, 0.012, 0.03, 0, 0, 0, 10);
+      // The folded bipod under the barrel.
+      for (const side of [-1, 1]) link(THREE, g, steel, [side * 0.02, -0.02, -0.38], [side * 0.03, -0.03, -0.12], 0.006);
+      magazine.position.set(0, -0.06, -0.02);
+      bevel(THREE, magazine, black, 0, -0.04, 0, 0.05, 0.09, 0.1, 0.006);
+      cyl(THREE, magazine, brass, 0, 0.01, -0.01, 0.01, 0.01, 0.08, Math.PI / 2, 0, 0, 8);
+      bolt.position.set(0.04, 0.02, 0.05);
+      box(THREE, bolt, steel, 0, 0, 0, 0.02, 0.016, 0.03);
+      return {
+        muzzle: new THREE.Vector3(0, 0.015, -0.9), bore: 0.025,
+        view: { hip: [0, 0.01, 0.06], aim: [0, -0.06, 0.06] },
+        grips: { right: [0, -0.07, 0.12], left: [0, -0.04, 0.24] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.07, 0.12], -0.25, 0.022, 0.028, 0.05, [0.38, -0.42, 0.82]);
+          supportHand(THREE, g, hands, [0, -0.06, -0.12], 0.034, 0.024, [-0.42, -0.46, 0.78]);
+        },
+        pose(reload, kick, since) { bolt.position.z = 0.05 + (since < 0.15 ? 0.05 * (1 - since / 0.15) : 0); magazine.visible = reload < 0 || reload < 0.3 || reload > 0.6; }
+      };
+    },
+    // M32: a six-round revolving grenade launcher. The cylinder (magazine) turns a sixth with every shot.
+    launcher(THREE, g, k) {
+      const { steel, edge, black, polymer, rubber, od, magazine, bolt } = k;
+      bevel(THREE, g, black, 0, 0.01, 0.02, 0.06, 0.06, 0.2, 0.01);
+      bevel(THREE, g, polymer, 0, -0.01, 0.24, 0.056, 0.09, 0.2, 0.012, -0.06);
+      bevel(THREE, g, rubber, 0, -0.014, 0.345, 0.06, 0.1, 0.016, 0.006);
+      bevel(THREE, g, polymer, 0, -0.1, 0.1, 0.046, 0.13, 0.058, 0.01, -0.25);
+      ring(THREE, g, black, 0, -0.06, 0.05, 0.034, 0.005, 0, Math.PI / 2).scale.set(1, 0.78, 1.05);
+      cyl(THREE, g, black, 0, 0.03, -0.32, 0.026, 0.026, 0.26, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, edge, 0, 0.03, -0.451, 0.022, 0.022, 0.004, Math.PI / 2, 0, 0, 16);
+      bevel(THREE, g, od, 0, 0.0, -0.32, 0.06, 0.03, 0.2, 0.006);
+      bevel(THREE, g, polymer, 0, -0.05, -0.28, 0.03, 0.08, 0.04, 0.008, 0.25);
+      // The flip-up ladder sight.
+      box(THREE, g, black, 0, 0.07, -0.08, 0.03, 0.04, 0.006);
+      box(THREE, g, k.sight, 0, 0.09, -0.08, 0.004, 0.004, 0.004);
+      magazine.position.set(0, 0.0, -0.11);
+      cyl(THREE, magazine, od, 0, 0, 0, 0.07, 0.07, 0.15, Math.PI / 2, 0, 0, 6);
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cyl(THREE, magazine, steel, Math.cos(a) * 0.045, Math.sin(a) * 0.045, -0.076, 0.016, 0.016, 0.004, Math.PI / 2, 0, 0, 10); }
+      cyl(THREE, magazine, black, 0, 0, 0, 0.012, 0.012, 0.17, Math.PI / 2, 0, 0, 8);
+      bolt.position.set(0, 0.05, 0.08);
+      box(THREE, bolt, steel, 0, 0, 0, 0.012, 0.02, 0.012, -0.4);
+      let turned = 0, last = 99;
+      return {
+        muzzle: new THREE.Vector3(0, 0.03, -0.46), bore: 0.04,
+        grips: { right: [0, -0.07, 0.1], left: [0, -0.05, -0.28] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.07, 0.1], -0.25, 0.022, 0.028, 0.05, [0.38, -0.42, 0.82]);
+          supportHand(THREE, g, hands, [0, -0.08, -0.28], 0.02, 0.03, [-0.42, -0.46, 0.78]);
+        },
+        pose(reload, kick, since) {
+          if (since < last) turned += Math.PI / 3; last = since;
+          magazine.rotation.z += (turned - magazine.rotation.z) * 0.3;
+          magazine.position.x = reload < 0 ? 0 : 0.05 * smoothstep(0.05, 0.2, reload) * (1 - smoothstep(0.8, 0.95, reload));
+        }
+      };
+    },
+    // RPG-7: an iron tube with a wooden heat guard, a pistol grip and the grenade (magazine) seated in its muzzle.
+    rpg(THREE, g, k) {
+      const { steel, edge, black, wood, polymer, magazine, bolt, od } = k;
+      cyl(THREE, g, black, 0, 0.03, -0.05, 0.03, 0.03, 0.9, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, wood, 0, 0.03, 0.0, 0.038, 0.038, 0.26, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, black, 0, 0.03, 0.42, 0.046, 0.034, 0.1, Math.PI / 2, 0, 0, 16);
+      bevel(THREE, g, polymer, 0, -0.06, 0.06, 0.04, 0.12, 0.05, 0.01, -0.2);
+      bevel(THREE, g, polymer, 0, -0.06, -0.16, 0.04, 0.12, 0.05, 0.01, -0.1);
+      ring(THREE, g, black, 0, -0.02, 0.01, 0.028, 0.005, 0, Math.PI / 2).scale.set(1, 0.78, 1.05);
+      // Iron sights and the optic mount on the left.
+      box(THREE, g, black, 0, 0.08, -0.3, 0.006, 0.03, 0.006);
+      box(THREE, g, black, 0, 0.075, 0.08, 0.02, 0.02, 0.006);
+      bevel(THREE, g, black, -0.05, 0.05, 0.04, 0.03, 0.04, 0.12, 0.006);
+      // The warhead: a long cone over a finned motor, sticking out of the muzzle.
+      magazine.position.set(0, 0.03, -0.5);
+      cyl(THREE, magazine, od, 0, 0, -0.08, 0.02, 0.02, 0.16, Math.PI / 2, 0, 0, 12);
+      cyl(THREE, magazine, od, 0, 0, -0.2, 0.055, 0.03, 0.1, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, magazine, od, 0, 0, -0.32, 0.012, 0.055, 0.16, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, magazine, edge, 0, 0, -0.41, 0.004, 0.012, 0.03, Math.PI / 2, 0, 0, 10);
+      bolt.position.set(0, -0.01, 0.05);
+      box(THREE, bolt, steel, 0, 0, 0, 0.008, 0.02, 0.012, -0.3);
+      return {
+        muzzle: new THREE.Vector3(0, 0.03, -0.925), bore: 0.04,
+        view: { hip: [0.01, 0.02, 0.02], aim: [0.04, -0.02, 0.02] },
+        grips: { right: [0, -0.06, 0.06], left: [0, -0.06, -0.16] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.08, 0.06], -0.2, 0.02, 0.025, 0.05, [0.38, -0.42, 0.82]);
+          gripHand(THREE, g, hands, [0, -0.08, -0.16], -0.1, 0.02, 0.025, 0.05, [-0.38, -0.42, 0.82]);
+        },
+        pose(reload, kick, since) { magazine.visible = reload > 0.55 || reload < 0 && g.userData.loaded !== false; magazine.position.z = -0.5 + (reload > 0.55 ? 0.3 * (1 - smoothstep(0.6, 0.85, reload)) : 0); }
+      };
+    },
+    // M2: a flamethrower wand fed by a hose from the tanks on the back; a pilot flame burns under the nozzle.
+    flamer(THREE, g, k) {
+      const { steel, edge, black, polymer, rubber, brass, magazine, bolt, world } = k;
+      const tank = gunMaterial(THREE, 'gun:tank', 0x5b5f44, 0.3, 'gun-polymer', null, world);
+      cyl(THREE, g, black, 0, 0.02, -0.15, 0.024, 0.024, 0.56, Math.PI / 2, 0, 0, 14);
+      cyl(THREE, g, steel, 0, 0.02, -0.46, 0.03, 0.022, 0.08, Math.PI / 2, 0, 0, 14);
+      cyl(THREE, g, edge, 0, 0.02, -0.5, 0.018, 0.018, 0.004, Math.PI / 2, 0, 0, 12);
+      for (let i = 0; i < 4; i++) cyl(THREE, g, steel, 0, 0.02, -0.2 - i * 0.05, 0.03, 0.03, 0.008, Math.PI / 2, 0, 0, 12);
+      bevel(THREE, g, polymer, 0, -0.06, 0.07, 0.044, 0.12, 0.05, 0.01, -0.2);
+      bevel(THREE, g, polymer, 0, -0.06, -0.26, 0.044, 0.12, 0.05, 0.01, -0.05);
+      ring(THREE, g, black, 0, -0.03, 0.02, 0.03, 0.005, 0, Math.PI / 2).scale.set(1, 0.78, 1.05);
+      // The pilot light: a small blue-orange flame below the nozzle.
+      cyl(THREE, g, brass, 0, -0.012, -0.47, 0.008, 0.008, 0.04, Math.PI / 2, 0, 0, 8);
+      const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
+      pilot.position.set(0, -0.012, -0.5); pilot.scale.set(1, 1, 1.8); g.add(pilot);
+      // The hose back over the shoulder, and the near tank (magazine: lifted off to change).
+      magazine.position.set(0.06, -0.08, 0.16);
+      link(THREE, magazine, rubber, [-0.06, 0.06, -0.08], [0.02, -0.02, 0.06], 0.014);
+      link(THREE, magazine, rubber, [0.02, -0.02, 0.06], [0.08, -0.1, 0.22], 0.014);
+      cyl(THREE, magazine, tank, 0.1, -0.2, 0.26, 0.07, 0.07, 0.3, 0, 0, 0, 16);
+      bolt.position.set(0, -0.02, 0.0);
+      box(THREE, bolt, steel, 0, 0, 0, 0.008, 0.024, 0.01, -0.3);
+      return {
+        muzzle: new THREE.Vector3(0, 0.02, -0.51), bore: 0.03,
+        grips: { right: [0, -0.07, 0.07], left: [0, -0.07, -0.26] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.08, 0.07], -0.2, 0.02, 0.026, 0.05, [0.38, -0.42, 0.82]);
+          gripHand(THREE, g, hands, [0, -0.08, -0.26], -0.05, 0.02, 0.026, 0.05, [-0.38, -0.42, 0.82]);
+        },
+        pose(reload, kick, since) { pilot.scale.set(1 + Math.random() * 0.3, 1 + Math.random() * 0.3, 1.8 + Math.random()); pilot.visible = reload < 0; }
+      };
     }
   };
   // RULES.WEAPONS order: a carrier's weapon index picks from this list.
@@ -3440,7 +3651,9 @@
       smg: [0.09, -0.04, -0.36, 0.05, 0, -0.36, 0.3], magnum: [0.03, -0.07, -0.47, 0.01, -0.03, -0.5, 0.08],
       marksman: [0.1, -0.05, -0.26, 0.06, -0.035, -0.25, 0.35], lmg: [0.1, -0.07, -0.3, 0.06, -0.035, -0.3, 0.38],
       crossbow: [0.1, -0.04, -0.3, 0.06, -0.03, -0.3, 0.35], coach: [0.1, -0.05, -0.3, 0.06, -0.01, -0.29, 0.35],
-      flare: [0.03, -0.07, -0.47, 0.01, -0.03, -0.5, 0.08], nailgun: [0.08, -0.05, -0.38, 0.04, -0.01, -0.38, 0.25] };
+      flare: [0.03, -0.07, -0.47, 0.01, -0.03, -0.5, 0.08], nailgun: [0.08, -0.05, -0.38, 0.04, -0.01, -0.38, 0.25],
+      auto: [0.1, -0.045, -0.3, 0.06, -0.01, -0.29, 0.35], minigun: [0.12, -0.12, -0.24, 0.1, -0.1, -0.24, 0.4], barrett: [0.1, -0.05, -0.24, 0.06, -0.04, -0.23, 0.38],
+      launcher: [0.1, -0.05, -0.3, 0.06, -0.02, -0.29, 0.35], rpg: [0.08, 0.02, -0.12, 0.05, 0.03, -0.12, 0.3], flamer: [0.1, -0.06, -0.3, 0.06, -0.03, -0.3, 0.35] };
     const st = { phase: 0, walk: 0, run: 0, crouch: 0, aim: 0, reload: 0, kick: 0, flash: 0, flinch: 0, flinchX: 0, t: 0, weapon: 0 };
 
     // Two-bone IK from a toward t (lengths l1, l2), bending toward pole; writes the joint and the (reachable) end.

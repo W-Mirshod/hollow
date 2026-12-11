@@ -59,7 +59,31 @@
     // The nail gun: a pneumatic punch and the driver blowing back, a short hiss of air, no corridor-filling crack.
     nailgun: { level: .24, drive: 1.6, send: .28, ping: 3600, mechQ: 2.4,
       crack: [3200, 6, .002, .55], body: [2200, 900, 1.2, .03, 1.6], thump: [180, 64, .03, .05, .42],
-      mech: [[.022, 4600, .06, .35, .004], [.03, 1600, .02, .3]] }
+      mech: [[.022, 4600, .06, .35, .004], [.03, 1600, .02, .3]] },
+    // The AA-12: the shotgun's boom on a fast open bolt, the drum rattling after every shell.
+    auto: { level: .32, drive: 2.9, send: .75, ping: 2000, mechQ: 2.3,
+      crack: [2850, 7, .005, .85], body: [680, 170, .55, .15, 3.1], thump: [125, 52, .1, .22, .7],
+      mech: [[.02, 1700, .02, .3], [.034, 2400, .016, .22]] },
+    // The minigun: a tight snarl of rounds built to run at twenty a second, light on each, heavy all together.
+    minigun: { level: .25, drive: 2.6, send: .45, ping: 2800, mechQ: 3,
+      crack: [3600, 8, .0022, .8], body: [1300, 420, .8, .04, 2.7], thump: [170, 70, .03, .05, .5],
+      mech: [[.02, 2600, .01, .28]] },
+    // The .50: a huge concussive blast and a long ringing tail, the brake spitting sideways.
+    barrett: { level: .46, drive: 3.4, send: .95, ping: 1800, mechQ: 2.4,
+      crack: [3200, 12, .0055, 1], body: [760, 150, .5, .24, 3.4], thump: [140, 52, .14, .34, .95],
+      mech: [[.03, 1500, .04, .3], [.16, 2600, .02, .3]] },
+    // The grenade launcher: a deep hollow thoonk, the cylinder clicking round.
+    launcher: { level: .34, drive: 2, send: .55, ping: 0, mechQ: 1,
+      crack: [2100, 6, .004, .4], body: [420, 140, .55, .16, 2.6], thump: [130, 52, .1, .24, .9],
+      mech: [[.025, 900, .03, .25], [.12, 2200, .02, .35]] },
+    // The rocket: the launch cough and the motor tearing away.
+    rpg: { level: .44, drive: 3, send: .95, ping: 0, mechQ: .7,
+      crack: [2400, 8, .0055, .8], body: [380, 120, .4, .3, 3.2], thump: [140, 52, .16, .3, .9],
+      mech: [[.03, 4800, .5, .45, .02], [.08, 3200, .4, .3, .03]] },
+    // The flamethrower: a roaring breath of fuel, no crack at all.
+    flamer: { level: .26, drive: 1.6, send: .3, ping: 0, mechQ: .6,
+      crack: [2000, 6, .002, .12], body: [700, 250, .5, .09, 1.6], thump: [150, 58, .06, .1, .35],
+      mech: [[.02, 3000, .05, .25, .01], [.03, 900, .12, .4, .01]] }
   };
   const IMPACTS = { flesh: { level: .34, send: .1 }, metal: { level: .34, send: .3 }, concrete: { level: .32, send: .2 },
     wood: { level: .6, send: .15 } };
@@ -73,8 +97,11 @@
     shotgun: { level: .055, delay: [.45, .8], partials: [760, 2.95, .3], ring: .03, bounces: 2, click: 1400 },
     // A revolver keeps its brass until the reload, so the .44 has none here; the marksman case flies when the bolt opens.
     smg: { level: .035, delay: [.35, .6], partials: [6400, 1.9, .45], ring: .05, bounces: 3, click: 6800 },
-    marksman: { level: .055, delay: [.58, .8], partials: [3500, 2.4, .5], ring: .11, bounces: 3, click: 4600 },
-    lmg: { level: .05, delay: [.4, .7], partials: [4100, 2.3, .5], ring: .085, bounces: 3, click: 5000 }
+    marksman: { level: .055, delay: [.58, .79], partials: [3500, 2.4, .5], ring: .11, bounces: 3, click: 4600 },
+    lmg: { level: .05, delay: [.4, .7], partials: [4100, 2.3, .5], ring: .085, bounces: 3, click: 5000 },
+    auto: { level: .05, delay: [.42, .74], partials: [760, 2.95, .3], ring: .03, bounces: 2, click: 1400 },
+    minigun: { level: .03, delay: [.36, .6], partials: [4000, 2.3, .5], ring: .07, bounces: 2, click: 5000 },
+    barrett: { level: .045, delay: [.45, .72], partials: [2600, 2.4, .5], ring: .16, bounces: 3, click: 3800 }
   };
   const FLOORS = {
     concrete: { ring: 1, level: 1, tone: 1, click: 1 }, tile: { ring: 1.15, level: 1.05, tone: 1.04, click: 1.1 },
@@ -96,7 +123,13 @@
     crossbow: [[0, 'b', 2100, .0004, .016, .8], [.002, 'a', 700, .003, .04, .4]],
     coach: [[0, 'b', 2400, .0004, .015, 1], [.001, 'c', 950, .001, .045, .3], [.05, 'b', 2300, .0004, .015, .8]],
     flare: [[0, 'b', 2200, .0004, .016, 1], [.001, 'c', 800, .001, .04, .25]],
-    nailgun: [[0, 'a', 3800, .003, .05, .6], [.004, 'b', 2900, .0004, .012, .5]]
+    nailgun: [[0, 'a', 3800, .003, .05, .6], [.004, 'b', 2900, .0004, .012, .5]],
+    auto: [[0, 'b', 2300, .0004, .016, 1], [.001, 'c', 900, .001, .04, .3]],
+    minigun: [[0, 'b', 2600, .0004, .014, 1], [.002, 'c', 1200, .001, .04, .3]],
+    barrett: [[0, 'b', 2800, .0004, .016, 1], [.001, 'c', 1000, .001, .05, .3]],
+    launcher: [[0, 'b', 2100, .0004, .016, 1], [.03, 'c', 700, .001, .05, .3]],
+    rpg: [[0, 'b', 2300, .0004, .02, .9], [.002, 'a', 500, .003, .05, .4]],
+    flamer: [[0, 'b', 2200, .0004, .014, .6], [.004, 'a', 2600, .005, .06, .4]]
   };
   const EQUIP = {
     rifle: [[0, 'a', 1100, .05, .1, .5], [.05, 'b', 3800, .0005, .012, .32], [.085, 'b', 4300, .0005, .01, .24],
@@ -125,7 +158,13 @@
     // A hollow plastic draw and the hammer cocked.
     flare: [[0, 'a', 1400, .03, .05, .4], [.06, 'a', 700, .02, .06, .3], [.12, 'b', 2500, .0005, .02, .7], [.122, 'a', 900, .004, .04, .3]],
     // Picked up by the handle, the air line knocked against it, the safety trip pressed.
-    nailgun: [[0, 'a', 900, .05, .1, .5], [.08, 'c', 420, .002, .08, .25], [.2, 'a', 3600, .004, .06, .4], [.24, 'b', 2400, .0006, .02, .6]]
+    nailgun: [[0, 'a', 900, .05, .1, .5], [.08, 'c', 420, .002, .08, .25], [.2, 'a', 3600, .004, .06, .4], [.24, 'b', 2400, .0006, .02, .6]],
+    auto: [[0, 'a', 750, .07, .12, .5], [.08, 'b', 2100, .0006, .02, .4], [.2, 'b', 1800, .0008, .04, .9], [.2, 'a', 420, .003, .07, .6]],
+    minigun: [[0, 'a', 600, .1, .2, .7], [.1, 'b', 1700, .0008, .03, .4], [.2, 'a', 380, .004, .08, .6], [.26, 'c', 300, .001, .07, .35]],
+    barrett: [[0, 'a', 700, .09, .14, .6], [.12, 'b', 2200, .0008, .03, .7], [.24, 'b', 2900, .0006, .025, .85], [.242, 'c', 600, .001, .06, .3]],
+    launcher: [[0, 'a', 750, .07, .12, .5], [.08, 'b', 2600, .0006, .015, .4], [.14, 'b', 2200, .0008, .03, .8], [.142, 'c', 500, .001, .07, .3]],
+    rpg: [[0, 'a', 600, .09, .14, .6], [.16, 'a', 400, .005, .08, .5], [.22, 'b', 2400, .0008, .02, .6], [.222, 'c', 700, .001, .05, .25]],
+    flamer: [[0, 'a', 800, .07, .12, .5], [.12, 'a', 3000, .02, .14, .35], [.22, 'b', 2600, .0006, .02, .6], [.27, 'c', 500, .001, .05, .3]]
   };
   const RELOADS = {
     // Mag release click, mag out, pouch rustle, mag in and seat; an empty rifle also slams its bolt home.
@@ -218,7 +257,47 @@
       [.76, 'b', 3000, .0006, .025, .9], [.761, 'c', 1400, .001, .06, .25], [.77, 'a', 4200, .004, .08, .3]],
       // Run dry, the lockout trips: the nose is pressed to reset it.
       empty: [[.88, 'b', 3400, .0005, .012, .6]],
-      full: [[.86, 'a', 1200, .01, .04, .2]] }
+      full: [[.86, 'a', 1200, .01, .04, .2]] },
+    // The drum unlatched and dropped, a full one swung up and seated, the bolt racked.
+    auto: { nominal: 3.2, level: .38, steps: [
+      [.06, 'b', 2600, .0006, .015, .55], [.14, 'a', 900, .012, .06, .5], [.2, 'a', 420, .003, .07, .6],
+      [.45, 'a', 1100, .02, .06, .35], [.6, 'b', 2300, .0008, .03, .95], [.601, 'a', 520, .002, .07, .7], [.605, 'c', 900, .001, .06, .25]],
+      empty: [[.84, 'b', 2800, .0006, .03, 1], [.841, 'a', 500, .002, .06, .7]],
+      full: [[.82, 'a', 700, .01, .05, .25]] },
+    // The ammunition box unhooked and a new one hung, the belt fed into the gun, the cover slammed.
+    minigun: { nominal: 5.6, level: .4, steps: [
+      [.05, 'b', 2800, .0006, .015, .5], [.12, 'a', 700, .02, .07, .45], [.2, 'a', 380, .004, .08, .7],
+      [.4, 'a', 600, .03, .08, .5], [.48, 'a', 360, .004, .08, .7], [.55, 'b', 3300, .0005, .01, .3], [.6, 'b', 3100, .0005, .01, .3],
+      [.65, 'b', 3400, .0005, .01, .3], [.78, 'b', 2400, .0008, .035, 1], [.781, 'a', 480, .003, .07, .75], [.785, 'c', 650, .001, .07, .25]],
+      empty: [[.9, 'b', 2900, .0006, .03, .9], [.901, 'a', 550, .002, .06, .6]],
+      full: [[.88, 'a', 700, .01, .05, .25]] },
+    // The heavy magazine out and in, the charging handle hauled back.
+    barrett: { nominal: 3.9, level: .4, steps: [
+      [.06, 'b', 3000, .0006, .015, .55], [.12, 'a', 800, .02, .07, .5], [.2, 'a', 380, .003, .07, .6],
+      [.5, 'a', 1200, .02, .05, .4], [.58, 'b', 2600, .0008, .03, .95], [.581, 'a', 560, .002, .06, .7], [.585, 'c', 1100, .001, .06, .2]],
+      empty: [[.82, 'b', 3000, .0006, .035, 1], [.821, 'a', 450, .002, .07, .8], [.825, 'c', 900, .001, .07, .26]],
+      full: [[.8, 'a', 700, .01, .05, .25]] },
+    // The frame swung open, six fat shells pushed into the cylinder, wound and closed.
+    launcher: { nominal: 4.2, level: .38, steps: [
+      [.05, 'b', 2600, .0006, .015, .5], [.1, 'a', 900, .02, .08, .45],
+      [.25, 'a', 1100, .012, .04, .35], [.26, 'b', 1900, .0006, .02, .6], [.36, 'a', 1100, .012, .04, .35], [.37, 'b', 1900, .0006, .02, .6],
+      [.47, 'a', 1100, .012, .04, .35], [.48, 'b', 1900, .0006, .02, .6], [.58, 'a', 1100, .012, .04, .35], [.59, 'b', 1900, .0006, .02, .6],
+      [.8, 'a', 900, .02, .1, .5], [.84, 'b', 2400, .0008, .03, 1], [.842, 'c', 800, .001, .05, .25]],
+      empty: [[.92, 'b', 2900, .0005, .015, .6]],
+      full: [[.9, 'a', 800, .01, .04, .2]] },
+    // A new rocket slid into the tube and seated with a clack.
+    rpg: { nominal: 3.3, level: .38, steps: [
+      [.1, 'a', 700, .03, .08, .45], [.3, 'a', 500, .05, .1, .4], [.55, 'a', 900, .03, .07, .45],
+      [.7, 'b', 2200, .0008, .03, .95], [.701, 'a', 420, .003, .07, .7], [.705, 'c', 800, .001, .06, .25]],
+      empty: [[.88, 'b', 2800, .0005, .015, .6]],
+      full: [[.86, 'a', 800, .01, .04, .2]] },
+    // The tank valve shut, the spent bottle off, a fresh one on, the valve opened with a hiss.
+    flamer: { nominal: 3.6, level: .38, steps: [
+      [.05, 'b', 2600, .0006, .015, .55], [.12, 'c', 900, .001, .1, .25], [.25, 'a', 600, .02, .08, .5],
+      [.45, 'a', 500, .02, .08, .5], [.6, 'b', 2200, .0008, .03, .8], [.62, 'c', 700, .001, .08, .3],
+      [.8, 'a', 3600, .05, .3, .4]],
+      empty: [[.92, 'b', 2900, .0005, .015, .55]],
+      full: [[.9, 'a', 800, .01, .04, .2]] }
   };
   const MARKER = { level: .31, headshot: .8, armored: .92, heavy: 1.12 };
   const DRY_LEVEL = .3, EQUIP_LEVEL = .3;

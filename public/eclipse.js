@@ -1060,6 +1060,8 @@
     function think(e, dt, targets) {
       const K = e.K;
       if (e.dead) return;
+      // Blinded by a flash grenade (the game sets e.stun in seconds): it reels where it stands; a flier drifts down a little.
+      if (e.stun > 0) { e.stun -= dt; if (K.fly) e.pos.y = Math.max(.9, e.pos.y - dt * .8); return; }
       let tg = null, best = 1e9;
       for (const p of targets) { const d = Math.hypot(p.x - e.pos.x, p.z - e.pos.z); if (d < best) { best = d; tg = p; } }
       if (!tg) return;

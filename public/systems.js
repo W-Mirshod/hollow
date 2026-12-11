@@ -23,15 +23,29 @@
     Object.freeze({id:'crossbow', name:'XB-4 · Crossbow', capacity:1, reserve:1, damage:7.2, pellets:1, interval:.6, reload:1.9, spread:.0015, recoil:.05, noise:4, automatic:false, bolt:true}),
     Object.freeze({id:'coach', name:'DB-2 · Coach gun', capacity:2, reserve:2, damage:.92, pellets:9, interval:.17, reload:2.4, spread:.072, recoil:.13, noise:54, automatic:false}),
     Object.freeze({id:'flare', name:'FP-1 · Flare pistol', capacity:1, reserve:1, damage:2.2, pellets:1, interval:.5, reload:1.6, spread:.004, recoil:.07, noise:20, automatic:false, flare:true}),
-    Object.freeze({id:'nailgun', name:'NG-60 · Nail gun', capacity:36, reserve:36, damage:.72, pellets:1, interval:.13, reload:2.05, spread:.016, recoil:.011, noise:15, automatic:true})
+    Object.freeze({id:'nailgun', name:'NG-60 · Nail gun', capacity:36, reserve:36, damage:.72, pellets:1, interval:.13, reload:2.05, spread:.016, recoil:.011, noise:15, automatic:true}),
+    // The heavy arsenal (appended after the nail gun), found in The Eclipse's armoury beside the vehicles. Loud, scarce
+    // and brutal: every shot from these carries across the whole cemetery. auto: a drum-fed automatic shotgun. minigun:
+    // six barrels that spin up (spin: seconds to full rate), slow to carry. barrett: a .50 anti-materiel rifle whose
+    // round goes through a body into the next (pierce). launcher: a revolving grenade launcher (blast: ordnance kind
+    // its rounds burst as; damage is a direct hit). rpg: one rocket at a time (blast). flamer: a short stream of burning
+    // fuel (range in m, flame: sets what it touches burning); each round is one puff of the stream.
+    Object.freeze({id:'auto', name:'AA-12 · Auto shotgun', capacity:12, reserve:6, damage:.7, pellets:7, interval:.21, reload:3.2, spread:.066, recoil:.06, noise:52, automatic:true, move:.9}),
+    Object.freeze({id:'minigun', name:'M134 · Minigun', capacity:150, reserve:75, damage:1.15, pellets:1, interval:.045, reload:5.6, spread:.03, recoil:.012, noise:72, automatic:true, move:.7, spin:.55}),
+    Object.freeze({id:'barrett', name:'M82 · Anti-materiel rifle', capacity:5, reserve:3, damage:16, pellets:1, interval:1.35, reload:3.9, spread:.0008, recoil:.22, noise:85, automatic:false, move:.82, pierce:3}),
+    Object.freeze({id:'launcher', name:'M32 · Grenade launcher', capacity:6, reserve:3, damage:2.5, pellets:1, interval:.6, reload:4.2, spread:.004, recoil:.09, noise:40, automatic:false, move:.88, blast:'shell'}),
+    Object.freeze({id:'rpg', name:'RPG-7 · Rocket launcher', capacity:1, reserve:1, damage:6, pellets:1, interval:1, reload:3.3, spread:.002, recoil:.16, noise:78, automatic:false, move:.8, blast:'rocket'}),
+    Object.freeze({id:'flamer', name:'M2 · Flamethrower', capacity:90, reserve:45, damage:.32, pellets:3, interval:.07, reload:3.6, spread:.07, recoil:.004, noise:30, automatic:true, move:.85, range:9, flame:true})
   ]);
   // Rounds each gun gets from an ammunition box and from a supply crate (kept for guns not found yet).
   const AMMO_DROPS = Object.freeze({
-    ammo: Object.freeze({rifle:20, pistol:6, shotgun:3, smg:16, magnum:3, marksman:2, lmg:15, crossbow:2, coach:2, flare:1, nailgun:18}),
-    supplies: Object.freeze({rifle:30, pistol:12, shotgun:6, smg:24, magnum:6, marksman:3, lmg:25, crossbow:4, coach:4, flare:2, nailgun:30})
+    ammo: Object.freeze({rifle:20, pistol:6, shotgun:3, smg:16, magnum:3, marksman:2, lmg:15, crossbow:2, coach:2, flare:1, nailgun:18,
+      auto:4, minigun:40, barrett:1, launcher:1, rpg:1, flamer:20}),
+    supplies: Object.freeze({rifle:30, pistol:12, shotgun:6, smg:24, magnum:6, marksman:3, lmg:25, crossbow:4, coach:4, flare:2, nailgun:30,
+      auto:8, minigun:75, barrett:2, launcher:2, rpg:2, flamer:40})
   });
   // Headshot multipliers: a revolver round takes a head apart; a marksman round goes through a Warden's plating.
-  const HEADSHOT = Object.freeze({magnum:2.2, crossbow:2.4}), WARDEN_HEADSHOT = Object.freeze({marksman:1.6, crossbow:1.4});
+  const HEADSHOT = Object.freeze({magnum:2.2, crossbow:2.4, barrett:2}), WARDEN_HEADSHOT = Object.freeze({marksman:1.6, crossbow:1.4, barrett:1.5});
   // Speeds in m/s. A lunge multiplies chase speed by lungeSpeed for lungeTime seconds when the
   // target is within lungeRange metres, then waits lungeCooldown seconds before the next one.
   const MONSTERS = Object.freeze({
@@ -84,6 +98,9 @@
     graveyard: Object.freeze({crossbow:'y-sexton', coach:'y-ossuary', nailgun:'y-embalm'})
   });
   const ALTAR_WEAPONS = Object.freeze(['crossbow', 'coach', 'flare', 'nailgun']);
+  // The heavy arsenal: on The Eclipse it stands in the armoury beside the vehicles (vehicles.js ARMORY), and the auto
+  // shotgun also lies in the Graveyard's paupers' room for a run that plays the maze levels.
+  const HEAVY_WEAPONS = Object.freeze(['auto', 'minigun', 'barrett', 'launcher', 'rpg', 'flamer']);
   function floorWeapons(floor) {
     if (!floor) return {};
     return Object.assign({}, floor.weapons || {}, NEW_WEAPON_ROOMS[floor.id] || {});
@@ -328,8 +345,10 @@
     const falloff=kind==='shotgun'?Math.max(.22,1-Math.max(0,distance-7)/25):kind==='pistol'?Math.max(.6,1-Math.max(0,distance-18)/70):
       kind==='smg'?Math.max(.45,1-Math.max(0,distance-8)/24):kind==='magnum'?Math.max(.7,1-Math.max(0,distance-20)/60):
       kind==='lmg'?Math.max(.75,1-Math.max(0,distance-25)/60):kind==='coach'?Math.max(.15,1-Math.max(0,distance-5)/17):
-      kind==='nailgun'?Math.max(.3,1-Math.max(0,distance-6)/14):kind==='flare'?Math.max(.5,1-Math.max(0,distance-15)/40):1;
+      kind==='nailgun'?Math.max(.3,1-Math.max(0,distance-6)/14):kind==='flare'?Math.max(.5,1-Math.max(0,distance-15)/40):
+      kind==='auto'?Math.max(.2,1-Math.max(0,distance-7)/22):kind==='minigun'?Math.max(.7,1-Math.max(0,distance-25)/70):
+      kind==='flamer'?Math.max(.05,1-Math.max(0,distance-4)/6):1;
     return w.damage*falloff*(headshot?(monsterKind==='warden'?WARDEN_HEADSHOT[kind]||1.1:HEADSHOT[kind]||1.85):1);
   }
-  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,NEW_WEAPON_ROOMS,ALTAR_WEAPONS,floorWeapons,altarWeapons,MONSTERS,PLAYER,FLOORS,FLOOR_PLANS,floorAt,floorIndex,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
+  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,NEW_WEAPON_ROOMS,ALTAR_WEAPONS,HEAVY_WEAPONS,floorWeapons,altarWeapons,MONSTERS,PLAYER,FLOORS,FLOOR_PLANS,floorAt,floorIndex,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
 });

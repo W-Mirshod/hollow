@@ -6,16 +6,18 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const weaponAudio = require('../public/weapon-audio');
 const script = readFileSync(require.resolve('../public/weapon-audio'), 'utf8');
-const GUNS = ['rifle', 'pistol', 'shotgun', 'smg', 'magnum', 'marksman', 'lmg', 'crossbow', 'coach', 'flare', 'nailgun'], SURFACES = ['flesh', 'metal', 'concrete', 'wood'];
+const GUNS = ['rifle', 'pistol', 'shotgun', 'smg', 'magnum', 'marksman', 'lmg', 'crossbow', 'coach', 'flare', 'nailgun', 'auto', 'minigun', 'barrett', 'launcher', 'rpg', 'flamer'], SURFACES = ['flesh', 'metal', 'concrete', 'wood'];
 const FLOORS = ['concrete', 'tile', 'metal', 'wood', 'carpet', 'grass'];
 const METHODS = ['shot', 'remoteShot', 'dry', 'reload', 'cancelReload', 'equip', 'hitMarker', 'impact', 'casing', 'stop', 'snapshot'];
 // systems.js WEAPONS: reload seconds and magazine sizes.
-const RELOAD = { rifle: 2.15, pistol: 1.45, shotgun: 2.85, smg: 1.75, magnum: 3.1, marksman: 3.4, lmg: 4.6, crossbow: 1.9, coach: 2.4, flare: 1.6, nailgun: 2.05 };
-const CAPACITY = { rifle: 30, pistol: 12, shotgun: 6, smg: 32, magnum: 6, marksman: 5, lmg: 100, crossbow: 1, coach: 2, flare: 1, nailgun: 36 };
+const RELOAD = { rifle: 2.15, pistol: 1.45, shotgun: 2.85, smg: 1.75, magnum: 3.1, marksman: 3.4, lmg: 4.6, crossbow: 1.9, coach: 2.4, flare: 1.6, nailgun: 2.05,
+  auto: 3.2, minigun: 5.6, barrett: 3.9, launcher: 4.2, rpg: 3.3, flamer: 3.6 };
+const CAPACITY = { rifle: 30, pistol: 12, shotgun: 6, smg: 32, magnum: 6, marksman: 5, lmg: 100, crossbow: 1, coach: 2, flare: 1, nailgun: 36,
+  auto: 12, minigun: 150, barrett: 5, launcher: 6, rpg: 1, flamer: 90 };
 // Longest shot voice: the pump and the bolt are worked inside the shot.
-const SHOT_LENGTH = { shotgun: .7, marksman: .85, coach: .5, flare: .5 };
+const SHOT_LENGTH = { shotgun: .7, marksman: .85, coach: .5, flare: .5, barrett: .5, rpg: .65, launcher: .4 };
 // The revolver keeps its empties in the cylinder until the reload.
-const BRASS = GUNS.filter(id => !['magnum', 'crossbow', 'coach', 'flare', 'nailgun'].includes(id));
+const BRASS = GUNS.filter(id => !['magnum', 'crossbow', 'coach', 'flare', 'nailgun', 'launcher', 'rpg', 'flamer'].includes(id));
 const FPS = 60, DT = 1 / FPS, FADE = .02;
 
 // Fakes follow tests/player-audio.test.js, extended with convolvers, delays, buffers, panners and the listener.
@@ -338,7 +340,8 @@ test('dependencies are validated without touching the supplied output or noise',
   assert.throws(() => weaponAudio.create({ context: bare, output: bare.createGain(), noiseBuffer }), TypeError, 'Needs a convolver');
   assert.equal(setup.owned().length, 0);
   const sum = checksum(noiseBuffer);
-  for (const id of GUNS) { instance.shot(id, { ammo: 1, capacity: 6 }); instance.reload(id, 1); }
+  // A moment between guns: seventeen shots at one instant would fill all sixteen voices.
+  for (const id of GUNS) { setup.context.advance(.4); instance.shot(id, { ammo: 1, capacity: 6 }); instance.reload(id, 1); }
   assert.equal(checksum(noiseBuffer), sum, 'The shared noise is only read');
   const snapshot = instance.snapshot();
   assert.deepEqual(Object.keys(snapshot), ['activeVoices', 'maxVoices', 'reloading', 'voices']);
@@ -501,7 +504,8 @@ test('low ammo adds a rising mechanical ping; the last round rings twice and hig
     assert.equal(layersOf(played).ping, undefined, `${id}: a single-shot gun has nothing to ring`);
     settle(setup);
   }
-  for (const id of GUNS.filter(gun => CAPACITY[gun] >= 4)) {
+  // The grenade launcher's cylinder and the flamethrower's tank have no spring or follower to ring either.
+  for (const id of GUNS.filter(gun => CAPACITY[gun] >= 4 && !['launcher', 'flamer'].includes(gun))) {
     const capacity = CAPACITY[id];
     const fire = ammo => {
       const setup = fixture({ seed: 8 }), played = setup.play(api => api.shot(id, { ammo, capacity })), layer = layersOf(played);
@@ -786,7 +790,7 @@ test('brass lands .35–.8 s after the shot, rings by floor, the shotgun hull is
   for (let index = 0; index < 30; index++) {
     const played = seeded.play(api => api.casing(BRASS[index % BRASS.length], { surface: FLOORS[index % 6] }));
     const first = Math.min(...played.sources.map(source => source.starts[0].time)) - seeded.context.currentTime;
-    assert.ok(first >= .35 && first <= .8, `landed after ${first} s`);
+    assert.ok(first >= .35 && first <= .8, `${BRASS[index % BRASS.length]} landed after ${first} s`);
     seeded.context.advance(.25);
   }
   settle(seeded);

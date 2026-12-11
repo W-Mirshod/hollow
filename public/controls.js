@@ -23,7 +23,8 @@
     decoy: '<path d="m9 9 2-4h4l1 5 4 8c1 2-1 3-3 3H9c-2 0-4-1-3-3l3-9Zm2-4V2h4v3M9 13h9"/>',
     map: '<path d="m3 5 6-3 6 3 6-3v17l-6 3-6-3-6 3V5Zm6-3v17m6-14v17"/>',
     laser: '<circle cx="12" cy="12" r="2.6"/><path d="M12 1.5v5.5m0 10v5.5M1.5 12H7m10 0h5.5M4.6 4.6l3.6 3.6m7.6 7.6 3.6 3.6m0-14.8-3.6 3.6m-7.6 7.6-3.6 3.6"/>',
-    melee: '<path d="M4 20 15 9m-3-3 6-3 3 3-3 6m-6-6 6 6M3 17l4 4"/>'
+    melee: '<path d="M4 20 15 9m-3-3 6-3 3 3-3 6m-6-6 6 6M3 17l4 4"/>',
+    grenade: '<circle cx="11" cy="14" r="6.5"/><path d="M9 7.5V5h5v2.5M14 5l4-2.5M17 6.5l3 1"/>'
   };
   const HOLD_ACTIONS = new Set(['fire', 'aim', 'sprint', 'crouch']);
   // Dragging a finger that holds one of these also turns the view.
@@ -56,7 +57,7 @@
     let moveX = 0;
     let moveY = 0;
     let autoSprinting = false;
-    let lasersShown = null;
+    let lasersShown = null, grenadeShown = null;
     let rotateDismissed = false;
     let rotateTimer = 0;
     let lastBuzz = 0;
@@ -91,7 +92,7 @@
       ['sprint', 'Sprint', 'Hold while moving to sprint'], ['torch', 'Torch', 'Toggle torch'],
       ['weapon', 'Weapon', 'Change weapon. Hold for every gun carried'], ['aim', 'Aim', 'Hold to aim'], ['pause', 'Pause', 'Pause and settings'],
       ['decoy', 'Decoy', 'Throw a noise decoy'], ['map', 'Map', 'Expand map'], ['laser', 'Laser', 'Fire a laser burst'],
-      ['melee', 'Bash', 'Gun-butt bash']
+      ['melee', 'Bash', 'Gun-butt bash'], ['grenade', 'Frag 2', 'Throw a grenade. Hold to change kind']
     ];
     for (const [action, label, accessible] of specs) {
       const button = document.createElement('button');
@@ -496,6 +497,17 @@
           buttons.laser.classList.toggle('is-empty', !data.lasers);
         }
         if ('melee' in data && buttons.melee.hidden !== !data.melee) buttons.melee.hidden = !data.melee;
+        // grenade: { label: the kind in hand and how many, count: all carried } (null: no grenades in this build).
+        if ('grenade' in data) {
+          const g = data.grenade, hide = !g;
+          if (buttons.grenade.hidden !== hide) buttons.grenade.hidden = hide;
+          if (g && g.label !== grenadeShown) {
+            grenadeShown = g.label;
+            buttons.grenade.querySelector('span').textContent = g.label;
+            buttons.grenade.setAttribute('aria-label', 'Throw a grenade, ' + g.label + '. Hold to change kind');
+          }
+          if (g) buttons.grenade.classList.toggle('is-empty', !g.count);
+        }
         // weapons: { names: [short name per slot], owned: [bool per slot], current: index }
         if (data.weapons && Array.isArray(data.weapons.names)) {
           const w = data.weapons, key = w.current + '|' + w.names.length + '|' + (w.owned || []).map(Number).join('');

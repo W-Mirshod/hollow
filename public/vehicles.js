@@ -1,0 +1,500 @@
+/* Cars and helicopters for The Eclipse.
+   The pure part: the kinds (KINDS, in ORDER: append only, an index travels on the co-op wire), where they stand when the
+   level is built (PARKED), the heavy-gun armoury beside them (ARMORY), one car step (stepCar) and one helicopter step
+   (stepHeli). Both take the level's `resolve(p, r)` (pushes a circle out of graves, trees, fences and buildings) and
+   `blocks(x, y, z)`, and report how hard they hit something this step.
+   The effect: each vehicle is built from simple shapes (no model files) and kept in step with its state: wheels turn
+   and steer, rotors spin, the driven car's lamps light the road, a sheriff's cruiser flashes, a wreck smokes.
+   HollowVehicles.create({ THREE, scene, quality }) returns
+     spawn(list) list() get(id) nearest(p, range) drive(id, input, dt, world) apply(id, pose) pose(id) seat(id, i)
+     damage(id, amount) bumper(id) clear() snapshot() dispose().
+   A vehicle's state: { id, kind, x, y, z, yaw, speed, vx, vy, vz, steer, rotor, hp, fuel, wreck, driver, pitch, roll }.
+   yaw: the direction it faces, the camera's convention: forward is (-sin yaw, -cos yaw). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.HollowVehicles = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const finite = (v, d) => Number.isFinite(v) ? v : d;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const approach = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
+
+  // type 'car' | 'heli'. top: top speed m/s (reverse: a third of it). accel, brake: m/s². turn: rad/s at speed.
+  // hp: how much it takes before it is a wreck. fuel: seconds at full throttle (a car burns only while it pulls,
+  // a helicopter while its rotor turns). length, width, height: m. seats: [x right, y up, z back] in its own frame,
+  // the first is the driver's. climb (helicopters): m/s up or down. gun: the gunship's nose gun.
+  const KINDS = Object.freeze({
+    hearse: Object.freeze({ type: 'car', name: 'Hearse', top: 23, accel: 7, brake: 15, turn: 1.55, hp: 240, fuel: 420, length: 5.8, width: 2, height: 1.62,
+      color: 0x0f1012, trim: 0x8a8070, seats: Object.freeze([[-.42, .62, -.25], [.42, .62, -.25]]) }),
+    pickup: Object.freeze({ type: 'car', name: 'Pickup truck', top: 24, accel: 8, brake: 15, turn: 1.7, hp: 280, fuel: 400, length: 5.3, width: 2, height: 1.85,
+      color: 0x6a2c20, trim: 0x3a3a38, seats: Object.freeze([[-.42, .78, -.6], [.42, .78, -.6], [-.5, .9, 1.5], [.5, .9, 1.5]]) }),
+    jeep: Object.freeze({ type: 'car', name: 'Jeep', top: 26, accel: 9.5, brake: 16, turn: 2, hp: 210, fuel: 380, length: 4.1, width: 1.9, height: 1.8,
+      color: 0x3e4a2c, trim: 0x22241e, seats: Object.freeze([[-.42, .72, -.15], [.42, .72, -.15], [-.42, .78, .85], [.42, .78, .85]]) }),
+    ambulance: Object.freeze({ type: 'car', name: 'Ambulance', top: 20, accel: 6.5, brake: 13, turn: 1.45, hp: 320, fuel: 420, length: 5.9, width: 2.2, height: 2.6,
+      color: 0xc9c5b8, trim: 0x8a1c18, seats: Object.freeze([[-.45, .82, -1.7], [.45, .82, -1.7], [0, .9, 1]]) }),
+    cruiser: Object.freeze({ type: 'car', name: "Sheriff's cruiser", top: 31, accel: 10.5, brake: 17, turn: 1.85, hp: 220, fuel: 380, length: 4.9, width: 1.9, height: 1.5,
+      color: 0x15161a, trim: 0xd8d6d0, seats: Object.freeze([[-.42, .58, .05], [.42, .58, .05]]), siren: true }),
+    scout: Object.freeze({ type: 'heli', name: 'Scout helicopter', top: 34, accel: 7, turn: 1.6, hp: 230, fuel: 200, climb: 7.5, length: 8.6, width: 2, height: 2.8,
+      rotor: 4.6, color: 0x2a3236, trim: 0x9a9080, seats: Object.freeze([[-.35, .75, -1.1], [.35, .75, -1.1], [-.4, .75, .1], [.4, .75, .1]]) }),
+    gunship: Object.freeze({ type: 'heli', name: 'Gunship', top: 30, accel: 6, turn: 1.4, hp: 380, fuel: 200, climb: 6.2, length: 10.4, width: 2.2, height: 3,
+      rotor: 5.4, color: 0x2e3324, trim: 0x55594a, seats: Object.freeze([[0, .95, -1.9], [0, 1.25, -.55], [-.45, .85, .7], [.45, .85, .7]]),
+      gun: Object.freeze({ damage: 2.6, interval: .075, heat: .035, cool: .32, spread: .018, range: 160 }) })
+  });
+  const ORDER = Object.freeze(['hearse', 'pickup', 'jeep', 'ambulance', 'cruiser', 'scout', 'gunship']);
+  // Parked south of the start (500, 628) where the avenue (x 496.6–503.4) crosses the lane at z 635 and runs on: the
+  // cars face out along the lanes, the helicopters sit on the avenue behind the stair to B1. None of it is ground the
+  // level uses: graves, trees and fences keep clear of the avenue and the lanes.
+  const PARKED = Object.freeze([
+    Object.freeze({ id: 1, kind: 'hearse', x: 489.5, z: 635, yaw: Math.PI / 2 }),
+    Object.freeze({ id: 2, kind: 'pickup', x: 480, z: 635, yaw: Math.PI / 2 }),
+    Object.freeze({ id: 3, kind: 'jeep', x: 510.5, z: 635, yaw: -Math.PI / 2 }),
+    Object.freeze({ id: 4, kind: 'ambulance', x: 520, z: 635, yaw: -Math.PI / 2 }),
+    Object.freeze({ id: 5, kind: 'cruiser', x: 511, z: 590, yaw: -Math.PI / 2 }),
+    Object.freeze({ id: 6, kind: 'jeep', x: 489, z: 590, yaw: Math.PI / 2 }),
+    Object.freeze({ id: 7, kind: 'scout', x: 500, z: 657, yaw: 0 }),
+    Object.freeze({ id: 8, kind: 'gunship', x: 500, z: 676, yaw: 0 })
+  ]);
+  // The heavy guns stand on their cases along the avenue between the stair and the helicopters.
+  const ARMORY = Object.freeze([
+    Object.freeze({ gun: 'auto', x: 498.2, z: 641 }), Object.freeze({ gun: 'minigun', x: 501.8, z: 641 }),
+    Object.freeze({ gun: 'barrett', x: 498.2, z: 644.5 }), Object.freeze({ gun: 'launcher', x: 501.8, z: 644.5 }),
+    Object.freeze({ gun: 'rpg', x: 498.2, z: 648 }), Object.freeze({ gun: 'flamer', x: 501.8, z: 648 })
+  ]);
+  // Grenade crates: which kinds, and where.
+  const CRATES = Object.freeze([
+    Object.freeze({ x: 503, z: 632.2, kinds: Object.freeze(['frag', 'fire', 'smoke']) }),
+    Object.freeze({ x: 497, z: 651.5, kinds: Object.freeze(['flash', 'sticky', 'holy']) })
+  ]);
+  const ENTER = 3.4;   // how close a survivor must stand to get in (from the vehicle's middle, plus half its length)
+  const MAX_ALT = 75;
+
+  function make(spec) {
+    const K = KINDS[spec.kind];
+    if (!K) return null;
+    return { id: spec.id, kind: spec.kind, x: finite(spec.x, 0), y: finite(spec.y, 0), z: finite(spec.z, 0), yaw: finite(spec.yaw, 0),
+      speed: 0, vx: 0, vy: 0, vz: 0, steer: 0, rotor: 0, hp: K.hp, fuel: K.fuel, wreck: false, driver: null, pitch: 0, roll: 0,
+      wheel: 0, rotorAngle: 0, airborne: false, heat: 0 };
+  }
+
+  // Two circles along the body: the front and the back, each the body's width across.
+  function circles(v, K) {
+    const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw), r = K.width / 2, off = Math.max(0, K.length / 2 - r);
+    return [{ x: v.x + fx * off, z: v.z + fz * off, r }, { x: v.x - fx * off, z: v.z - fz * off, r }];
+  }
+  // Push the body out of whatever it overlaps. Returns how far it had to move.
+  function settle(v, K, resolve) {
+    if (typeof resolve !== 'function') return 0;
+    let mx = 0, mz = 0;
+    for (const c of circles(v, K)) {
+      const p = { x: c.x, z: c.z }; resolve(p, c.r);
+      const dx = p.x - c.x, dz = p.z - c.z;
+      if (Math.abs(dx) > Math.abs(mx)) mx = dx;
+      if (Math.abs(dz) > Math.abs(mz)) mz = dz;
+    }
+    v.x += mx; v.z += mz;
+    return Math.hypot(mx, mz);
+  }
+
+  // One car step. input: { throttle -1..1 (back..forward), steer -1..1 (left..right), brake (handbrake) }.
+  // Returns the speed lost against something solid (m/s; 0 for a clean step).
+  function stepCar(v, input, dt, resolve) {
+    const K = KINDS[v.kind], h = clamp(finite(dt, 0), 0, .1);
+    if (!K || K.type !== 'car' || h <= 0) return 0;
+    const inp = input || {};
+    let throttle = v.wreck || v.fuel <= 0 ? 0 : clamp(finite(inp.throttle, 0), -1, 1);
+    const steer = v.wreck ? 0 : clamp(finite(inp.steer, 0), -1, 1);
+    if (throttle > 0 && v.speed < -.5) { v.speed = Math.min(0, v.speed + K.brake * throttle * h); throttle = 0; }
+    else if (throttle < 0 && v.speed > .5) { v.speed = Math.max(0, v.speed + K.brake * throttle * h); throttle = 0; }
+    v.speed += K.accel * throttle * h * (throttle < 0 ? .6 : 1) * (1 - .45 * Math.abs(v.speed) / K.top);
+    if (throttle) v.fuel = Math.max(0, v.fuel - Math.abs(throttle) * h);
+    // Rolling and air drag, harder when coasting; the handbrake bites.
+    v.speed -= v.speed * (.12 + (throttle ? 0 : .5) + (inp.brake ? 2.2 : 0)) * h;
+    if (Math.abs(v.speed) < .05 && !throttle) v.speed = 0;
+    v.speed = clamp(v.speed, -K.top / 3, K.top);
+    v.steer = approach(v.steer, steer, 5, h);
+    // Steering bites with speed and less at the top end; backing up turns the other way, as a car does.
+    const grip = clamp(Math.abs(v.speed) / 5, 0, 1) * (1 - .4 * Math.min(1, Math.abs(v.speed) / K.top));
+    const yawRate = -v.steer * K.turn * grip * Math.sign(v.speed);
+    v.yaw += yawRate * h;
+    const before = v.speed;
+    v.x += -Math.sin(v.yaw) * v.speed * h; v.z += -Math.cos(v.yaw) * v.speed * h;
+    const moved = settle(v, K, resolve);
+    if (moved > .015) v.speed *= Math.max(.2, 1 - moved / Math.max(.05, Math.abs(v.speed) * h + .02) * .8);
+    v.wheel += v.speed * h / .36;
+    v.pitch = approach(v.pitch, clamp(-throttle * .025 + (inp.brake ? .03 : 0), -.05, .05), 6, h);
+    v.roll = approach(v.roll, clamp(yawRate * v.speed * .006, -.07, .07), 6, h);
+    v.y = 0; v.vx = -Math.sin(v.yaw) * v.speed; v.vz = -Math.cos(v.yaw) * v.speed; v.vy = 0;
+    return Math.max(0, Math.abs(before) - Math.abs(v.speed));
+  }
+
+  // One helicopter step. input: { forward -1..1, strafe -1..1, lift -1..1 (down..up), yaw (where the pilot looks) }.
+  // The rotor spools up while someone is at the controls and there is fuel; it lifts only once it is up to speed.
+  // Out of fuel, it comes down under a slowing rotor. Returns the speed lost against something (m/s).
+  function stepHeli(v, input, dt, resolve, blocks) {
+    const K = KINDS[v.kind], h = clamp(finite(dt, 0), 0, .1);
+    if (!K || K.type !== 'heli' || h <= 0) return 0;
+    const inp = input || {}, flying = !!inp.pilot && !v.wreck && v.fuel > 0;
+    v.rotor = flying ? Math.min(1, v.rotor + h / 2.6) : Math.max(0, v.rotor - h / (v.y > .2 ? 7 : 4));
+    if (v.rotor > .05) v.fuel = Math.max(0, v.fuel - h * (flying ? 1 : 0));
+    const power = v.rotor >= .85 && !v.wreck && v.fuel > 0;
+    const fwd = power ? clamp(finite(inp.forward, 0), -1, 1) : 0, str = power ? clamp(finite(inp.strafe, 0), -1, 1) : 0;
+    const lift = power ? clamp(finite(inp.lift, 0), -1, 1) : -1;
+    // Turn toward where the pilot looks, at the helicopter's own rate.
+    if (power && Number.isFinite(inp.yaw) && v.y > .3) {
+      let d = inp.yaw - v.yaw; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      v.yaw += clamp(d, -K.turn * h, K.turn * h);
+    }
+    const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+    const airborne = v.y > .25;
+    const tvx = airborne ? (fx * fwd * K.top + rx * str * K.top * .55) : 0, tvz = airborne ? (fz * fwd * K.top + rz * str * K.top * .55) : 0;
+    const k = airborne ? K.accel / K.top : 6;
+    v.vx = approach(v.vx, tvx, k, h); v.vz = approach(v.vz, tvz, k, h);
+    // Climb or sink; with no power it sinks, slowed by the turning rotor (autorotation).
+    const tvy = power ? lift * K.climb : -(2 + 5 * (1 - v.rotor));
+    v.vy = approach(v.vy, tvy, power ? 2.2 : 1.2, h);
+    const before = Math.hypot(v.vx, v.vy, v.vz);
+    const nx = v.x + v.vx * h, ny = v.y + v.vy * h, nz = v.z + v.vz * h;
+    // Buildings, trees and statues stop it; the graves only once it is down among them.
+    let hit = false;
+    if (typeof blocks === 'function') {
+      const r = K.width * .6, l = K.length * .4;
+      for (const [ox, oz] of [[0, 0], [fx * l, fz * l], [-fx * l, -fz * l], [rx * r, rz * r], [-rx * r, -rz * r]])
+        if (blocks(nx + ox, ny + .6, nz + oz)) { hit = true; break; }
+    }
+    if (hit) { v.vx *= -.25; v.vz *= -.25; v.vy = Math.min(v.vy, 0) * .5; }
+    else { v.x = nx; v.z = nz; }
+    v.y = hit ? v.y : ny;
+    if (v.y <= 0) { v.y = 0; v.vy = Math.max(0, v.vy); }
+    if (v.y > MAX_ALT) { v.y = MAX_ALT; v.vy = Math.min(0, v.vy); }
+    if (v.y < .6) settle(v, K, resolve);
+    v.airborne = v.y > .25;
+    if (!v.airborne) { v.vx *= Math.exp(-6 * h); v.vz *= Math.exp(-6 * h); }
+    v.rotorAngle += v.rotor * 42 * h;
+    const lf = v.vx * fx + v.vz * fz, ls = v.vx * rx + v.vz * rz;
+    v.pitch = approach(v.pitch, airborne ? clamp(-lf / K.top * .28, -.3, .3) : 0, 3, h);
+    v.roll = approach(v.roll, airborne ? clamp(-ls / K.top * .32, -.3, .3) : 0, 3, h);
+    v.speed = Math.hypot(v.vx, v.vz);
+    return hit ? before : 0;
+  }
+
+  // Where a survivor in seat `i` sits, in the world: { x, y, z } (the base of the seat; the eye is above it).
+  function seatAt(v, i) {
+    const K = KINDS[v.kind], s = K && K.seats[Math.max(0, Math.min(K.seats.length - 1, i | 0))];
+    if (!s) return { x: v.x, y: v.y, z: v.z };
+    const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+    // own frame: x right, z back. right = (cos yaw, -sin yaw), back = (sin yaw, cos yaw).
+    return { x: v.x + s[0] * c + s[2] * sn, y: v.y + s[1], z: v.z - s[0] * sn + s[2] * c };
+  }
+  // The front bumper (cars) or the skids (helicopters): what a moving vehicle runs into. { x, z, r }.
+  function bumperAt(v) {
+    const K = KINDS[v.kind];
+    if (!K) return null;
+    if (K.type === 'heli') return { x: v.x, z: v.z, r: K.width };
+    const fx = -Math.sin(v.yaw) * Math.sign(v.speed || 1), fz = -Math.cos(v.yaw) * Math.sign(v.speed || 1);
+    return { x: v.x + fx * (K.length / 2 - .3), z: v.z + fz * (K.length / 2 - .3), r: K.width * .75 };
+  }
+
+  /* ---------- the effect ---------- */
+  function create(options) {
+    const o = options || {}, THREE = o.THREE, scene = o.scene;
+    if (!THREE || !scene) throw new Error('HollowVehicles.create needs THREE and a scene');
+    let quality = o.quality || 'high', disposed = false, time = 0;
+    const owned = [], own = x => { if (x) owned.push(x); return x; };
+    const root = new THREE.Group(); root.name = 'vehicles'; scene.add(root);
+    const vehicles = new Map();
+    const mats = {};
+    const mat = (key, make) => mats[key] || (mats[key] = own(make()));
+    const std = (color, rough = .6, metal = .3, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal }, extra || {}));
+    const glass = () => mat('glass', () => std(0x0c1014, .15, .6, { transparent: true, opacity: .78 }));
+    const tyre = () => mat('tyre', () => std(0x111111, .95, 0));
+    const rim = () => mat('rim', () => std(0x77736a, .4, .8));
+    const lampOff = () => mat('lampOff', () => std(0x9a958a, .3, .2, { emissive: 0xfff0d0, emissiveIntensity: 0 }));
+    const lampOn = () => mat('lampOn', () => std(0xfffbe8, .3, .2, { emissive: 0xfff0d0, emissiveIntensity: 3 }));
+    const tail = () => mat('tail', () => std(0x5a0c0a, .4, .2, { emissive: 0xff2010, emissiveIntensity: .6 }));
+    const dark = () => mat('dark', () => std(0x1a1a1a, .8, .3));
+    const burnt = () => mat('burnt', () => std(0x161412, 1, .1));
+    const boxGeo = own(new THREE.BoxGeometry(1, 1, 1)), wheelGeo = own(new THREE.CylinderGeometry(.36, .36, .28, 14).rotateZ(Math.PI / 2));
+    const hubGeo = own(new THREE.CylinderGeometry(.2, .2, .3, 8).rotateZ(Math.PI / 2)), cylGeo = own(new THREE.CylinderGeometry(.5, .5, 1, 12));
+    const sphereGeo = own(new THREE.SphereGeometry(.5, 16, 12)), coneGeo = own(new THREE.ConeGeometry(.5, 1, 12));
+    const smokeTex = (() => {
+      if (typeof document === 'undefined') return null;
+      const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); if (!x) return null;
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return own(t);
+    })();
+    const box = (parent, material, w, h, d, x, y, z, rx = 0) => {
+      const m = new THREE.Mesh(boxGeo, material); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.x = rx;
+      m.castShadow = quality !== 'low'; m.receiveShadow = true; parent.add(m); return m;
+    };
+    // One shared headlight for whichever car is driven, and one red-blue light for the cruiser's bar.
+    const headlight = new THREE.SpotLight(0xfff2d8, 0, 48, .5, .45, 1.2); headlight.castShadow = false; root.add(headlight); root.add(headlight.target);
+    const sirenLight = new THREE.PointLight(0xff2020, 0, 22, 1.6); root.add(sirenLight);
+
+    function buildCar(v, K) {
+      const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+      const paint = mat('paint' + v.kind, () => std(K.color, .45, .45)), trim = mat('trim' + v.kind, () => std(K.trim, .55, .5));
+      const L = K.length, W = K.width, H = K.height, clear = .32;
+      // Chassis and lower body, cabin, glass, bumpers.
+      box(body, paint, W, .62, L, 0, clear + .31, 0);
+      box(body, trim, W + .04, .16, .22, 0, clear + .2, -L / 2 + .06);
+      box(body, trim, W + .04, .16, .22, 0, clear + .2, L / 2 - .06);
+      const lampL = box(body, lampOff(), .32, .14, .05, -W / 2 + .3, clear + .5, -L / 2 - .01), lampR = box(body, lampOff(), .32, .14, .05, W / 2 - .3, clear + .5, -L / 2 - .01);
+      box(body, tail(), .3, .12, .05, -W / 2 + .26, clear + .5, L / 2 + .01); box(body, tail(), .3, .12, .05, W / 2 - .26, clear + .5, L / 2 + .01);
+      const cabinH = H - clear - .62;
+      if (v.kind === 'hearse') {
+        box(body, paint, W - .08, cabinH, L * .72, 0, clear + .62 + cabinH / 2, L * .1);
+        box(body, glass(), W - .06, cabinH * .62, L * .2, 0, clear + .62 + cabinH * .45, -L * .2);
+        box(body, glass(), W - .02, cabinH * .4, L * .45, 0, clear + .62 + cabinH * .55, L * .2);
+        // Curtains and the landau bars at the back.
+        box(body, trim, .04, .26, .5, -W / 2 + .02, clear + .62 + cabinH * .62, L * .38); box(body, trim, .04, .26, .5, W / 2 - .02, clear + .62 + cabinH * .62, L * .38);
+        box(body, mat('curtain', () => std(0x3a2a40, .95, 0)), W - .1, cabinH * .35, L * .43, 0, clear + .62 + cabinH * .55, L * .2);
+      } else if (v.kind === 'pickup') {
+        box(body, paint, W - .08, cabinH, L * .34, 0, clear + .62 + cabinH / 2, -L * .08);
+        box(body, glass(), W - .04, cabinH * .55, .08, 0, clear + .62 + cabinH * .55, -L * .25);
+        box(body, glass(), W - .02, cabinH * .5, L * .26, 0, clear + .62 + cabinH * .55, -L * .08);
+        // The bed: sides and a tailgate.
+        box(body, paint, .08, .5, L * .44, -W / 2 + .04, clear + .87, L * .27); box(body, paint, .08, .5, L * .44, W / 2 - .04, clear + .87, L * .27);
+        box(body, paint, W, .5, .08, 0, clear + .87, L / 2 - .04);
+        box(body, trim, 1.2, .06, .06, 0, clear + .62 + cabinH + .05, -L * .08);
+      } else if (v.kind === 'jeep') {
+        box(body, mat('jeepTop', () => std(0x2a2e22, .9, 0)), W - .06, .06, L * .55, 0, clear + .62 + cabinH, L * .05);
+        for (const sx of [-1, 1]) for (const sz of [-.22, .32]) box(body, trim, .06, cabinH, .06, sx * (W / 2 - .06), clear + .62 + cabinH / 2, sz * L);
+        box(body, glass(), W - .1, cabinH * .7, .05, 0, clear + .62 + cabinH * .5, -L * .22, -.15);
+        box(body, dark(), .15, .9, .9, 0, clear + .9, L / 2 + .22).rotation.z = Math.PI / 2;   // the spare wheel
+        box(body, trim, .7, .5, .5, -.45, clear + .62 + .25, -.1); box(body, trim, .7, .5, .5, .45, clear + .62 + .25, -.1);
+      } else if (v.kind === 'ambulance') {
+        box(body, paint, W - .06, cabinH * .7, L * .24, 0, clear + .62 + cabinH * .35, -L * .36);
+        box(body, glass(), W - .04, cabinH * .35, .06, 0, clear + .62 + cabinH * .45, -L * .48, -.1);
+        box(body, paint, W, cabinH, L * .62, 0, clear + .62 + cabinH / 2, L * .18);
+        const red = mat('redStripe', () => std(0x8a1c18, .5, .2));
+        box(body, red, W + .02, .22, L * .62, 0, clear + .62 + cabinH * .42, L * .18);
+        // A rusted cross panel on each side, faded.
+        for (const sx of [-1, 1]) { box(body, red, .03, .6, .18, sx * (W / 2 + .01), clear + .62 + cabinH * .72, L * .2); box(body, red, .03, .18, .6, sx * (W / 2 + .01), clear + .62 + cabinH * .72, L * .2); }
+        v.bar = [box(body, mat('ambBar', () => std(0x601010, .3, .2, { emissive: 0xff1010, emissiveIntensity: 0 })), .9, .12, .22, 0, clear + .62 + cabinH * .72, -L * .36 + .1)];
+      } else if (v.kind === 'cruiser') {
+        box(body, mat('cruiserDoor', () => std(K.trim, .45, .4)), W + .02, .5, L * .34, 0, clear + .35, -L * .02);
+        box(body, paint, W - .12, cabinH, L * .42, 0, clear + .62 + cabinH / 2, L * .04);
+        box(body, glass(), W - .08, cabinH * .8, L * .44, 0, clear + .62 + cabinH * .45, L * .04);
+        const red = mat('barRed', () => std(0x501010, .3, .2, { emissive: 0xff2020, emissiveIntensity: 0 }));
+        const blue = mat('barBlue', () => std(0x101850, .3, .2, { emissive: 0x2040ff, emissiveIntensity: 0 }));
+        v.bar = [box(body, red, .5, .12, .24, -.28, clear + .62 + cabinH + .06, L * .02), box(body, blue, .5, .12, .24, .28, clear + .62 + cabinH + .06, L * .02)];
+        box(body, trim, .04, .3, .5, 0, clear + .5, -L / 2 - .1);   // the push bar
+      }
+      // Wheels: front pair steer.
+      v.wheels = [];
+      const wz = L / 2 - .78;
+      for (const [sx, sz, front] of [[-1, -wz, true], [1, -wz, true], [-1, wz, false], [1, wz, false]]) {
+        const pivot = new THREE.Group(); pivot.position.set(sx * (W / 2 - .12), .36, sz); body.add(pivot);
+        const spin = new THREE.Group(); pivot.add(spin);
+        const t = new THREE.Mesh(wheelGeo, tyre()); t.castShadow = quality !== 'low'; spin.add(t);
+        spin.add(new THREE.Mesh(hubGeo, rim()));
+        v.wheels.push({ pivot, spin, front });
+      }
+      v.lamps = [lampL, lampR];
+      v.body = body;
+      return g;
+    }
+
+    function buildHeli(v, K) {
+      const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+      const paint = mat('paint' + v.kind, () => std(K.color, .55, .4)), trim = mat('trim' + v.kind, () => std(K.trim, .6, .5));
+      const gun = v.kind === 'gunship';
+      // The cabin: a stretched sphere with a glass nose.
+      const cabin = new THREE.Mesh(sphereGeo, paint); cabin.scale.set(K.width, 2.1, gun ? 5 : 4); cabin.position.set(0, 1.35, gun ? -.9 : -.4); cabin.castShadow = quality !== 'low'; body.add(cabin);
+      const nose = new THREE.Mesh(sphereGeo, glass()); nose.scale.set(K.width * .86, 1.5, gun ? 2 : 2.2); nose.position.set(0, gun ? 1.45 : 1.5, gun ? -2.6 : -1.8); body.add(nose);
+      if (gun) { const canopy = new THREE.Mesh(sphereGeo, glass()); canopy.scale.set(1.1, 1, 1.8); canopy.position.set(0, 2.15, -1.2); body.add(canopy); }
+      // The tail boom, fin and tail rotor.
+      const tl = K.length * .5;
+      const boom = new THREE.Mesh(cylGeo, paint); boom.rotation.x = Math.PI / 2; boom.scale.set(.32, tl, .32); boom.position.set(0, 1.55, tl / 2 + 1.1); body.add(boom);
+      box(body, paint, .1, 1.3, .9, 0, 2.1, tl + 1.1);
+      box(body, paint, 1.6, .08, .55, 0, 1.6, tl + .5);
+      const tailRotor = new THREE.Group(); tailRotor.position.set(.14, 2.15, tl + 1.2); body.add(tailRotor);
+      box(tailRotor, dark(), .04, 1.4, .12, 0, 0, 0); box(tailRotor, dark(), .04, .12, 1.4, 0, 0, 0);
+      // Skids.
+      for (const sx of [-1, 1]) {
+        const skid = new THREE.Mesh(cylGeo, trim); skid.rotation.x = Math.PI / 2; skid.scale.set(.09, K.length * .45, .09); skid.position.set(sx * (K.width * .55), .06, -.2); body.add(skid);
+        box(body, trim, .07, .6, .07, sx * K.width * .5, .35, -1.3); box(body, trim, .07, .6, .07, sx * K.width * .5, .35, .8);
+      }
+      // The mast and the main rotor.
+      const mast = new THREE.Mesh(cylGeo, dark()); mast.scale.set(.14, .6, .14); mast.position.set(0, 2.75, -.3); body.add(mast);
+      const rotor = new THREE.Group(); rotor.position.set(0, 3.08, -.3); body.add(rotor);
+      const blades = gun ? 4 : 3, bladeMat = mat('blade', () => std(0x1a1c1c, .7, .3));
+      for (let i = 0; i < blades; i++) { const b = new THREE.Mesh(boxGeo, bladeMat); b.scale.set(.32, .04, K.rotor); b.position.z = K.rotor / 2; const arm = new THREE.Group(); arm.rotation.y = i / blades * Math.PI * 2; arm.add(b); rotor.add(arm); }
+      // The blur disc that shows when the rotor is up to speed.
+      const disc = new THREE.Mesh(own(new THREE.CircleGeometry(K.rotor, 32).rotateX(-Math.PI / 2)), mat('disc', () => new THREE.MeshBasicMaterial({ color: 0x202224, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })));
+      rotor.add(disc);
+      if (gun) {
+        // Stub wings with rocket pods, and the nose gun.
+        box(body, paint, 3.6, .12, .8, 0, 1.2, .2);
+        for (const sx of [-1, 1]) { const pod = new THREE.Mesh(cylGeo, trim); pod.rotation.x = Math.PI / 2; pod.scale.set(.32, 1.3, .32); pod.position.set(sx * 1.6, 1.0, .1); body.add(pod);
+          const tip = new THREE.Mesh(coneGeo, dark()); tip.rotation.x = -Math.PI / 2; tip.scale.set(.3, .3, .3); tip.position.set(sx * 1.6, 1.0, -.65); body.add(tip); }
+        const turret = new THREE.Group(); turret.position.set(0, .55, -3.3); body.add(turret);
+        const ball = new THREE.Mesh(sphereGeo, dark()); ball.scale.setScalar(.55); turret.add(ball);
+        const barrel = new THREE.Mesh(cylGeo, dark()); barrel.rotation.x = Math.PI / 2; barrel.scale.set(.08, 1.3, .08); barrel.position.z = -.7; turret.add(barrel);
+        v.turret = turret;
+      }
+      // Landing light under the nose.
+      v.lamps = [box(body, lampOff(), .25, .08, .25, 0, .6, gun ? -2.8 : -2)];
+      v.rotor3d = rotor; v.tail3d = tailRotor; v.disc = disc; v.body = body;
+      return g;
+    }
+
+    function build(v) {
+      const K = KINDS[v.kind];
+      const g = K.type === 'car' ? buildCar(v, K) : buildHeli(v, K);
+      g.name = 'vehicle-' + v.kind;
+      // Smoke from a wreck (and from a badly hurt engine).
+      if (smokeTex) {
+        v.smoke = [];
+        for (let i = 0; i < 8; i++) {
+          const s = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: smokeTex, color: 0x262422, transparent: true, depthWrite: false, opacity: 0 })));
+          s.visible = false; root.add(s); v.smoke.push({ s, t: Math.random() * 3, life: 3 });
+        }
+      }
+      root.add(g); v.g = g;
+      place(v);
+    }
+    function place(v) {
+      if (!v.g) return;
+      v.g.position.set(v.x, v.y, v.z);
+      v.g.rotation.set(0, v.yaw, 0);
+      v.body.rotation.set(v.pitch, 0, v.roll);
+    }
+
+    function spawn(list) {
+      clear();
+      for (const spec of list || PARKED) { const v = make(spec); if (v) { vehicles.set(v.id, v); build(v); } }
+      return [...vehicles.values()];
+    }
+    function clear() {
+      for (const v of vehicles.values()) {
+        if (v.g) root.remove(v.g);
+        if (v.smoke) for (const p of v.smoke) { root.remove(p.s); }
+      }
+      vehicles.clear();
+      headlight.intensity = 0; sirenLight.intensity = 0;
+    }
+
+    // The driven vehicle steps; the rest settle (a helicopter left in the air comes down).
+    // input: { throttle, steer, brake, forward, strafe, lift, yaw, pilot }. world: { resolve, blocks }.
+    // Returns { impact (m/s lost), landing (m/s on touchdown) }.
+    function drive(id, input, dt, world) {
+      const v = vehicles.get(id); if (!v) return { impact: 0 };
+      const K = KINDS[v.kind], w = world || {};
+      const vyBefore = v.vy, wasUp = v.airborne;
+      const impact = K.type === 'car' ? stepCar(v, input, dt, w.resolve) : stepHeli(v, Object.assign({ pilot: true }, input), dt, w.resolve, w.blocks);
+      const landing = K.type === 'heli' && wasUp && !v.airborne ? -vyBefore : 0;
+      return { impact, landing };
+    }
+    function idle(v, dt, world) {
+      const K = KINDS[v.kind];
+      if (K.type === 'car') { if (Math.abs(v.speed) > .01) stepCar(v, { throttle: 0, steer: 0, brake: true }, dt, world.resolve); }
+      else if (v.rotor > 0 || v.y > 0) stepHeli(v, { pilot: false }, dt, world.resolve, world.blocks);
+    }
+
+    // A partner drives this one: their pose { x, y, z, yaw, pitch, roll, speed, rotor, steer, hp, fuel }.
+    function apply(id, pose, driver) {
+      const v = vehicles.get(id); if (!v || !pose) return;
+      v.net = Object.assign(v.net || {}, pose); v.netT = 0; v.driver = driver == null ? v.driver : driver;
+      if (Number.isFinite(pose.hp)) { v.hp = pose.hp; if (v.hp <= 0) v.wreck = true; }
+      if (Number.isFinite(pose.fuel)) v.fuel = pose.fuel;
+    }
+    function pose(id) {
+      const v = vehicles.get(id); if (!v) return null;
+      return { x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, rotor: v.rotor, steer: v.steer, hp: v.hp, fuel: v.fuel };
+    }
+
+    // Per frame. ctx: { driven: id | null, world: { resolve, blocks }, night (lamps on) }.
+    function update(dt, ctx) {
+      if (disposed) return;
+      const c = ctx || {}, h = Math.max(0, finite(dt, 0)), world = c.world || {};
+      time += h;
+      let lit = null, siren = null;
+      for (const v of vehicles.values()) {
+        const K = KINDS[v.kind];
+        if (v.net && v.id !== c.driven) {
+          // A partner's vehicle glides to where they say it is.
+          const n = v.net, k = 1 - Math.exp(-h * 10);
+          v.x += (n.x - v.x) * k; v.y += (n.y - v.y) * k; v.z += (n.z - v.z) * k;
+          let d = n.yaw - v.yaw; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; v.yaw += d * k;
+          v.pitch += (finite(n.pitch, 0) - v.pitch) * k; v.roll += (finite(n.roll, 0) - v.roll) * k;
+          v.speed = finite(n.speed, 0); v.rotor = finite(n.rotor, v.rotor); v.steer = finite(n.steer, 0);
+          v.wheel += v.speed * h / .36; v.rotorAngle += v.rotor * 42 * h;
+          v.netT = (v.netT || 0) + h;
+          if (v.netT > 3) { v.net = null; v.driver = null; }
+        } else if (v.id !== c.driven) idle(v, h, world);
+        // Wheels, rotors, lamps.
+        if (v.wheels) for (const wh of v.wheels) { wh.spin.rotation.x = -v.wheel; wh.pivot.rotation.y = wh.front ? -v.steer * .55 : 0; }
+        if (v.rotor3d) { v.rotor3d.rotation.y = v.rotorAngle; v.tail3d.rotation.x = v.rotorAngle * 2.3; v.disc.material.opacity = Math.max(0, v.rotor - .4) * .35; }
+        const on = !v.wreck && (v.id === c.driven || (v.net && v.driver != null));
+        if (v.lamps) for (const l of v.lamps) l.material = on ? lampOn() : lampOff();
+        if (on && K.type === 'car' && !lit) lit = v;
+        if (on && v.bar && !siren) siren = v;
+        if (v.bar) { const phase = Math.floor(time * 6) % 2; v.bar.forEach((b, i) => { b.material.emissiveIntensity = on ? (i % 2 === phase ? 4 : .2) : 0; }); }
+        if (v.turret && v.id === c.driven && Number.isFinite(c.aimPitch)) v.turret.rotation.x = clamp(c.aimPitch - v.pitch, -.6, .3);
+        // Smoke: thick from a wreck, a thin trail from a badly hurt one.
+        if (v.smoke) {
+          const hurt = v.wreck ? 1 : Math.max(0, .35 - v.hp / K.hp) / .35;
+          for (const p of v.smoke) {
+            p.t += h;
+            if (p.t > p.life) { p.t = 0; p.life = 2 + Math.random() * 2; p.x = v.x + (Math.random() - .5); p.z = v.z + (Math.random() - .5); }
+            const k = p.t / p.life, show = hurt > .02 && quality !== 'low';
+            p.s.visible = show;
+            if (show) { p.s.position.set(p.x != null ? p.x : v.x, v.y + 1.4 + k * 6, p.z != null ? p.z : v.z); p.s.scale.setScalar(.8 + k * 4 * hurt); p.s.material.opacity = .55 * hurt * (1 - k) * Math.min(1, k * 5); }
+          }
+        }
+        if (v.wreck && !v.burnt) { v.burnt = true; v.g.traverse(m => { if (m.isMesh && m.material !== glass() && m !== v.disc) m.material = burnt(); }); v.body.rotation.z = .08; }
+        place(v);
+        if (v.wreck) v.body.rotation.set(.05, 0, .1);
+      }
+      if (lit && quality !== 'low') {
+        const fx = -Math.sin(lit.yaw), fz = -Math.cos(lit.yaw);
+        headlight.position.set(lit.x + fx * KINDS[lit.kind].length * .5, .9, lit.z + fz * KINDS[lit.kind].length * .5);
+        headlight.target.position.set(lit.x + fx * 20, 0, lit.z + fz * 20); headlight.target.updateMatrixWorld();
+        headlight.intensity = c.night ? 60 : 25;
+      } else headlight.intensity = 0;
+      if (siren && quality !== 'low') {
+        const red = Math.floor(time * 6) % 2 === 0;
+        sirenLight.color.setHex(siren.kind === 'cruiser' && !red ? 0x2040ff : 0xff2020);
+        sirenLight.position.set(siren.x, siren.y + KINDS[siren.kind].height + .5, siren.z); sirenLight.intensity = 9;
+      } else sirenLight.intensity = 0;
+    }
+
+    function nearest(p, range) {
+      let best = null, bd = Infinity;
+      for (const v of vehicles.values()) {
+        if (v.wreck) continue;
+        const K = KINDS[v.kind], d = Math.hypot(v.x - p.x, v.z - p.z) - K.length / 2;
+        if (Math.abs((p.y || 0) - v.y) > 3) continue;
+        if (d < finite(range, ENTER) && d < bd) { bd = d; best = v; }
+      }
+      return best;
+    }
+    // Hurts the vehicle; returns true the moment it becomes a wreck.
+    function damage(id, amount) {
+      const v = vehicles.get(id); if (!v || v.wreck) return false;
+      v.hp = Math.max(0, v.hp - Math.max(0, finite(amount, 0)));
+      if (v.hp <= 0) { v.wreck = true; v.speed = 0; v.rotor = 0; return true; }
+      return false;
+    }
+    function snapshot() {
+      return [...vehicles.values()].map(v => ({ id: v.id, kind: v.kind, x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), yaw: +v.yaw.toFixed(3),
+        speed: +v.speed.toFixed(2), rotor: +v.rotor.toFixed(2), hp: Math.round(v.hp), fuel: Math.round(v.fuel), wreck: v.wreck, driver: v.driver }));
+    }
+    function dispose() {
+      if (disposed) return;
+      clear(); disposed = true; if (root.parent) root.parent.remove(root);
+      for (const x of owned) if (x && typeof x.dispose === 'function') x.dispose();
+      owned.length = 0;
+    }
+    return Object.freeze({
+      spawn, clear, drive, apply, pose, update, nearest, damage, snapshot, dispose,
+      list: () => [...vehicles.values()], get: id => vehicles.get(id) || null,
+      seat: (id, i) => { const v = vehicles.get(id); return v ? seatAt(v, i) : null; },
+      bumper: id => { const v = vehicles.get(id); return v ? bumperAt(v) : null; },
+      setQuality: q => { if (q) quality = q; }, root
+    });
+  }
+
+  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, bumperAt, KINDS, ORDER, PARKED, ARMORY, CRATES, ENTER, MAX_ALT });
+});

@@ -44,6 +44,8 @@ test('the campaign starts on B1, goes on to The Eclipse\'s level, then above gro
     assert.ok(bodies(floor) > bodies(previous) || floor.active + floor.sleepers === 20, 'each floor holds more bodies, or fills the pool');
     assert.ok(floor.release > previous.release, 'deeper exits take longer to open');
   });
+  // The heavy arsenal waits in The Eclipse's armoury beside the vehicles (vehicles.js ARMORY), not in a maze room.
+  for (const gun of rules.HEAVY_WEAPONS) found.add(gun);
   assert.deepEqual([...found].sort(), [...ids].sort(), 'every gun can be found');
   assert.equal(floors[0].release, 10, 'B1 keeps the original release time');
   assert.deepEqual(Object.keys(floors[0].weapons), ['rifle', 'smg'], 'B1 hides the carbine and the KV-9; the shotgun waits below');
@@ -61,7 +63,7 @@ test('guns turn up progressively: one more on B1, and a gun missed above lies ag
     }
   });
   assert.ok(Object.keys(floors[0].weapons).length <= 2, 'the first floor stays tense: at most two guns lie there');
-  for (const id of ids.filter(id => !rules.STARTING_WEAPONS.includes(id))) assert.ok(id in first, `${id} lies somewhere`);
+  for (const id of ids.filter(id => !rules.STARTING_WEAPONS.includes(id) && !rules.HEAVY_WEAPONS.includes(id))) assert.ok(id in first, `${id} lies somewhere`);
   // B1 holds the carbine and the KV-9; level 2 (The Eclipse's altar, or the Hollow) holds every gun, so a gun walked
   // past on B1 lies again on the next level.
   const byId = Object.fromEntries(floors.map(f => [f.id, f.weapons]));
