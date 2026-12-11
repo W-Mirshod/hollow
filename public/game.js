@@ -2071,7 +2071,10 @@ function clearCampaign(){try{localStorage.removeItem(LS_CAMPAIGN);}catch(e){}che
 // The saved checkpoint, checked field by field: it comes back from storage.
 function savedCampaign(){
   let s=null;try{s=JSON.parse(localStorage.getItem(LS_CAMPAIGN)||'null');}catch(e){return null;}
-  if(!s||typeof s!=='object'||s.v!==2||!s.kit||typeof s.kit!=='object')return null;
+  return s&&s.v===2?checkpointFrom(s):null;
+}
+function checkpointFrom(s){
+  if(!s||typeof s!=='object'||!s.kit||typeof s.kit!=='object')return null;
   const fl=Math.floor(finiteNumber(s.floor,0,0,FLOOR_LIST.length-1)),arrive=s.arrive==='back'?'back':'start';if(!resumable({floor:fl,arrive}))return null;
   const levels=HollowLevels.create(FLOOR_LIST.length,ROUTE);levels.load(s.levels);
   const k=s.kit,has=weaponDefs.map((w,i)=>!!(Array.isArray(k.owned)&&k.owned[i])||RULES.STARTING_WEAPONS.includes(w.id));
@@ -4016,6 +4019,7 @@ async function initNet(){
 function coopErr(t){$('coopErr').textContent=t||'';}
 async function openCoop(){
   state='menu';showScreen('coop');coopErr('');
+  {const kept=NET.g?null:savedRoom(),b=$('coopRejoin');b.hidden=!kept||!kept.away;if(kept)b.textContent=`Rejoin room ${kept.code}`;}
   if(NET.roomState!=='ok'){coopErr('Connecting…');await initNet();coopErr('');}
   if(NET.g){$('coopChoose').hidden=true;$('coopLobby').hidden=false;renderLobby();}
   else{$('coopChoose').hidden=false;$('coopLobby').hidden=true;}
@@ -4026,13 +4030,16 @@ function dropRemotes(){for(const r of REMOTES.values())releaseRig(r);REMOTES.cle
 async function joinRoom(code,role){
   if(!NET.room){coopErr('Can’t reach the game server. Check your connection and try again.');return false;}
   if(NET.joining||NET.g)return false;
+  // A room left within the hour is taken up again: the same part in it, and the floor reached.
+  const kept=savedRoom(),back=kept&&kept.code===code&&kept.away?kept:null;if(back)role=back.role;
   const joinToken=++NET.joinToken;NET.joining=true;$('coopCreate').disabled=true;$('coopJoinForm').querySelector('button').disabled=true;
   coopErr(role==='host'?'Opening a game…':'Joining…');
   try{const joined=await NET.room.join('hollow-'+code);if(joinToken!==NET.joinToken){await joined.leave();return false;}NET.g=joined;}
   catch(e){if(joinToken===NET.joinToken){NET.g=null;coopErr(e&&e.code==='limit_reached'?'That game is full.':e&&e.code==='not_permitted'?'The game server refused the connection.':'Couldn’t connect. Try again in a moment.');}return false;}
   finally{if(joinToken===NET.joinToken){NET.joining=false;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;}}
   NET.code=code;NET.role=role;NET.gen=0;NET.inGame=false;NET.joinT=performance.now();dropRemotes();
-  if(role==='guest')saveCoop(code);
+  NET.cp=null;NET.retry=back?back.cp:null;NET.returning=!!back;NET.startFl=back?back.sf:0;if(back&&role==='host')NET.gen=back.gen;
+  saveCoop(code,role);rememberRoom(false);
   NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
@@ -4045,7 +4052,7 @@ async function joinRoom(code,role){
   return true;
 }
 async function leaveRoom(){
-  saveCoop(null);
+  rememberRoom(true);saveCoop(null);
   NET.joinToken++;NET.joining=false;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;
   voiceChat?.detach();
   NET.unsubs.forEach(u=>{try{u();}catch(e){}});NET.unsubs=[];
@@ -4104,9 +4111,9 @@ function readRemote(peer,pr){
     // fl: the host's floor. A guest still in the run (on the floor before, or waiting on its card) carries their kit down.
     const remoteFloor=Math.floor(finiteNumber(pr.fl,0,0,FLOOR_LIST.length-1));
     if(pr.ph==='play'&&r.gn>NET.gen&&remoteSeed&&NET.myPeer&&NET.pts.includes(NET.myPeer)){
-      const retry=resumable(NET.retry)&&remoteFloor===NET.retry.floor&&(state==='coopEnd'||state==='descend')?retryCarry(NET.retry):null,back=pr.ar===1;
+      const retry=resumable(NET.retry)&&remoteFloor===NET.retry.floor&&(state==='coopEnd'||state==='descend'||!NET.inGame)?retryCarry(NET.retry):null,back=pr.ar===1;
       // sf: the floor the host started this run on (the level picker); anyone may join a run there with a fresh kit.
-      const fresh=remoteFloor&&finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1)===remoteFloor?startCarry(remoteFloor):null;
+      const fresh=remoteFloor&&(NET.returning||finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1)===remoteFloor)?startCarry(remoteFloor):null;
       // ar: the host's group came back from the level after (the guest who went back with them carries their kit back).
       const carry=retry||(NET.inGame&&state!=='coopEnd'&&(remoteFloor===nextFloor(floor)||back&&remoteFloor===prevFloor(floor))?coopCarry():null)||fresh;
       // Only someone who came up through the floors before may enter a later one. A late join or a refresh on a
@@ -4131,7 +4138,7 @@ function readRemote(peer,pr){
 }
 function partnerLeft(r){
   if(NET.inGame&&state!=='coopEnd'){
-    if(r.role==='host'&&NET.role==='guest'){coopShowEnd('The host left','The game ended because the host left. You can open a new game from the menu.',true);}
+    if(r.role==='host'&&NET.role==='guest'){coopShowEnd('The host left','The room stays open for an hour. Wait here and you carry on when the host rejoins, or leave and use Rejoin later.',true);}
     else showMsg(anyPartner()?`${r.nm} left the game.`:`${r.nm} left the game. You’re on your own.`,4);
   }else if(NET.inGame&&state==='coopEnd'&&NET.role==='guest'&&r.role==='host'){$('ceWait').textContent='The host left the game.';$('ceAgain').hidden=true;}
 }
@@ -4147,6 +4154,8 @@ function renderLobby(){
   if(!hostRemote()&&NET.role==='guest'){const li=document.createElement('li');li.style.color='var(--ash)';li.textContent='Looking for the host…';ul.appendChild(li);}
   else if(1+list.length<4){const li=document.createElement('li');li.style.color='var(--ash)';li.textContent=list.length?`Room for ${3-list.length} more. Share the code.`:'Waiting for your partner to join…';ul.appendChild(li);}
   $('coopStartRow').hidden=NET.role!=='host';
+  const resume=resumable(NET.retry)?FLOOR_LIST[NET.retry.floor]:null;
+  $('coopStart').textContent=resume?`Resume ${resume.code} · ${resume.name}`:'Enter together';$('coopFloor').parentElement.hidden=!!resume;
   $('coopStart').disabled=!(list.length&&list.every(remoteReady));
   const host=hostRemote();
   if(NET.role==='guest'&&host&&!NET.inGame)coopErr(`Connected. Waiting for ${host.nm} to start the game.`);
@@ -4214,7 +4223,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   if(FLOOR_LIST[nextFloor(floor)]?.eclipse)eclipseLevel().load();
   if(FLOOR_LIST[nextFloor(floor)]?.ossuary)ossuaryLevel().load();
   // This floor's checkpoint: if everyone falls on it, the group tries it again from here.
-  NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed,arrive:NET.arrive,levels:LEVELS.save()};NET.retry=null;
+  NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed,arrive:NET.arrive,levels:LEVELS.save()};NET.retry=null;rememberRoom(false);
   // The Gravekeeper fight is solo only: in co-op S2's gate opens on its crypt keys and release alone.
   if(boss){boss.act='gone';boss.g.visible=false;boss.dead=true;boss.spawned=false;}
   showBackMark();const restored=restoreLevel(known,back);
@@ -4271,12 +4280,11 @@ function coopFinish(){
 }
 function coopShowEnd(title,text,hostGone){
   state='coopEnd';NET.over=true;stopAudio();coopRecord();
-  if(hostGone)saveCoop(null);
   if(droneGain)fadeTo(droneGain,0,2);
   $('ceTitle').textContent=title;$('ceTitle').className='title'+(title.startsWith('It found')||title.startsWith('Left')?' red':'');
   $('ceText').textContent=text;
   $('ceAgain').hidden=NET.role!=='host'||hostGone;
-  if(hostGone)NET.retry=null;
+  if(hostGone){NET.retry=NET.cp;NET.returning=true;}
   $('ceAgain').textContent=resumable(NET.retry)?`Retry ${FLOOR_LIST[NET.retry.floor].code} · ${FLOOR_LIST[NET.retry.floor].name}`:'Play again';
   const host=hostRemote();
   $('ceWait').textContent=hostGone?'':NET.role==='host'?(anyPartner()?'':'Everyone else left.'):`Waiting for ${host?host.nm:'the host'} to start another round.`;
@@ -4467,6 +4475,7 @@ function netTick(dt){
 $('coopBtn').addEventListener('click',()=>{initAudio();openCoop();});
 $('coopBack').addEventListener('click',async()=>{await leaveRoom();openMenu();});
 $('coopCreate').addEventListener('click',async()=>{await joinRoom(randCode(),'host');});
+$('coopRejoin').addEventListener('click',async()=>{const kept=savedRoom();if(kept)await joinRoom(kept.code,kept.role);else $('coopRejoin').hidden=true;});
 $('coopJoinForm').addEventListener('submit',async e=>{e.preventDefault();const c=$('coopCodeIn').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
   if(c.length<4){coopErr('Game codes are 4 letters or numbers.');return;}await joinRoom(c,'guest');});
 $('coopCopy').addEventListener('click',()=>{const b=$('coopCopy');try{navigator.clipboard.writeText(NET.code||'').then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500);},()=>{});}catch(e){}});
@@ -5182,14 +5191,30 @@ floor=0;resetSurvivor(freshKit());setHell();P.pos.set(PED.x-.85,0,PED.z);P.yaw=M
 hideMonsters();state='menu';$('msg').style.opacity=0;msgTimer=0;
 applyQuality(qualityLevel);if(autoStart)applyQuality(autoStart[0],autoStart[1]);
 if(playerName){$('whoName').textContent=playerName;openMenu();}else openNameScreen();
-// A guest's room, kept for this tab only (sessionStorage): a refresh puts the guest back in the same game.
+// The room this tab is in (sessionStorage): a refresh puts the survivor straight back.
 const LS_COOP='hollow.coop';
-function saveCoop(code){try{if(code)sessionStorage.setItem(LS_COOP,JSON.stringify({code}));else sessionStorage.removeItem(LS_COOP);}catch(e){}}
+function saveCoop(code,role){try{if(code)sessionStorage.setItem(LS_COOP,JSON.stringify({code,role}));else sessionStorage.removeItem(LS_COOP);}catch(e){}}
+// The last room, kept on this device for an hour after leaving it: the code, the part played, and the floor's checkpoint.
+// away: left on purpose, or silent long enough that no tab is still in it.
+const LS_ROOM='hollow.room',ROOM_KEEP_MS=3600000;
+function rememberRoom(left){
+  if(!NET.g||!NET.code||!NET.role)return;
+  const cp=state==='coopEnd'?NET.retry:NET.cp||NET.retry;
+  try{localStorage.setItem(LS_ROOM,JSON.stringify({code:NET.code,role:NET.role,gen:NET.gen,sf:NET.startFl||0,cp,left:!!left,at:Date.now()}));}catch(e){}
+}
+function savedRoom(){
+  let s=null;try{s=JSON.parse(localStorage.getItem(LS_ROOM)||'null');}catch(e){return null;}
+  if(!s||typeof s.code!=='string'||!/^[a-z0-9]{4,}$/.test(s.code)||!(Date.now()-s.at<ROOM_KEEP_MS))return null;
+  return {code:s.code,role:s.role==='host'?'host':'guest',gen:Math.floor(finiteNumber(s.gen,0,0,1e9)),sf:Math.floor(finiteNumber(s.sf,0,0,FLOOR_LIST.length-1)),
+    cp:checkpointFrom(s.cp),away:!!s.left||Date.now()-s.at>25000};
+}
+setInterval(()=>rememberRoom(false),10000);
+addEventListener('pagehide',()=>rememberRoom(true));
 function resumeCoop(){
   let saved=null;try{saved=JSON.parse(sessionStorage.getItem(LS_COOP)||'null');}catch(e){}
   if(!saved||typeof saved.code!=='string'||!/^[a-z0-9]{4,}$/.test(saved.code)||!playerName||NET.g||NET.joining||NET.roomState!=='ok')return;
   showScreen('coop');coopErr('Rejoining the game…');
-  joinRoom(saved.code,'guest').then(ok=>{if(!ok&&!NET.g)saveCoop(null);});
+  joinRoom(saved.code,saved.role==='host'?'host':'guest').then(ok=>{if(!ok&&!NET.g)saveCoop(null);});
 }
 initBoard();initNet().then(resumeCoop);renderBoards();
 loop();

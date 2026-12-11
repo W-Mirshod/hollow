@@ -110,6 +110,7 @@ kbd { font: 10px var(--font-mono); border: 1px solid var(--line); border-radius:
 .floor-pick { position: relative; z-index: 3; display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; color: var(--dim); font: 10px/1.5 var(--font-mono); letter-spacing: .16em; text-transform: uppercase; }
 .floor-pick select { min-height: 32px; padding: 4px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 2px; background: rgba(0,0,0,.55); color: var(--paper); font: 11px/1.4 var(--font-mono); letter-spacing: .06em; text-transform: none; }
 .floor-pick select:focus-visible { outline: 1px solid var(--signal); outline-offset: 2px; }
+.floor-pick[hidden], .entry-actions button[hidden] { display: none; }
 .screen.descend { background: #030303; }
 .screen.descend .panel { border-top: 0; align-items: flex-start; }
 .screen.descend .title { font-size: clamp(2.4rem, 6vw, 4.4rem); }
