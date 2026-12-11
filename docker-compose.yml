@@ -43,6 +43,8 @@ services:
       - --listening-port=3478
       - --min-port=49160
       - --max-port=49260
+      - --listening-ip=${TURN_PRIVATE_IP:?set TURN_PRIVATE_IP in .env}
+      - --relay-ip=${TURN_PRIVATE_IP:?set TURN_PRIVATE_IP in .env}
       - --external-ip=${TURN_PUBLIC_IP:?set TURN_PUBLIC_IP in .env}/${TURN_PRIVATE_IP:?set TURN_PRIVATE_IP in .env}
       - --no-multicast-peers
       - --denied-peer-ip=0.0.0.0-0.255.255.255
