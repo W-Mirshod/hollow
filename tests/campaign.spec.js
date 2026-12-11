@@ -74,7 +74,7 @@ test('a run starts with the sidearm alone; the carbine lies in the B1 armory and
   expect(s).toMatchObject({floorCode:'B1',owned:['pistol'],weapon:'pistol',mag:12,reserve:12});
   await expect(page.locator("#resTxt")).toHaveText("/ ∞");
   expect(s.ammoPickups,'B1 stocks sixteen ammunition boxes (it had twelve)').toHaveLength(16);
-  await expect(page.locator('#weaponSlots span.locked')).toHaveCount(6);
+  await expect(page.locator('#weaponSlots span.locked')).toHaveCount(10);
   await expect(page.locator('body')).toHaveAttribute('data-floor','B1');
   await expect(page.locator('#floorTint')).toHaveCSS('opacity','0');
   await expect(page.locator('#weaponSlots span.selected')).toHaveText('2 M9');
@@ -94,7 +94,7 @@ test('a run starts with the sidearm alone; the carbine lies in the B1 armory and
   expect(armed.reserve).toBeGreaterThanOrEqual(15);
   expect(armed.hud.banner).toBe('NEW WEAPON');
   expect(armed.loot.find(l=>l.id==='armory:rifle')).toMatchObject({taken:true,visible:false});
-  await expect(page.locator('#weaponSlots span.locked')).toHaveCount(5);
+  await expect(page.locator('#weaponSlots span.locked')).toHaveCount(9);
   await expect(page.locator('#msg')).toContainText('AR-27 · Carbine · 30 loaded');
   await page.screenshot({path:'artifacts/campaign-new-weapon.png'});
   // Q now cycles through the two guns carried and never onto the shotgun, which waits on B2.
@@ -222,7 +222,7 @@ test('the B1 shutter leads down to B2 with everything carried; death there retri
   await expect.poll(async()=>(await snapshot(page)).weapon).toBe('shotgun');
   const full=await snapshot(page);
   expect(full).toMatchObject({weapon:'shotgun',owned:['rifle','pistol','shotgun'],mag:6});expect(full.hud.banner).toBe('NEW WEAPON');
-  await expect(page.locator('#weaponSlots span.locked')).toHaveCount(4);
+  await expect(page.locator('#weaponSlots span.locked')).toHaveCount(8);
   // Death below B1 restarts the floor with the kit carried down, so the shotgun is back in Security.
   expect(await page.evaluate(()=>{
     HollowTest.health(1);HollowTest.pose({x:51,z:55,yaw:Math.PI});HollowTest.enemy(1,{x:51,z:54,state:'chase',yaw:0});
