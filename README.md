@@ -34,6 +34,7 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 | B1 · Blackwater Ward (10 rooms) | 3 power fuses | 8 / up to 5 | 16 | 10 s | AR-27 carbine (Armory); KV-9 SMG (Supply store) |
 | B2 · Records & Morgue (12 rooms) | 3 lift keycards | 6 / up to 12 | 18 | 15 s | SG-8 shotgun (Security); carbine (Intake); .44 revolver (Chapel of rest); KV-9 (Boiler room) |
 | B3 · The Eclipse (1 km open graveyard) | take the kit, survive 3 waves, kill the Colossus | rise during the fight | respawning | when the Colossus falls | carbine, shotgun, M24, M249, .44 and KV-9 round the altar |
+| B4 · The Ossuary (bone catacomb under the graves) | 3 relics, then the bone gate | the Still (5 to 12) and the Listener | 8 | 25 s | none |
 | S1 · The Overgrown Garden (12 rooms) | 3 gate keys | 9 / up to 11 | 22 | 30 s | M24 (Potting shed); carbine (Orangery); .44 (Rose walk) |
 | S2 · Blackwater Graveyard (13 rooms) | 3 crypt keys, then the Gravekeeper | 8 / up to 9, plus the boss | 24 | once the Gravekeeper is dead | M249 (Gravedigger's hut); shotgun (Vestry); M24 (Columbarium) |
 
@@ -57,6 +58,19 @@ B3 is open sky and a graveyard one kilometre square, with bare grass beyond it (
 - Opening the game with `?eclipse=0` keeps the earlier underground B3, which the older browser specs use.
 
 The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the pause screen links to. Keep that file when copying the models.
+
+## B4 · The Ossuary
+
+Under The Eclipse's graves the dead of the city were stacked: skulls set into every wall, a drowned crypt, a choir of shrouded figures still facing the altar (`public/ossuary.js`). The Eclipse's north gate leads down its stair; its bone gate leads up into S1.
+
+- **Three relics** lie in the drowned crypt (west), on the altar of the choir nave (centre) and in the hanging gallery (east). Press **E** (touch **USE**) at each. Every relic taken is heard by everything down there, and wakes two more of the Still.
+- **The bone gate** (north) takes all three. Setting them starts a 25 second rise; the candles gutter more often while it rises. When it opens, climb the stair to the garden.
+- **The Still** are shrouded figures that move only while no survivor is looking at them in the light: your torch shows them up to 24 m, a candle 16 m, darkness under 5 m. Each time you look back, one is closer and in another pose. Bullets only chip them; a laser burst knocks them to bone for about 26 seconds. In co-op, any survivor's light holds them.
+- **The candles gutter** every 30 to 45 seconds for 6 to 8 seconds. A breath of air and a shiver in the flames comes first. While they are out, your torch is down to an ember and the Still are free.
+- **The Listener** is blind, 2.7 m and pale, and hunts by sound along the passages: a gunshot carries about 46 m, sprinting 13 m, walking 6 m, crouching under 2 m, and anything in the crypt's water is twice as loud. A decoy draws it. It falls after about 22 damage (16 carbine rounds, three marksman shots) and gets up again 36 seconds later.
+- **Back the way you came.** In solo play the south stair leads back up to The Eclipse with everything you carry. Coming back down from the garden puts you inside the opened gate. In co-op the group goes on together and the stair is blocked.
+- The campaign's order is `ROUTE` in `public/game.js` (floors by their `FLOOR_LIST` index; The Ossuary is index 5, so saved runs and co-op keep their floor numbers). `?ossuary=0` leaves it out.
+- The Listener is the ghoul model already credited in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html) (DJMaesen, CC BY 4.0), bleached and scaled. Everything else on the floor is built in code: no new third-party files.
 
 ## Health packs and firing
 

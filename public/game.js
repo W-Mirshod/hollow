@@ -1383,7 +1383,7 @@ function updateRooms(dt){
   for(const l of roomLoot)if(!l.taken){l.g.userData.label.visible=Math.hypot(P.pos.x-l.x,P.pos.z-l.z)<3.2;l.g.userData.label.rotation.y=P.yaw;}
   for(const l of laserPickups)if(!l.taken){l.g.userData.label.visible=Math.hypot(P.pos.x-l.x,P.pos.z-l.z)<3.6;l.g.userData.label.rotation.y=P.yaw;l.g.userData.spin.rotation.y+=dt*1.3;}
   laserFX.pulse(simulationTime);
-  for(const d of decoyEvents){d.remaining-=dt;d.pulse-=dt;if(d.pulse<=0){d.pulse=1.2;sThud(d.x,.1,d.z,.6,680);if(!NET.inGame||NET.role==='host')alertMonsters(23,d.x,d.z,6);}}
+  for(const d of decoyEvents){d.remaining-=dt;d.pulse-=dt;if(d.pulse<=0){d.pulse=1.2;sThud(d.x,.1,d.z,.6,680);if(!NET.inGame||NET.role==='host'){alertMonsters(23,d.x,d.z,6);if(isOssuary()&&ossuaryWorld)ossuaryWorld.noise(d.x,d.z,30);}}}
   decoyEvents=decoyEvents.filter(d=>d.remaining>0);
   interactionT-=dt;if(interactionT<=0){interactionT=.1;interaction=findInteraction();refreshRoomLights();}
 }

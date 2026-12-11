@@ -56,7 +56,7 @@
     Object.freeze({ id: 2, name: 'the hanged bride’s ring', where: 'HANGING GALLERY', x: at(32) + .3, z: at(18) + .3 })
   ]);
   const RELEASE = 25;                    // seconds the bone gate takes to rise
-  const NOISE = Object.freeze({ shot: 38, run: 13, walk: 6, crouch: 1.6, water: 1.8, relic: 200, gate: 200, laser: 30 });
+  const NOISE = Object.freeze({ shot: 46, run: 13, walk: 6, crouch: 1.6, water: 1.8, relic: 200, gate: 200, laser: 30 });
   const SIGHT = Object.freeze({ cone: .95, torch: 24, candle: 16, dark: 4.5, touch: 2.2, candleReach: 4.5 });
   const STILL = Object.freeze({ name: 'The Still', speed: 4.3, reach: 1.25, damage: 34, cooldown: 1.4, radius: .36, height: 1.85, head: 1.62, reform: 26 });
   const LISTENER = Object.freeze({ name: 'The Listener', hp: 22, walk: 1.25, seek: 2.6, hunt: 4.7, reach: 1.9, damage: 45, cooldown: 1.9, radius: .55, height: 2.7, head: 2.35, down: 36 });
