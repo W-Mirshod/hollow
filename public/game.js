@@ -677,9 +677,9 @@ function buildEclipse(){
   clearRooms();mazeNavigator=null;dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
   world.build(worldSeed);
   // This floor's guns stand on their cases in a ring round the light, to be taken while it is still day.
-  Object.keys(FLOOR().weapons).forEach((kind,i,list)=>{
-    const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2;
-    if(index>=0)roomLoot.push(makeWeaponLoot(index,E.CENTRE.x+Math.sin(a)*5.8,E.CENTRE.z+Math.cos(a)*5.8,{id:'eclipse'}));
+  RULES.altarWeapons(FLOOR()).forEach((kind,i,list)=>{
+    const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2,ring=Math.max(5.8,list.length*.62);
+    if(index>=0)roomLoot.push(makeWeaponLoot(index,E.CENTRE.x+Math.sin(a)*ring,E.CENTRE.z+Math.cos(a)*ring,{id:'eclipse'}));
   });
   const box=(x,z)=>{const g=new THREE.Group();
     const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
@@ -967,7 +967,7 @@ function makeLoot(type,x,z,room){
 }
 // A gun lying on its case where someone dropped it, taken with E. weapon: its index in weaponDefs.
 // How each gun lies on its case: [shift along the case, height, case length].
-const WEAPON_LIE={pistol:[.05,.2,1.05],smg:[.03,.2,1.05],magnum:[.07,.185,1.05],marksman:[.24,.19,1.35],lmg:[.19,.215,1.3]};
+const WEAPON_LIE={pistol:[.05,.2,1.05],smg:[.03,.2,1.05],magnum:[.07,.185,1.05],marksman:[.24,.19,1.35],lmg:[.19,.215,1.3],crossbow:[.1,.24,1.05],coach:[.18,.2,1.2],flare:[.05,.19,1.05],nailgun:[.04,.21,1.05]};
 function makeWeaponLoot(index,x,z,room){
   const w=weaponDefs[index],group=new THREE.Group();group.position.set(x,0,z);dynamicWorld.add(group);
   const [shift,lift,length]=WEAPON_LIE[w.id]||[.22,.2,1.05];
@@ -979,7 +979,7 @@ function makeWeaponLoot(index,x,z,room){
 }
 // Each floor's guns lie in their rooms, on a clear spot reachable from the door and away from the other pickups.
 function placeWeapons(){
-  for(const [kind,id] of Object.entries(FLOOR().weapons)){
+  for(const [kind,id] of Object.entries(RULES.floorWeapons(FLOOR()))){
     const index=weaponDefs.findIndex(w=>w.id===kind),r=specialRooms.find(v=>v.id===id);if(index<0||!r)continue;
     const cx=(r.x+r.w/2)*S,cz=(r.z+r.d/2)*S,[ex,ez]=center(r.door.x,r.door.z),cand=[];let spot=null;
     // Prefer a spot beside the room's centre, toward the back wall; scan the whole floor of the room if furniture is there.
@@ -1256,9 +1256,9 @@ torch.position.set(-0.25,-0.27,-0.44);torch.rotation.set(0.06,-0.07,0);torch.vis
 // Seven distinct, fully modeled weapons share the same first-person rig.
 const weaponDefs=RULES.WEAPONS;
 // HUD slot labels, the action shown over the rounds, and what an ammunition pickup calls each gun's rounds.
-const WEAPON_TAG={rifle:'AR',pistol:'M9',shotgun:'SG',smg:'SMG',magnum:'.44',marksman:'DMR',lmg:'LMG'};
-const WEAPON_ACTION={rifle:'AUTOMATIC',pistol:'SEMI-AUTOMATIC',shotgun:'PUMP ACTION',smg:'AUTOMATIC',magnum:'REVOLVER',marksman:'BOLT ACTION',lmg:'BELT FED'};
-const WEAPON_ROUNDS={rifle:'carbine',pistol:'sidearm',shotgun:'shells',smg:'SMG',magnum:'.44',marksman:'.308',lmg:'belt'};
+const WEAPON_TAG={rifle:'AR',pistol:'M9',shotgun:'SG',smg:'SMG',magnum:'.44',marksman:'DMR',lmg:'LMG',crossbow:'XB',coach:'DB',flare:'FLR',nailgun:'NG'};
+const WEAPON_ACTION={rifle:'AUTOMATIC',pistol:'SEMI-AUTOMATIC',shotgun:'PUMP ACTION',smg:'AUTOMATIC',magnum:'REVOLVER',marksman:'BOLT ACTION',lmg:'BELT FED',crossbow:'SILENT · BOLTS CAN BE RECOVERED',coach:'DOUBLE BARREL',flare:'SINGLE SHOT · LIGHTS AND LURES',nailgun:'PNEUMATIC'};
+const WEAPON_ROUNDS={rifle:'carbine',pistol:'sidearm',shotgun:'shells',smg:'SMG',magnum:'.44',marksman:'.308',lmg:'belt',crossbow:'bolts',coach:'buckshot',flare:'flares',nailgun:'nails'};
 const weaponModels=weaponDefs.map(w=>HollowVisuals.makeWeapon(THREE,w.id));
 let weaponIndex=0,weapons=weaponDefs.map(w=>({mag:w.capacity,reserve:w.reserve}));
 let gun=weaponModels[0],gunMag=gun.userData.magazine,muzzleFlash=gun.userData.muzzleFlash;
@@ -1894,7 +1894,8 @@ addEventListener('keydown',e=>{
   if(!e.repeat){
     const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyM:'map',Space:'jump',Escape:'pause'};
     if(actions[e.code])inputAction(actions[e.code],true);
-    if(state==='play'&&/^Digit[1-9]$/.test(e.code)&&Number(e.code.slice(-1))<=weaponDefs.length){const i=Number(e.code.slice(-1))-1;if(owned[i])selectWeapon(i);else showMsg(`No ${weaponDefs[i].name} yet. Guns lie where their owners fell.`,2.2);}
+    const slotKey=/^Digit[1-9]$/.test(e.code)?Number(e.code.slice(-1)):e.code==='Digit0'?10:e.code==='Minus'?11:e.code==='Equal'?12:0;
+    if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);else showMsg(`No ${weaponDefs[i].name} yet. Guns lie where their owners fell.`,2.2);}
     if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
     if(NET.g&&e.code==='KeyT')voiceChat?.toggleMic();
@@ -2914,7 +2915,18 @@ const GUN_ICONS={
     [1,'p',20,2.2,22,1.2,23.2,1.2,23.2,4.6,22,4.6,20,3.6],[1,'p',7,1.6,9.6,1.9,9.6,3.9,7,4.2],[1,'r',14.2,1,1.6,1.4],[1,'l',12.2,6.4,12.8,8.3,.7],[1,'c',12.8,8.4,1.1]]},
   lmg:{w:34,parts:[[2,'p',0,3.4,7,4,7,8.2,0,9.6],[1,'l',27,6,25,13.4,.9],[1,'l',28,6,30.4,13.4,.9],[1,'r',7,2.8,12,5.2],[1,'r',8.5,1.8,9,1.2],
     [1,'r',20,.6,5,1.1],[1,'r',20.5,1.5,.9,2],[1,'r',23.6,1.5,.9,2],[1,'r',19,4.2,12,1.3],[2,'r',19,4.4,6,3.2],[1,'r',31,3.8,3,2.1],[1,'r',28.4,2,.9,2.4],
-    [2,'p',8,8,10.6,8,9.6,12,7,12],[2,'q',11,8,6.6,5.6,.7]]}
+    [2,'p',8,8,10.6,8,9.6,12,7,12],[2,'q',11,8,6.6,5.6,.7]]},
+  // Crossbow: stock, the rail with its bolt, and the limbs swept back from the nose.
+  crossbow:{w:30,parts:[[2,'p',0,5,9,4.4,9,7.4,2,9.6,0,9.6],[2,'p',8,6.8,10.8,6.8,10,11.2,7.4,11.2],[1,'r',8.5,4.6,15,1.8],[1,'r',9,3.8,19,.8],
+    [1,'l',22.5,5.5,19.5,.5,1],[1,'l',22.5,5.5,19.5,10.5,1],[1,'l',19.5,.5,10,5,.4],[1,'l',19.5,10.5,10,5.5,.4],[1,'r',22.5,4.4,2.5,2.2]]},
+  // Coach gun: a long wooden stock and twin barrels side by side.
+  coach:{w:32,parts:[[2,'p',0,5.4,9,3.6,9,7.6,2.4,10.6,0,10.6],[1,'r',8.6,3,4.4,4.8],[1,'r',13,3,19,1.5],[1,'r',13,4.6,19,1.5],[2,'r',13.4,6.1,8.5,1.8],
+    [1,'p',9.4,7.4,12,7.4,11.6,9.2,9.8,9.2]]},
+  // Flare pistol: a stubby wide barrel over a plain grip.
+  flare:{w:20,parts:[[2,'p',1.6,5.6,6.6,5.6,5.4,13.2,.2,12.8],[1,'r',2,2,6,3.8],[1,'r',8,1.6,11,4.6],[1,'r',18.4,1.2,1.6,5.4],[1,'p',6,7,9,7,8.4,9.4,6,9.4]]},
+  // Nail gun: the body, the nail strip slanting down under the nose, and the hose fitting at the back.
+  nailgun:{w:26,parts:[[1,'r',3,2,17,5.2],[2,'p',5.4,7.2,9.6,7.2,8.6,13.4,4.4,13.4],[1,'r',.4,11.4,5,1.6],[1,'r',20,2.6,4.5,3.8],[1,'l',19,7.4,13,12.6,1.6],
+    [1,'r',24.4,3.4,1.6,2.2]]}
 };
 const gunIconCache=new Map();
 function gunIconPath(part){
@@ -3309,7 +3321,7 @@ function updateHUD(){
   $('laserTxt').textContent=`LASER ×${lasers}`+(touch?'':' · G');$('laserTxt').classList.toggle('empty',!lasers);
   $('weaponName').textContent=w.name;$('magTxt').textContent=mag;$('resTxt').textContent='/ '+(infiniteAmmo()?'∞':reserve);$('magTxt').style.color=mag===0?'var(--ember)':'';
   $('ammoLbl').textContent=reloadT>0?`RELOADING · ${reloadT.toFixed(1)}s`:aiming?'AIMING':WEAPON_ACTION[w.id]||(w.automatic?'AUTOMATIC':'SEMI-AUTOMATIC');
-  if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=(i+1)+' '+(WEAPON_TAG[v.id]||v.id.toUpperCase());$('weaponSlots').appendChild(slot);});}
+  if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=(i<9?i+1:i===9?0:i===10?'-':'=')+' '+(WEAPON_TAG[v.id]||v.id.toUpperCase());$('weaponSlots').appendChild(slot);});}
   [...$('weaponSlots').children].forEach((slot,i)=>{slot.classList.toggle('selected',i===weaponIndex);slot.classList.toggle('locked',!owned[i]);slot.title=owned[i]?weaponDefs[i].name:'Not found yet';});
   $('reticleHit').style.opacity=hitMarkerT>0?1:0;$('cross').classList.toggle('aiming',aiming);
   let prompt='';const key=touch?'USE':'[E]';

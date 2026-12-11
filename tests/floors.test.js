@@ -22,7 +22,8 @@ test('the campaign has five frozen floors with rising pressure and weapons that 
     for (const key of ['active', 'sleepers', 'ammo', 'release']) assert.ok(Number.isInteger(floor[key]) && floor[key] > 0, `${floor.id}.${key}`);
     assert.ok(floor.active + floor.sleepers <= 20, `${floor.id} fits the twenty-body monster pool`);
     const { rooms } = rules.generateFloor(index, rules.seeded(index));
-    for (const [gun, roomId] of Object.entries(floor.weapons)) {
+    // floorWeapons adds the second wave of guns (crossbow, coach gun, flare pistol, nail gun) to the floor's own list.
+    for (const [gun, roomId] of Object.entries(rules.floorWeapons(floor))) {
       assert.ok(ids.includes(gun) && !rules.STARTING_WEAPONS.includes(gun), `${floor.id}: ${gun} is a pickup`);
       const room = rooms.find(r => r.id === roomId);
       assert.ok(room && !room.shelter && !room.fuse, `${floor.id}: the ${gun} lies in an open room without an objective`);
@@ -45,7 +46,7 @@ test('guns turn up progressively: one more on B1, and a gun missed above lies ag
   const floors = rules.FLOORS, ids = rules.WEAPONS.map(w => w.id), first = {};
   floors.forEach((floor, index) => {
     const { rooms } = rules.generateFloor(index, rules.seeded(index)), used = new Set();
-    for (const [gun, roomId] of Object.entries(floor.weapons)) {
+    for (const [gun, roomId] of Object.entries(rules.floorWeapons(floor))) {
       if (!(gun in first)) first[gun] = index;
       assert.ok(!used.has(roomId), `${floor.id}: one gun per room (${roomId})`);
       used.add(roomId);
@@ -197,7 +198,8 @@ test('sleepers wake within seconds of a torch beam, a sprint or footsteps, but a
 test('gunfire wakes every sleeper within earshot, nearest first, louder guns further', () => {
   for (const weapon of rules.WEAPONS) {
     const reach = weapon.noise * rules.SLEEP.shot, near = rules.shotWakeDelay(2, weapon.noise), far = rules.shotWakeDelay(reach - .5, weapon.noise);
-    assert.ok(reach > 10, `${weapon.id} carries down a hall`);
+    // The crossbow is the one near-silent weapon: only a body standing beside the shooter hears it.
+    assert.ok(reach > (weapon.bolt ? 2 : 10), `${weapon.id} carries down a hall`);
     assert.ok(near > 0 && near < far && far <= 1.05, weapon.id);
     assert.equal(rules.shotWakeDelay(reach + .5, weapon.noise), -1);
   }

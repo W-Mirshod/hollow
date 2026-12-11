@@ -2924,6 +2924,208 @@
           bolt.position.z = -0.1 + kick * 0.03;
         }
       };
+    },
+    // XB-4: a compound crossbow. The bolt (magazine) lies on the rail; each half of the string pivots at its cam and
+    // stretches to the nock, forward once loosed and drawn back to the latch while the cocking lever works.
+    crossbow(THREE, g, k) {
+      const { steel, edge, black, polymer, rubber, od, magazine, bolt } = k;
+      // Stock, comb and pistol grip; the flight rail and its barrel shroud; the riser at the nose.
+      bevel(THREE, g, od, 0, -0.03, 0.27, 0.05, 0.11, 0.16, 0.014);
+      bevel(THREE, g, od, 0, 0.012, 0.19, 0.042, 0.04, 0.12, 0.01, 0.08);
+      bevel(THREE, g, rubber, 0, -0.03, 0.355, 0.052, 0.118, 0.016, 0.006);
+      bevel(THREE, g, polymer, 0, -0.1, 0.078, 0.042, 0.13, 0.058, 0.01, -0.27);
+      ring(THREE, g, black, 0, -0.06, 0.03, 0.03, 0.005, 0, Math.PI / 2).scale.set(1, 0.75, 1.05);
+      box(THREE, g, steel, 0, -0.056, 0.034, 0.007, 0.03, 0.01, -0.3);
+      bevel(THREE, g, black, 0, 0.006, -0.05, 0.05, 0.048, 0.3, 0.007);
+      bevel(THREE, g, black, 0, 0.024, -0.25, 0.036, 0.02, 0.24, 0.004);
+      for (let i = 0; i < 6; i++) box(THREE, g, steel, 0, 0.0352, -0.15 - i * 0.035, 0.03, 0.002, 0.012);
+      bevel(THREE, g, polymer, 0, -0.028, -0.2, 0.046, 0.04, 0.12, 0.01);
+      bevel(THREE, g, steel, 0, 0.012, -0.37, 0.07, 0.056, 0.045, 0.008);
+      bevel(THREE, g, black, 0, -0.012, -0.385, 0.03, 0.03, 0.02, 0.004);
+      // Limbs swept back from the riser, a cam at each tip.
+      for (const side of [-1, 1]) {
+        link(THREE, g, od, [side * 0.03, 0.022, -0.372], [side * 0.15, 0.022, -0.345], 0.012, 0.0105);
+        link(THREE, g, od, [side * 0.15, 0.022, -0.345], [side * 0.255, 0.022, -0.29], 0.0105, 0.008);
+        cyl(THREE, g, black, side * 0.258, 0.022, -0.288, 0.019, 0.019, 0.012, 0, 0, 0, 14);
+        cyl(THREE, g, edge, side * 0.258, 0.022, -0.288, 0.006, 0.006, 0.016, 0, 0, 0, 8);
+      }
+      // Red-dot sight on its mount; the cocking lever folded under the forend.
+      bevel(THREE, g, black, 0, 0.05, -0.02, 0.022, 0.012, 0.05, 0.003);
+      cyl(THREE, g, black, 0, 0.072, -0.02, 0.016, 0.016, 0.06, Math.PI / 2, 0, 0, 14);
+      cyl(THREE, g, k.sight, 0, 0.072, -0.051, 0.012, 0.012, 0.002, Math.PI / 2, 0, 0, 14);
+      link(THREE, g, steel, [0.03, -0.03, -0.1], [0.03, -0.035, -0.32], 0.005);
+      // The bolt: aluminium shaft, three vanes at the nock and a steel broadhead at the tip.
+      magazine.position.set(0, 0.042, 0);
+      cyl(THREE, magazine, edge, 0, 0, -0.265, 0.0042, 0.0042, 0.42, Math.PI / 2, 0, 0, 8);
+      for (let i = 0; i < 3; i++) {
+        const a = i * TAU / 3 + Math.PI / 2;
+        box(THREE, magazine, steel, Math.cos(a) * 0.009, Math.sin(a) * 0.009, -0.09, 0.0015, 0.012, 0.05, 0, 0, a + Math.PI / 2);
+      }
+      cyl(THREE, magazine, steel, 0, 0, -0.49, 0.0005, 0.0085, 0.04, -Math.PI / 2, 0, 0, 10);
+      for (let i = 0; i < 3; i++) box(THREE, magazine, steel, 0, 0, -0.482, 0.022, 0.0012, 0.022, 0, 0, i * TAU / 3, Math.PI / 4);
+      // The string: two halves, each a joint at its cam that turns and stretches to reach the nock.
+      const halves = [-1, 1].map(side => {
+        const half = joint(THREE, g, 'string', side * 0.258, 0.042, -0.288);
+        box(THREE, half, rubber, 0, 0, -0.5, 0.0028, 0.0028, 1);
+        return { side, half };
+      });
+      const nockAt = z => {
+        for (const { side, half } of halves) {
+          const dx = -side * 0.258, dz = z + 0.288, len = Math.hypot(dx, dz);
+          half.rotation.y = Math.atan2(-dx, -dz);
+          half.scale.set(1, 1, len);
+        }
+      };
+      nockAt(-0.07);
+      // The trigger latch (bolt joint) snaps forward as the string goes.
+      bolt.position.set(0, 0.038, -0.065);
+      bevel(THREE, bolt, steel, 0, 0, 0, 0.024, 0.012, 0.02, 0.003);
+      let previous = -1, loosed = false;
+      return {
+        muzzle: new THREE.Vector3(0, 0.042, -0.512), bore: 0.004, strings: halves.map(h => h.half),
+        grips: { right: [0, -0.1, 0.08], left: [0, -0.04, -0.2] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.1, 0.078], -0.27, 0.021, 0.029, 0.05, [0.36, -0.5, 0.79]);
+          supportHand(THREE, g, hands, [0, -0.026, -0.2], 0.023, 0.02, [-0.42, -0.46, 0.78]);
+        },
+        pose(reload, kick, since) {
+          if (since < previous) loosed = true;
+          previous = since;
+          if (reload > 0.62) loosed = false;
+          // Loosed: the string flies to the riser; reloading it is drawn back by the lever, then a bolt is laid on.
+          const draw = reload < 0 ? (loosed ? 0 : 1) : smoothstep(0.12, 0.55, reload);
+          const flight = loosed && reload < 0 ? smoothstep(0, 0.03, since) : 1;
+          nockAt(-0.07 - (1 - draw) * 0.27 * flight);
+          magazine.visible = reload < 0 ? !loosed : reload > 0.6;
+          magazine.position.y = 0.042 + (reload < 0 ? 0 : (1 - smoothstep(0.6, 0.8, reload)) * 0.05);
+          bolt.position.z = -0.065 - (loosed && reload < 0 ? 0.008 : 0);
+        }
+      };
+    },
+    // DB-2: a side-by-side coach gun. The barrels (magazine) break open on their hinge, the two shells kick out and two
+    // fresh ones go in; the twin hammers (bolt) fall with the shots.
+    coach(THREE, g, k) {
+      const { steel, edge, black, wood, brass, rubber, magazine, bolt } = k;
+      bevel(THREE, g, wood, 0, -0.05, 0.22, 0.058, 0.1, 0.26, 0.016, -0.2);
+      bevel(THREE, g, wood, 0, -0.02, 0.08, 0.044, 0.052, 0.1, 0.012, -0.35);
+      bevel(THREE, g, rubber, 0, -0.072, 0.345, 0.062, 0.114, 0.016, 0.006, -0.2);
+      bevel(THREE, g, steel, 0, 0.0, -0.015, 0.066, 0.062, 0.1, 0.008);
+      bevel(THREE, g, edge, 0, -0.006, -0.015, 0.068, 0.035, 0.07, 0.006);
+      box(THREE, g, black, 0, 0.034, 0.03, 0.012, 0.006, 0.05, 0, 0.3);
+      ring(THREE, g, black, 0, -0.048, 0.03, 0.032, 0.005, 0, Math.PI / 2).scale.set(1, 0.72, 1.1);
+      for (const z of [0.02, 0.045]) box(THREE, g, steel, 0, -0.044, z, 0.006, 0.028, 0.008, -0.25);
+      // The barrels and the forend swing together about the hinge pin.
+      magazine.position.set(0, -0.014, -0.065);
+      for (const side of [-1, 1]) cyl(THREE, magazine, steel, side * 0.0165, 0.038, -0.3, 0.0158, 0.0162, 0.6, Math.PI / 2, 0, 0, 14);
+      bevel(THREE, magazine, black, 0, 0.056, -0.3, 0.012, 0.007, 0.6, 0.002);
+      bevel(THREE, magazine, black, 0, 0.022, -0.3, 0.02, 0.012, 0.6, 0.002);
+      bevel(THREE, magazine, wood, 0, 0.006, -0.17, 0.05, 0.034, 0.2, 0.01);
+      box(THREE, magazine, k.sight, 0, 0.064, -0.59, 0.004, 0.004, 0.004);
+      cyl(THREE, magazine, steel, 0, 0.0, 0.0, 0.009, 0.009, 0.07, 0, 0, Math.PI / 2, 10);
+      const rounds = joint(THREE, magazine, 'rounds', 0, 0, 0);
+      for (const side of [-1, 1]) {
+        cyl(THREE, rounds, brass, side * 0.0165, 0.038, 0.004, 0.0165, 0.0165, 0.006, Math.PI / 2, 0, 0, 12);
+        cyl(THREE, rounds, rubber, side * 0.0165, 0.038, 0.0, 0.0058, 0.0058, 0.008, Math.PI / 2, 0, 0, 8);
+      }
+      bolt.position.set(0, 0.034, 0.012);
+      for (const side of [-1, 1]) {
+        box(THREE, bolt, steel, side * 0.017, 0.008, 0.006, 0.007, 0.024, 0.01, -0.45);
+        bevel(THREE, bolt, steel, side * 0.017, 0.02, 0.016, 0.01, 0.006, 0.016, 0.002, -0.2);
+      }
+      let previous = -1;
+      return {
+        muzzle: new THREE.Vector3(0, 0.024, -0.666), bore: 0.016, rounds,
+        grips: { right: [0, -0.04, 0.09], left: [0, -0.03, -0.24] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.032, 0.09], -0.72, 0.022, 0.026, 0.035, [0.38, -0.4, 0.83]);
+          supportHand(THREE, g, hands, [0, -0.024, -0.24], 0.025, 0.018, [-0.42, -0.46, 0.78]);
+        },
+        pose(reload, kick, since) {
+          previous = since;
+          const open = reload < 0 ? 0 : smoothstep(0.04, 0.18, reload) * (1 - smoothstep(0.8, 0.92, reload));
+          magazine.rotation.x = -open * 0.62;
+          // The extractors throw both hulls clear, then two fresh shells are thumbed in.
+          rounds.position.z = reload < 0 ? 0 : smoothstep(0.2, 0.3, reload) * (1 - smoothstep(0.34, 0.36, reload)) * 0.06 +
+            (1 - smoothstep(0.5, 0.7, reload)) * (reload > 0.36 ? 0.05 : 0);
+          rounds.visible = reload < 0 || reload < 0.33 || reload > 0.45;
+          magazine.visible = true;
+          bolt.rotation.x = since < 0.2 ? 0.5 * (1 - smoothstep(0, 0.04, since)) : 0;
+        }
+      };
+    },
+    // FP-1: a break-open signal pistol in orange polymer. The barrel (magazine) tips down to take one cartridge.
+    flare(THREE, g, k) {
+      const { steel, edge, black, brass, rubber, magazine, bolt, world } = k;
+      const orange = gunMaterial(THREE, 'gun:signal', 0xb4521f, 0, 'gun-polymer', null, world);
+      bevel(THREE, g, orange, 0, 0.012, 0.01, 0.046, 0.05, 0.11, 0.01);
+      bevel(THREE, g, orange, 0, -0.07, 0.06, 0.04, 0.12, 0.054, 0.014, -0.3);
+      oval(THREE, g, orange, 0, -0.128, 0.078, 0.022, 0.018, 0.03, -0.3);
+      for (const side of [-1, 1]) for (let i = 0; i < 4; i++) box(THREE, g, black, side * 0.0205, -0.05 - i * 0.022, 0.058 + i * 0.007, 0.002, 0.01, 0.034, -0.3);
+      ring(THREE, g, black, 0, -0.028, 0.0, 0.024, 0.0045, 0, Math.PI / 2).scale.set(1, 0.78, 1);
+      box(THREE, g, black, 0, -0.024, 0.006, 0.006, 0.024, 0.008, -0.25);
+      box(THREE, g, steel, 0, 0.012, -0.044, 0.05, 0.012, 0.012);
+      // The barrel: wide bore, a steel liner and its latch; the cartridge rim shows at the breech.
+      magazine.position.set(0, 0.006, -0.044);
+      cyl(THREE, magazine, orange, 0, 0.03, -0.09, 0.025, 0.025, 0.18, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, magazine, steel, 0, 0.03, -0.181, 0.022, 0.022, 0.004, Math.PI / 2, 0, 0, 16);
+      bevel(THREE, magazine, orange, 0, 0.0, -0.02, 0.03, 0.03, 0.03, 0.006);
+      box(THREE, magazine, k.sight, 0, 0.057, -0.17, 0.004, 0.005, 0.004);
+      const rounds = joint(THREE, magazine, 'rounds', 0, 0, 0);
+      cyl(THREE, rounds, brass, 0, 0.03, 0.054, 0.024, 0.024, 0.006, Math.PI / 2, 0, 0, 14);
+      cyl(THREE, rounds, edge, 0, 0.03, 0.05, 0.007, 0.007, 0.006, Math.PI / 2, 0, 0, 8);
+      // Hammer.
+      bolt.position.set(0, 0.04, 0.06);
+      box(THREE, bolt, steel, 0, 0.006, 0.0, 0.008, 0.026, 0.01, -0.45);
+      bevel(THREE, bolt, rubber, 0, 0.018, 0.01, 0.012, 0.006, 0.014, 0.002, -0.2);
+      return {
+        muzzle: new THREE.Vector3(0, 0.036, -0.228), bore: 0.02, rounds,
+        view: { hip: [0, 0.03, -0.02], aim: [0, -0.004, 0] },
+        grips: { right: [0, -0.072, 0.055], left: [-0.035, -0.095, 0.04] },
+        hands(hands) { gripHand(THREE, g, hands, [0, -0.072, 0.058], -0.3, 0.02, 0.027, 0.05, [0.34, -0.52, 0.78]); },
+        pose(reload, kick, since) {
+          const open = reload < 0 ? 0 : smoothstep(0.05, 0.2, reload) * (1 - smoothstep(0.78, 0.9, reload));
+          magazine.rotation.x = -open * 0.95;
+          rounds.position.z = reload < 0 ? 0 : smoothstep(0.22, 0.32, reload) * (1 - smoothstep(0.36, 0.38, reload)) * 0.08 +
+            (reload > 0.38 ? (1 - smoothstep(0.5, 0.68, reload)) * 0.07 : 0);
+          rounds.visible = reload < 0 || reload < 0.35 || reload > 0.46;
+          magazine.visible = true;
+          bolt.rotation.x = since < 0.3 ? 0.55 * (1 - smoothstep(0, 0.05, since)) : 0;
+        }
+      };
+    },
+    // NG-60: a framing nailer run off a small bottle. The nail strip (magazine) slides out of the slanted channel; the
+    // nose trip (bolt) is knocked back with every nail.
+    nailgun(THREE, g, k) {
+      const { steel, edge, black, rubber, brass, magazine, bolt, world } = k;
+      const yellow = gunMaterial(THREE, 'gun:yellow', 0xa9821e, 0, 'gun-polymer', null, world);
+      bevel(THREE, g, yellow, 0, 0.034, -0.05, 0.062, 0.086, 0.25, 0.014);
+      cyl(THREE, g, black, 0, 0.042, 0.09, 0.038, 0.034, 0.04, Math.PI / 2, 0, 0, 16);
+      cyl(THREE, g, black, 0, 0.06, -0.16, 0.026, 0.03, 0.06, 0, 0, 0, 14);
+      for (let i = 0; i < 5; i++) box(THREE, g, black, 0, 0.062, -0.06 + i * 0.03, 0.064, 0.006, 0.012);
+      bevel(THREE, g, yellow, 0, -0.068, 0.04, 0.044, 0.13, 0.056, 0.012, -0.18);
+      bevel(THREE, g, rubber, 0, -0.07, 0.045, 0.048, 0.1, 0.036, 0.01, -0.18);
+      ring(THREE, g, black, 0, -0.03, -0.005, 0.028, 0.005, 0, Math.PI / 2).scale.set(1, 0.72, 1.05);
+      box(THREE, g, steel, 0, -0.025, 0.0, 0.009, 0.028, 0.014, -0.2);
+      // Nose, its guard and the air bottle fitting at the foot of the grip.
+      bevel(THREE, g, steel, 0, 0.002, -0.215, 0.04, 0.05, 0.05, 0.006);
+      bevel(THREE, g, black, 0, -0.012, -0.24, 0.026, 0.03, 0.02, 0.004);
+      cyl(THREE, g, brass, 0, -0.14, 0.06, 0.009, 0.009, 0.03, 0, 0, 0, 10);
+      cyl(THREE, g, black, 0, -0.16, 0.06, 0.012, 0.012, 0.014, 0, 0, 0, 10);
+      // The nail strip, slanting back and down from the nose; collated nails along it.
+      magazine.position.set(0, -0.04, -0.13);
+      bevel(THREE, magazine, black, 0, -0.01, 0.06, 0.03, 0.04, 0.2, 0.005, -0.35);
+      bevel(THREE, magazine, edge, 0, 0.012, 0.06, 0.012, 0.012, 0.19, 0.002, -0.35);
+      for (let i = 0; i < 6; i++) box(THREE, magazine, steel, 0, -0.026 + i * 0.002, 0.0 + i * 0.024, 0.004, 0.048, 0.003, -0.35);
+      bolt.position.set(0, 0.0, -0.252);
+      cyl(THREE, bolt, edge, 0, 0, 0, 0.012, 0.014, 0.012, Math.PI / 2, 0, 0, 12);
+      return {
+        muzzle: new THREE.Vector3(0, 0.0, -0.262), bore: 0.004,
+        grips: { right: [0, -0.07, 0.045], left: [0, -0.06, -0.1] },
+        hands(hands) {
+          gripHand(THREE, g, hands, [0, -0.07, 0.045], -0.18, 0.022, 0.028, 0.05, [0.36, -0.52, 0.78]);
+          supportHand(THREE, g, hands, [0, -0.04, -0.1], 0.016, 0.022, [-0.42, -0.46, 0.78]);
+        }
+      };
     }
   };
   // RULES.WEAPONS order: a carrier's weapon index picks from this list.
@@ -2938,7 +3140,7 @@
     const sight = basic(THREE, 'gun:sight', 0x97d3b1);
     const magazine = joint(THREE, g, 'magazine', 0, 0, 0);
     const bolt = joint(THREE, g, 'bolt', 0, 0, 0);
-    const extra = GUN_MODELS[kind] ? GUN_MODELS[kind](THREE, g, Object.assign({ sight, magazine, bolt }, palette)) : null;
+    const extra = GUN_MODELS[kind] ? GUN_MODELS[kind](THREE, g, Object.assign({ sight, magazine, bolt, world }, palette)) : null;
     let muzzle = extra && extra.muzzle;
 
     if (kind === 'rifle') {
@@ -3059,7 +3261,7 @@
     g.userData = { kind, world, magazine, muzzleFlash, muzzlePosition: muzzle, bolt, run: 0,
       grips: { right: new THREE.Vector3(...grips.right), left: grips.left && new THREE.Vector3(...grips.left) } };
     // The new guns animate their own parts (cylinder, bolt handle, feed cover); a world copy only needs its joints.
-    if (extra) for (const key of ['cylinder', 'rounds', 'cover']) if (extra[key]) g.userData[key] = extra[key];
+    if (extra) for (const key of ['cylinder', 'rounds', 'cover', 'strings']) if (extra[key]) g.userData[key] = extra[key];
     if (extra && extra.pose && !world) g.userData.pose = extra.pose;
     if (extra && extra.view && !world) g.userData.view = extra.view;
     return g;
@@ -3236,7 +3438,9 @@
     // Weapon placement in aim space, at rest and aimed down the sights: [x, y, z, adsX, adsY, adsZ, torso blade (rad)].
     const MOUNT = { rifle: [0.1, -0.04, -0.31, 0.06, 0, -0.3, 0.35], pistol: [0.03, -0.07, -0.47, 0.01, -0.025, -0.5, 0.08], shotgun: [0.1, -0.045, -0.3, 0.06, -0.005, -0.29, 0.35],
       smg: [0.09, -0.04, -0.36, 0.05, 0, -0.36, 0.3], magnum: [0.03, -0.07, -0.47, 0.01, -0.03, -0.5, 0.08],
-      marksman: [0.1, -0.05, -0.26, 0.06, -0.035, -0.25, 0.35], lmg: [0.1, -0.07, -0.3, 0.06, -0.035, -0.3, 0.38] };
+      marksman: [0.1, -0.05, -0.26, 0.06, -0.035, -0.25, 0.35], lmg: [0.1, -0.07, -0.3, 0.06, -0.035, -0.3, 0.38],
+      crossbow: [0.1, -0.04, -0.3, 0.06, -0.03, -0.3, 0.35], coach: [0.1, -0.05, -0.3, 0.06, -0.01, -0.29, 0.35],
+      flare: [0.03, -0.07, -0.47, 0.01, -0.03, -0.5, 0.08], nailgun: [0.08, -0.05, -0.38, 0.04, -0.01, -0.38, 0.25] };
     const st = { phase: 0, walk: 0, run: 0, crouch: 0, aim: 0, reload: 0, kick: 0, flash: 0, flinch: 0, flinchX: 0, t: 0, weapon: 0 };
 
     // Two-bone IK from a toward t (lengths l1, l2), bending toward pole; writes the joint and the (reachable) end.

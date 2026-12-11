@@ -6,16 +6,16 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const weaponAudio = require('../public/weapon-audio');
 const script = readFileSync(require.resolve('../public/weapon-audio'), 'utf8');
-const GUNS = ['rifle', 'pistol', 'shotgun', 'smg', 'magnum', 'marksman', 'lmg'], SURFACES = ['flesh', 'metal', 'concrete', 'wood'];
+const GUNS = ['rifle', 'pistol', 'shotgun', 'smg', 'magnum', 'marksman', 'lmg', 'crossbow', 'coach', 'flare', 'nailgun'], SURFACES = ['flesh', 'metal', 'concrete', 'wood'];
 const FLOORS = ['concrete', 'tile', 'metal', 'wood', 'carpet', 'grass'];
 const METHODS = ['shot', 'remoteShot', 'dry', 'reload', 'cancelReload', 'equip', 'hitMarker', 'impact', 'casing', 'stop', 'snapshot'];
 // systems.js WEAPONS: reload seconds and magazine sizes.
-const RELOAD = { rifle: 2.15, pistol: 1.45, shotgun: 2.85, smg: 1.75, magnum: 3.1, marksman: 3.4, lmg: 4.6 };
-const CAPACITY = { rifle: 30, pistol: 12, shotgun: 6, smg: 32, magnum: 6, marksman: 5, lmg: 100 };
+const RELOAD = { rifle: 2.15, pistol: 1.45, shotgun: 2.85, smg: 1.75, magnum: 3.1, marksman: 3.4, lmg: 4.6, crossbow: 1.9, coach: 2.4, flare: 1.6, nailgun: 2.05 };
+const CAPACITY = { rifle: 30, pistol: 12, shotgun: 6, smg: 32, magnum: 6, marksman: 5, lmg: 100, crossbow: 1, coach: 2, flare: 1, nailgun: 36 };
 // Longest shot voice: the pump and the bolt are worked inside the shot.
-const SHOT_LENGTH = { shotgun: .7, marksman: .85 };
+const SHOT_LENGTH = { shotgun: .7, marksman: .85, coach: .5, flare: .5 };
 // The revolver keeps its empties in the cylinder until the reload.
-const BRASS = GUNS.filter(id => id !== 'magnum');
+const BRASS = GUNS.filter(id => !['magnum', 'crossbow', 'coach', 'flare', 'nailgun'].includes(id));
 const FPS = 60, DT = 1 / FPS, FADE = .02;
 
 // Fakes follow tests/player-audio.test.js, extended with convolvers, delays, buffers, panners and the listener.
@@ -495,7 +495,13 @@ test('aiming focuses the shot; effects off is tamer; outdoors drops the corridor
 });
 
 test('low ammo adds a rising mechanical ping; the last round rings twice and higher', () => {
-  for (const id of GUNS) {
+  // Below four rounds there is no quarter magazine to warn about; the crossbow and flare pistol never ping at all.
+  for (const id of ['crossbow', 'flare']) {
+    const setup = fixture({ seed: 8 }), played = setup.play(api => api.shot(id, { ammo: 0, capacity: 1 }));
+    assert.equal(layersOf(played).ping, undefined, `${id}: a single-shot gun has nothing to ring`);
+    settle(setup);
+  }
+  for (const id of GUNS.filter(gun => CAPACITY[gun] >= 4)) {
     const capacity = CAPACITY[id];
     const fire = ammo => {
       const setup = fixture({ seed: 8 }), played = setup.play(api => api.shot(id, { ammo, capacity })), layer = layersOf(played);
@@ -1396,4 +1402,8 @@ test('rendered loudness: .44 ≈ M24 ≈ shotgun > LMG > rifle ≈ pistol > SMG 
   assert.ok(Math.min(...impacts) > Math.max(...markers) + 1.5, 'Close impacts over the hit marker');
   assert.ok(Math.min(...markers) > Math.max(...brass) + 4, 'The hit marker over brass');
   assert.ok(level['remote rifle 10 m'] < level.rifle - 8, 'A teammate down the corridor sits well under your own gun');
+  assert.ok(level.crossbow < Math.min(level.smg, level.nailgun) - 1, 'The crossbow is the quietest gun');
+  assert.ok(level.nailgun < level.smg - 2, 'The nail gun is a pneumatic tool, not a firearm');
+  assert.ok(level.coach > level.shotgun, 'Both barrels of the coach gun outshout the pump gun');
+  assert.ok(Math.abs(level.flare - level.pistol) < 2.5, 'The flare pistol pops about as loud as a pistol');
 });

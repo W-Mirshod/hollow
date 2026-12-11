@@ -43,7 +43,23 @@
     // The belt-fed gun: heavier than the carbine, with the feed pawl and links chattering after every round.
     lmg: { level: .34, drive: 2.7, send: .6, ping: 2500, mechQ: 2.8,
       crack: [3300, 8, .004, .9], body: [1000, 300, .65, .11, 3.2], thump: [150, 54, .08, .16, .62],
-      mech: [[.018, 1900, .02, .38], [.03, 2700, .016, .3], [.043, 3700, .012, .22]] }
+      mech: [[.018, 1900, .02, .38], [.03, 2700, .016, .3], [.043, 3700, .012, .22]] },
+    // The crossbow: no blast at all, a dry string slap and the limbs humming; almost nothing reaches the corridor.
+    crossbow: { level: .2, drive: 1.3, send: .22, ping: 0, mechQ: 4,
+      crack: [2600, 6, .0022, .22], body: [900, 280, .9, .045, 1.1], thump: [160, 60, .04, .07, .55],
+      mech: [[.022, 620, .14, .55, .002], [.034, 2300, .03, .3], [.05, 410, .09, .25, .004]] },
+    // The coach gun: both barrels' worth of the shotgun's boom, deeper and longer, and nothing to rack.
+    coach: { level: .37, drive: 3.1, send: .9, ping: 1900, mechQ: 2,
+      crack: [2800, 8, .0055, .9], body: [640, 150, .5, .2, 3.4], thump: [120, 50, .13, .3, .82],
+      mech: [[.024, 1700, .02, .15]] },
+    // The flare pistol: a hollow thoomp, then the flare hissing away from the muzzle.
+    flare: { level: .3, drive: 1.9, send: .6, ping: 0, mechQ: .8,
+      crack: [2300, 6, .0045, .5], body: [520, 180, .6, .14, 2.4], thump: [140, 52, .09, .22, .75],
+      mech: [[.03, 5200, .32, .3, .01], [.05, 3600, .25, .2, .02]] },
+    // The nail gun: a pneumatic punch and the driver blowing back, a short hiss of air, no corridor-filling crack.
+    nailgun: { level: .24, drive: 1.6, send: .28, ping: 3600, mechQ: 2.4,
+      crack: [3200, 6, .002, .55], body: [2200, 900, 1.2, .03, 1.6], thump: [180, 64, .03, .05, .42],
+      mech: [[.022, 4600, .06, .35, .004], [.03, 1600, .02, .3]] }
   };
   const IMPACTS = { flesh: { level: .34, send: .1 }, metal: { level: .34, send: .3 }, concrete: { level: .32, send: .2 },
     wood: { level: .6, send: .15 } };
@@ -75,7 +91,12 @@
     // The hammer falls on a spent chamber, and the cylinder indexes on.
     magnum: [[0, 'b', 2600, .0004, .015, 1], [.001, 'c', 1100, .001, .05, .3], [.035, 'b', 3300, .0004, .01, .3]],
     marksman: [[0, 'b', 3000, .0004, .014, 1], [.001, 'c', 1250, .001, .04, .26]],
-    lmg: [[0, 'b', 2900, .0004, .016, 1], [.001, 'c', 1000, .001, .045, .3], [.03, 'b', 2200, .0005, .012, .25]]
+    lmg: [[0, 'b', 2900, .0004, .016, 1], [.001, 'c', 1000, .001, .045, .3], [.03, 'b', 2200, .0005, .012, .25]],
+    // The trigger falls on an empty rail; both hammers on spent shells; the flare hammer; the nail gun's driver.
+    crossbow: [[0, 'b', 2100, .0004, .016, .8], [.002, 'a', 700, .003, .04, .4]],
+    coach: [[0, 'b', 2400, .0004, .015, 1], [.001, 'c', 950, .001, .045, .3], [.05, 'b', 2300, .0004, .015, .8]],
+    flare: [[0, 'b', 2200, .0004, .016, 1], [.001, 'c', 800, .001, .04, .25]],
+    nailgun: [[0, 'a', 3800, .003, .05, .6], [.004, 'b', 2900, .0004, .012, .5]]
   };
   const EQUIP = {
     rifle: [[0, 'a', 1100, .05, .1, .5], [.05, 'b', 3800, .0005, .012, .32], [.085, 'b', 4300, .0005, .01, .24],
@@ -95,7 +116,16 @@
       [.16, 'a', 500, .003, .06, .55], [.24, 'b', 2900, .0006, .025, .8], [.242, 'c', 700, .001, .05, .3]],
     // A heavy lift with the belt rattling, and the charging handle.
     lmg: [[0, 'a', 700, .08, .14, .6], [.07, 'b', 1900, .0006, .02, .3], [.12, 'a', 480, .004, .06, .5], [.2, 'b', 1700, .0008, .04, .9],
-      [.2, 'a', 380, .003, .08, .65], [.203, 'c', 300, .001, .07, .35], [.3, 'b', 2600, .0006, .02, .4]]
+      [.2, 'a', 380, .003, .08, .65], [.203, 'c', 300, .001, .07, .35], [.3, 'b', 2600, .0006, .02, .4]],
+    // Lifted, and the string checked: a soft creak and the safety clicked off.
+    crossbow: [[0, 'a', 800, .06, .1, .45], [.1, 'a', 420, .02, .09, .3], [.14, 'a', 2600, .01, .03, .2], [.18, 'b', 3000, .0005, .015, .55]],
+    // Snapped shut with a heavy clack, both hammers thumbed back.
+    coach: [[0, 'a', 750, .07, .12, .5], [.16, 'b', 2300, .0008, .035, .9], [.16, 'a', 450, .003, .07, .6], [.162, 'c', 350, .001, .06, .3],
+      [.26, 'b', 3200, .0005, .012, .5], [.31, 'b', 3000, .0005, .012, .5]],
+    // A hollow plastic draw and the hammer cocked.
+    flare: [[0, 'a', 1400, .03, .05, .4], [.06, 'a', 700, .02, .06, .3], [.12, 'b', 2500, .0005, .02, .7], [.122, 'a', 900, .004, .04, .3]],
+    // Picked up by the handle, the air line knocked against it, the safety trip pressed.
+    nailgun: [[0, 'a', 900, .05, .1, .5], [.08, 'c', 420, .002, .08, .25], [.2, 'a', 3600, .004, .06, .4], [.24, 'b', 2400, .0006, .02, .6]]
   };
   const RELOADS = {
     // Mag release click, mag out, pouch rustle, mag in and seat; an empty rifle also slams its bolt home.
@@ -151,7 +181,44 @@
       [.55, 'b', 3400, .0005, .01, .3], [.58, 'b', 3200, .0005, .01, .28], [.61, 'b', 3500, .0005, .01, .26], [.64, 'a', 1200, .015, .04, .3],
       [.74, 'b', 2400, .0008, .035, 1], [.741, 'a', 500, .003, .07, .75], [.745, 'c', 700, .001, .07, .25]],
       empty: [[.88, 'b', 3000, .0006, .03, .9], [.881, 'a', 600, .002, .06, .65], [.885, 'c', 1200, .001, .06, .22]],
-      full: [[.86, 'a', 700, .01, .05, .25]] }
+      full: [[.86, 'a', 700, .01, .05, .25]] },
+    // The cocking lever folded out and ratcheted back, the string catching on the latch, a bolt drawn from the quiver,
+    // laid on the rail and pushed home under the retainer.
+    crossbow: { nominal: 1.9, level: .36, steps: [
+      [.05, 'b', 2600, .0006, .015, .5], [.08, 'a', 900, .012, .05, .4],
+      [.18, 'b', 3100, .0004, .008, .35], [.24, 'b', 3000, .0004, .008, .36], [.3, 'b', 3200, .0004, .008, .38], [.36, 'b', 3050, .0004, .008, .4],
+      [.42, 'b', 3150, .0004, .008, .42], [.2, 'a', 380, .05, .25, .25],
+      [.55, 'b', 2800, .0006, .03, 1], [.551, 'a', 520, .002, .06, .7], [.553, 'c', 1500, .001, .08, .25],
+      [.64, 'a', 1700, .02, .05, .3], [.72, 'a', 2400, .03, .06, .25], [.84, 'b', 2200, .0006, .02, .7], [.842, 'c', 2600, .001, .04, .15]],
+      // Shot dry, the safety has dropped on: thumb it back off.
+      empty: [[.92, 'b', 3000, .0005, .015, .55]],
+      full: [[.9, 'a', 900, .01, .04, .2]] },
+    // Top lever over, the barrels dropped, both hulls flung out by the ejectors, two fresh shells in and the gun slammed shut.
+    coach: { nominal: 2.4, level: .38, steps: [
+      [.03, 'b', 2900, .0005, .012, .6], [.12, 'a', 700, .006, .06, .55], [.122, 'c', 620, .001, .07, .25],
+      [.25, 'a', 1100, .002, .03, .5], [.252, 'b', 1700, .0006, .015, .35], [.33, 'a', 330, .002, .05, .35], [.36, 'a', 300, .002, .05, .3],
+      [.5, 'a', 1400, .012, .03, .3], [.512, 'b', 2400, .0006, .016, .6], [.62, 'a', 1450, .012, .03, .3], [.632, 'b', 2300, .0006, .016, .6],
+      [.86, 'b', 2400, .0008, .035, 1], [.861, 'a', 480, .003, .07, .75], [.864, 'c', 880, .001, .06, .3]],
+      // Both fired: both hammers thumbed back. With a shell still in, only the empty side is cocked.
+      empty: [[.92, 'b', 3100, .0005, .012, .55], [.95, 'b', 3000, .0005, .012, .55]],
+      full: [[.93, 'b', 3100, .0005, .012, .55]] },
+    // The latch, the barrel tipped down, the spent case pulled and dropped, a fresh flare in and the barrel closed.
+    flare: { nominal: 1.6, level: .36, steps: [
+      [.05, 'b', 2600, .0006, .014, .55], [.15, 'a', 1000, .008, .05, .5],
+      [.3, 'a', 1500, .01, .03, .35], [.36, 'c', 2100, .001, .05, .2], [.4, 'a', 520, .002, .05, .35],
+      [.56, 'a', 1300, .02, .04, .35], [.6, 'b', 1900, .0008, .02, .45],
+      [.83, 'b', 2600, .0008, .03, .95], [.831, 'a', 620, .002, .06, .6]],
+      empty: [[.92, 'b', 2900, .0005, .015, .6]],
+      full: [[.9, 'a', 800, .01, .04, .2]] },
+    // The follower pulled back and latched, the empty strip out, a new strip of nails in and the follower let go.
+    nailgun: { nominal: 2.05, level: .36, steps: [
+      [.06, 'b', 3300, .0005, .012, .5], [.12, 'a', 1500, .02, .06, .4], [.2, 'b', 2700, .0006, .015, .55],
+      [.3, 'a', 650, .006, .05, .4], [.34, 'c', 3800, .001, .04, .15],
+      [.5, 'a', 900, .01, .05, .4], [.56, 'b', 2200, .0006, .02, .6], [.6, 'c', 4100, .001, .05, .18],
+      [.76, 'b', 3000, .0006, .025, .9], [.761, 'c', 1400, .001, .06, .25], [.77, 'a', 4200, .004, .08, .3]],
+      // Run dry, the lockout trips: the nose is pressed to reset it.
+      empty: [[.88, 'b', 3400, .0005, .012, .6]],
+      full: [[.86, 'a', 1200, .01, .04, .2]] }
   };
   const MARKER = { level: .31, headshot: .8, armored: .92, heavy: 1.12 };
   const DRY_LEVEL = .3, EQUIP_LEVEL = .3;
@@ -539,7 +606,8 @@
       const source = noiseSource(voice, start, noiseEnd + .004, pitch);
       for (const sink of sinks) source.connect(sink);
       // Low ammo: a mechanical ping rising as the magazine empties; the last round rings twice, higher and longer.
-      if (!remote && ratio <= .25) {
+      // Single-shot guns (crossbow, flare pistol) have no magazine to ring, so their ping is 0.
+      if (!remote && gun.ping && ratio <= .25) {
         const rise = clamp(1 - ratio / .25, 0, 1), at = start + rand(.014, .02), ring = .05 + .03 * rise;
         const ping = gun.ping * (last ? 1.42 : 1 + .4 * rise) * rand(.985, 1.015);
         const glide = last ? [[0, ping], [.049, ping * 1.01], [.05, ping * 1.335], [.2, ping * 1.32]] : [[0, ping], [ring, ping * .99]];
