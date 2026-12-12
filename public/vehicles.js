@@ -22,7 +22,9 @@
   // type 'car' | 'heli'. top: top speed m/s (reverse: a third of it). accel, brake: m/s². turn: rad/s at speed.
   // hp: how much it takes before it is a wreck. fuel: seconds at full throttle (a car burns only while it pulls,
   // a helicopter while its rotor turns). length, width, height: m. seats: [x right, y up, z back] in its own frame,
-  // the first is the driver's. climb (helicopters): m/s up or down. gun: the gunship's nose gun.
+  // the first is the driver's. climb (helicopters): m/s up or down. gun: the pilot's
+  // gun (the scout's door gun, the gunship's nose gun), fired where the pilot looks; mount: its muzzle in the own frame.
+  // rockets: the gunship's pods (count, seconds between two, pods in the own frame). fuel: seconds of full throttle.
   const KINDS = Object.freeze({
     hearse: Object.freeze({ type: 'car', name: 'Hearse', top: 23, accel: 7, brake: 15, turn: 1.55, hp: 240, fuel: 420, length: 5.8, width: 2, height: 1.62,
       color: 0x0f1012, trim: 0x8a8070, seats: Object.freeze([[-.42, .62, -.25], [.42, .62, -.25]]) }),
@@ -35,10 +37,12 @@
     cruiser: Object.freeze({ type: 'car', name: "Sheriff's cruiser", top: 31, accel: 10.5, brake: 17, turn: 1.85, hp: 220, fuel: 380, length: 4.9, width: 1.9, height: 1.5,
       color: 0x15161a, trim: 0xd8d6d0, seats: Object.freeze([[-.42, .58, .05], [.42, .58, .05]]), siren: true }),
     scout: Object.freeze({ type: 'heli', name: 'Scout helicopter', top: 34, accel: 7, turn: 1.6, hp: 230, fuel: 200, climb: 7.5, length: 8.6, width: 2, height: 2.8,
-      rotor: 4.6, color: 0x2a3236, trim: 0x9a9080, seats: Object.freeze([[-.35, .75, -1.1], [.35, .75, -1.1], [-.4, .75, .1], [.4, .75, .1]]) }),
+      rotor: 4.6, color: 0x2a3236, trim: 0x9a9080, seats: Object.freeze([[-.35, .75, -1.1], [.35, .75, -1.1], [-.4, .75, .1], [.4, .75, .1]]),
+      gun: Object.freeze({ damage: 1.8, interval: .1, heat: .04, cool: .34, spread: .022, range: 140, mount: Object.freeze([1.12, .95, -.7]), sound: 'rifle' }) }),
     gunship: Object.freeze({ type: 'heli', name: 'Gunship', top: 30, accel: 6, turn: 1.4, hp: 380, fuel: 200, climb: 6.2, length: 10.4, width: 2.2, height: 3,
       rotor: 5.4, color: 0x2e3324, trim: 0x55594a, seats: Object.freeze([[0, .95, -1.9], [0, 1.25, -.55], [-.45, .85, .7], [.45, .85, .7]]),
-      gun: Object.freeze({ damage: 2.6, interval: .075, heat: .035, cool: .32, spread: .018, range: 160 }) })
+      gun: Object.freeze({ damage: 2.6, interval: .075, heat: .035, cool: .32, spread: .018, range: 160, mount: Object.freeze([0, .55, -4.1]), sound: 'minigun' }),
+      rockets: Object.freeze({ count: 8, interval: .55, pods: Object.freeze([Object.freeze([-1.6, 1, -.9]), Object.freeze([1.6, 1, -.9])]) }) })
   });
   const ORDER = Object.freeze(['hearse', 'pickup', 'jeep', 'ambulance', 'cruiser', 'scout', 'gunship']);
   // Parked south of the start (500, 628) where the avenue (x 496.6–503.4) crosses the lane at z 635 and runs on: the
@@ -65,6 +69,10 @@
     Object.freeze({ x: 503, z: 632.2, kinds: Object.freeze(['frag', 'fire', 'smoke']) }),
     Object.freeze({ x: 497, z: 651.5, kinds: Object.freeze(['flash', 'sticky', 'holy']) })
   ]);
+  // The fuel pump on the avenue between the two helicopters: anything stopped beside it fills up (and the gunship's pods
+  // are reloaded). reach: m from the pump to the vehicle's middle; rate: share of a full tank a second.
+  const PUMPS = Object.freeze([Object.freeze({ x: 503.6, z: 666.5, yaw: -Math.PI / 2 })]);
+  const PUMP = Object.freeze({ reach: 6.5, rate: .16, low: .25, critical: .08 });
   const ENTER = 3.4;   // how close a survivor must stand to get in (from the vehicle's middle, plus half its length)
   const MAX_ALT = 75;
 
@@ -73,7 +81,7 @@
     if (!K) return null;
     return { id: spec.id, kind: spec.kind, x: finite(spec.x, 0), y: finite(spec.y, 0), z: finite(spec.z, 0), yaw: finite(spec.yaw, 0),
       speed: 0, vx: 0, vy: 0, vz: 0, steer: 0, rotor: 0, hp: K.hp, fuel: K.fuel, wreck: false, driver: null, pitch: 0, roll: 0,
-      wheel: 0, rotorAngle: 0, airborne: false, heat: 0 };
+      wheel: 0, rotorAngle: 0, airborne: false, heat: 0, rockets: K.rockets ? K.rockets.count : 0 };
   }
 
   // Two circles along the body: the front and the back, each the body's width across.
@@ -138,7 +146,9 @@
     if (v.rotor > .05) v.fuel = Math.max(0, v.fuel - h * (flying ? 1 : 0));
     const power = v.rotor >= .85 && !v.wreck && v.fuel > 0;
     const fwd = power ? clamp(finite(inp.forward, 0), -1, 1) : 0, str = power ? clamp(finite(inp.strafe, 0), -1, 1) : 0;
-    const lift = power ? clamp(finite(inp.lift, 0), -1, 1) : -1;
+    // Nearly dry, the engine coughs: it can hold height but no longer climb hard.
+    const dry = v.fuel < K.fuel * PUMP.critical ? .3 : 1;
+    const lift = power ? Math.min(dry, clamp(finite(inp.lift, 0), -1, 1)) : -1;
     // Turn toward where the pilot looks, at the helicopter's own rate.
     if (power && Number.isFinite(inp.yaw) && v.y > .3) {
       let d = inp.yaw - v.yaw; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
@@ -192,6 +202,27 @@
     if (K.type === 'heli') return { x: v.x, z: v.z, r: K.width };
     const fx = -Math.sin(v.yaw) * Math.sign(v.speed || 1), fz = -Math.cos(v.yaw) * Math.sign(v.speed || 1);
     return { x: v.x + fx * (K.length / 2 - .3), z: v.z + fz * (K.length / 2 - .3), r: K.width * .75 };
+  }
+
+  // A point in the vehicle's own frame ([x right, y up, z back]) in the world: { x, y, z }.
+  function pointAt(v, m) {
+    const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+    return { x: v.x + m[0] * c + m[2] * sn, y: v.y + m[1], z: v.z - m[0] * sn + m[2] * c };
+  }
+  // The pump a vehicle is stopped beside (on the ground, barely moving), or null.
+  function pumpFor(v) {
+    if (!v || v.wreck || v.y > .6 || Math.abs(finite(v.speed, 0)) > 1.5) return null;
+    for (const p of PUMPS) if (Math.hypot(p.x - v.x, p.z - v.z) <= PUMP.reach) return p;
+    return null;
+  }
+  // One step of filling up at a pump: fuel, then the gunship's rockets. Returns true while something went in.
+  function refuel(v, dt) {
+    const K = KINDS[v && v.kind], h = clamp(finite(dt, 0), 0, .5);
+    if (!K || !pumpFor(v) || h <= 0) return false;
+    let added = false;
+    if (v.fuel < K.fuel) { v.fuel = Math.min(K.fuel, v.fuel + K.fuel * PUMP.rate * h); added = true; }
+    if (K.rockets && v.rockets < K.rockets.count) { v.reload = finite(v.reload, 0) + h; if (v.reload >= .5) { v.reload = 0; v.rockets++; } added = true; }
+    return added;
   }
 
   /* ---------- the effect ---------- */
@@ -332,6 +363,12 @@
         const ball = new THREE.Mesh(sphereGeo, dark()); ball.scale.setScalar(.55); turret.add(ball);
         const barrel = new THREE.Mesh(cylGeo, dark()); barrel.rotation.x = Math.PI / 2; barrel.scale.set(.08, 1.3, .08); barrel.position.z = -.7; turret.add(barrel);
         v.turret = turret;
+      }
+      else if (K.gun && K.gun.mount) {
+        // The scout's door gun on its arm, out of the right-hand door.
+        const m = K.gun.mount; box(body, dark(), .5, .08, .08, m[0] - .3, m[1] - .1, m[2] + .5);
+        const barrel = new THREE.Mesh(cylGeo, dark()); barrel.rotation.x = Math.PI / 2; barrel.scale.set(.07, 1.1, .07); barrel.position.set(m[0], m[1], m[2] + .2); body.add(barrel);
+        const breech = box(body, dark(), .16, .2, .42, m[0], m[1], m[2] + .75); breech.castShadow = false;
       }
       // Landing light under the nose.
       v.lamps = [box(body, lampOff(), .25, .08, .25, 0, .6, gun ? -2.8 : -2)];
@@ -496,5 +533,5 @@
     });
   }
 
-  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, bumperAt, KINDS, ORDER, PARKED, ARMORY, CRATES, ENTER, MAX_ALT });
+  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, bumperAt, pointAt, pumpFor, refuel, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
 });

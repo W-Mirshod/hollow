@@ -118,7 +118,7 @@ try{vehicles=VEH?VEH.create({THREE,scene,quality:qualityLevel}):null;}
 catch(e){console.warn('[The Hollow] vehicles disabled:',e);vehicles=null;}
 const GKINDS=ORD?ORD.ORDER:['frag','fire','flash','sticky','smoke','holy'];
 const freshGrenades=()=>({frag:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
-let grenades=freshGrenades(),grenadeKind='frag',grenadeCD=0,grenadeHeld=-1,jumpHeld=false,ride=null,rideNet=0,spinT=0,gunshipT=0,gunshipHeat=0,flameNet=0,engine=null;
+let grenades=freshGrenades(),grenadeKind='frag',grenadeCD=0,grenadeHeld=-1,jumpHeld=false,ride=null,rideNet=0,spinT=0,gunshipT=0,gunshipHeat=0,rocketT=0,flameNet=0,engine=null;
 const foeBurn=[],runHits=new WeakMap();
 
 /* ---------- environments ---------- */
@@ -765,6 +765,7 @@ function buildEclipse(){
   if(VEH){
     for(const a of VEH.ARMORY){const index=weaponDefs.findIndex(w=>w.id===a.gun);if(index>=0)roomLoot.push(makeWeaponLoot(index,a.x,a.z,{id:'armory'}));}
     if(ORD)VEH.CRATES.forEach((c,i)=>roomLoot.push(makeGrenadeCrate(c,i)));
+    (VEH.PUMPS||[]).forEach(makePump);
   }
   const box=(x,z)=>{const g=new THREE.Group();
     const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
@@ -3758,7 +3759,7 @@ function enterVehicle(v){
   aiming=false;mouseDown=false;fireQueued=false;spinT=0;
   if(seat===0){v.driver='me';P.yaw=v.yaw;P.pitch=K.type==='heli'?-.14:-.1;}
   rideNet=0;startEngine();sMetal(0,240,.14);sMetal(.12,180,.1);
-  showMsg(K.name+(seat?'':K.type==='heli'?' · SPACE UP · C DOWN':' · W/S · A/D · SPACE BRAKE'),2.6);
+  showMsg(K.name+(seat?'':K.type==='heli'?' · SPACE UP · C DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE'),2.8);
 }
 function leaveVehicle(){
   if(!ride)return;const v=vehicles&&vehicles.get(ride.id);
@@ -3797,6 +3798,8 @@ function rideStep(dt,ix,iz){
     if(res.landing>5){if(vehicles.damage(v.id,(res.landing-5)*14)){wreckVehicle(v);return;}camFX.addTrauma(.5);sThud(v.x,.5,v.z,.8,90);}
     if(Math.abs(v.speed)>4&&v.y<1.6&&runOver(v))return;
     if(K.gun&&(mouseDown||fireQueued))gunshipFire(v,K.gun);
+    if(K.rockets&&aiming)fireRocket(v,K.rockets);
+    fuelWatch(v,K,dt);
     rideNet-=dt;if(NET.inGame&&rideNet<=0){rideNet=.1;sendVehicle(v,false);}
     if(!(Math.abs(v.speed)>.5)&&K.type==='car'&&v.fuel<=0&&iz)showMsg('0%',1);
   }
@@ -3824,7 +3827,7 @@ function gunshipFire(v,G){
   if(gunshipT>0)return;
   gunshipT=G.interval;gunshipHeat=Math.min(1,gunshipHeat+G.heat);
   const K=VEH.KINDS[v.kind],fx=-Math.sin(v.yaw),fz=-Math.cos(v.yaw);
-  _o.set(v.x+fx*K.length*.47,v.y+.62,v.z+fz*K.length*.47);
+  if(G.mount){const m=VEH.pointAt(v,G.mount);_o.set(m.x,m.y,m.z);}else _o.set(v.x+fx*K.length*.47,v.y+.62,v.z+fz*K.length*.47);
   _shotDir.set(0,0,-1).applyQuaternion(camera.quaternion);
   const look=eclipseWorld.trace(camera.position,_shotDir,G.range);
   _aimPt.copy(camera.position).addScaledVector(_shotDir,look?look.distance:G.range*.5);
@@ -3834,9 +3837,52 @@ function gunshipFire(v,G){
   if(atm)atm.tracer(_o.x,_o.y,_o.z,_o.x+_d.x*end,_o.y+_d.y*end,_o.z+_d.z*end);
   if(foe){eclipseWorld.hit(foe.e,G.damage*(foe.head?1.5:1),_d.clone());hitMarkerT=.16;audioHitTick();}
   else if(wall<G.range&&atm){_bDir.copy(_d).negate();atm.debris(_o.x+_d.x*wall,Math.max(.1,_o.y+_d.y*wall),_o.z+_d.z*wall,{dir:_bDir});}
-  if(weaponAudio)weaponAudio.shot('minigun',{ammo:100,capacity:150,indoor:0,effects:preferences.effects});
+  if(weaponAudio)weaponAudio.shot(G.sound||'minigun',{ammo:100,capacity:150,indoor:0,effects:preferences.effects});
   camFX.kick(.004,rnd(-1,1)*.002);NET.shots++;
   if(!NET.inGame||NET.role==='host')rouseByShot(v.x,v.z,60);
+}
+// The gunship's rockets (right mouse, or Aim on a phone): one from each pod in turn, where the pilot looks.
+function fireRocket(v,R){
+  if(rocketT>0||!ordnance)return;
+  if(!(v.rockets>0)){rocketT=.6;sDry();showMsg('ROCKETS 0 · REFUEL AT THE PUMP',1.4);return;}
+  rocketT=R.interval;v.rockets--;
+  const pod=VEH.pointAt(v,R.pods[v.rockets%R.pods.length]);_o.set(pod.x,pod.y,pod.z);
+  _shotDir.set(0,0,-1).applyQuaternion(camera.quaternion);
+  const look=eclipseWorld.trace(camera.position,_shotDir,160);
+  _aimPt.copy(camera.position).addScaledVector(_shotDir,look?look.distance:80);
+  _d.subVectors(_aimPt,_o).normalize();
+  ordnance.fire('rocket',_o,_d,{});ordnanceNet(1,'rocket',_o,_d);
+  if(preferences.effects)fxFlash=Math.max(fxFlash,.25);
+  camFX.kick(.01,rnd(-1,1)*.004);camFX.addTrauma(.12);NET.shots++;
+  if(!NET.inGame||NET.role==='host')rouseByShot(v.x,v.z,70);
+}
+// Fuel runs down while the engine works (vehicles.js burns it); warnings at a quarter and near empty, and a stop
+// beside the pump fills the tank again (and reloads the gunship's rockets).
+function fuelWatch(v,K,dt){
+  const share=v.fuel/K.fuel,level=v.fuel<=0?3:share<VEH.PUMP.critical?2:share<VEH.PUMP.low?1:0;
+  if(level>(ride.fuelWarn|0)){
+    showMsg(level===3?'OUT OF FUEL'+(K.type==='heli'?' · GLIDING DOWN':''):level===2?'FUEL CRITICAL':'LOW FUEL · PUMP BY THE HELICOPTERS',2.4);
+    sDry();sMetal(.1,320,.06);controls?.haptic('warn');
+  }
+  if(VEH.refuel(v,dt)){
+    ride.fuelWarn=v.fuel/K.fuel<VEH.PUMP.low?ride.fuelWarn:0;
+    ride.fillT=(ride.fillT||0)-dt;if(ride.fillT<=0){ride.fillT=.8;showMsg(`REFUELING ${Math.round(v.fuel/K.fuel*100)}%`+(K.rockets?` · ROCKETS ${v.rockets}`:''),.9);sClick();}
+    return;
+  }
+  ride.fuelWarn=Math.max(ride.fuelWarn|0,level);
+}
+// The pump between the helicopters: a weathered cabinet with a hose and a sign; vehicles stopped beside it fill up.
+function makePump(p){
+  const g=new THREE.Group();g.position.set(p.x,0,p.z);g.rotation.y=p.yaw||0;dynamicWorld.add(g);
+  const body=new THREE.MeshStandardMaterial({color:lin(0x7a2418),roughness:.7,metalness:.25}),grey=new THREE.MeshStandardMaterial({color:lin(0x2a2a28),roughness:.8,metalness:.4});
+  const add=(geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;m.userData.own=true;g.add(m);return m;};
+  add(new THREE.BoxGeometry(1.1,.12,.8),grey,0,.06,0);
+  add(new THREE.BoxGeometry(.8,1.5,.55),body,0,.87,0);
+  add(new THREE.BoxGeometry(.6,.36,.04),new THREE.MeshStandardMaterial({color:lin(0xd8d2b8),roughness:.5,emissive:lin(0x3a3420),emissiveIntensity:.6}),0,1.25,-.29).userData.own=true;
+  add(new THREE.BoxGeometry(.16,.3,.14),grey,.46,.95,-.1);
+  const hose=add(new THREE.TorusGeometry(.28,.035,6,14,Math.PI*1.4),grey,.5,.62,-.1);hose.rotation.set(0,Math.PI/2,Math.PI*.6);
+  const label=worldLabel('FUEL','#f0c27a',1.9);label.scale.y=.42;label.position.set(0,1.95,0);g.add(label);
+  return g;
 }
 function sendVehicle(v,left){
   if(!NET.inGame||!NET.g||!vehicles)return;const p=vehicles.pose(v.id);if(!p)return;
@@ -3869,9 +3915,9 @@ function updateEngine(v){
   if(K.type==='car'){const r=Math.min(1,Math.abs(v.speed)/K.top),on=v.fuel>0;
     engine.o.frequency.setTargetAtTime(36+r*90,n,.08);engine.o2.frequency.setTargetAtTime(18+r*45,n,.08);engine.f.frequency.setTargetAtTime(300+r*700,n,.1);
     engine.g.gain.setTargetAtTime(on?.035+r*.05:0,n,.12);engine.lg.gain.setTargetAtTime(0,n,.1);}
-  else{const r=v.rotor;
+  else{const r=v.rotor,cough=v.fuel>0&&v.fuel<K.fuel*VEH.PUMP.critical&&Math.sin(t*17)+Math.sin(t*5.3)>1.1?.2:1;
     engine.o.frequency.setTargetAtTime(28+r*26,n,.25);engine.o2.frequency.setTargetAtTime(55+r*45,n,.25);engine.f.frequency.setTargetAtTime(260+r*500,n,.2);
-    engine.g.gain.setTargetAtTime(.02+r*.05,n,.2);engine.lfo.frequency.setTargetAtTime(2+r*15,n,.2);engine.lg.gain.setTargetAtTime(r*.035,n,.2);}
+    engine.g.gain.setTargetAtTime((.02+r*.05)*cough,n,.06);engine.lfo.frequency.setTargetAtTime(2+r*15,n,.2);engine.lg.gain.setTargetAtTime(r*.035,n,.2);}
 }
 function stopEngine(){
   if(!engine)return;const e=engine;engine=null;
@@ -4166,7 +4212,7 @@ function sRumble(x,z,duration){
 let shotT=9;
 function updateGun(dt){
   meleeCD=Math.max(0,meleeCD-dt);meleeT=Math.max(0,meleeT-dt);
-  grenadeCD=Math.max(0,grenadeCD-dt);gunshipT=Math.max(0,gunshipT-dt);if(!(mouseDown&&ride&&ride.seat===0))gunshipHeat=Math.max(0,gunshipHeat-dt*.32);
+  grenadeCD=Math.max(0,grenadeCD-dt);gunshipT=Math.max(0,gunshipT-dt);rocketT=Math.max(0,rocketT-dt);if(!(mouseDown&&ride&&ride.seat===0))gunshipHeat=Math.max(0,gunshipHeat-dt*.32);
   // Held a moment, the grenade key picks the next kind carried instead of throwing.
   if(grenadeHeld>=0&&state==='play'){grenadeHeld+=dt;if(grenadeHeld>=.45){grenadeHeld=-2;cycleGrenade();}}
   // At the wheel or the controls both hands are busy: no gun.
@@ -4692,7 +4738,8 @@ function updateHUD(){
   $('laserTxt').textContent=(touch?'':'G ')+`×${lasers}`;$('laserTxt').classList.toggle('empty',!lasers);
   {const el=$('grenadeTxt');if(el&&ORD){el.textContent=(touch?'':'X ')+`${ORD.GRENADES[grenadeKind].short} ×${grenades[grenadeKind]||0}`;el.classList.toggle('empty',!grenadeCount());}}
   {const el=$('rideTxt'),v=ride&&vehicles?vehicles.get(ride.id):null;if(el){el.hidden=!v;if(v){const K=VEH.KINDS[v.kind];
-    el.textContent=`${K.name} · ${Math.round(Math.abs(v.speed)*3.6)} km/h${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · hull ${Math.round(v.hp/K.hp*100)}% · fuel ${Math.round(v.fuel/K.fuel*100)}%${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)+'%'}`:''}`;}}}
+    el.textContent=`${K.name} · ${Math.round(Math.abs(v.speed)*3.6)} km/h${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · hull ${Math.round(v.hp/K.hp*100)}% · fuel ${Math.round(v.fuel/K.fuel*100)}%${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)+'%'}`:''}${K.rockets?` · rockets ${v.rockets}`:''}`;
+    el.classList.toggle('low',v.fuel<K.fuel*VEH.PUMP.low);}}}
   $('weaponName').textContent=w.name;$('magTxt').textContent=mag;$('resTxt').textContent='/ '+(infiniteAmmo()?'∞':reserve);$('magTxt').style.color=mag===0?'var(--ember)':'';
   $('ammoLbl').classList.toggle('busy',reloadT>0);
   $('ammoLbl').textContent=reloadT>0?`${reloadT.toFixed(1)}s`:'';
@@ -6109,6 +6156,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // grenades({frag:2}) sets what is carried and returns it; throwGrenade(kind) throws one now.
     vehicles:()=>vehicles?vehicles.list().map(v=>({id:v.id,kind:v.kind,x:v.x,y:v.y,z:v.z,yaw:v.yaw,speed:v.speed,hp:v.hp,wreck:v.wreck})):[],
     ride:id=>{const v=vehicles&&vehicles.get(id);if(v)enterVehicle(v);return ride?{...ride}:null;},
+    vehicle:(id,patch)=>{const v=vehicles&&vehicles.get(id);if(!v)return null;for(const k of ['x','y','z','yaw','rotor','fuel','rockets','speed'])if(patch&&Number.isFinite(patch[k]))v[k]=patch[k];return {id:v.id,x:v.x,y:v.y,z:v.z,fuel:v.fuel,rockets:v.rockets,rotor:v.rotor};},
     unride:()=>{if(ride)stepOut(vehicles&&vehicles.get(ride.id));return ride;},riding:()=>ride?{...ride}:null,
     grenades:value=>{if(value&&typeof value==='object')for(const k of GKINDS)if(Number.isFinite(value[k]))grenades[k]=Math.max(0,Math.floor(value[k]));return {...grenades};},
     throwGrenade:kind=>{if(kind&&GKINDS.includes(kind))grenadeKind=kind;grenadeCD=0;throwGrenade();return {...grenades};},
