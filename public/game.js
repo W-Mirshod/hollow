@@ -847,7 +847,7 @@ function takeDamage(damage){
   if(downRec&&downRec.down){DWN.hit(downRec,damage);controls?.haptic('hurt');return;}
   if(NET.rvPeer&&DWN)NET.rvT=DWN.reviveStep(NET.rvT,0,damage);
   const [armor,through,broke]=window.HollowEclipse?HollowEclipse.absorb(P.armor,damage):[0,damage,false];
-  P.armor=armor;P.health=Math.max(0,P.health-through);controls?.haptic('hurt');
+  P.armor=armor;P.health=Math.max(0,P.health-through);controls?.haptic('hurt');dramaHurt();
   if(broke){
     sMetal(0,170,.34);sMetal(.07,96,.28);camFX.addTrauma(.6);
     hud.banner('ARMOUR BROKEN',{tone:'danger',kicker:'It will not come back',duration:2.8});
@@ -877,7 +877,7 @@ function eclipseStep(dt){
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
   world.update(dt,{viewer:camera.position,targets,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z}:null,
     authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
-  const s=world.status(P.pos);nearestD=s.nearest;
+  const s=world.status(P.pos);nearestD=s.nearest;dramaEclipse(s);
   const target=s.alive?Math.max(0,1-s.nearest/18):0;danger+=(target-danger)*Math.min(1,dt*2);
   // Ammunition taken during the fight is dropped again a while later, so no one runs dry.
   if(s.phase==='night'&&(!NET.inGame||NET.role==='host'))for(let i=0;i<ammoBoxes.length;i++){const b=ammoBoxes[i];
@@ -2335,7 +2335,7 @@ function newGame(){
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
   // A dark run started from the title starts on the route's first level, reusing the world the menu prebuilt and
   // warmed (warmPlayPipelines) when there is one.
-  floor=START_FLOOR;scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();
+  floor=START_FLOOR;scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();dramaSeen.clear();
   if(!prebuiltSeed){worldSeed=1+Math.floor(Math.random()*2e9);buildMazeSeeded(worldSeed);}
   prebuiltSeed=0;startFloor(freshKit());
   if(droneGain)droneGain.gain.value=0.07;
@@ -2362,7 +2362,7 @@ fillFloorPickers();
 function newGameAt(index){
   if(index===START_FLOOR||!ROUTE.includes(index)){newGame();return;}
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;prebuiltSeed=0;
-  scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();
+  scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();dramaSeen.clear();
   enterFloor(index,startKit(index));
   if(droneGain)droneGain.gain.value=0.07;
 }
@@ -2392,7 +2392,7 @@ function startFloor(kit,arrive='start'){
   checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase},arrive,levels:LEVELS.save()};
   if(resumable(checkpoint))saveCampaign();
   if(scoreBase.points>0)hud.score(scoreBase.points);
-  nemesisEnter(arrive);
+  nemesisEnter(arrive);dramaIntro(arrive);
 }
 // Builds floor `index` with a new layout and carries `kit` onto it (descending, a retry, Continue, QA).
 // A level already visited this run is built again from its own seed.
@@ -2703,6 +2703,7 @@ addEventListener('wheel',e=>{
 },{passive:false});
 function inputAction(action,pressed){
   if(action==='pause'&&pressed){if(state==='pause')resume();else if(['play','spect'].includes(state)){pause();try{document.exitPointerLock();}catch(e){}}return;}
+  if(pressed&&dramaSkip())return;
   if(action==='interact'){if(pressed&&!useHeld)useDownAt=performance.now();else if(!pressed&&useHeld&&state==='play')carryTap((performance.now()-useDownAt)/1000);}
   if(action==='interact')useHeld=!!pressed&&state==='play'&&!(downRec&&downRec.down);
   if(state!=='play'&&pressed)return;
@@ -2861,7 +2862,7 @@ function updatePlayer(dt){
   if(keys.ArrowLeft)P.yaw+=1.9*dt;if(keys.ArrowRight)P.yaw-=1.9*dt;
   if(keys.ArrowUp)P.pitch=Math.min(1.35,P.pitch+1.2*dt);if(keys.ArrowDown)P.pitch=Math.max(-1.35,P.pitch-1.2*dt);
   let ix=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,iz=(keys.KeyW?1:0)-(keys.KeyS?1:0)+touchMove.y;
-  if(isEclipse()&&eclipseWorld?.cinematic){ix=0;iz=0;}
+  if(isEclipse()&&eclipseWorld?.cinematic||dramaLocked()){ix=0;iz=0;}
   if(downRec&&downRec.down){downedMove(dt,ix,iz);return;}
   if(ride){rideStep(dt,Math.max(-1,Math.min(1,ix)),Math.max(-1,Math.min(1,iz)));return;}
   const inputLength=Math.hypot(ix,iz);if(inputLength>1){ix/=inputLength;iz/=inputLength;}
@@ -3370,7 +3371,7 @@ function updateMonster(m,dt){
   m.g.position.copy(m.pos);m.g.rotation.y=m.yaw;
   const moved=Math.hypot(m.pos.x-oldX,m.pos.z-oldZ);m.g.userData.speed=moved/Math.max(dt,.001);m.g.userData.chasing=m.state==='chase';
   updateMonsterAudio(m,dt,moved);
-  const d=Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z);
+  const d=Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z);dramaWatch(m,d,m.lungeBoost>0);
   if(localInDanger()&&m.attackT<=0&&d<m.stats.radius+PR+.35&&P.pos.y<(m.kind==='crawler'?.6:1.3)&&los(m.pos.x,m.pos.z,P.pos.x,P.pos.z)){
     m.attackT=m.kind==='warden'?1.7:1.1;damagePlayer(m);
   }
@@ -4280,7 +4281,7 @@ function bossDown(m){
   bellSwing=Math.max(bellSwing,.8);bellNext=bellT;
   audioAfter(.9,()=>{sThud(m.pos.x,.3,m.pos.z,1,55);sRumble(m.pos.x,m.pos.z,1.6);if(localInDanger())camFX.addTrauma(.45);graveDirt(m.pos.x,m.pos.z,5);});
   if(localInDanger())camFX.addTrauma(.5);
-  showMsg('RUN',3);
+  showMsg('RUN',3);dramaClimax('boss');
 }
 function updateBoss(m,dt){
   if(!FLOOR().boss||m.act==='gone')return;
@@ -5208,7 +5209,7 @@ function nemesisEvent(e){
 function nemesisStrikes(strikeN,visible){
   if(strikeN===nemStrikeSeen)return;nemStrikeSeen=strikeN;nem.lungeT=.35;
   if(!visible||!localInDanger()||grace>0||damageT>0)return;
-  if(!NEMESIS.strikeLands(nem.pos.x,nem.pos.z,P.pos.x,P.pos.z))return;
+  if(!NEMESIS.strikeLands(nem.pos.x,nem.pos.z,P.pos.x,P.pos.z)){dramaDodge(nem);return;}
   nemesisHurt(nem.stats.damage);
 }
 function nemesisHurt(damage){
@@ -5356,9 +5357,10 @@ function loop(){
   const cine=state==='play'&&isEclipse()?eclipseWorld.camera():null;
   if(cine&&preferences.motion){camera.position.lerp(cine.position,cine.weight);camera.quaternion.slerp(cine.quaternion,cine.weight);}
   fpRig.visible=!(cine&&cine.weight>.05&&preferences.motion)&&!(ride&&ride.seat===0);
-  {const bars=cine?cine.bars:0,el=$('cineBars');if(el&&el.dataset.k!==bars.toFixed(2)){el.dataset.k=bars.toFixed(2);el.style.setProperty('--bars',bars.toFixed(2));document.body.classList.toggle('cinematic',bars>.05);}}
+  dramaCine(cine,dt);
+  {const bars=Math.max(cine?cine.bars:0,dramaBars()),el=$('cineBars');if(el&&el.dataset.k!==bars.toFixed(2)){el.dataset.k=bars.toFixed(2);el.style.setProperty('--bars',bars.toFixed(2));document.body.classList.toggle('cinematic',bars>.05);}}
   baseFov=lerp(baseFov,aiming&&!reloadT&&!P.running?55:72,1-Math.exp(-dt*10));
-  const fov=baseFov+(spectating?0:cam.fov);
+  const fov=baseFov+(spectating?0:cam.fov+dramaFov());
   if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
   torch.position.y=-0.27+cam.weapon.y;
   sky.position.copy(camera.position);
@@ -5898,7 +5900,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   // A new co-op run starts on B1 with the starting kit; each floor after it is entered with what was carried out.
   floor=Math.max(0,Math.min(FLOOR_LIST.length-1,fl|0));if(!floor&&arrive!=='back'&&!carry?.levels)carry=null;
   // A new run forgets the levels; a retry takes back the ones remembered when that floor was first reached.
-  if(!carry)LEVELS.clear();else if(carry.levels)LEVELS.load(carry.levels);
+  if(!carry){LEVELS.clear();dramaSeen.clear();}else if(carry.levels)LEVELS.load(carry.levels);
   NET.arrive=arrive==='back'?'back':'start';
   scoreBase=carry?{...carry.score}:{points:0,kills:0};NET.carry=null;checkpoint=null;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
   worldSeed=seed;ossuaryArrive=ossuaryMode(NET.arrive);trainArrive=trainMode(NET.arrive);buildMazeSeeded(seed);resetSurvivor(carry?carry.kit:null);
@@ -5927,7 +5929,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   showBackMark();restoreLevel(known,back);
   if(scoreBase.points>0)hud.score(scoreBase.points);
   if(droneGain)fadeTo(droneGain,0.07,1);
-  nemesisEnter(NET.arrive);
+  nemesisEnter(NET.arrive);dramaIntro(NET.arrive);
   state='play';showScreen(null);lock();
   sendNet(true);
   if(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas)showMsg('Click',5);
@@ -6096,7 +6098,7 @@ function guestMonsters(dt){
     m.g.position.copy(m.pos);m.g.rotation.set(0,m.yaw,0);
     m.g.userData.speed=dt>0?moved/dt:0;m.g.userData.chasing=chase;
     updateMonsterAudio(m,dt,moved);
-    const dp=Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z);nearestD=Math.min(nearestD,dp);
+    const dp=Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z);nearestD=Math.min(nearestD,dp);dramaWatch(m,dp,chase&&m.g.userData.speed>m.stats.chase*1.25);
     target=Math.max(target,chase?Math.max(0,1-dp/32):stalk?Math.max(0,1-dp/6)*.18:Math.max(0,1-dp/14)*.35);
     if(localInDanger()&&grace<=0&&m.attackT<=0&&dp<m.stats.radius+PR+.35&&P.pos.y<(m.kind==='crawler'?.6:1.3)&&los(m.pos.x,m.pos.z,P.pos.x,P.pos.z)){m.attackT=m.kind==='warden'?1.7:1.1;damagePlayer(m);}
   }
@@ -6352,7 +6354,7 @@ function dopaFrame(rawDt,dt){
   if(NET.inGame||state!=='play')hitstopT=0;
   else if(hitstopT>0){const frozen=Math.min(dt,hitstopT);hitstopT-=frozen;sdt=dt-frozen*(1-HITSTOP_SCALE);}
   chaosVisuals();
-  return sdt;
+  return dramaTime(dt,sdt);
 }
 function dopaObjectives(){
   const T=TEXT();
@@ -6421,6 +6423,202 @@ function dopaSnapshot(){
     dopamine:{hitstops:dopa.hitstops,lastHitstop:dopa.lastHitstop,emergency:dopa.emergency,shock:dopa.shock,kills:dopa.kills,lastKill:dopa.lastKill,
       damage:dopa.damage,damageHits:dopa.damageHits,liveEmissive:dopa.live?dopa.live.emissiveIntensity:null,liveBase:dopa.liveBase,
       killFlash:typeof fxKill!=='undefined'?fxKill:null,tintedCones:dopa.cones.size}};
+}
+/* ---------- drama (drama.js) ----------
+   The level's establishing shot, going down, near death, near misses, first sightings, dread and climaxes. drama.js
+   owns the timing and the shapes; here they are fed from the game and laid on the camera (after camFX), the film
+   pipeline (an ENV_MODS entry), a CSS overlay when there is no pipeline, a low-pass after the hurt one, and the score.
+   Slow motion is solo only and goes through the frame's time step like the hitstop; co-op keeps real time. In QA
+   sessions nothing fires by itself unless ?drama=1 or HollowTest.drama('auto', true). */
+const DRAMA=window.HollowDrama||null,drama=DRAMA?DRAMA.create(0x5eed):null;
+const dramaSeen=new Set(),dramaIn={play:false,health:100,down:false,coop:false,motion:true,effects:true,bpm:110,since:-1};
+const _dramaQ=new THREE.Quaternion(),_dramaE=new THREE.Euler(0,0,0,'YXZ'),_dramaV=new THREE.Vector3();
+let dramaAuto=true,dramaFrozen=false,dramaWasDown=false,dramaScanT=0,dramaHold=-1,dramaLP=null,dramaHz=22000,dramaTitleOn=false,dramaPulseOp=0,dramaWave=0,dramaBoss=false;
+// The frame (from dopaFrame): advance drama on the frame's own clamped step (so a slow device stretches its moments
+// with the game, and a pause, the descent card or a level's warm-up holds them), feed the score its dread, and scale
+// this frame's simulation step for slow motion.
+function dramaTime(dt,sdt){
+  if(!drama)return sdt;
+  const play=state==='play',hold=state==='pause'||state==='descend'||(levelWarmUntil&&performance.now()<levelWarmUntil);
+  const down=!!(downRec&&downRec.down);
+  if(down!==dramaWasDown){dramaWasDown=down;if(!down)drama.getUp();else if(dramaAuto&&play){drama.knockdown(0);playStinger('down','down');}}
+  const I=dramaIn;I.play=play;I.health=dramaAuto?P.health:100;I.down=down;I.coop=!!NET.inGame;I.motion=preferences.motion;I.effects=preferences.effects;
+  I.since=playerAudio&&playerAudio.sinceBeat?playerAudio.sinceBeat():-1;
+  // QA stills: the whole picture held as it is, heartbeat included.
+  if(dramaFrozen)return play&&!NET.inGame?sdt*drama.pose.timeScale:sdt;
+  const pose=drama.update(hold?0:dt,I);
+  for(let i=0;i<pose.events.length;i++)if(pose.events[i]==='impact'&&play){
+    if(preferences.motion){camFX.land(9);camFX.addTrauma(.35);}sThud(P.pos.x,.1,P.pos.z,.6,60);controls?.haptic('hurt');}
+  bodyIn.dread=play?pose.dread:0;
+  if(AC&&hurtLP)dramaMuffle(play?pose.muffle:0);
+  return play&&!NET.inGame?sdt*pose.timeScale:sdt;
+}
+// Near death, down or in slow motion the world goes dull: a low-pass of its own after the hurt one, so neither
+// automation fights the other.
+function dramaMuffle(m){
+  if(!dramaLP){
+    try{const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=22000;f.Q.value=.6;f.connect(hurtOut);hurtLP.connect(f);hurtLP.disconnect(hurtOut);dramaLP=f;}
+    catch(e){dramaLP=false;}
+  }
+  if(!dramaLP)return;
+  const hz=m>.01?Math.max(400,22000*Math.pow(.012,m)):22000;
+  if(Math.abs(hz-dramaHz)>dramaHz*.03){dramaHz=hz;dramaLP.frequency.setTargetAtTime(hz,AC.currentTime,.09);}
+}
+// Arriving on a level (startFloor, startCoopRound): forget the last one's moments; the first time this run on a level,
+// from its start, the establishing shot. force: QA.
+function dramaIntro(arrive,force){
+  if(!drama)return false;
+  drama.reset();dramaWasDown=!!(downRec&&downRec.down);dramaWave=0;dramaBoss=false;dramaScanT=1.5;
+  if(!force&&(!dramaAuto||arrive==='back'||dramaSeen.has(floor)))return false;
+  dramaSeen.add(floor);
+  if(isEclipse()&&eclipseWorld?.cinematic)return false;
+  const parts=String(TEXT().intro||'').split(' · '),rest=parts.slice(2).join(' · ');
+  const code=parts.length>2?parts[0]:FLOOR().code,name=parts.length>2?parts[1]:FLOOR().name,sub=(rest.match(/^[^.!?]*[.!?]/)||[rest])[0].trim();
+  const y=P.pos.y+(P.eye||EYE),shot=preferences.motion?dramaShot(P.pos.x,y,P.pos.z,P.yaw):{outdoor:false,back:0,up:0,side:1};
+  drama.startIntro({code,name,sub,eye:{x:P.pos.x,y,z:P.pos.z},yaw:P.yaw,outdoor:shot.outdoor,motion:preferences.motion,back:shot.back,up:shot.up,side:shot.side});
+  $('dramaCode').textContent=code;$('dramaName').textContent=name;$('dramaSub').textContent=sub;
+  return true;
+}
+// Where the shot can start: the open one (high and far behind) above ground where the way to it is clear, else the
+// widest indoor one that fits, else a short push in.
+function dramaShot(x,y,z,yaw){
+  const I=DRAMA.TUNING.intro,first=Math.random()<.5?1:-1;
+  const fits=(shot,k,side)=>{const a=yaw+side*shot.orbit,back=shot.back*k,s=shot.side*k*side,cy=y+shot.up*k;
+    const cx=x+Math.sin(a)*back+Math.cos(a)*s,cz=z+Math.cos(a)*back-Math.sin(a)*s;
+    return !blocksRay(cx,cy,cz)&&sightLine(x,y,z,cx,cy,cz)&&sightLine(cx,cy,cz,x,cy,z);};
+  const tries=(shot,ks,outdoor)=>{for(const k of ks)for(const side of [first,-first])if(fits(shot,k,side))return {outdoor,back:shot.back*k,up:shot.up*k,side};return null;};
+  return ((FLOOR().outdoor||ownWorld())&&tries(I.open,[1,.7,.45],true))||tries(I.indoor,[1,.7,.45,.25],false)||{outdoor:false,back:.3,up:.15,side:first};
+}
+// Movement waits while the shot has the camera; any key, click or tap rushes it on (and is swallowed by it).
+function dramaLocked(){return !!drama&&state==='play'&&drama.pose.locked;}
+function dramaSkip(){return !!drama&&state==='play'&&drama.skipIntro();}
+addEventListener('keydown',e=>{if(!e.repeat&&state==='play'&&e.code!=='Escape')dramaSkip();},{capture:true});
+addEventListener('pointerdown',e=>{if(state==='play'&&(e.pointerType==='touch'||document.pointerLockElement===canvas))dramaSkip();},{capture:true});
+const dramaBars=()=>drama&&state==='play'?drama.pose.bars:0;
+const dramaFov=()=>drama&&state==='play'?drama.pose.view.fov:0;
+// The render path, after the eclipse's cinematic (which always wins): the view's tilt, the shot's camera, the title,
+// the CSS pulse when there is no film pipeline, and ten times a second, who can be seen.
+function dramaCine(cine,dt){
+  if(!drama)return;
+  const pose=drama.pose,play=state==='play';
+  if(play&&!(cine&&cine.weight>.01)){
+    const V=pose.view;if(V.pitch||V.roll){camera.rotation.x+=V.pitch;camera.rotation.z+=V.roll;}
+    const C=drama.cinema(P.pos.x,P.pos.y+P.eye,P.pos.z,P.yaw,P.pitch);
+    if(C.weight>0){_dramaE.set(C.pitch,C.yaw,C.roll);_dramaQ.setFromEuler(_dramaE);_dramaV.set(C.x,C.y,C.z);
+      camera.position.lerp(_dramaV,C.weight);camera.quaternion.slerp(_dramaQ,C.weight);if(C.weight>.05)fpRig.visible=false;}
+  }
+  const title=play&&pose.title;if(title!==dramaTitleOn){dramaTitleOn=title;$('dramaTitle').classList.toggle('on',title);}
+  // Written in steps of 1/32, on a compositor layer of its own that exists only while it shows (styles.css).
+  const op=play&&!(fx&&fx.enabled)?Math.round(Math.min(.95,pose.post.vignette*.9+pose.post.pulse*.6)*32)/32:0;
+  if(op!==dramaPulseOp){const el=$('dramaPulse');if((op>0)!==(dramaPulseOp>0))el.classList.toggle('on',op>0);dramaPulseOp=op;el.style.opacity=String(op);}
+  dramaScan(dt);
+}
+// The film look: colour drains, the edge darkens and pulses, the centre pulls in (the slow-motion blur).
+ENV_MODS.push({
+  apply(look){if(drama&&state==='play')look.exposure*=drama.pose.post.exposure;},
+  post(u){if(!drama||state!=='play')return;const p=drama.pose.post;u.saturation.value*=p.saturation;u.vignette.value=Math.min(1,u.vignette.value+p.vignette);
+    if(u.slowmo)u.slowmo.value=Math.max(u.slowmo.value,Math.min(1,p.tunnel));}
+});
+// In view: inside a cone round the line of sight, close enough, nothing in between.
+function dramaSees(ex,ey,ez,lx,ly,lz,x,y,z,d,far){
+  if(d>far)return false;
+  const dx=x-ex,dy=y-ey,dz=z-ez,l=Math.hypot(dx,dy,dz);
+  if(l<.6)return true;
+  return (dx*lx+dy*ly+dz*lz)/l>.77&&sightLine(ex,ey,ez,x,y,z);
+}
+// Who is about: a hunter first seen close is a reveal (once an encounter); chasers closing in unseen are dread.
+function dramaScan(dt){
+  if((dramaScanT-=dt)>0)return;
+  const step=.1-dramaScanT;dramaScanT=.1;
+  let dread=0;
+  if(dramaAuto&&state==='play'){
+    const ex=camera.position.x,ey=camera.position.y,ez=camera.position.z,cp=Math.cos(P.pitch),lx=-Math.sin(P.yaw)*cp,ly=Math.sin(P.pitch),lz=-Math.cos(P.yaw)*cp;
+    for(let i=0;i<monCount;i++){const m=monsters[i];
+      if(!m||m.dead||m.dormant||m.roost||!m.spawned){if(m)drama.forget(m);continue;}
+      const d=Math.hypot(m.pos.x-ex,m.pos.z-ez),chase=m.state==='chase';
+      const seen=dramaSees(ex,ey,ez,lx,ly,lz,m.pos.x,(m.stats.height||1.7)*.6,m.pos.z,d,chase?24:13);
+      if(drama.sight(m,d,seen,true,step))dramaReveal(m.kind);
+      if(chase&&!seen&&d<24)dread=Math.max(dread,Math.min(1,(24-d)/19));
+    }
+    if(typeof nem!=='undefined'&&nem&&nem.g&&nem.g.visible){
+      const d=Math.hypot(nem.pos.x-ex,nem.pos.z-ez);
+      if(drama.sight('follower',d,dramaSees(ex,ey,ez,lx,ly,lz,nem.pos.x,1.2,nem.pos.z,d,13),true,step))dramaReveal('follower');
+    }
+    // The Eclipse is a horde: no first sightings there. The other worlds' few hunters count.
+    const lw=ownWorld()&&!isEclipse()?levelWorld():null;
+    if(lw&&lw.enemies)for(const e of lw.enemies()){
+      if(e.dead||e.state==='down'){drama.forget(e);continue;}
+      const d=Math.hypot(e.pos.x-ex,e.pos.z-ez),h=e.stats&&e.stats.height||1.7;
+      if(drama.sight(e,d,dramaSees(ex,ey,ez,lx,ly,lz,e.pos.x,(e.pos.y||0)+h*.6,e.pos.z,d,13),true,step))dramaReveal(e.type||e.kind);
+    }
+  }
+  drama.setDread(dramaHold>=0?dramaHold:dread*dread*(3-2*dread));
+}
+function dramaReveal(kind){
+  audioAfter(.16,()=>{if(preferences.effects)playStinger('reveal',kind);});
+  if(preferences.motion)camFX.addTrauma(.12);
+}
+// Which side of the view (x, z) is on: -1 left .. 1 right.
+function dramaSide(x,z,d){return ((x-P.pos.x)*Math.cos(P.yaw)-(z-P.pos.z)*Math.sin(P.yaw))/Math.max(.01,d);}
+// Every creature's rush, every frame (updateMonster; a guest's guestMonsters): one that comes close and leaves without
+// a blow is a near miss.
+function dramaWatch(m,d,rush){
+  if(!drama||!dramaAuto||state!=='play')return;
+  const x=dramaSide(m.pos.x,m.pos.z,d);
+  if(drama.watch(m,d,m.stats.radius+PR+.35,rush&&localInDanger()&&grace<=0&&!P.hidden,x))dramaMiss(x,m.kind);
+}
+// The Follower's strike, dodged (nemesisStrikes).
+function dramaDodge(m){
+  if(!drama||!dramaAuto||state!=='play')return;
+  const d=Math.hypot(m.pos.x-P.pos.x,m.pos.z-P.pos.z);if(d>5)return;
+  const x=dramaSide(m.pos.x,m.pos.z,d);if(drama.nearMiss(x,'follower'))dramaMiss(x,'follower');
+}
+// The flinch toward it, and the air it tore (drama.js holds the moment of slow motion).
+function dramaMiss(x,kind){
+  if(preferences.motion)camFX.punch(-x*.45,.2);
+  if(preferences.effects)playStinger('nearmiss',kind);
+  controls?.haptic('hurt');
+}
+// A blow landed (takeDamage): under a quarter health in solo, a moment of adrenaline.
+function dramaHurt(){
+  if(!drama||!dramaAuto||state!=='play')return;
+  if(drama.hurt(P.health)){playStinger('adrenaline','blow');if(preferences.motion)camFX.addTrauma(.25);}
+}
+// A boss falls (bossDown, the Colossus) or a wave is beaten: slow motion (solo), the boom, the camera settles.
+function dramaClimax(kind){
+  if(!drama||!dramaAuto)return;
+  drama.climax(kind);playStinger(kind==='boss'?'climax':'wave',kind);
+}
+// The Eclipse (eclipseStep): a wave survived, the Colossus down.
+function dramaEclipse(s){
+  if(!drama)return;
+  const wave=s.phase==='night'?s.wave:0,boss=!!s.boss;
+  if(state==='play'){if(dramaBoss&&!boss)dramaClimax('boss');else if(wave>dramaWave&&dramaWave>0)dramaClimax('wave');}
+  dramaWave=wave;dramaBoss=boss;
+}
+function dramaSnapshot(){
+  if(!drama)return null;
+  return {...drama.snapshot(),auto:dramaAuto,seen:[...dramaSeen],titleOn:dramaTitleOn,pulseCss:dramaPulseOp,muffleHz:dramaLP?Math.round(dramaLP.frequency.value):null,
+    camera:{x:camera.position.x,y:camera.position.y,z:camera.position.z},eye:{x:P.pos.x,y:P.pos.y+P.eye,z:P.pos.z},rigVisible:fpRig.visible};
+}
+// QA (HollowTest.drama): 'auto' on/off, 'intro' now, 'skip', 'knockdown', 'getup', 'nearMiss' (x), 'reveal' (kind),
+// 'adrenaline', 'climax' ('boss'|'wave'), 'dread' (0..1, or -1 to let the scan steer), 'freeze' (hold drama's clock,
+// for stills); anything else: the state.
+function dramaQA(cmd,value){
+  if(!drama)return null;
+  const T=DRAMA.TUNING;
+  if(cmd==='auto')dramaAuto=value!==false;
+  else if(cmd==='intro'){dramaSeen.delete(floor);dramaIntro('start',true);}
+  else if(cmd==='skip')dramaSkip();
+  else if(cmd==='knockdown'){drama.knockdown(Number(value)||0);playStinger('down','down');}
+  else if(cmd==='getup')drama.getUp();
+  else if(cmd==='nearMiss'){const x=Math.max(-1,Math.min(1,Number(value)||.6));if(drama.nearMiss(x,'qa'))dramaMiss(x,'qa');}
+  else if(cmd==='reveal'){if(drama.sight('qa'+(drama.snapshot().counts.reveal||0)+'-'+frame,8,true,true,.1))dramaReveal(String(value||'qa'));}
+  else if(cmd==='adrenaline'){if(drama.slowMo('adrenaline',T.adrenaline.length,T.adrenaline.scale))playStinger('adrenaline','qa');}
+  else if(cmd==='climax'){const was=dramaAuto;dramaAuto=true;dramaClimax(value==='wave'?'wave':'boss');dramaAuto=was;}
+  else if(cmd==='freeze')dramaFrozen=value!==false;
+  else if(cmd==='dread')dramaHold=Number.isFinite(Number(value))?Math.min(1,Number(value)):-1;
+  return dramaSnapshot();
 }
 function fnv(str){let h=0x811c9dc5;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}return h.toString(36);}
 function encodeResult(r){const o={n:r.name,t:r.time,k:r.kills,a:r.at};if(r.score)o.s=r.score;if(r.mode==='coop'){o.m='coop';if(r.partner)o.p=r.partner;}if(r.escaped===false)o.e=0;
@@ -6822,6 +7020,7 @@ function snapshot(){return {
       link:{delay:r.clock.delay,interval:r.clock.interval,late:r.clock.late,held:r.track.size,starved:r.clock.starved}})),avatars:RIGS.filter(o=>o.owner&&o.avatar.visible).length,spectating:NET.spect&&REMOTES.get(NET.spect)?.nm||null};})(),
   input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y},
   bloodMoon:bloodMoonSnapshot(),
+  drama:dramaSnapshot(),
   // Co-op downed state (downed.js): this survivor's fall, whom they ride with, whom they carry.
   downed:downRec?{down:downRec.down,bleed:downRec.bleed,downs:downRec.downs,safe:downRec.safe,carrier:downRec.carrier,vehicle:downRec.vehicle,carrying:carryPeer,loading:carryVeh,me:NET.myPeer,hud:!$('downHud').hidden,title:$('downTitle').textContent}:null
 };}
@@ -6830,13 +7029,15 @@ window.HollowGame=Object.freeze({snapshot});
 window.HollowLive=Object.freeze({state:()=>state,inRoom:()=>!!(NET.g||NET.inGame||NET.joining)});
 if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('qa')==='1'){
   // Scripted scares stay off in QA sessions (they would move creatures under a test's feet) unless a test asks.
-  scareAuto=false;
+  scareAuto=false;dramaAuto=new URLSearchParams(location.search).get('drama')==='1';
   window.HollowTest=Object.freeze({
     snapshot,maze:()=>grid.map(row=>row.slice()),
     // Weather: force a phase ('calm','drizzle','rain','storm'), throw a strike now ({dist, angle}), hold the schedule still.
     weather:Object.freeze({force:p=>weather?weather.force(p):false,strike:o=>weather?weather.strike(o||{}):null,freeze:on=>{if(weather)weather.freeze(on);},hold:age=>{if(weather)weather.hold(age);},snapshot:()=>weather?weather.snapshot():null}),
     // The scare director's "behind you" now (returns whether a creature was placed); scareAuto(true) lets it run by itself.
     scare:()=>ownWorld()?!!levelWorld()?.creep?.():tryLurk(true),scareAuto:value=>{scareAuto=!!value;},
+    // Drama (drama.js): drama(cmd, value), see dramaQA.
+    drama:dramaQA,
     colliders:()=>roomProps.map(p=>({...p})),
     pose:({x,z,y=0,yaw=0,pitch=0})=>{P.pos.set(x,y,z);P.vel.set(0,0,0);P.velY=0;P.yaw=yaw;P.pitch=pitch;P.onGround=y===0;},
     silence:()=>{hideMonsters();grace=100000;},
