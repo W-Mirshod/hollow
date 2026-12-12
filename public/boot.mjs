@@ -84,16 +84,17 @@ try {
   const scripts = Promise.all(BOOT_ORDER.slice(0, -1).map(entry => entry.endsWith('.mjs') ? import(stamped('./' + entry)) : loadScript(entry)));
   scripts.catch(() => {});
   // Optional effect modules: a failure only disables that layer, never the game.
-  const effects = Promise.allSettled([import(stamped('./postfx.mjs')), import(stamped('./atmosphere.mjs')), import(stamped('./realism.mjs'))]);
+  const effects = Promise.allSettled([import(stamped('./postfx.mjs')), import(stamped('./atmosphere.mjs')), import(stamped('./realism.mjs')), import(stamped('./weather.mjs'))]);
   const renderer = await createRenderer();
   performance.mark('hollow:renderer');
   window.HollowRenderer = renderer;
   window.HollowBackend = renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   window.HollowCreateRenderer = createRenderer;
-  const [post, atmosphere, realism] = await effects;
+  const [post, atmosphere, realism, weather] = await effects;
   if (post.status === 'rejected') console.warn('[The Hollow] post-processing disabled:', post.reason);
   if (atmosphere.status === 'rejected') console.warn('[The Hollow] atmosphere disabled:', atmosphere.reason);
   if (realism.status === 'rejected') console.warn('[The Hollow] realism layer disabled:', realism.reason);
+  if (weather.status === 'rejected') console.warn('[The Hollow] weather disabled:', weather.reason);
   await scripts;
   performance.mark('hollow:scripts');
   await adoptPrepainted();
