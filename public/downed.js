@@ -2,7 +2,7 @@
    A survivor who would die while a partner still stands goes down instead: on the floor, bleeding out, crawling,
    with the sidearm alone. A partner holds USE beside them to pick them up again, taps USE to throw them over a
    shoulder, carries them (slowly, gun away) and can lay them in a vehicle's back seat. A downed survivor who reaches a
-   safe zone (the level's start, or the back of an ambulance) stops bleeding and steadies on their own.
+   safe zone (the level's start, or the open bed of a pickup) stops bleeding and steadies on their own.
    Shaped after Left 4 Dead's incapacitation (a bleed-out pool that drains with time and faster under attack, the third
    fall in a row is fatal, a first-aid kit clears the count) and the common co-op rule that a revive costs the reviver
    their safety: a hit on the reviver sets the revive back.
@@ -39,8 +39,8 @@
     reviveKnock: 1.2,
     // A safe zone stops the bleeding; this long in it and the survivor gets up with safeHealth.
     safeTime: 7, safeHealth: 45, safeRadius: 6.5,
-    // Ambulances carry a stretcher: a downed survivor in one is in a safe zone wherever it goes.
-    safeVehicles: Object.freeze(['ambulance']),
+    // The pickup's open bed is the stretcher: a downed survivor laid in it is in a safe zone wherever it goes.
+    safeVehicles: Object.freeze(['pickup']),
     // How close a carrier must be to grab someone (m).
     reach: 1.8
   });

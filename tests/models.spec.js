@@ -1,5 +1,5 @@
 const {test,expect}=require('@playwright/test');
-// The Eclipse's cars and helicopters and the sidearm wear their real models (models/vehicles/, models/guns/) once
+// The Eclipse's pickups and helicopters and the sidearm wear their real models (models/vehicles/, models/guns/) once
 // those load, with their moving parts working; ?vehmodels=0&gunmodels=0 keeps the built stand-ins.
 let pages=[];
 test.beforeEach(()=>{pages=[];});
@@ -17,7 +17,7 @@ async function start(page,query=''){
   await expect.poll(()=>page.evaluate(()=>HollowGame.snapshot().state)).toBe('play');
   await page.evaluate(()=>HollowTest.silence());
 }
-const KINDS=['ambulance','cruiser','gunship','hearse','jeep','pickup','scout'];
+const KINDS=['gunship','pickup','scout'];
 
 test('every vehicle on The Eclipse and the sidearm wear their models, wheels and rotors still turn',async({page})=>{
   await start(page);

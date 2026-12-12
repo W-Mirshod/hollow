@@ -1,12 +1,13 @@
-/* Cars and helicopters for The Eclipse.
-   The pure part: the kinds (KINDS, in ORDER: append only, an index travels on the co-op wire), where they stand when the
+/* The pickup and the helicopters for The Eclipse.
+   One car kind on purpose: the pickup's open bed seats two riders in the open air, where they see (and shoot) all
+   round. The pure part: the kinds (KINDS, in ORDER), where they stand when the
    level is built (PARKED), the heavy-gun armoury beside them (ARMORY), one car step (stepCar) and one helicopter step
    (stepHeli). Both take the level's `resolve(p, r)` (pushes a circle out of graves, trees, fences and buildings) and
    `blocks(x, y, z)`, and report how hard they hit something this step.
    The effect: each vehicle is built at once from simple shapes, then dressed in its real model (models/vehicles/<kind>.glb,
    credits in models/eclipse/CREDITS.html) when that has loaded; the shapes stay as the stand-in if it never does. Either
    way it is kept in step with its state: wheels turn and steer, rotors spin, the driven car's lamps light the road, a
-   sheriff's cruiser flashes, a wreck smokes. Each model file carries its moving parts as named nodes on their pivots
+   wreck smokes. Each model file carries its moving parts as named nodes on their pivots
    (wheel_FL, wheel_FR, wheel_RL, wheel_RR; rotor*, tail), front toward -Z, ground at y = 0, at the kind's length.
    HollowVehicles.create({ THREE, scene, quality }) returns
      spawn(list) list() get(id) nearest(p, range) drive(id, input, dt, world) apply(id, pose) pose(id) seat(id, i)
@@ -30,20 +31,14 @@
   // type 'car' | 'heli'. top: top speed m/s (reverse: a third of it). accel, brake: m/s². turn: rad/s at speed.
   // hp: how much it takes before it is a wreck. fuel: seconds at full throttle (a car burns only while it pulls,
   // a helicopter while its rotor turns). length, width, height: m. seats: [x right, y up, z back] in its own frame,
-  // the first is the driver's. climb (helicopters): m/s up or down. gun: the pilot's
+  // the first is the driver's. eyes (optional): eye height over each seat. climb (helicopters): m/s up or down. gun: the pilot's
   // gun (the scout's door gun, the gunship's nose gun), fired where the pilot looks; mount: its muzzle in the own frame.
   // rockets: the gunship's pods (count, seconds between two, pods in the own frame). fuel: seconds of full throttle.
   const KINDS = Object.freeze({
-    hearse: Object.freeze({ type: 'car', name: 'Hearse', top: 23, accel: 7, brake: 15, turn: 1.55, hp: 240, fuel: 420, length: 5.8, width: 2, height: 1.62,
-      color: 0x0f1012, trim: 0x8a8070, seats: Object.freeze([[-.42, .62, -.25], [.42, .62, -.25]]) }),
     pickup: Object.freeze({ type: 'car', name: 'Pickup truck', top: 24, accel: 8, brake: 15, turn: 1.7, hp: 280, fuel: 400, length: 5.3, width: 2, height: 1.85,
-      color: 0x6a2c20, trim: 0x3a3a38, seats: Object.freeze([[-.42, .78, -.6], [.42, .78, -.6], [-.5, .9, 1.5], [.5, .9, 1.5]]) }),
-    jeep: Object.freeze({ type: 'car', name: 'Jeep', top: 26, accel: 9.5, brake: 16, turn: 2, hp: 210, fuel: 380, length: 4.1, width: 1.9, height: 1.8,
-      color: 0x3e4a2c, trim: 0x22241e, seats: Object.freeze([[-.42, .72, -.15], [.42, .72, -.15], [-.42, .78, .85], [.42, .78, .85]]) }),
-    ambulance: Object.freeze({ type: 'car', name: 'Ambulance', top: 20, accel: 6.5, brake: 13, turn: 1.45, hp: 320, fuel: 420, length: 5.9, width: 2.2, height: 2.6,
-      color: 0xc9c5b8, trim: 0x8a1c18, seats: Object.freeze([[-.45, .82, -1.7], [.45, .82, -1.7], [-.5, .9, .9], [.5, .9, .9]]) }),
-    cruiser: Object.freeze({ type: 'car', name: "Sheriff's cruiser", top: 31, accel: 10.5, brake: 17, turn: 1.85, hp: 220, fuel: 380, length: 4.9, width: 1.9, height: 1.5,
-      color: 0x15161a, trim: 0xd8d6d0, seats: Object.freeze([[-.42, .58, -.2], [.42, .58, -.2], [-.42, .62, .75], [.42, .62, .75]]), siren: true }),
+      color: 0x6a2c20, trim: 0x3a3a38, seats: Object.freeze([[-.42, .78, -.6], [.42, .78, -.6], [-.5, .9, 1.5], [.5, .9, 1.5]]),
+      // Riders in the open bed kneel up at the roll bar: their eyes clear the cab roof, so they see (and shoot) all round.
+      eyes: Object.freeze([.62, .74, 1.32, 1.32]) }),
     scout: Object.freeze({ type: 'heli', name: 'Scout helicopter', top: 34, accel: 7, turn: 1.6, hp: 230, fuel: 200, climb: 7.5, length: 8.6, width: 2, height: 2.8,
       rotor: 4.6, color: 0x2a3236, trim: 0x9a9080, seats: Object.freeze([[-.35, .75, -1.1], [.35, .75, -1.1], [-.4, .75, .1], [.4, .75, .1]]),
       gun: Object.freeze({ damage: 1.8, interval: .1, heat: .04, cool: .34, spread: .022, range: 140, mount: Object.freeze([1.12, .95, -.7]), sound: 'rifle' }) }),
@@ -52,17 +47,15 @@
       gun: Object.freeze({ damage: 2.6, interval: .075, heat: .035, cool: .32, spread: .018, range: 160, mount: Object.freeze([0, .55, -4.1]), sound: 'minigun' }),
       rockets: Object.freeze({ count: 8, interval: .55, pods: Object.freeze([Object.freeze([-1.6, 1, -.9]), Object.freeze([1.6, 1, -.9])]) }) })
   });
-  const ORDER = Object.freeze(['hearse', 'pickup', 'jeep', 'ambulance', 'cruiser', 'scout', 'gunship']);
+  const ORDER = Object.freeze(['pickup', 'scout', 'gunship']);
   // Parked south of the start (500, 628) where the avenue (x 496.6–503.4) crosses the lane at z 635 and runs on: the
   // cars face out along the lanes, the helicopters sit on the avenue behind the start. None of it is ground the
   // level uses: graves, trees and fences keep clear of the avenue and the lanes.
   const PARKED = Object.freeze([
-    Object.freeze({ id: 1, kind: 'hearse', x: 489.5, z: 635, yaw: Math.PI / 2 }),
+    Object.freeze({ id: 1, kind: 'pickup', x: 490, z: 635, yaw: Math.PI / 2 }),
     Object.freeze({ id: 2, kind: 'pickup', x: 480, z: 635, yaw: Math.PI / 2 }),
-    Object.freeze({ id: 3, kind: 'jeep', x: 510.5, z: 635, yaw: -Math.PI / 2 }),
-    Object.freeze({ id: 4, kind: 'ambulance', x: 520, z: 635, yaw: -Math.PI / 2 }),
-    Object.freeze({ id: 5, kind: 'cruiser', x: 511, z: 590, yaw: -Math.PI / 2 }),
-    Object.freeze({ id: 6, kind: 'jeep', x: 489, z: 590, yaw: Math.PI / 2 }),
+    Object.freeze({ id: 3, kind: 'pickup', x: 510, z: 635, yaw: -Math.PI / 2 }),
+    Object.freeze({ id: 4, kind: 'pickup', x: 520, z: 635, yaw: -Math.PI / 2 }),
     Object.freeze({ id: 7, kind: 'scout', x: 500, z: 657, yaw: 0 }),
     Object.freeze({ id: 8, kind: 'gunship', x: 500, z: 676, yaw: 0 })
   ]);
@@ -280,9 +273,8 @@
       const m = new THREE.Mesh(boxGeo, material); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.x = rx;
       m.castShadow = quality !== 'low'; m.receiveShadow = true; parent.add(m); return m;
     };
-    // One shared headlight for whichever car is driven, and one red-blue light for the cruiser's bar.
+    // One shared headlight for whichever car is driven.
     const headlight = new THREE.SpotLight(0xfff2d8, 0, 48, .5, .45, 1.2); headlight.castShadow = false; root.add(headlight); root.add(headlight.target);
-    const sirenLight = new THREE.PointLight(0xff2020, 0, 22, 1.6); root.add(sirenLight);
 
     function buildCar(v, K) {
       const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
@@ -295,14 +287,7 @@
       const lampL = box(body, lampOff(), .32, .14, .05, -W / 2 + .3, clear + .5, -L / 2 - .01), lampR = box(body, lampOff(), .32, .14, .05, W / 2 - .3, clear + .5, -L / 2 - .01);
       box(body, tail(), .3, .12, .05, -W / 2 + .26, clear + .5, L / 2 + .01); box(body, tail(), .3, .12, .05, W / 2 - .26, clear + .5, L / 2 + .01);
       const cabinH = H - clear - .62;
-      if (v.kind === 'hearse') {
-        box(body, paint, W - .08, cabinH, L * .72, 0, clear + .62 + cabinH / 2, L * .1);
-        box(body, glass(), W - .06, cabinH * .62, L * .2, 0, clear + .62 + cabinH * .45, -L * .2);
-        box(body, glass(), W - .02, cabinH * .4, L * .45, 0, clear + .62 + cabinH * .55, L * .2);
-        // Curtains and the landau bars at the back.
-        box(body, trim, .04, .26, .5, -W / 2 + .02, clear + .62 + cabinH * .62, L * .38); box(body, trim, .04, .26, .5, W / 2 - .02, clear + .62 + cabinH * .62, L * .38);
-        box(body, mat('curtain', () => std(0x3a2a40, .95, 0)), W - .1, cabinH * .35, L * .43, 0, clear + .62 + cabinH * .55, L * .2);
-      } else if (v.kind === 'pickup') {
+      {   // the pickup: cab, glass, and the open bed behind it
         box(body, paint, W - .08, cabinH, L * .34, 0, clear + .62 + cabinH / 2, -L * .08);
         box(body, glass(), W - .04, cabinH * .55, .08, 0, clear + .62 + cabinH * .55, -L * .25);
         box(body, glass(), W - .02, cabinH * .5, L * .26, 0, clear + .62 + cabinH * .55, -L * .08);
@@ -310,29 +295,6 @@
         box(body, paint, .08, .5, L * .44, -W / 2 + .04, clear + .87, L * .27); box(body, paint, .08, .5, L * .44, W / 2 - .04, clear + .87, L * .27);
         box(body, paint, W, .5, .08, 0, clear + .87, L / 2 - .04);
         box(body, trim, 1.2, .06, .06, 0, clear + .62 + cabinH + .05, -L * .08);
-      } else if (v.kind === 'jeep') {
-        box(body, mat('jeepTop', () => std(0x2a2e22, .9, 0)), W - .06, .06, L * .55, 0, clear + .62 + cabinH, L * .05);
-        for (const sx of [-1, 1]) for (const sz of [-.22, .32]) box(body, trim, .06, cabinH, .06, sx * (W / 2 - .06), clear + .62 + cabinH / 2, sz * L);
-        box(body, glass(), W - .1, cabinH * .7, .05, 0, clear + .62 + cabinH * .5, -L * .22, -.15);
-        box(body, dark(), .15, .9, .9, 0, clear + .9, L / 2 + .22).rotation.z = Math.PI / 2;   // the spare wheel
-        box(body, trim, .7, .5, .5, -.45, clear + .62 + .25, -.1); box(body, trim, .7, .5, .5, .45, clear + .62 + .25, -.1);
-      } else if (v.kind === 'ambulance') {
-        box(body, paint, W - .06, cabinH * .7, L * .24, 0, clear + .62 + cabinH * .35, -L * .36);
-        box(body, glass(), W - .04, cabinH * .35, .06, 0, clear + .62 + cabinH * .45, -L * .48, -.1);
-        box(body, paint, W, cabinH, L * .62, 0, clear + .62 + cabinH / 2, L * .18);
-        const red = mat('redStripe', () => std(0x8a1c18, .5, .2));
-        box(body, red, W + .02, .22, L * .62, 0, clear + .62 + cabinH * .42, L * .18);
-        // A rusted cross panel on each side, faded.
-        for (const sx of [-1, 1]) { box(body, red, .03, .6, .18, sx * (W / 2 + .01), clear + .62 + cabinH * .72, L * .2); box(body, red, .03, .18, .6, sx * (W / 2 + .01), clear + .62 + cabinH * .72, L * .2); }
-        v.bar = [box(body, mat('ambBar', () => std(0x601010, .3, .2, { emissive: 0xff1010, emissiveIntensity: 0 })), .9, .12, .22, 0, clear + .62 + cabinH * .72, -L * .36 + .1)];
-      } else if (v.kind === 'cruiser') {
-        box(body, mat('cruiserDoor', () => std(K.trim, .45, .4)), W + .02, .5, L * .34, 0, clear + .35, -L * .02);
-        box(body, paint, W - .12, cabinH, L * .42, 0, clear + .62 + cabinH / 2, L * .04);
-        box(body, glass(), W - .08, cabinH * .8, L * .44, 0, clear + .62 + cabinH * .45, L * .04);
-        const red = mat('barRed', () => std(0x501010, .3, .2, { emissive: 0xff2020, emissiveIntensity: 0 }));
-        const blue = mat('barBlue', () => std(0x101850, .3, .2, { emissive: 0x2040ff, emissiveIntensity: 0 }));
-        v.bar = [box(body, red, .5, .12, .24, -.28, clear + .62 + cabinH + .06, L * .02), box(body, blue, .5, .12, .24, .28, clear + .62 + cabinH + .06, L * .02)];
-        box(body, trim, .04, .3, .5, 0, clear + .5, -L / 2 - .1);   // the push bar
       }
       // Wheels: front pair steer.
       v.wheels = [];
@@ -400,8 +362,6 @@
     }
 
     /* ---------- the real models ---------- */
-    // Where a dressed vehicle's flashing bar sits, over its model's own light bar: [x, y, z, w, h, d] per lamp.
-    const BARS = { cruiser: [[-.3, 1.43, .31, .58, .2, .32], [.3, 1.43, .31, .58, .2, .32]], ambulance: [[0, 2.5, -1.79, 1.5, .09, .07]] };
     const models = new Map(), wantModels = o.models !== false && typeof document !== 'undefined' && typeof URL === 'function';
     let modelsLoading = null;
     // Starts (once) the download of every kind's model; resolves when all have arrived or failed. Each vehicle is
@@ -447,9 +407,6 @@
           wheels.push({ pivot, spin, front });
         }
         if (wheels.length) v.wheels = wheels;
-        // The flashing bar stays, moved over the model's light bar; the lamps (night glow boxes) go with the stand-in.
-        const bars = BARS[v.kind];
-        if (v.bar && bars) v.bar.forEach((b, i) => { const s = bars[i] || bars[0]; b.position.set(s[0], s[1], s[2]); b.scale.set(s[3], s[4], s[5]); b.rotation.set(0, 0, 0); });
       } else {
         const blades = shape.children.filter(c => /^rotor/.test(c.name));
         if (blades.length) {
@@ -501,7 +458,7 @@
         if (v.smoke) for (const p of v.smoke) { root.remove(p.s); }
       }
       vehicles.clear();
-      headlight.intensity = 0; sirenLight.intensity = 0;
+      headlight.intensity = 0;
     }
 
     // The driven vehicle steps; the rest settle (a helicopter left in the air comes down).
@@ -547,7 +504,7 @@
       if (disposed) return;
       const c = ctx || {}, h = Math.max(0, finite(dt, 0)), world = c.world || {};
       time += h;
-      let lit = null, siren = null;
+      let lit = null;
       for (const v of vehicles.values()) {
         const K = KINDS[v.kind];
         if (v.net && v.id !== c.driven) {
@@ -569,8 +526,6 @@
         const on = !v.wreck && (v.id === c.driven || (v.net && v.driver != null));
         if (v.lamps) for (const l of v.lamps) l.material = on ? lampOn() : lampOff();
         if (on && K.type === 'car' && !lit) lit = v;
-        if (on && v.bar && !siren) siren = v;
-        if (v.bar) { const phase = Math.floor(time * 6) % 2; v.bar.forEach((b, i) => { b.material.emissiveIntensity = on ? (i % 2 === phase ? 4 : .2) : 0; if (v.shape) b.visible = on; }); }   // over a model's own bar, only while it flashes
         if (v.turret && v.id === c.driven && Number.isFinite(c.aimPitch)) v.turret.rotation.x = clamp(c.aimPitch - v.pitch, -.6, .3);
         // Smoke: thick from a wreck, a thin trail from a badly hurt one.
         if (v.smoke) {
@@ -593,11 +548,6 @@
         headlight.target.position.set(lit.x + fx * 20, 0, lit.z + fz * 20); headlight.target.updateMatrixWorld();
         headlight.intensity = c.night ? 60 : 25;
       } else headlight.intensity = 0;
-      if (siren && quality !== 'low') {
-        const red = Math.floor(time * 6) % 2 === 0;
-        sirenLight.color.setHex(siren.kind === 'cruiser' && !red ? 0x2040ff : 0xff2020);
-        sirenLight.position.set(siren.x, siren.y + KINDS[siren.kind].height + .5, siren.z); sirenLight.intensity = 9;
-      } else sirenLight.intensity = 0;
     }
 
     function nearest(p, range) {
