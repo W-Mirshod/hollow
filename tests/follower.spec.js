@@ -14,7 +14,7 @@ async function ready(page){
     localStorage.setItem('hollow.playerName','Blackwater QA');
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0,effects:true}));
   });
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&b1=1');
   await page.waitForFunction(()=>!!window.HollowTest&&!!window.HollowGame);
   await page.locator('#startDarkBtn').click();
   await expect.poll(async()=>(await page.evaluate(()=>HollowGame.snapshot())).state).toBe('play');
@@ -129,7 +129,7 @@ test('co-op: the host runs it, a guest sees it, is struck by it on their own mac
     for(const [page,name] of [[host,'Host'],[guest,'Guest']]){
       page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(name=>{localStorage.setItem('hollow.playerName',name);localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));},name);
-      await page.goto('/?qa=1');await page.waitForFunction(()=>!!window.HollowTest);
+      await page.goto('/?qa=1&b1=1');await page.waitForFunction(()=>!!window.HollowTest);
     }
     await host.locator('#coopBtn').click();await host.locator('#coopCreate').click();await expect(host.locator('#coopLobby')).toBeVisible();
     const code=await host.locator('#coopCode').textContent();

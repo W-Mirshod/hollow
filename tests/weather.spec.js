@@ -7,7 +7,7 @@ let pages=[];
 test.beforeEach(()=>{pages=[];});
 test.afterEach(()=>expect(pages.flatMap(page=>page.hollowErrors),'No uncaught game or shader errors').toEqual([]));
 
-async function ready(page,name,quality='low'){
+async function ready(page,name,quality='low',query=''){
   page.hollowErrors=[];pages.push(page);
   page.on('pageerror',error=>page.hollowErrors.push(error.message));
   page.on('console',message=>{const text=message.text();if((message.type()==='error'&&/WebGL|WebGPU|WGSL|shader|GL_INVALID|Startup failed/i.test(text))||/ - While (?:calling|validating|encoding|finishing|creating)|\[Invalid [A-Z]|weather disabled/.test(text))page.hollowErrors.push(text);});
@@ -15,7 +15,7 @@ async function ready(page,name,quality='low'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality,motion:false,effects:true,sensitivity:1,volume:0}));
   },[name,quality]);
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1'+query);
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());
@@ -23,7 +23,7 @@ const weather=page=>page.evaluate(()=>HollowTest.weather.snapshot());
 
 test('a storm over Blood Eclipse: rain, cloud, a bolt that throws the fog back; B1 hears it through the roof',async({page})=>{
   test.setTimeout(420000);
-  await ready(page,'Weather QA','medium');
+  await ready(page,'Weather QA','medium','&b1=1'); // runs start on the Eclipse now; B1 is off the route without ?b1=1
   await page.locator('#startDarkBtn').click();
   await expect.poll(async()=>(await snapshot(page)).state,{timeout:120000}).toBe('play');
 
