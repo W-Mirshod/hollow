@@ -1626,6 +1626,8 @@ function laserBlast(x,y,z,owner){
   laserBlasts.push({x,y,z,t:0,mine:!owner,blocks,view,hit:new Set(),kills:0,cuts:0,boss:0,report:laserLast});
   sLaser(x,y+1.15,z,!owner);
   if(ownWorld()&&(!owner||!NET.inGame||NET.role==='host'))for(const e of levelWorld().laser(x,z,LZ.range))if(!owner)dopaKill(e,false,Math.hypot(e.pos.x-x,e.pos.z-z));
+  // The Follower is not cut down, but a burst that reaches it drives it off (the host decides, for anyone's burst).
+  if(nem&&nem.g.visible&&(!NET.inGame||NET.role==='host')&&Math.hypot(nem.pos.x-x,nem.pos.z-z)<LZ.range&&los(x,z,nem.pos.x,nem.pos.z)){nemBrain.hit(NEMESIS.TUNE.hp,nemWorld);for(const e of nemBrain.state.events)nemesisEvent(e);}
   const k=owner?Math.max(0,1-Math.hypot(P.pos.x-x,P.pos.z-z)/24):1;
   if(state==='play'&&k>0){camFX.addTrauma(.55*k);if(preferences.effects)fxFlash=Math.max(fxFlash,.5*k);}
   if(!NET.inGame||NET.role==='host')alertMonsters(LZ.noise,x,z,LZ.wake);
@@ -2173,7 +2175,7 @@ function layDown(m,slot){
   m.layR=quad?.45:.36;
 }
 function layDistance(m,x,z){const l=m.lay;return Math.min(Math.hypot(l[0]-x,l[1]-z),Math.hypot(l[2]-x,l[3]-z),Math.hypot(l[4]-x,l[5]-z));}
-function hideMonsters(){monsters.forEach(m=>{m.g.visible=false;m.spawned=false;m.dead=true;m.dormant=false;m.roost=false;m.hang=0;m.riseT=0;m.wakeIn=-1;});stopAudio(state==='dead');}
+function hideMonsters(){if(nem){nem.g.visible=false;nemBrain?.banish(30);nemNet=null;}monsters.forEach(m=>{m.g.visible=false;m.spawned=false;m.dead=true;m.dormant=false;m.roost=false;m.hang=0;m.riseT=0;m.wakeIn=-1;});stopAudio(state==='dead');}
 // A kit is everything the survivor carries between floors: health, the guns found so far and their rounds, decoys, laser
 // charges and the torch battery. A new run gets the starting kit: full health and the sidearm alone.
 // The M9 sidearm never runs dry: reloads always refill it and its reserve is never spent.
@@ -2277,6 +2279,7 @@ function startFloor(kit,arrive='start'){
   checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase},arrive,levels:LEVELS.save()};
   if(resumable(checkpoint))saveCampaign();
   if(scoreBase.points>0)hud.score(scoreBase.points);
+  nemesisEnter(arrive);
 }
 // Builds floor `index` with a new layout and carries `kit` onto it (descending, a retry, Continue, QA).
 // A level already visited this run is built again from its own seed.
@@ -3377,7 +3380,7 @@ function fire(){
     return;
   }
   dopaShotBegin();shotWakes=[];shotStamp++;
-  let didHit=false,hitPartner=false,firstHit=null,firstBest=null,firstWall=48;
+  let didHit=false,hitPartner=false,firstHit=null,firstBest=null,firstWall=48,nemDamage=0;nemMemory?.shot();
   // Phase 1 traces every pellet (regions, damage, a running tally per creature); phase 2 plays what they did.
   const struck=[],targets=[],foes=new Map();
   if(atm&&gun.userData.muzzlePosition)_atmMz.copy(gun.userData.muzzlePosition).applyEuler(gun.rotation).add(gun.position);
@@ -3404,12 +3407,16 @@ function fire(){
         if(at>0&&at<distance&&y>.06&&y<top){distance=at;best={mate:R,y,head:y>top-.26};}}
     }
     if(levelWorld()){const foe=levelWorld().trace(_o,_d,distance);if(foe){distance=foe.distance;best={foe};}}
+    {const at=nemesisTrace(_o,_d,distance);if(at>=0){distance=at;best={nem:_o.y+_d.y*at>nem.stats.head-.3};}}
     const hit=_o.clone().addScaledVector(_d,Math.max(0,distance-.04));
     if(!pellet){firstHit=hit;firstBest=best;firstWall=wallDistance;}
     // A flare and a bolt are seen in flight or where they land, not as a tracer.
     const streak=(w.pellets===1||pellet%3===0)&&!w.flare&&!w.bolt;
     if(atm&&streak)atm.tracer(_o.x,_o.y,_o.z,hit.x,hit.y,hit.z,gun.userData.muzzlePosition?{muzzle:_atmMz}:undefined);
-    if(best&&best.mate){
+    if(best&&best.nem!==undefined){
+      didHit=true;nemDamage+=RULES.weaponDamage(w.id,best.nem,distance,'stalker');if(atm)atm.blood(hit.x,hit.y,hit.z,{dir:_d,amount:w.pellets>1?.4:1});else puff(hit,true);
+      continue;
+    }else if(best&&best.mate){
       didHit=true;if(atm)atm.blood(hit.x,hit.y,hit.z,{dir:_d,amount:w.pellets>1?.4:1});else puff(hit,true);
       const R=best.mate;NET.ff[R.peer]=(NET.ff[R.peer]||0)+RULES.weaponDamage(w.id,best.head,distance,'partner')*FRIENDLY_FIRE;
       R.rig.avatar.userData.flinch(_d.x*Math.cos(R.yaw)-_d.z*Math.sin(R.yaw));
@@ -3448,6 +3455,7 @@ function fire(){
       gib:r.killed&&v.gib,jaw:r.killed&&v.jaw,sever:r.killed?v.sever:'',chunks:v.chunks,kneel:!r.killed&&v.kneel&&!m.dormant&&!m.boss,deathForce:v.deathForce,
       knock:m.boss?0:Math.hypot(s.knockX,s.knockZ),strength:Math.min(2,s.strength)});
   }
+  if(nemDamage>0)nemesisShot(nemDamage);
   for(const [e,f] of foes){const killed=levelWorld().hit(e,f.damage,f.dir);killedAny=killedAny||killed;heavyHead=heavyHead||killed&&f.head;}
   if(struck.length)lastShot=shotLog;
   shotHit.heavy=heavy;
@@ -4764,10 +4772,210 @@ function updateHUD(){
   $('interactionPrompt').textContent=prompt;
   $('controlsHint').textContent='';
 }
+/* ---------- The Follower (nemesis.js) ---------- */
+// One creature that comes down with the survivors from level to level and learns their habits: where they hide, the
+// ways they take, whether they lean on the torch, the gun or their legs. nemesis.js decides; here it gets a body (a
+// tall, pale stalker), senses (sight lines, the torch beam), legs (the level's own paths and walls), a voice and a
+// place in co-op (the host runs it; partners draw it from its frames and each decides whether a strike reached them).
+// Its memory is kept on the device between levels and runs. ?follower=0 leaves it out.
+const NEM_ON=!!window.HollowNemesis&&new URLSearchParams(location.search).get('follower')!=='0';
+const NEMESIS=window.HollowNemesis,LS_NEMESIS='hollow.follower.v1';
+let nem=null,nemMemory=null,nemBrain=null,nemSaveT=0,nemSentAt=0,nemStrikeSeen=0,nemNet=null,nemAdaptSeen=0,nemWorld=null,nemLastPhase='';
+const NEM_DAMAGE_SCALE=7; // a gun's per-round damage (creature units) to the Follower's health
+function nemesisBody(){
+  if(nem)return nem;
+  const kind='stalker',base=RULES.MONSTERS[kind],T=NEMESIS.TUNE,g=makeMonster(kind),u=g.userData;
+  // Taller and thinner than its kin, and bone-pale: it should read at a glance as the one that is not like the others.
+  const ash=new THREE.Color(0xb9b3a8);
+  g.traverse(o=>{if(!o.isMesh||!o.material||o.material===u.eyeMat)return;
+    const one=mat=>{if(!mat||mat===u.eyeMat)return mat;const c=mat.clone();if(c.color)c.color.lerp(ash,.5);if('roughness' in c)c.roughness=Math.min(1,(c.roughness||.8)+.1);return c;};
+    o.material=Array.isArray(o.material)?o.material.map(one):one(o.material);});
+  g.scale.set(.92,1.22,.92);u.eyeColor=0xcfe2ff;u.eyeMat?.color.setHex(u.eyeColor);
+  g.visible=false;scene.add(g);
+  const stats=Object.freeze({...base,name:'The Follower',damage:T.damage,radius:.42,height:base.height*1.22,head:base.head*1.22,chase:T.prowl,walk:T.creep});
+  nem={g,kind,stats,nemesis:true,deathLine:'The Follower found you. It always does.',pos:new THREE.Vector3(),yaw:0,state:'stalk',path:[],repath:0,goalX:0,goalZ:0,
+    anim:HollowMonsterAnim.create(kind,{seed:77}),animYaw:0,motor:CAI.createMotor(kind,stats),voiceT:3,
+    dead:false,dormant:false,hang:0,stagger:0,lungeT:0,lungeBoost:0,watched:false,listenT:0,spawned:true,
+    stutAcc:0,stutHold:0,stutHeld:false,stutPos:new THREE.Vector3(),stutQ:new THREE.Quaternion(),glint:undefined,moveYaw:0,speedNow:0};
+  faceFor(nem,77);
+  return nem;
+}
+function nemesisInit(){
+  if(!NEM_ON||nemBrain)return;
+  let saved=null;try{saved=JSON.parse(localStorage.getItem(LS_NEMESIS)||'null');}catch(e){saved=null;}
+  nemMemory=NEMESIS.createMemory(saved);nemBrain=NEMESIS.createBrain(nemMemory,{rnd:Math.random});
+  nemesisBody();nemBrain.state.pos=nem.pos;nemAdaptSeen=nemesisMask();
+  nemWorld={targets:[],seen:nemSeen,lit:nemLit,place:nemPlace,move:nemMove,rnd:Math.random};
+}
+function nemesisSave(){if(!nemMemory||NET.inGame&&NET.role==='guest')return;try{localStorage.setItem(LS_NEMESIS,JSON.stringify(nemMemory.save()));}catch(e){}}
+const nemesisMask=()=>nemMemory?NEMESIS.TACTICS.reduce((m,k,i)=>m|(nemMemory.has(NEMESIS.ADAPT[k].id)?1<<i:0),0):0;
+// A new level: it follows on a while after (longer on the run's first level, so the level can be learned first).
+function nemesisEnter(arrive){
+  if(!NEM_ON)return;nemesisInit();
+  nemBrain.enterLevel(FLOOR().id,floor===ROUTE[0]&&arrive==='start');
+  nem.g.visible=false;nem.path=[];nem.motor.reset();nemStrikeSeen=nemBrain.state.strikeN;nemNet=null;nemLastPhase='';nemesisSave();
+}
+// The survivors as it senses them, with their ids: the local one is 'local', partners go by peer id.
+function nemTargets(){
+  const out=[];
+  if(localInDanger())out.push({id:'local',x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn&&torchGlitch<=0&&battery>.01,running:P.running,crouching:P.crouching,hidden:P.hidden,vx:P.vel.x,vz:P.vel.z});
+  if(NET.inGame&&NET.role==='host')for(const R of REMOTES.values())if(liveRemote(R))out.push({id:R.peer,x:R.raw.x,z:R.raw.z,yaw:R.raw.yaw,torch:!!R.raw.torch,running:!!R.raw.run,crouching:!!R.raw.crouch,hidden:!!R.raw.hidden,vx:R.vx||0,vz:R.vz||0});
+  return out;
+}
+const nemSightRange=t=>isEclipse()?44:t.torch?26:outdoorNow?22:15;
+// Sight and the beam are line-of-sight marches: each is worked out at most ten times a second for where it stands.
+const nemSense={seen:{t:-1,x:0,z:0,v:false},lit:{t:-1,x:0,z:0,v:false}};
+function nemCached(c,x,z,fn){if(simulationTime-c.t<.1&&simulationTime>=c.t&&Math.abs(c.x-x)+Math.abs(c.z-z)<.3)return c.v;c.t=simulationTime;c.x=x;c.z=z;return c.v=fn(x,z);}
+function nemSeen(x,z){return nemCached(nemSense.seen,x,z,nemSeenNow);}
+function nemLit(x,z){return nemCached(nemSense.lit,x,z,nemLitNow);}
+function nemSeenNow(x,z){for(const t of nemWorld.targets){if(t.hidden)continue;const d=Math.hypot(x-t.x,z-t.z);if(d>nemSightRange(t))continue;if(CAI.outOfView(t.x,t.z,t.yaw,x,z))continue;if(los(t.x,t.z,x,z))return true;}return false;}
+// A torch beam full on it, close enough to hurt its eyes.
+function nemLitNow(x,z){for(const t of nemWorld.targets){if(!t.torch||t.hidden)continue;const dx=x-t.x,dz=z-t.z,d=Math.hypot(dx,dz);if(d>NEMESIS.TUNE.litRange||d<.3)continue;
+  if((-Math.sin(t.yaw)*dx-Math.cos(t.yaw)*dz)/d<Math.cos(.3))continue;if(los(t.x,t.z,x,z))return true;}return false;}
+// Somewhere a body could stand: on the level, off the walls, out of any refuge.
+function nemClear(x,z){
+  const p={x,z,y:0};resolve(p,.45);if(Math.hypot(p.x-x,p.z-z)>.08)return false;
+  if(blocksRay(x,1.2,z)||blocksRay(x,.4,z))return false;
+  if(!ownWorld()){if(x<S||z<S||x>(W-1)*S||z>(W-1)*S)return false;if(specialRooms.some(r=>r.shelter&&RULES.insideRoom(r,x,z)))return false;}
+  return true;
+}
+// 'shadow': ahead of them and far, in plain view; 'behind': out of everyone's view, some way back.
+function nemPlace(kind,t){
+  const fx=-Math.sin(t.yaw),fz=-Math.cos(t.yaw),shadow=kind==='shadow';let searches=0;
+  for(let tries=0;tries<48;tries++){
+    const loose=tries>=28,d=shadow?(loose?rnd(10,25):rnd(16,25)):rnd(12,19),spread=shadow?(loose?1.6:.7):Math.PI;
+    const base=shadow?Math.atan2(fx,fz):Math.atan2(-fx,-fz),a=base+rnd(-spread,spread)*(shadow?1:.6);
+    const x=t.x+Math.sin(a)*d,z=t.z+Math.cos(a)*d;
+    if(!nemClear(x,z))continue;
+    if(shadow){if(!los(t.x,t.z,x,z))continue;}
+    else if(nemWorld.targets.some(o=>Math.hypot(o.x-x,o.z-z)<10||!CAI.outOfView(o.x,o.z,o.yaw,x,z)&&los(o.x,o.z,x,z)))continue;
+    // Reachable from there (at most a few path searches per appearance: they are the costly part).
+    if(mazeNavigator&&!isEclipse()){if(++searches>6)break;if(!mazeNavigator.path(x,z,t.x,t.z,.42).length)continue;}
+    return {x,z};
+  }
+  return null;
+}
+// Walks the way the level's creatures do: along the level's paths where it has them, round its walls everywhere.
+function nemMove(p,x,z,sp,dt){
+  const m=nem;
+  if(sp>8){const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz)||1,s=Math.min(d,sp*dt);p.x+=dx/d*s;p.z+=dz/d*s;resolve(p,m.stats.radius);return d-s;}
+  if(mazeNavigator&&!isEclipse()){
+    if((m.repath-=dt)<=0||Math.hypot(m.goalX-x,m.goalZ-z)>2){m.repath=.45;m.goalX=x;m.goalZ=z;
+      m.path=mazeNavigator.path(p.x,p.z,Math.max(S+.65,Math.min((W-1)*S-.65,x)),Math.max(S+.65,Math.min((W-1)*S-.65,z)),m.stats.radius);}
+    if(m.path.length)followPath(m,sp,dt,false);else moveToward(m,x,z,sp,dt);
+  }else moveToward(m,x,z,sp,dt);
+  resolve(p,m.stats.radius);m.moveYaw=m.yaw;
+  return Math.hypot(x-p.x,z-p.z);
+}
+// The host's (or a solo run's) creature: senses, thinks, moves, speaks.
+function nemesisThink(dt){
+  const b=nemBrain,s=b.state,ox=nem.pos.x,oz=nem.pos.z;
+  nemWorld.targets=nemTargets();
+  b.update(dt,nemWorld);
+  for(const e of s.events)nemesisEvent(e);
+  nem.speedNow=s.visible?Math.hypot(nem.pos.x-ox,nem.pos.z-oz)/Math.max(dt,1e-3):0;
+  if(s.visible&&nem.speedNow<2.2)nem.yaw=angLerp(nem.yaw,s.yaw,Math.min(1,dt*7));
+  nemSaveT-=dt;if(nemSaveT<=0){nemSaveT=15;nemesisSave();}
+}
+// What the survivors hear and see of each thing it does.
+function nemesisEvent(e){
+  const T=e.type;
+  if(T==='cue')sCreature(nem,e.cue,e.cue==='breath'?1.2:1);
+  else if(T==='appear'){if(e.first&&nemMemory.meets()===1)hud.banner('SOMETHING FOLLOWED YOU',{tone:'danger',kicker:'It will learn how you play',duration:3.6});}
+  else if(T==='glimpsed'){camFX.addTrauma(.06);}
+  else if(T==='windup'){if(nemBrain.state.victim==='local'||Math.hypot(nem.pos.x-P.pos.x,nem.pos.z-P.pos.z)<6){flashDanger();danger=Math.max(danger,.8);}}
+  else if(T==='scratch'){if(nemBrain.state.victim==='local')hud.banner('IT KNOWS THIS PLACE',{tone:'danger',kicker:'Get out, or light it up',duration:3});}
+  else if(T==='learned')hud.banner(e.line,{tone:'danger',kicker:e.kicker,duration:3.4});
+  else if(T==='driven'&&e.tactic==='light')camFX.addTrauma(.08);
+}
+// Each machine decides for itself whether a strike reached it.
+function nemesisStrikes(strikeN,visible){
+  if(strikeN===nemStrikeSeen)return;nemStrikeSeen=strikeN;nem.lungeT=.35;
+  if(!visible||!localInDanger()||grace>0||damageT>0)return;
+  if(!NEMESIS.strikeLands(nem.pos.x,nem.pos.z,P.pos.x,P.pos.z))return;
+  nemesisHurt(nem.stats.damage);
+}
+function nemesisHurt(damage){
+  if(ride&&vehicles){const v=vehicles.get(ride.id);if(v&&!v.wreck){damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}return;}}
+  takeDamage(damage);damageT=1.05;nem.anim.attack();
+  if(P.health>0)hurtHit(nem);
+  else{camFX.addTrauma(.45);}
+  sThud(P.pos.x,1,P.pos.z,.18,80);dopaHurt(nem);
+  if(P.health<=0){killKind='stalker';caught(nem);killKind=null;return;}
+  playerAudio?.hurt(damage);
+}
+// Damage from the local survivor's gun (creature units, as RULES.weaponDamage gives them).
+function nemesisShot(damage){
+  if(!nemBrain||!nem.g.visible||!(damage>0))return;
+  const d=damage*NEM_DAMAGE_SCALE;
+  nem.stagger=Math.min(1,(nem.stagger||0)+.35);
+  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('nh',[NET.gen,Math.min(400,Math.round(d))]);return;}
+  nemBrain.hit(d,nemWorld);for(const e of nemBrain.state.events)nemesisEvent(e);
+}
+function onNemHit(d,peer){const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||NET.role!=='host'||!nemBrain)return;const n=Number(d[1]);if(n>0&&n<=400){nemBrain.hit(n,nemWorld);for(const e of nemBrain.state.events)nemesisEvent(e);}}
+// Ray against its body (an upright cylinder): distance along the ray, or -1.
+function nemesisTrace(o,dir,far){
+  if(!nem||!nem.g.visible)return -1;
+  const ox=o.x-nem.pos.x,oz=o.z-nem.pos.z,a=dir.x*dir.x+dir.z*dir.z;if(a<1e-5)return -1;
+  const r=nem.stats.radius,b=2*(ox*dir.x+oz*dir.z),c=ox*ox+oz*oz-r*r,disc=b*b-4*a*c;if(disc<0)return -1;
+  let at=(-b-Math.sqrt(disc))/(2*a);if(at<0)at=(-b+Math.sqrt(disc))/(2*a);if(at<0||at>=far)return -1;
+  const y=o.y+dir.y*at;return y>.06&&y<nem.stats.height?at:-1;
+}
+// Host: its frame, ten times a second. Guests: draw it between frames and play its voice from its phase.
+function nemesisNet(){
+  if(!NET.g||!NET.inGame||NET.over||NET.role!=='host'||!nemBrain)return;
+  const now=performance.now();if(now-nemSentAt<100)return;nemSentAt=now;
+  NET.g.emit('nm',[NET.gen,[...nemBrain.frame(0),nemesisMask()],Math.round(now)]);
+}
+function onNemFrame(d,peer){
+  const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||r.role!=='host'||NET.role!=='guest')return;
+  const ts=levelFrameTs(r,'nmTs',d);if(ts===null)return;const f=NEMESIS.readFrame(d[1]);if(!f)return;
+  nemesisInit();
+  const fresh=!nemNet||!nemNet.visible&&f.visible;
+  nemNet={...f,mask:Number(d[1][9])|0};
+  if(fresh&&f.visible){nem.pos.set(f.x,0,f.z);nem.yaw=f.yaw;}
+}
+function nemesisFollow(dt){
+  const f=nemNet;if(!f){nem.g.visible=false;return;}
+  const k=1-Math.exp(-dt*10);nem.pos.x+=(f.x-nem.pos.x)*k;nem.pos.z+=(f.z-nem.pos.z)*k;nem.yaw=angLerp(nem.yaw,f.yaw,k);
+  nem.speedNow=f.speed;
+  if(f.phase!==nemLastPhase){
+    if(f.phase==='windup'){sCreature(nem,'scream');if(Math.hypot(nem.pos.x-P.pos.x,nem.pos.z-P.pos.z)<6)flashDanger();}
+    else if(f.phase==='scratch')sCreature(nem,'chatter');
+    else if(f.phase==='stalk'&&nemLastPhase==='shadow')sCreature(nem,'growl');
+  }
+  if(f.visible&&(nem.voiceT-=dt)<=0){nem.voiceT=rnd(3,5.5);sCreature(nem,Math.hypot(nem.pos.x-P.pos.x,nem.pos.z-P.pos.z)<9?'whisper':'breath');}
+  const fresh=f.mask&~nemAdaptSeen;
+  if(fresh){for(let i=0;i<NEMESIS.TACTICS.length;i++)if(fresh&1<<i){const a=NEMESIS.ADAPT[NEMESIS.TACTICS[i]];hud.banner(a.line,{tone:'danger',kicker:a.kicker,duration:3.4});}}
+  nemAdaptSeen|=f.mask;
+}
+// Every frame of a round, on every machine.
+function nemesisStep(dt){
+  if(!NEM_ON||!nemBrain)return;
+  if(state==='caught'){if(caughtBy===nem)animateMonster(nem,dt);return;}
+  if(aiFrozen){if(nem.g.visible)animateMonster(nem,dt);return;}
+  const host=!NET.inGame||NET.role==='host';
+  // It keeps away while The Eclipse's camera has the survivors.
+  if(isEclipse()&&eclipseWorld?.cinematic&&nemBrain.state.visible)nemBrain.banish(20);
+  if(host)nemesisThink(dt);else nemesisFollow(dt);
+  const s=host?nemBrain.state:nemNet,phase=s?s.phase:'gone',visible=!!(s&&s.visible);
+  nemesisStrikes(host?nemBrain.state.strikeN:(nemNet?nemNet.strikeN:nemStrikeSeen),visible);
+  nemLastPhase=phase;
+  // The body: how it moves sets how it is drawn (a fast lope, a creeping stalk, standing and watching).
+  nem.state=phase==='flee'||phase==='slip'||nem.speedNow>2.4?'chase':'stalk';
+  nem.watched=phase==='shadow'||phase==='scratch'||phase==='windup';
+  nem.lungeT=Math.max(0,nem.lungeT-dt);nem.stagger=Math.max(0,nem.stagger-dt*1.5);
+  nem.g.userData.speed=nem.speedNow;
+  const near=Math.hypot(nem.pos.x-camera.position.x,nem.pos.z-camera.position.z)<70;
+  nem.g.visible=visible&&near;
+  if(nem.g.visible){animateMonster(nem,dt);if(nem.voiceId!=null&&creatureAudio)creatureAudio.move(nem.voiceId,nem.pos.x,nem.stats.head,nem.pos.z);}
+  if(NET.inGame)nemesisNet();
+}
 function stepSurvival(dt){
   simulationTime+=dt;updatePlayer(dt);updateRooms(dt);updateHorror(dt);updateThreats(dt);hitsStep(dt);
   updateTorch(dt);updatePickups();markVisited();laserStep(dt);
   if(!ownWorld())chaosStep(dt);
+  nemesisStep(dt);
 }
 function loop(){
   requestAnimationFrame(loop);
@@ -4808,6 +5016,7 @@ function loop(){
     if(state!=='play'&&state!=='caught'&&state!=='coopEnd'){elapsed+=rawDt;simulationTime+=dt;updateRooms(dt);updateThreats(dt);}
     netTick(dt);
   }
+  if(state==='caught'||(NET.inGame&&state!=='play'&&state!=='coopEnd'&&state!=='menu'))nemesisStep(sdt);
   if(state==='play'||state==='caught'||(NET.inGame&&state!=='coopEnd'))monsters.forEach(m=>animateMonster(m,sdt));
   if(kill.on&&state!=='caught'&&state!=='dead')killEnd();
   if(!['menu','pause','dead','win','coopEnd'].includes(state))updateCameraRig(dt);
@@ -5022,6 +5231,7 @@ async function joinRoom(code,role){
   NET.unsubs.push(NET.g.on('o',onOssuaryFrame),NET.g.on('oq',onOssuaryRelic),NET.g.on('og',onOssuaryGate),NET.g.on('oh',onOssuaryHits),
     NET.g.on('tr',onTrainFrame),NET.g.on('tq',onTrainAct),NET.g.on('th',onTrainHits));
   NET.unsubs.push(NET.g.on('hf',onHeartFrame),NET.g.on('hu',onHeartUse),NET.g.on('hx',onHeartHits));
+  NET.unsubs.push(NET.g.on('nm',onNemFrame),NET.g.on('nh',onNemHit));
   voiceChat?.attach(NET.g);
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
   renderLobby();
@@ -5210,6 +5420,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   showBackMark();restoreLevel(known,back);
   if(scoreBase.points>0)hud.score(scoreBase.points);
   if(droneGain)fadeTo(droneGain,0.07,1);
+  nemesisEnter(NET.arrive);
   state='play';showScreen(null);lock();
   sendNet(true);
   if(NET.role==='guest'&&!IS_TOUCH&&document.pointerLockElement!==canvas)showMsg('Click',5);
@@ -6126,6 +6337,16 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     onward:()=>{const to=nextFloor(floor);if(NET.inGame||to<0)return floor;LEVELS.remember(floor,snapshotLevel());scoreBase=runScore();enterFloor(to,currentKit(),0,'start');showScreen(null);return floor;},
     back:()=>{const to=prevFloor(floor);if(NET.inGame||to<0)return floor;LEVELS.remember(floor,snapshotLevel());scoreBase=runScore();enterFloor(to,currentKit(),0,'back');showScreen(null);return floor;},
     levels:()=>LEVELS.save(),
+    // The Follower (nemesis.js): its state and what it has learned; follower('summon') brings it out now near the
+    // survivor, follower('reset') forgets everything, follower('teach', tactic) counts a tactic as having worked.
+    follower:(cmd,arg)=>{if(!nemBrain)return null;
+      if(cmd==='summon'){nemWorld.targets=nemTargets();nemBrain.summon(nemWorld);}
+      else if(cmd==='reset'){nemMemory=NEMESIS.createMemory(null);const was=nemBrain.state.levelId;nemBrain=NEMESIS.createBrain(nemMemory,{rnd:Math.random});nemBrain.state.pos=nem.pos;nemBrain.enterLevel(was,false);nemesisSave();}
+      else if(cmd==='teach')nemMemory.escaped(arg);
+      else if(cmd==='place'&&arg){if(arg.grace===0)grace=0;nem.pos.set(arg.x,0,arg.z);if(Number.isFinite(arg.yaw))nemBrain.state.yaw=nem.yaw=arg.yaw;if(arg.phase){const b=nemBrain.state,tg=nemTargets();let v=tg[0];for(const t of tg)if(Math.hypot(t.x-arg.x,t.z-arg.z)<Math.hypot(v.x-arg.x,v.z-arg.z))v=t;b.phase=arg.phase;b.timer=arg.timer??30;b.visible=true;b.victim=v?v.id:'local';}}
+      const s=nemBrain.state;return {phase:s.phase,visible:s.visible,drawn:nem.g.visible,x:r2(nem.pos.x),z:r2(nem.pos.z),hp:s.hp,timer:r2(s.timer),strikes:s.strikeN,level:s.levelId,
+        victim:s.victim,grace:r2(grace),adaptations:nemMemory.adaptations(),tactics:nemMemory.tactics(),spots:nemMemory.spots(s.levelId),meets:nemMemory.meets(),style:nemMemory.style(),
+        net:nemNet?{phase:nemNet.phase,visible:nemNet.visible,x:r2(nemNet.x),z:r2(nemNet.z),strikes:nemNet.strikeN,hp:nemNet.hp}:null};},
     freezeAI:value=>{aiFrozen=!!value;},
     eclipse:()=>eclipseWorld,
     ossuary:()=>ossuaryWorld,
