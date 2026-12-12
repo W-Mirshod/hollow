@@ -1649,6 +1649,8 @@
       escaped(p) { return gateOpen && Math.abs(p.x - GATE.x) < 2.4 && p.z < GATE.z - .5 && p.z > GATE.z - 9; },
       get loaded() { return loaded; },
       get phase() { return phase; },
+      // How far the eclipse has gone (0 afternoon .. 1 totality): the art direction's look follows it (looks.js).
+      get darkness() { return eclipse; },
       get cinematic() { return phase === 'ritual'; },
       get gateOpen() { return gateOpen; },
       enemies: () => enemies.values(),

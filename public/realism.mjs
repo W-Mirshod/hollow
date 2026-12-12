@@ -43,12 +43,14 @@ export function cookiePixels(size = 256) {
     const q = r / rc * (1 + dent);   // core-relative radius, slightly wobbly
     // Core: hot centre falling to a plateau, a darker ring then the bright reflector ring at the rim.
     const hot = Math.exp(-((x - hx) ** 2 + (y - hy) ** 2) / (2 * (rc * 0.22) ** 2));
-    let core = 0.8 + 0.2 * hot;
-    core -= 0.1 * Math.exp(-(((q - 0.74) / 0.07) ** 2));
-    core += 0.12 * Math.exp(-(((q - 0.93) / 0.045) ** 2));
-    core *= 1 - smooth(0.96, 1.16, q);
+    // (art direction: a broad fall-off across the core and a long soft edge, so the beam reads as a real lens on a
+    // wall instead of a flat stamped disc)
+    let core = (0.74 + 0.26 * hot) * (1 - 0.22 * q * q);
+    core -= 0.08 * Math.exp(-(((q - 0.74) / 0.07) ** 2));
+    core += 0.1 * Math.exp(-(((q - 0.93) / 0.05) ** 2));
+    core *= 1 - smooth(0.86, 1.28, q);
     // Spill: what the reflector misses, wide and dim, with a faint second ring.
-    let spill = 0.2 * (1 - smooth(0.55, 1, r)) + 0.03 * Math.exp(-(((r - 0.7) / 0.05) ** 2));
+    let spill = 0.24 * (1 - smooth(0.5, 1, r)) + 0.03 * Math.exp(-(((r - 0.7) / 0.05) ** 2));
     spill *= smooth(0.85, 1.1, q) * 0.6 + 0.4;
     let v = Math.max(core, spill);
     for (const s of specks) { const d = Math.hypot(x - s.x, y - s.y) / s.r; if (d < 1) v *= 1 - s.k * (1 - d * d); }

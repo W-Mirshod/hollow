@@ -153,6 +153,8 @@ function applyEnv(e){
 // look: fog (the scene's FogExp2), hemi, moon (the moonlight DirectionalLight; set levels with look.setLight), sky (the
 // sky dome uniforms: top, hor, bot, moon = the moon disc's colour), exposure (a multiplier, 1 = none), state.
 const ENV_MODS=[];
+// First modifier: the art direction's fog tint for the level (looks.js), so weather and Blood Moon bend the graded fog.
+ENV_MODS.push({apply(look){if(!window.HollowLooks)return;const L=filmLook();look.exposure*=L.exposure;if(look.fog){const f=L.fog;look.fog.color.r*=f[0];look.fog.color.g*=f[1];look.fog.color.b*=f[2];}}});
 const envSaved={on:false,fog:new THREE.Color(),fd:0,sky:new THREE.Color(),gnd:new THREE.Color(),hl:0,moonC:new THREE.Color(),ml:0,top:new THREE.Color(),hor:new THREE.Color(),disc:new THREE.Color()};
 const envLook={fog:null,hemi:null,moon:null,sky:null,setLight,exposure:1,state:''};
 function envModsRestore(){
@@ -4570,8 +4572,10 @@ function updatePickups(){
 // Walk over one when hurt. A taken pack is back after HEALTH_BACK seconds, and all of them with each Eclipse wave.
 // They are each survivor's own (a partner taking one does not take yours), so co-op needs no messages for them.
 const HEALTH_BACK=20,HEALTH_MAX=40,HEALTH_GRID=14,HEALTH_RANGE=42;
-const healthTaken=new Map(),healthBody=new THREE.InstancedMesh(new THREE.BoxGeometry(.42,.22,.42),new THREE.MeshBasicMaterial({color:lin(0x1f9a5a)}),HEALTH_MAX),
-  healthCross=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.03,.09),new THREE.MeshBasicMaterial({color:lin(0xf2fff6)}),HEALTH_MAX*2);
+// Art direction: a chipped enamel field tin lit by the world (no more unlit mint boxes), its red cross faintly
+// self-lit so it still reads in the dark and stays saturated under every look (red is the one colour kept).
+const healthTaken=new Map(),healthBody=new THREE.InstancedMesh(new THREE.BoxGeometry(.42,.22,.42),new THREE.MeshStandardMaterial({color:lin(0x6f6a60),roughness:.5,metalness:.35}),HEALTH_MAX),
+  healthCross=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.03,.09),new THREE.MeshStandardMaterial({color:lin(0xa3170f),emissive:lin(0x8a0d07),emissiveIntensity:.35,roughness:.6,metalness:0}),HEALTH_MAX*2);
 for(const mesh of [healthBody,healthCross]){mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);}
 const healthDummy=new THREE.Object3D();
 let healthKey='',healthSpots=[],healthShown=[],healthWave=0,healthNext=0,healthLayout=null;
@@ -4935,18 +4939,41 @@ function updatePostFX(dt){
   u.danger.value=state==='play'||state==='caught'?Math.min(1,danger+(state==='caught'?.3:0)):0;
   u.damage.value=state==='play'||state==='caught'?Math.min(1,damageT/1.05*hurtPulse):0;
   u.health.value=1;
-  u.grain.value=hell?.35:.1;u.vignette.value=hell?.5:.3;
-  u.saturation.value=hell?1:1.06;
-  // The Eclipse grades its own film (eclipse.js grade()); every other floor keeps the pipeline's defaults.
-  const t=fx.tuning,g=hell&&isEclipse()&&eclipseWorld?eclipseWorld.grade():null;
+  // The art direction (looks.js): each level's film look, the Eclipse and Blood Eclipse sliding into their deep looks
+  // as the moon covers the sun. Blood Moon and weather bend it after this (ENV_MODS post).
+  const L=filmLook(),t=fx.tuning;
+  u.grain.value=L.grain;u.vignette.value=L.vignette;u.saturation.value=L.saturation;
   if(t){
-    t.contrast.value=g?g.contrast:.22;t.bloomStrength.value=g?g.bloom:.55;
-    t.shadowTint.value.set(...(g?g.shadow:[.92,.98,1.08]));t.highlightTint.value.set(...(g?g.high:[1.08,1,.86]));
-    if(g){u.saturation.value=g.saturation;u.grain.value=g.grain;u.vignette.value=g.vignette;}
+    t.contrast.value=L.contrast;t.bloomStrength.value=L.bloom;t.bloomThreshold.value=L.threshold;t.chromatic.value=L.chromatic;
+    t.shadowTint.value.fromArray(L.shadow);t.highlightTint.value.fromArray(L.high);
+    if(t.lift){t.lift.value.fromArray(L.lift);t.gamma.value.fromArray(L.gamma);t.gain.value.fromArray(L.gain);
+      t.balance.value=L.balance;t.keepReds.value=L.keepReds;t.toe.value=L.toe;}
+    // Motion blur only while the survivor is in control of the camera (no smear on the menu or a kill cam).
+    if(t.motionBlur)t.motionBlur.value=state==='play'?1:0;
   }
+  // Aiming down the sights narrows the focus (high tier: the edges soften).
+  if(u.aim)u.aim.value+=((state==='play'&&aiming?1:0)-u.aim.value)*Math.min(1,dt*9);
   u.killFlash.value=fxKill;u.flash.value=fxFlash;
   if(kill.on)killPost(u);
 }
+// The level's film look this frame (looks.js), or the house look when the module is missing.
+const LOOKS=window.HollowLooks||null,lookNow=LOOKS?LOOKS.blank():null;
+function lookId(){
+  if(state==='menu')return 'menu';
+  if(isEclipse())return 'eclipse';if(isOssuary())return 'bloodeclipse';if(isTrain())return 'train';if(isHeart())return 'heart';
+  const id=FLOOR().id;return id==='b1'?(window.HollowManor?'manor':'hell'):id;
+}
+function lookDepth(id){
+  if(id==='eclipse'&&eclipseWorld)return eclipseWorld.darkness||0;
+  if(id==='bloodeclipse'&&ossuaryWorld){const s=ossuaryWorld.status();return s.stage===3?1:(s.eclipse||0)/100;}
+  return 0;
+}
+function filmLook(){
+  if(!LOOKS)return {grain:.35,vignette:.5,saturation:1,contrast:.22,bloom:.55,threshold:1,chromatic:.0025,shadow:[.92,.98,1.08],high:[1.08,1,.86],fog:[1,1,1]};
+  if(lookAt===frame&&lookAt>=0)return lookNow;lookAt=frame;
+  const id=lookId();return LOOKS.resolve(id,lookDepth(id),lookNow);
+}
+let lookAt=-1;
 function updateHealthVignette(){
   const active=state==='play'||state==='caught'||state==='pause'&&prevState==='play';
   const injury=active?RULES.injuryLevel(P.health):0;
@@ -6832,7 +6859,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     vehicle:(id,patch)=>{const v=vehicles&&vehicles.get(id);if(!v)return null;for(const k of ['x','y','z','yaw','rotor','fuel','rockets','speed'])if(patch&&Number.isFinite(patch[k]))v[k]=patch[k];return {id:v.id,x:v.x,y:v.y,z:v.z,fuel:v.fuel,rockets:v.rockets,rotor:v.rotor};},
     unride:()=>{if(ride)stepOut(vehicles&&vehicles.get(ride.id));return ride;},riding:()=>ride?{...ride}:null,
     // seat(i): move to seat i (none: the next free); crew(id): who holds each seat, as this survivor sees it.
-    me:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z}),
+    me:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw,pitch:P.pitch}),
     // Teammates drawn in vehicle `id`: how far each avatar stands from its seat mark (m), and whether it is sitting.
     seatedAvatars:id=>{const out=[];for(const R of REMOTES.values()){if(!R.rig||!R.rd||R.rd[0]!==id||!R.rig.avatar.visible)continue;const s=vehicles.seat(id,R.rd[1]),a=R.rig.avatar.position;
       out.push({name:R.nm,seat:R.rd[1],gap:Math.hypot(a.x-s.x,a.z-s.z),sitting:(R.rig.avatar.userData.state?.crouch||0)>.5});}return out;},
@@ -6842,6 +6869,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     grenades:value=>{if(value&&typeof value==='object')for(const k of GKINDS)if(Number.isFinite(value[k]))grenades[k]=Math.max(0,Math.floor(value[k]));return {...grenades};},
     throwGrenade:kind=>{if(kind&&GKINDS.includes(kind))grenadeKind=kind;grenadeCD=0;throwGrenade();return {...grenades};},
     action:inputAction,pause,quality:applyQuality,pickupReach,
+    // The film: the pipeline's snapshot, the art direction's look this frame (looks.js), and pipeline options (QA shutter).
+    postfx:o=>fx?(o?fx.setOptions(o):fx.snapshot()):null,look:()=>LOOKS?JSON.parse(JSON.stringify(filmLook())):null,
     path:(index,x,z)=>{setPathTo(monsters[index],x,z);return monsters[index].path.map(cell=>cell.slice());},
     navClear:(ax,az,bx,bz,radius)=>movementClear(ax,az,bx,bz,radius),
     chaosAudio:event=>audioChaosEvent(event),
