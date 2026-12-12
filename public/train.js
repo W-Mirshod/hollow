@@ -1309,6 +1309,7 @@
       return [best, bd];
     }
     function walk(e, goal, sp, dt) {
+      sp *= rush; // a Blood Moon's pace (game.js)
       const now = clock;
       if (!e.step || now - e.stepT > .22 || Math.hypot(e.step.x - e.pos.x, e.step.z - e.pos.z) < .35) { e.step = pathStep(st, e.pos, goal); e.stepT = now; }
       const dx = e.step.x - e.pos.x, dz = e.step.z - e.pos.z, d = Math.hypot(dx, dz);
@@ -1450,11 +1451,13 @@
     }
 
     /* ---------- every frame ---------- */
+    let rush = 1; // creature pace from the game (a Blood Moon speeds them up)
     function update(dt, ctx) {
       if (!shown) return;
       clock += dt; frameN++;
       const list = ctx.targets || [];
       lastTargets = list; authoritative = ctx.authoritative !== false; players = ctx.players || 1;
+      rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1;
       const me = ctx.local;
       if (authoritative) {
         trackStep(dt);

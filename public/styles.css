@@ -32,6 +32,8 @@ input, code { -webkit-user-select: text; user-select: text; }
 #grain { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .025; mix-blend-mode: screen; transition: opacity 4s; }
 #vignette { position: fixed; inset: 0; pointer-events: none; opacity: .28; transition: opacity 4s; background: radial-gradient(ellipse at center, transparent 42%, rgba(0, 0, 0, .38) 80%, rgba(0, 0, 0, .7) 100%); }
 #floorTint { position: fixed; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: color; }
+/* Blood Moon without the film pipeline (game.js bloodMoonStep sets its opacity). */
+#bloodMoonVeil { position: fixed; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: color; background: radial-gradient(ellipse at center, rgba(170, 20, 10, .32) 25%, rgba(130, 0, 0, .7) 100%); }
 body[data-level="hollow"] #floorTint { opacity: 1; background: radial-gradient(ellipse at center, rgba(205, 75, 35, .2) 30%, rgba(175, 45, 25, .48) 100%); }
 body[data-level="garden"] #floorTint { opacity: 1; background: radial-gradient(ellipse at center, transparent 45%, rgba(35, 60, 115, .26) 100%); }
 body[data-level="graveyard"] #floorTint { opacity: 1; background: radial-gradient(ellipse at center, rgba(105, 135, 120, .1) 35%, rgba(50, 80, 70, .36) 100%); }

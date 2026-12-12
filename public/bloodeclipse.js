@@ -928,7 +928,7 @@
       return spawnMourner({ x: p.x + rand(-.5, .5), z: p.z + rand(-.5, .5) });
     }
     function updateMourners(dt, targets, skip) {
-      const viewers = viewersOf(targets), dark = stage === 3, fields = new Map(), speed = stage >= 2 ? MOURNER.fast : MOURNER.speed;
+      const viewers = viewersOf(targets), dark = stage === 3, fields = new Map(), speed = (stage >= 2 ? MOURNER.fast : MOURNER.speed) * rush;
       for (const s of mourners) {
         s.cool = Math.max(0, s.cool - dt);
         if (s.crumbled > 0) { if (gate !== 2) s.crumbled = Math.max(0, s.crumbled - dt); continue; }
@@ -1056,9 +1056,9 @@
         e.still = e.caught.still;
         if (e.still) { e.yaw = angle(e.yaw, Math.atan2(seen.x - e.pos.x, seen.z - e.pos.z), Math.min(1, dt * 8)); return; }
       }
-      let goal = null, speed = SHADE.walk;
+      let goal = null, speed = SHADE.walk * rush;
       if ((e.state === 'hunt' || e.state === 'search') && e.seenAt) {
-        goal = e.seenAt; speed = e.state === 'hunt' ? SHADE.hunt * (stage === 3 ? 1.12 : 1) : SHADE.hunt * .7;
+        goal = e.seenAt; speed = (e.state === 'hunt' ? SHADE.hunt * (stage === 3 ? 1.12 : 1) : SHADE.hunt * .7) * rush;
         if (!seen && Math.hypot(goal.x - e.pos.x, goal.z - e.pos.z) < 1) { e.state = 'roam'; e.t = 0; e.seenAt = null; e.goal = null; return; }
         if (!seen && e.state === 'hunt') e.state = 'search';
       } else {
@@ -1251,11 +1251,13 @@
     }
 
     /* ---------- every frame ---------- */
+    let rush = 1; // creature pace from the game (a Blood Moon speeds them up)
     function update(dt, ctx) {
       if (!shown) return;
       clock += dt; frameN++; solidCache = null;
       const targets = ctx.targets || [];
       lastTargets = targets; authoritative = ctx.authoritative !== false; players = ctx.players || 1;
+      rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1; // a Blood Moon's pace (game.js)
       startDrone();
       if (authoritative) {
         noiseT -= dt;

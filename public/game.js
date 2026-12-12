@@ -868,7 +868,7 @@ function eclipseStep(dt){
   if(mine&&!P.hidden&&!(ordnance&&ordnance.smokeAt(P.pos.x,P.pos.z)))targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
   world.update(dt,{viewer:camera.position,targets,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z}:null,
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1});
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   const s=world.status(P.pos);nearestD=s.nearest;
   const target=s.alive?Math.max(0,1-s.nearest/18):0;danger+=(target-danger)*Math.min(1,dt*2);
   // Ammunition taken during the fight is dropped again a while later, so no one runs dry.
@@ -1038,7 +1038,7 @@ function ossuaryStep(dt){
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
   world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1});
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   // Once the sun is burnt free, every survivor carries a shard of the eclipse on (it opens L4's strongroom cage).
   if(world.gateOpen&&window.HollowTrain)carry(HollowTrain.SHARD_ITEM);
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
@@ -1187,7 +1187,7 @@ function heartStep(dt){
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
   world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1});
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
 }
@@ -1301,7 +1301,7 @@ function trainStep(dt){
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
   world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1});
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   // Once the conductor's key is found, every survivor aboard carries it on (it opens the cathedral gate on L5).
   if(world.status().key)carry(HollowTrain.KEY_ITEM);
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
@@ -2905,6 +2905,7 @@ function setPathTo(m,x,z){m.path=mazeNavigator?mazeNavigator.path(m.pos.x,m.pos.
 // brake to a stop at the end of a walk. o (optional, reused): {burst, arrive, corner}.
 const _motorBody={x:0,z:0,yaw:0},_motorOpts={burst:false,arrive:false,corner:null,face:false},_corner=[0,0];
 function moveToward(m,x,z,sp,dt,o){
+  sp*=bloodPace; // faster under a Blood Moon (1 otherwise)
   const dx=x-m.pos.x,dz=z-m.pos.z,d=Math.hypot(dx,dz);if(d<.001)return d;
   const ox=m.pos.x,oz=m.pos.z;
   if(m.motor){const b=_motorBody;b.x=ox;b.z=oz;b.yaw=m.yaw;m.motor.step(b,x,z,sp,dt,o||null);m.pos.x=b.x;m.pos.z=b.z;m.yaw=b.yaw;}
@@ -2960,6 +2961,7 @@ function pickWander(m){
 }
 // sleepers: the radius within which a noise also wakes sleeping bodies (each within a second, nearest first).
 function alertMonsters(radius,x,z,sleepers=Math.min(radius,18)){
+  if(radius<100)radius*=bloodHear; // a Blood Moon carries every noise further (the whole-floor alarms stay as they are)
   if(x==null){x=P.pos.x;z=P.pos.z;}
   for(const m of monsters){if(m.dead)continue;const d=Math.hypot(x-m.pos.x,z-m.pos.z);
     if(m.dormant){if(d<sleepers)rouse(m,.15+.8*d/sleepers,x,z);continue;}
@@ -4138,6 +4140,7 @@ function bellStep(dt){
 // (x, z) through the navigator at the Warden's radius, or straight at it when the way is clear.
 function bossPath(m,x,z){m.path=mazeNavigator?mazeNavigator.path(m.pos.x,m.pos.z,Math.max(S+.65,Math.min((W-1)*S-.65,x)),Math.max(S+.65,Math.min((W-1)*S-.65,z)),BOSS_NAV):[];}
 function bossMove(m,x,z,speed,dt,turn){
+  speed*=bloodPace;
   const dx=x-m.pos.x,dz=z-m.pos.z,d=Math.hypot(dx,dz);if(d<.001)return d;
   const step=Math.min(d,speed*dt);m.pos.x+=dx/d*step;m.pos.z+=dz/d*step;
   m.yaw=angLerp(m.yaw,Math.atan2(dx,dz),Math.min(1,dt*(turn||3)));return d;
@@ -4705,6 +4708,88 @@ function killSnapshot(){
 const gc=$('grain').getContext('2d'),gimg=gc.createImageData(256,144);
 function drawGrain(){const d=gimg.data;for(let i=0;i<d.length;i+=4){const v=Math.random()*255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}gc.putImageData(gimg,0,0);}
 
+/* ---------- Blood Moon (bloodmoon.js) ---------- */
+// Every few minutes on every level the moon turns red: an omen (a far bell, the dark starting to blush), a rise, about a
+// minute at its peak (thick red fog, crimson light, a red moon, faster creatures that hear further), then it wanes.
+// The schedule comes from the level's seed and a clock that runs while the level is played; in co-op the host's clock
+// is sent every two seconds ('bm') and the guests ease onto it. Test links: ?bloodmoon=now (the first one starts in two
+// seconds), ?bloodmoon=peak (start at its peak), ?bloodmoon=off.
+const BM=window.HollowBloodMoon||null;
+const BM_MODE=(()=>{const v=new URLSearchParams(location.search).get('bloodmoon');return v==='0'||v==='off'?'off':v==='now'||v==='peak'?v:'';})();
+const bloodMoon={on:!!BM&&BM_MODE!=='off',seed:NaN,clock:0,drift:0,ph:{phase:'calm',k:0,omen:0,index:0,left:Infinity},k:0,omen:0,last:'calm',lastIndex:-1,audio:null,sentAt:0,veil:null,events:0};
+let bloodPace=1,bloodHear=1;
+const BM_C=BM?{fog:untone(BM.LOOK.fog),hemi:lin(BM.LOOK.hemi),moon:lin(BM.LOOK.moonLight),top:untone(BM.LOOK.skyTop),hor:untone(BM.LOOK.skyHor),
+  disc:new THREE.Color(...BM.LOOK.disc),shadow:new THREE.Vector3(...BM.LOOK.shadow),high:new THREE.Vector3(...BM.LOOK.high)}:null;
+const bmGrade={};
+function bloodMoonSeed(){return ((worldSeed|0)*31+floor*977)|0;}
+function bloodMoonTo(phase,index=0){
+  if(!BM)return null;const b=bloodMoon;b.seed=bloodMoonSeed();b.clock=BM.clockAt(b.seed,index,phase)+.01;b.drift=0;return b.clock;
+}
+function bloodMoonStep(dt){
+  const b=bloodMoon;
+  if(!b.on){bloodPace=bloodHear=1;if(b.k||b.omen){b.k=b.omen=0;if(b.audio)b.audio.stop();if(b.veil)b.veil.style.opacity='0';document.body.classList.remove('blood-moon');}return;}
+  const seed=bloodMoonSeed();
+  if(seed!==b.seed){b.seed=seed;b.drift=0;b.clock=BM_MODE==='now'?BM.clockAt(seed,0,'omen')-2:BM_MODE==='peak'?BM.clockAt(seed,0,'peak'):0;b.last='calm';b.lastIndex=-1;if(b.audio)b.audio.stop();}
+  // The moon's clock runs while the level is played (a co-op pause does not stop the round, so it does not stop it).
+  const run=state==='play'||state==='caught'||state==='spect'||NET.inGame&&state==='pause'&&prevState!=='menu';
+  if(run){
+    b.clock+=dt;
+    if(b.drift){const step=Math.abs(b.drift)>20?b.drift:b.drift*Math.min(1,dt*1.5);b.clock+=step;b.drift-=step;if(Math.abs(b.drift)<.01)b.drift=0;}
+  }
+  const ph=BM.phase(b.seed,b.clock,b.ph),live=run||state==='pause';
+  b.k=live?ph.k:0;b.omen=live?ph.omen:0;
+  bloodPace=BM.pace(b.k);bloodHear=BM.hearing(b.k);
+  if(run&&(ph.phase!==b.last||ph.index!==b.lastIndex))bloodMoonTurn(ph,b.last);
+  if(run){b.last=ph.phase;b.lastIndex=ph.index;}
+  // Sound: on the game's own context once it exists (the first tap or key makes it).
+  if(!b.audio&&AC&&master)b.audio=BM.create({ac:AC,out:master,noise:noiseBuf});
+  if(b.audio){if(run)b.audio.update(dt,ph);else if(b.last!=='calm'||state==='menu')b.audio.stop();}
+  // Without the film pipeline (it grades the red itself) a CSS veil carries the colour.
+  const post=!!(fx&&fx.enabled);
+  if(!b.veil&&b.k>0){const v=document.createElement('div');v.id='bloodMoonVeil';v.setAttribute('aria-hidden','true');$('floorTint').after(v);b.veil=v;}
+  if(b.veil){const o=(post?0:.75*b.k).toFixed(3);if(b.veil.style.opacity!==o)b.veil.style.opacity=o;}
+  document.body.classList.toggle('blood-moon',b.k>.5);
+  bloodMoonNet();
+}
+// A new phase: the few words on screen, and a jolt when the moon comes full.
+function bloodMoonTurn(ph,from){
+  if(state!=='play'&&state!=='spect')return;
+  if(ph.phase==='omen')hud.banner('THE MOON TURNS',{tone:'info',kicker:'Something is coming',duration:2.6});
+  else if(ph.phase==='peak'&&from!=='peak'){bloodMoon.events++;hud.banner('BLOOD MOON',{tone:'danger',kicker:'They are faster',duration:2.6});if(preferences.motion)camFX.addTrauma(.3);}
+  else if(ph.phase==='calm'&&from==='wane')hud.banner('THE MOON SETS',{tone:'info',duration:2});
+}
+function bloodMoonNet(){
+  if(!NET.g||!NET.inGame||NET.over||NET.role!=='host')return;
+  const now=performance.now();if(now-bloodMoon.sentAt<2000)return;bloodMoon.sentAt=now;
+  NET.g.emit('bm',[NET.gen,bloodMoon.seed,Math.round(bloodMoon.clock*100),Math.round(now)]);
+}
+function onBloodMoon(d,peer){
+  const r=REMOTES.get(peer);
+  if(!BM||!Array.isArray(d)||d[0]!==NET.gen||!NET.inGame||NET.role!=='guest'||!r||r.role!=='host')return;
+  const seed=Number(d[1]),clock=Number(d[2])/100,ts=Number(d[3]);
+  if(!Number.isFinite(clock)||!Number.isFinite(ts)||ts<=(r.bmTs||0)||seed!==bloodMoon.seed)return;r.bmTs=ts;
+  // A one-way trip has passed since the host read its clock (a few tens of milliseconds; nobody can see the difference).
+  const want=clock+.05-bloodMoon.clock;if(Math.abs(want)>.15)bloodMoon.drift=want;
+}
+// The look: layered over whatever the level (and the weather) made of the sky, fog and light this frame.
+if(BM)ENV_MODS.push({
+  apply(look){
+    const b=bloodMoon;if(b.k<.001&&b.omen<.001)return;
+    const G=BM.grade(b.k,b.omen,bmGrade);
+    if(look.fog){look.fog.color.lerp(BM_C.fog,G.fogMix);if('density' in look.fog)look.fog.density*=G.fogDensity;}
+    look.hemi.color.lerp(BM_C.hemi,G.hemiMix);look.hemi.groundColor.lerp(BM_C.fog,G.hemiMix*.5);look.setLight(look.hemi,look.hemi.userData.level*G.hemiLevel);
+    look.moon.color.lerp(BM_C.moon,G.moonMix);look.setLight(look.moon,look.moon.userData.level*G.moonLevel);
+    look.sky.top.value.lerp(BM_C.top,G.skyMix);look.sky.hor.value.lerp(BM_C.hor,G.skyMix);look.sky.moon.value.lerp(BM_C.disc,G.discMix);
+    look.exposure*=G.exposure;
+  },
+  post(u,t){
+    const b=bloodMoon;if(b.k<.001)return;const G=bmGrade;
+    u.saturation.value*=G.saturation;u.vignette.value+=G.vignette;
+    if(t){t.contrast.value+=G.contrast;t.shadowTint.value.lerp(BM_C.shadow,G.tint);t.highlightTint.value.lerp(BM_C.high,G.tint);}
+  }
+});
+function bloodMoonSnapshot(){const b=bloodMoon;return {on:b.on,phase:b.ph.phase,index:b.ph.index,k:b.k,omen:b.omen,clock:b.clock,left:b.ph.left,pace:bloodPace,hearing:bloodHear,events:b.events,seed:b.seed,audio:b.audio?b.audio.snapshot():null};}
+
 /* ---------- loop ---------- */
 const timer=new THREE.Timer();let frame=0,hudT=0,baseFov=72;
 // Pipeline warm-up while the menu idles: compile the play-state lighting, monsters and weapons ahead of time so
@@ -5107,6 +5192,7 @@ function loop(){
     netTick(dt);
   }
   if(state==='caught'||(NET.inGame&&state!=='play'&&state!=='coopEnd'&&state!=='menu'))nemesisStep(sdt);
+  bloodMoonStep(rawDt);
   if(state==='play'||state==='caught'||(NET.inGame&&state!=='coopEnd'))monsters.forEach(m=>animateMonster(m,sdt));
   if(kill.on&&state!=='caught'&&state!=='dead')killEnd();
   if(!['menu','pause','dead','win','coopEnd'].includes(state))updateCameraRig(dt);
@@ -5318,7 +5404,7 @@ async function joinRoom(code,role){
   NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
-  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle));
+  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle),NET.g.on('bm',onBloodMoon));
   NET.unsubs.push(NET.g.on('o',onOssuaryFrame),NET.g.on('oq',onOssuaryRelic),NET.g.on('og',onOssuaryGate),NET.g.on('oh',onOssuaryHits),
     NET.g.on('tr',onTrainFrame),NET.g.on('tq',onTrainAct),NET.g.on('th',onTrainHits));
   NET.unsubs.push(NET.g.on('wx',onWeatherFrame));
@@ -6395,7 +6481,8 @@ function snapshot(){return {
   network:(()=>{const list=partners(),R=list.find(r=>r.role==='guest')||list[0]||NOBODY;return{role:NET.role,inGame:NET.inGame,generation:NET.gen,partner:list.length>0,code:NET.code,partnerY:R.raw.y||0,partnerCrouching:!!R.raw.crouch,
     partners:list.map(r=>({name:r.nm,role:r.role,present:r.present,alive:!!r.al&&!r.out,inRound:r.gn===NET.gen,avatar:!!r.rig&&r.rig.avatar.visible,x:r.pos.x,z:r.pos.z,y:r.py,yaw:r.yaw,rawX:r.raw.x,rawZ:r.raw.z,
       link:{delay:r.clock.delay,interval:r.clock.interval,late:r.clock.late,held:r.track.size,starved:r.clock.starved}})),avatars:RIGS.filter(o=>o.owner&&o.avatar.visible).length,spectating:NET.spect&&REMOTES.get(NET.spect)?.nm||null};})(),
-  input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y}
+  input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y},
+  bloodMoon:bloodMoonSnapshot()
 };}
 window.HollowGame=Object.freeze({snapshot});
 // For liveupdate.js: whether a reload now would interrupt anything.
@@ -6442,6 +6529,9 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
         victim:s.victim,grace:r2(grace),adaptations:nemMemory.adaptations(),tactics:nemMemory.tactics(),spots:nemMemory.spots(s.levelId),meets:nemMemory.meets(),style:nemMemory.style(),
         net:nemNet?{phase:nemNet.phase,visible:nemNet.visible,x:r2(nemNet.x),z:r2(nemNet.z),strikes:nemNet.strikeN,hp:nemNet.hp}:null};},
     freezeAI:value=>{aiFrozen=!!value;},
+    // Blood Moon: bloodMoon('peak') jumps the level's clock to the start of the next moon's phase (omen, rise, peak,
+    // wane); bloodMoon(false) / bloodMoon(true) turns the events off / on. Returns the moon's snapshot.
+    bloodMoon:value=>{if(value===false||value===true)bloodMoon.on=value&&!!BM;else if(typeof value==='string'&&BM)bloodMoonTo(value,bloodMoon.ph.phase==='calm'?bloodMoon.ph.index:bloodMoon.ph.index+1);bloodMoonStep(0);return bloodMoonSnapshot();},
     eclipse:()=>eclipseWorld,
     ossuary:()=>ossuaryWorld,
     heart:()=>heartWorld,

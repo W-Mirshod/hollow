@@ -1092,7 +1092,7 @@
         } else if (e.state === 'dive') {
           _p.set(tg.x, tg.y + 1.35, tg.z).sub(e.pos);
           const d = _p.length();
-          e.pos.addScaledVector(_p.normalize(), Math.min(d, K.speed * dt)); e.yaw = angle(e.yaw, to, Math.min(1, dt * 10));
+          e.pos.addScaledVector(_p.normalize(), Math.min(d, K.speed * rush * dt)); e.yaw = angle(e.yaw, to, Math.min(1, dt * 10));
           if (d < 1.7 || e.tstate > 3.2) { if (d < 2.1) e.attackN++; e.state = 'retreat'; e.tstate = 0; e.vel.set(Math.sin(e.yaw) * 6 + rand(-3, 3), 5.5, Math.cos(e.yaw) * 6 + rand(-3, 3)); }
         } else {
           e.pos.addScaledVector(e.vel, dt); e.vel.multiplyScalar(Math.exp(-dt * .6));
@@ -1121,7 +1121,7 @@
       // Straight at them, sliding off graves; one that stops making ground steps round for a moment.
       let heading = to;
       if (e.stuckT > .5) { heading += e.side * 1.25; if (e.stuckT > 1.5) { e.stuckT = 0; if (Math.random() < .4) e.side = -e.side; } }
-      const speed = (phase === 'dawn' ? Math.max(K.speed, HORDE.speed) : K.speed) * (e.flinch > 0 ? .25 : 1) * (best > 30 ? 1.45 : 1);
+      const speed = (phase === 'dawn' ? Math.max(K.speed, HORDE.speed) : K.speed) * (e.flinch > 0 ? .25 : 1) * (best > 30 ? 1.45 : 1) * rush;
       const ox = e.pos.x, oz = e.pos.z;
       e.pos.x += Math.sin(heading) * speed * dt; e.pos.z += Math.cos(heading) * speed * dt;
       if (!K.boss) layout.resolve(e.pos, K.r * .7);
@@ -1252,10 +1252,12 @@
 
     /* ---------- per frame ---------- */
     // ctx: { targets (living survivors), authoritative, viewer (camera position), local }
+    let rush = 1; // creature pace from the game (a Blood Moon speeds them up)
     function update(dt, ctx) {
       if (!shown || !layout) return;
       authoritative = ctx.authoritative !== false;
       players = Math.max(1, ctx.players || 1);
+      rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1; // a Blood Moon's pace (game.js)
       clockAll += dt;
       const me = ctx.viewer;
       watcher = ctx.local || me;
