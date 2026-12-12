@@ -292,7 +292,10 @@
     const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
     // The day sky's grade (photo): how much colour stays, how bright it is. The fog colour is read live, so the horizon
     // melts into whatever the weather and the Blood Moon make of the fog.
-    const SKY = { sat: uniform(.72), dim: uniform(.9), haze: uniform(.82) };
+    const SKY = { sat: uniform(.72), dim: uniform(.9), haze: uniform(.82), warm: uniform(new THREE.Vector3(1, 1, 1)), curve: uniform(1), halo: uniform(.1) };
+    // Phones draw without the post pipeline (postfx.mjs: low renders directly), so without its film grade: there the
+    // sky and the fog take a little of its warmth and contrast themselves (show_frame sets these per tier).
+    const LOW_WARM = new THREE.Vector3(1.06, 1, .86), NO_WARM = new THREE.Vector3(1, 1, 1);
     const fogColor = TSL.reference('color', 'color', scene.fog);
     // The painted afternoon: drawn until the photograph has arrived (or when there is no kit).
     function paintedDay(d, h) {
@@ -304,7 +307,7 @@
     function photoDay(d, h, entry) {
       const photo = land.skyNode(entry, d, SUN), grey = dot(photo, vec3(.2126, .7152, .0722));
       const graded = mix(vec3(grey, grey, grey), photo, SKY.sat).mul(SKY.dim).mul(mix(float(1), float(.78), smoothstep(.25, 1, h)));
-      return land.untoneNode(graded);
+      return land.untoneNode(pow(graded.max(0), SKY.curve).mul(SKY.warm));
     }
     function skyColour(day, photo) {
       const d = positionLocal.normalize(), h = d.y.max(0), sun = vec3(SUN.x, SUN.y, SUN.z);
@@ -325,8 +328,8 @@
       const moonD = length(vec2(px, py).sub(U.moon.mul(R)));
       const moon = fall(R * .98, R * 1.06, moonD).mul(front);
       const halo = exp(rad.sub(R).max(0).mul(-26)).mul(front);
-      // The photo has its own glow round the sun: only the disc is added to it.
-      const sunLight = C(0xfff2c8).mul(disc.mul(2.4).add(halo.mul(photo ? .1 : .45))).mul(float(1).sub(U.k.mul(.85)));
+      // The photo has its own glow round the sun: only the disc is added to it (and a little glow where no bloom does it).
+      const sunLight = C(0xfff2c8).mul(disc.mul(2.4).add(halo.mul(photo ? SKY.halo : .45))).mul(float(1).sub(U.k.mul(.85)));
       // Corona: a ragged burning ring, streaming further downward like something bleeding.
       const rays = mx_noise_float(vec3(sin(ang).mul(7), TSL.cos(ang).mul(7), time.mul(.22))).mul(.5).add(.5);
       const out = rad.sub(R).max(0);
@@ -457,8 +460,8 @@
       const behind = max(dot(toEye.div(max(dist, float(.001))), sunAt), float(0));
       meadow = meadow.mul(one.add(behind.mul(behind).mul(CANOPY).mul(smoothstep(grassReach.mul(.5), grassReach, dist))));
       meadow = meadow.mul(low ? one : nB.mul(.14).add(.9));
-      // the red-brown ruts drained a little, the mud and the burnt ground darkened
-      const track = mix(vec3(grey(tc.rgb)), tc.rgb, .62).mul(1.05), mud = uc.rgb.mul(.86), tar = ac.rgb.mul(.8), burnt = bc.rgb.mul(.9);
+      // the red-brown ruts drained toward dry churned earth, the burnt ground darkened
+      const track = mix(vec3(grey(tc.rgb)), tc.rgb, .5).mul(1.25), mud = uc.rgb.mul(.95), tar = ac.rgb.mul(.8), burnt = bc.rgb.mul(.9);
       const C5 = [meadow, mud, track, tar, burnt], D5 = [md, ud, td, ad, bd];
       const N5 = [mn, bump(ud, 1.1, 1, 0, 0, 1), bump(td, 1.8, 0, 1, 1, 0), bump(ad, .9, 1, 0, 0, 1), bump(bd, 1.1, 1, 0, 0, 1)];
       const R5 = [[.62, 1], [.4, .95], [.35, .9], [.62, 1], [.55, 1]];
@@ -1620,7 +1623,7 @@
       show_frame(dt, me, ctx);
     }
 
-    const _fog = new THREE.Color();
+    const _fog = new THREE.Color(), _warmFog = new THREE.Color(.95, .9, .8);
     const GRADE = { contrast: 0, saturation: 1, grain: 0, vignette: 0, bloom: 0, shadow: [1, 1, 1], high: [1, 1, 1] };
     function show_frame(dt, me, ctx) {
       // How far gone the sun is: 0 afternoon, 1 totality.
@@ -1641,10 +1644,13 @@
       else { e.sun.target.position.set(0, 0, 0); e.sun.position.copy(SUN).multiplyScalar(60); }
       const sunLevel = lit ? 1.75 - 1.4 * ramp(0, .75, k) + .3 * ramp(.85, 1, k) : .7 - .45 * ramp(0, .75, k) + .3 * ramp(.85, 1, k);
       env.setLight(e.sun, sunLevel);
-      if (lit) scene.environmentIntensity = .74 * (1 - ramp(0, .8, k)) + .04;
+      const phone = env.quality() === 'low';
+      SKY.warm.value.copy(phone ? LOW_WARM : NO_WARM); SKY.curve.value = phone ? 1.16 : 1; SKY.halo.value = phone ? .3 : .1;
+      if (lit) scene.environmentIntensity = (phone ? .62 : .74) * (1 - ramp(0, .8, k)) + .04;
       sunU.color.value.copy(e.sun.color).multiplyScalar(sunLevel * .5 * (1 - .6 * k));
       CANOPY.value = 1.1 * (1 - ramp(0, .6, k));
-      _fog.copy(dayFog).lerp(untone(0x1c0302), ramp(.1, .9, k));
+      _fog.copy(dayFog); if (phone) _fog.multiply(_warmFog);
+      _fog.lerp(untone(0x1c0302), ramp(.1, .9, k));
       scene.fog.color.copy(_fog); scene.fog.density = (lit ? .0049 : .0036) + (lit ? .0095 : .0108) * k;
       farMat.color.copy(lin(0x3a3934)).lerp(lin(0x140908), k);
       RIM.value.setRGB(1.1, .12, .035).multiplyScalar(ramp(.55, 1, k));
