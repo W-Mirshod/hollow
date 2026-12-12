@@ -159,7 +159,6 @@
       <nav class="menu-list" aria-label="Main menu">
         <button type="button" class="primary" id="startDarkBtn">Play</button>
         <button type="button" id="coopBtn">Multiplay</button>
-        <button type="button" id="howToBtn" aria-haspopup="dialog" aria-controls="howTo" aria-label="How to play">?</button>
       </nav>
       <label class="floor-pick" for="startFloor"><select id="startFloor" aria-label="Level"></select></label>
       <button type="button" class="menu-continue" id="continueBtn" hidden>Continue</button>
@@ -184,30 +183,6 @@
     </footer>
   </div>
   <div class="torchlight" aria-hidden="true"></div>
-  <dialog class="howto" id="howTo" aria-labelledby="howToTitle">
-    <div class="howto-sheet">
-      <h2 id="howToTitle" hidden>How to play</h2>
-      <p class="rules">Four levels, linked both ways: find three fuses to power B1’s exit, survive The Eclipse, then find the keys to the garden and the cemetery gates. The way you came in always leads back. You start with a sidearm; other guns lie where their owners fell. Some bodies are only sleeping: torchlight, footsteps and gunfire wake them, and one wakes the rest. Walk over ammunition and supply packs to collect them.</p>
-      <dl class="keys">
-        <dt><kbd>W A S D</kbd></dt><dd>Move · mouse to look</dd>
-        <dt><kbd>Shift</kbd> / <kbd>Alt</kbd></dt><dd>Sprint</dd>
-        <dt><kbd>Space</kbd></dt><dd>Jump / vault low obstacles</dd>
-        <dt><kbd>C</kbd> / <kbd>Ctrl</kbd></dt><dd>Hold to crouch &amp; move quietly</dd>
-        <dt><kbd>E</kbd></dt><dd>Interact / close / lock shelter</dd>
-        <dt><kbd>Left click</kbd></dt><dd>Fire</dd>
-        <dt><kbd>Right click</kbd></dt><dd>Hold to aim</dd>
-        <dt><kbd>R</kbd></dt><dd>Reload</dd>
-        <dt><kbd>Q</kbd> / <kbd>1–3</kbd></dt><dd>Change weapon (once found)</dd>
-        <dt><kbd>F</kbd></dt><dd>Toggle shoulder torch</dd>
-        <dt><kbd>V</kbd> / <kbd>M</kbd></dt><dd>Throw decoy / expand map</dd>
-        <dt><kbd>G</kbd></dt><dd>Laser burst: beams on every side cut down everything within 8.5 m</dd>
-        <dt><kbd>T</kbd> / <kbd>Y</kbd></dt><dd>Co-op voice: your mic on or off / hear your partners</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Pause &amp; settings</dd>
-      </dl>
-      <p class="touch-instructions">Touch: put your left thumb down anywhere low on the left to move, and push past the ring to sprint. Drag the right side, or drag while holding FIRE, to look. Hold WEAPON to pick any gun. Best sideways; Add to Home Screen plays full screen.</p>
-      <form method="dialog"><button type="submit" class="howto-close" aria-label="Close">×</button></form>
-    </div>
-  </dialog>
 </div>
 
 <div class="screen form entry" id="coop" hidden aria-label="Multiplay">

@@ -213,16 +213,6 @@
     }, { once: true });
   }
 
-  const howTo = document.getElementById('howTo');
-  const howToButton = document.getElementById('howToBtn');
-  if (howTo && howToButton) {
-    howToButton.addEventListener('click', () => {
-      if (typeof howTo.showModal === 'function') howTo.showModal();
-      else howTo.setAttribute('open', '');
-    });
-    // A click on the dimmed backdrop lands on the dialog element itself.
-    howTo.addEventListener('click', event => { if (event.target === howTo) howTo.close(); });
-  }
 })();
 
 // iPhone Safari cannot hide its bars for a page; opened from the Home Screen the game has the whole screen.

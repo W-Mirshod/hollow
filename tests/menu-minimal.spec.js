@@ -26,9 +26,9 @@ async function expectMenuLayout(page,viewport){
   await expect(menu.locator('aside.scores-detail')).toBeHidden();
   await expect(menu.locator('.menu-foot .who #changeName #whoName')).toBeVisible();
   await expect(menu.locator('.menu-foot .who #changeName')).toHaveAccessibleName('Change player name');
-  await expect(menu.locator('.menu-list button')).toHaveText(['Play','Multiplay','?']);
+  await expect(menu.locator('.menu-list button')).toHaveText(['Play','Multiplay']);
   await expect(menu.getByRole('button',{name:'Story',exact:true})).toHaveCount(0);
-  for(const [id,name] of [['startDarkBtn','Play'],['coopBtn','Multiplay'],['howToBtn','How to play']]){
+  for(const [id,name] of [['startDarkBtn','Play'],['coopBtn','Multiplay']]){
     const action=menu.getByRole('button',{name,exact:true});
     await expect(action).toHaveAttribute('id',id);
     await expect(action).toBeInViewport({ratio:1});
@@ -46,10 +46,10 @@ async function expectMenuLayout(page,viewport){
   }
 }
 
-test('menu keeps actions in view, the scoreboard off the main screen and help in a dialog across viewports',async({page})=>{
+test('menu keeps actions in view, the scoreboard off the main screen across viewports',async({page})=>{
   await page.route('**/api/scores',route=>route.fulfill({json:[]}));
   await ready(page,'Menu QA');
-  const help=page.locator('#howTo'),opener=page.locator('#howToBtn'),board=page.locator('#menu .scores-detail .board');
+  const board=page.locator('#menu .scores-detail .board');
   await expect(board.locator('.boardScope')).toHaveText('All players');
   await expect(board.locator('h2')).toHaveText('Scoreboard');
   await expect(board.locator('.empty')).toContainText('No scores yet');
@@ -59,20 +59,11 @@ test('menu keeps actions in view, the scoreboard off the main screen and help in
   await expect(page.locator('#startFloor option').first()).toHaveText('B2');
   for(const viewport of viewports){
     await expectMenuLayout(page,viewport);
-    await expect(help).toBeHidden();
-    await expect(page.locator('#menu .keys')).toBeHidden();
+    await expect(page.locator('#howToBtn, #howTo')).toHaveCount(0);
     if(viewport.width===1280)await page.screenshot({path:'artifacts/opening-menu-desktop.png'});
     if(viewport.width===390)await page.screenshot({path:'artifacts/opening-menu-phone.png'});
   }
   await page.setViewportSize({width:1280,height:800});
-  await opener.focus();await page.keyboard.press('Enter');
-  await expect(help).toBeVisible();await expect(help).toHaveJSProperty('open',true);
-  await expect(help.locator('.keys')).toBeVisible();await expect(help.locator('.rules')).toContainText('three fuses');
-  await page.keyboard.press('Escape');await expect(help).toBeHidden();await expect(opener).toBeFocused();
-  await opener.click();await expect(help).toBeVisible();
-  await page.mouse.click(8,8);await expect(help).toBeHidden();
-  await opener.click();await expect(help).toBeVisible();
-  await help.getByRole('button',{name:'Close',exact:true}).click();await expect(help).toBeHidden();
   await expect(board).toBeHidden();
 });
 
