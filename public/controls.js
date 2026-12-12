@@ -24,7 +24,8 @@
     map: '<path d="m3 5 6-3 6 3 6-3v17l-6 3-6-3-6 3V5Zm6-3v17m6-14v17"/>',
     laser: '<circle cx="12" cy="12" r="2.6"/><path d="M12 1.5v5.5m0 10v5.5M1.5 12H7m10 0h5.5M4.6 4.6l3.6 3.6m7.6 7.6 3.6 3.6m0-14.8-3.6 3.6m-7.6 7.6-3.6 3.6"/>',
     melee: '<path d="M4 20 15 9m-3-3 6-3 3 3-3 6m-6-6 6 6M3 17l4 4"/>',
-    grenade: '<circle cx="11" cy="14" r="6.5"/><path d="M9 7.5V5h5v2.5M14 5l4-2.5M17 6.5l3 1"/>'
+    grenade: '<circle cx="11" cy="14" r="6.5"/><path d="M9 7.5V5h5v2.5M14 5l4-2.5M17 6.5l3 1"/>',
+    seat: '<path d="M7 3v10h9l2 8M7 13l-2 8M7 9h6"/><circle cx="17" cy="5" r="2"/>'
   };
   const HOLD_ACTIONS = new Set(['fire', 'aim', 'sprint', 'crouch']);
   // Dragging a finger that holds one of these also turns the view.
@@ -92,7 +93,8 @@
       ['sprint', 'Sprint', 'Hold while moving to sprint'], ['torch', 'Torch', 'Toggle torch'],
       ['weapon', 'Weapon', 'Change weapon. Hold for every gun carried'], ['aim', 'Aim', 'Hold to aim'], ['pause', 'Pause', 'Pause and settings'],
       ['decoy', 'Decoy', 'Throw a noise decoy'], ['map', 'Map', 'Expand map'], ['laser', 'Laser', 'Fire a laser burst'],
-      ['melee', 'Bash', 'Gun-butt bash'], ['grenade', 'Frag 2', 'Throw a grenade. Hold to change kind']
+      ['melee', 'Bash', 'Gun-butt bash'], ['grenade', 'Frag 2', 'Throw a grenade. Hold to change kind'],
+      ['seat', 'Seat', 'Move to the next free seat']
     ];
     for (const [action, label, accessible] of specs) {
       const button = document.createElement('button');
@@ -106,6 +108,7 @@
       overlay.appendChild(button);
       buttons[action] = button;
     }
+    buttons.seat.hidden = true;
     document.body.appendChild(overlay);
 
     function applySettings(values) {
@@ -495,6 +498,12 @@
           buttons.laser.setAttribute('aria-label', 'Fire a laser burst, ' + data.lasers + ' remaining');
           buttons.laser.querySelector('span').textContent = 'Laser ' + data.lasers;
           buttons.laser.classList.toggle('is-empty', !data.lasers);
+        }
+        // seat: the seat held in a vehicle ('Seat 2/4'), or null when on foot (the button shows only in a vehicle).
+        if ('seat' in data) {
+          const hide = !data.seat;
+          if (buttons.seat.hidden !== hide) buttons.seat.hidden = hide;
+          if (data.seat && buttons.seat.dataset.shown !== data.seat) { buttons.seat.dataset.shown = data.seat; buttons.seat.querySelector('span').textContent = data.seat; buttons.seat.setAttribute('aria-label', data.seat + '. Move to the next free seat'); }
         }
         if ('melee' in data && buttons.melee.hidden !== !data.melee) buttons.melee.hidden = !data.melee;
         // grenade: { label: the kind in hand and how many, count: all carried } (null: no grenades in this build).

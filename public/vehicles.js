@@ -7,6 +7,7 @@
    and steer, rotors spin, the driven car's lamps light the road, a sheriff's cruiser flashes, a wreck smokes.
    HollowVehicles.create({ THREE, scene, quality }) returns
      spawn(list) list() get(id) nearest(p, range) drive(id, input, dt, world) apply(id, pose) pose(id) seat(id, i)
+     (seat 0 drives; the rest carry teammates: pickSeat and nextSeat choose one, given the seats others hold)
      damage(id, amount) bumper(id) clear() snapshot() dispose().
    A vehicle's state: { id, kind, x, y, z, yaw, speed, vx, vy, vz, steer, rotor, hp, fuel, wreck, driver, pitch, roll }.
    yaw: the direction it faces, the camera's convention: forward is (-sin yaw, -cos yaw). */
@@ -33,9 +34,9 @@
     jeep: Object.freeze({ type: 'car', name: 'Jeep', top: 26, accel: 9.5, brake: 16, turn: 2, hp: 210, fuel: 380, length: 4.1, width: 1.9, height: 1.8,
       color: 0x3e4a2c, trim: 0x22241e, seats: Object.freeze([[-.42, .72, -.15], [.42, .72, -.15], [-.42, .78, .85], [.42, .78, .85]]) }),
     ambulance: Object.freeze({ type: 'car', name: 'Ambulance', top: 20, accel: 6.5, brake: 13, turn: 1.45, hp: 320, fuel: 420, length: 5.9, width: 2.2, height: 2.6,
-      color: 0xc9c5b8, trim: 0x8a1c18, seats: Object.freeze([[-.45, .82, -1.7], [.45, .82, -1.7], [0, .9, 1]]) }),
+      color: 0xc9c5b8, trim: 0x8a1c18, seats: Object.freeze([[-.45, .82, -1.7], [.45, .82, -1.7], [-.5, .9, .9], [.5, .9, .9]]) }),
     cruiser: Object.freeze({ type: 'car', name: "Sheriff's cruiser", top: 31, accel: 10.5, brake: 17, turn: 1.85, hp: 220, fuel: 380, length: 4.9, width: 1.9, height: 1.5,
-      color: 0x15161a, trim: 0xd8d6d0, seats: Object.freeze([[-.42, .58, .05], [.42, .58, .05]]), siren: true }),
+      color: 0x15161a, trim: 0xd8d6d0, seats: Object.freeze([[-.42, .58, -.2], [.42, .58, -.2], [-.42, .62, .75], [.42, .62, .75]]), siren: true }),
     scout: Object.freeze({ type: 'heli', name: 'Scout helicopter', top: 34, accel: 7, turn: 1.6, hp: 230, fuel: 200, climb: 7.5, length: 8.6, width: 2, height: 2.8,
       rotor: 4.6, color: 0x2a3236, trim: 0x9a9080, seats: Object.freeze([[-.35, .75, -1.1], [.35, .75, -1.1], [-.4, .75, .1], [.4, .75, .1]]),
       gun: Object.freeze({ damage: 1.8, interval: .1, heat: .04, cool: .34, spread: .022, range: 140, mount: Object.freeze([1.12, .95, -.7]), sound: 'rifle' }) }),
@@ -194,6 +195,21 @@
     const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
     // own frame: x right, z back. right = (cos yaw, -sin yaw), back = (sin yaw, cos yaw).
     return { x: v.x + s[0] * c + s[2] * sn, y: v.y + s[1], z: v.z - s[0] * sn + s[2] * c };
+  }
+  // Seats: 0 is the driver's (or pilot's), the rest ride along. `taken` lists the seats someone else holds (an array,
+  // a Set, or anything with includes/has). pickSeat: the wheel if it is free, else the first free seat; -1 when full.
+  // nextSeat: the next free seat after `from`, going round (`from` itself when every other seat is taken).
+  const holds = (taken, i) => !!taken && (typeof taken.has === 'function' ? taken.has(i) : typeof taken.includes === 'function' && taken.includes(i));
+  function seatCount(kind) { const K = KINDS[kind]; return K ? K.seats.length : 0; }
+  function pickSeat(kind, taken) {
+    const n = seatCount(kind);
+    for (let i = 0; i < n; i++) if (!holds(taken, i)) return i;
+    return -1;
+  }
+  function nextSeat(kind, taken, from) {
+    const n = seatCount(kind), f = (from | 0);
+    for (let k = 1; k < n; k++) { const i = (f + k) % n; if (!holds(taken, i)) return i; }
+    return n ? f : -1;
   }
   // The front bumper (cars) or the skids (helicopters): what a moving vehicle runs into. { x, z, r }.
   function bumperAt(v) {
@@ -432,6 +448,15 @@
     // A partner drives this one: their pose { x, y, z, yaw, pitch, roll, speed, rotor, steer, hp, fuel }.
     function apply(id, pose, driver) {
       const v = vehicles.get(id); if (!v || !pose) return;
+      // How fast it was going between the last two reports: the glide below runs that far ahead of the last one, so a
+      // passenger riding a partner's vehicle moves smoothly between reports instead of stepping toward each.
+      const was = v.net, gap = was ? finite(v.netT, 0) : 0;
+      if (was && gap > .02 && gap < .6 && Number.isFinite(pose.x) && Number.isFinite(pose.z)) {
+        const k = .5;
+        was.vx = finite(was.vx, 0) * (1 - k) + (pose.x - was.x) / gap * k;
+        was.vy = finite(was.vy, 0) * (1 - k) + (finite(pose.y, was.y) - was.y) / gap * k;
+        was.vz = finite(was.vz, 0) * (1 - k) + (pose.z - was.z) / gap * k;
+      } else if (!was) { pose = Object.assign({}, pose, { vx: 0, vy: 0, vz: 0 }); }
       v.net = Object.assign(v.net || {}, pose); v.netT = 0; v.driver = driver == null ? v.driver : driver;
       if (Number.isFinite(pose.hp)) { v.hp = pose.hp; if (v.hp <= 0) v.wreck = true; }
       if (Number.isFinite(pose.fuel)) v.fuel = pose.fuel;
@@ -451,8 +476,10 @@
         const K = KINDS[v.kind];
         if (v.net && v.id !== c.driven) {
           // A partner's vehicle glides to where they say it is.
-          const n = v.net, k = 1 - Math.exp(-h * 10);
-          v.x += (n.x - v.x) * k; v.y += (n.y - v.y) * k; v.z += (n.z - v.z) * k;
+          // Toward where it should be now: the last report carried on at its speed for up to a quarter second.
+          const n = v.net, k = 1 - Math.exp(-h * 12), ahead = Math.min(.25, finite(v.netT, 0) + h);
+          const tx = n.x + finite(n.vx, 0) * ahead, ty = Math.max(0, n.y + finite(n.vy, 0) * ahead), tz = n.z + finite(n.vz, 0) * ahead;
+          v.x += (tx - v.x) * k; v.y += (ty - v.y) * k; v.z += (tz - v.z) * k;
           let d = n.yaw - v.yaw; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; v.yaw += d * k;
           v.pitch += (finite(n.pitch, 0) - v.pitch) * k; v.roll += (finite(n.roll, 0) - v.roll) * k;
           v.speed = finite(n.speed, 0); v.rotor = finite(n.rotor, v.rotor); v.steer = finite(n.steer, 0);
@@ -533,5 +560,5 @@
     });
   }
 
-  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, bumperAt, pointAt, pumpFor, refuel, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
+  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, bumperAt, pointAt, pumpFor, refuel, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
 });

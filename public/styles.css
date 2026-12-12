@@ -828,6 +828,8 @@ body:not(.touch-mode) .touch-setting { display: none; }
 .touch-fire > span { font-size: 10px; }
 .touch-button[hidden] { display: none; }
 .touch-melee { right: calc(var(--safe-right) + 22px); bottom: calc(var(--safe-bottom) + 192px); width: 46px; height: 46px; }
+/* In a vehicle: the next free seat, above the Use button's corner. */
+.touch-seat { right: calc(var(--safe-right) + 22px); bottom: calc(var(--safe-bottom) + 248px); width: 46px; height: 46px; color: #e8dcc0; border-color: rgba(210, 180, 120, .6); }
 .touch-weapon.wheel-open { color: #f2d4ad; border-color: #d4b393; background: rgba(133, 103, 67, .7); }
 /* The weapon wheel: every gun carried, big enough for a thumb, in the middle of the screen. */
 #touchWheel { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - var(--safe-left) - var(--safe-right) - 24px)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 12px; border-radius: 14px; background: rgba(6, 10, 9, .82); border: 1px solid rgba(232, 230, 208, .22); pointer-events: auto; touch-action: none; }

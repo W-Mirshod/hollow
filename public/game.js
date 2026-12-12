@@ -118,6 +118,7 @@ try{vehicles=VEH?VEH.create({THREE,scene,quality:qualityLevel}):null;}
 catch(e){console.warn('[The Hollow] vehicles disabled:',e);vehicles=null;}
 const GKINDS=ORD?ORD.ORDER:['frag','fire','flash','sticky','smoke','holy'];
 const freshGrenades=()=>({frag:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
+const SEAT_DROP=.42;   // how far a seated teammate's body sinks below the seat mark (a crouched body reads as sitting)
 let grenades=freshGrenades(),grenadeKind='frag',grenadeCD=0,grenadeHeld=-1,jumpHeld=false,ride=null,rideNet=0,spinT=0,gunshipT=0,gunshipHeat=0,rocketT=0,flameNet=0,engine=null;
 const foeBurn=[],runHits=new WeakMap();
 
@@ -2555,7 +2556,9 @@ addEventListener('keydown',e=>{
     const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:'melee',KeyM:'map',KeyX:'grenade',KeyZ:'gkind',Space:'jump',Escape:'pause'};
     if(actions[e.code])inputAction(actions[e.code],true);
     const slotKey=/^Digit[1-9]$/.test(e.code)?Number(e.code.slice(-1)):e.code==='Digit0'?10:e.code==='Minus'?11:e.code==='Equal'?12:0;
-    if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);}
+    // In a vehicle, 1 to 4 pick the seat; on foot they pick the gun.
+    if(state==='play'&&ride&&slotKey>=1&&slotKey<=4)switchSeat(slotKey-1);
+    else if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);}
     if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
     if(NET.g&&e.code==='KeyT')voiceChat?.toggleMic();
@@ -2602,6 +2605,7 @@ function inputAction(action,pressed){
   if(action==='decoy')throwDecoy();
   if(action==='laser')fireLaser();
   if(action==='melee')meleeBash();
+  if(action==='seat')switchSeat();
   if(action==='map'){mapExpanded=!mapExpanded;$('map').classList.toggle('expanded',mapExpanded);mapT=0;}
 }
 const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;},
@@ -3751,15 +3755,53 @@ function onZone(ev){
 // gets out (a helicopter must be down first). Driving: W and S throttle, A and D steer, Space the handbrake. Flying:
 // W, A, S and D move, Space climbs, C sinks, and it turns where you look; the gunship's nose gun fires with the mouse.
 // The camera rides behind. A car runs the dead down; enough knocks and it is a wreck, which burns and throws you out.
-// The driver tells partners where it is ten times a second ('vh').
+// The driver tells partners where it is ten times a second ('vh'), twenty while teammates ride along.
+// Seats: every car and helicopter carries two to four. Seat 1 drives (or flies); the others ride along, free to look
+// round and shoot. E takes the wheel if it is free, else the first free seat. In a vehicle, 1 to 4 move to that seat
+// (the Seat button on a phone moves to the next free one). Each survivor's state says which seat it holds (rd), so
+// teammates see it taken, and draw that survivor sitting in it.
+function seatsTaken(v){
+  const taken=new Set();if(!v)return taken;
+  if(NET.inGame)for(const R of REMOTES.values())if(R.present&&R.gn===NET.gen&&R.al&&!R.out&&R.rd&&R.rd[0]===v.id)taken.add(R.rd[1]);
+  // A partner on an older build drives without saying where it sits: it holds the wheel.
+  if(v.net&&v.driver!=null&&v.driver!=='me')taken.add(0);
+  return taken;
+}
+function seatHolder(v,seat){
+  if(!NET.inGame||!v)return null;
+  for(const R of REMOTES.values())if(R.present&&R.gn===NET.gen&&R.al&&!R.out&&R.rd&&R.rd[0]===v.id&&R.rd[1]===seat)return R;
+  return null;
+}
+const seatName=(K,i)=>i===0?(K.type==='heli'?'Pilot':'Driver'):'Seat '+(i+1);
+function seatHint(K,seat){
+  if(seat)return `${K.name} · ${seatName(K,seat).toUpperCase()} · ${(controls?controls.touch:IS_TOUCH)?'SEAT':'1-'+K.seats.length} TO MOVE`;
+  return K.name+(K.type==='heli'?' · SPACE UP · C DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE');
+}
 function enterVehicle(v){
   if(!vehicles||!v||v.wreck||state!=='play')return;
-  const K=VEH.KINDS[v.kind],seat=v.net&&v.driver!=null?1:0;
+  const K=VEH.KINDS[v.kind],seat=VEH.pickSeat(v.kind,seatsTaken(v));
+  if(seat<0){showMsg(K.name.toUpperCase()+' · FULL',1.4);sDry();return;}
   ride={id:v.id,seat,kind:v.kind};
   aiming=false;mouseDown=false;fireQueued=false;spinT=0;
   if(seat===0){v.driver='me';P.yaw=v.yaw;P.pitch=K.type==='heli'?-.14:-.1;}
   rideNet=0;startEngine();sMetal(0,240,.14);sMetal(.12,180,.1);
-  showMsg(K.name+(seat?'':K.type==='heli'?' · SPACE UP · C DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE'),2.8);
+  showMsg(seatHint(K,seat),2.8);
+  if(NET.inGame)sendNet(true);
+}
+// Move to seat `to` (or, with none, the next free one). The pilot moves only once the helicopter is down.
+function switchSeat(to){
+  if(!ride||!vehicles||state!=='play')return false;const v=vehicles.get(ride.id);if(!v||v.wreck)return false;
+  const K=VEH.KINDS[v.kind],taken=seatsTaken(v);
+  if(to==null)to=VEH.nextSeat(v.kind,taken,ride.seat);
+  if(!(Number.isInteger(to)&&to>=0&&to<K.seats.length)||to===ride.seat)return false;
+  if(taken.has(to)){showMsg(seatName(K,to).toUpperCase()+' TAKEN',1.2);return false;}
+  if(ride.seat===0&&K.type==='heli'&&v.y>2.5){showMsg('LAND FIRST',1.4);return false;}
+  if(ride.seat===0){v.driver=null;sendVehicle(v,true);}
+  ride.seat=to;aiming=false;mouseDown=false;fireQueued=false;
+  if(to===0){v.driver='me';v.net=null;rideNet=0;}
+  sMetal(0,260,.08);showMsg(seatHint(K,to),2.2);
+  if(NET.inGame)sendNet(true);
+  return true;
 }
 function leaveVehicle(){
   if(!ride)return;const v=vehicles&&vehicles.get(ride.id);
@@ -3769,6 +3811,7 @@ function leaveVehicle(){
 // Out by the driver's side, on clear ground.
 function stepOut(v){
   const seat=ride?ride.seat:0;ride=null;stopEngine();
+  if(NET.inGame)sendNet(true);
   if(!v)return;
   if(seat===0){v.driver=null;sendVehicle(v,true);}
   const K=VEH.KINDS[v.kind],lx=-Math.cos(v.yaw),lz=Math.sin(v.yaw),off=K.width/2+.75;
@@ -3788,6 +3831,14 @@ function rideStep(dt,ix,iz){
   if(!v||!isEclipse()){ride=null;stopEngine();return;}
   if(v.wreck){wreckVehicle(v);return;}
   const K=VEH.KINDS[v.kind];
+  // Two teammates took the same seat at once: the one with the lower id keeps it, the other moves (or gets out).
+  const rival=seatHolder(v,ride.seat);
+  if(rival&&NET.myPeer&&String(rival.peer)<String(NET.myPeer)){
+    const taken=seatsTaken(v),to=VEH.pickSeat(v.kind,taken),was=ride.seat;
+    if(to<0){stepOut(v);showMsg(K.name.toUpperCase()+' · FULL',1.4);return;}
+    if(was===0)v.driver=null;
+    ride.seat=to;if(to===0){v.driver='me';v.net=null;}showMsg(seatHint(K,to),2);sendNet(true);
+  }
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.moving=false;P.running=false;P.crouching=false;P.strafe=0;slideT=0;
   P.noise=Math.min(1,.45+Math.abs(v.speed)/18);
   if(ride.seat===0){
@@ -3800,10 +3851,10 @@ function rideStep(dt,ix,iz){
     if(K.gun&&(mouseDown||fireQueued))gunshipFire(v,K.gun);
     if(K.rockets&&aiming)fireRocket(v,K.rockets);
     fuelWatch(v,K,dt);
-    rideNet-=dt;if(NET.inGame&&rideNet<=0){rideNet=.1;sendVehicle(v,false);}
+    rideNet-=dt;if(NET.inGame&&rideNet<=0){rideNet=seatsTaken(v).size?.05:.1;sendVehicle(v,false);}
     if(!(Math.abs(v.speed)>.5)&&K.type==='car'&&v.fuel<=0&&iz)showMsg('0%',1);
   }
-  const s=vehicles.seat(v.id,ride.seat);P.pos.set(s.x,s.y,s.z);P.groundY=s.y;P.eye=.62;
+  const s=vehicles.seat(v.id,ride.seat);P.pos.set(s.x,s.y,s.z);P.groundY=s.y;P.eye=ride.seat?.74:.62;   // a passenger sits up to see out and shoot
 }
 // A car (or a helicopter skimming the ground) knocks down the walking dead in its way; a big one hurts the car.
 function runOver(v){
@@ -4718,7 +4769,7 @@ function updateHUD(){
     $('horrorCaption').textContent=active?captionText:'';
     $('escapeStatus').textContent=active&&exitPowered&&!exitOpen&&!bossHolds()?Math.ceil(exitRelease)+'s':'';
     document.body.classList.toggle('reading-record',active&&captionT>0&&captionText[0]!=='[');
-  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,grenade:ORD?{label:`${ORD.GRENADES[grenadeKind].short} ${grenades[grenadeKind]||0}`,count:grenadeCount()}:null,weapons:{names:WHEEL_NAMES,owned,current:weaponIndex}});
+  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,grenade:ORD?{label:`${ORD.GRENADES[grenadeKind].short} ${grenades[grenadeKind]||0}`,count:grenadeCount()}:null,seat:ride?`Seat ${ride.seat+1}/${VEH.seatCount(ride.kind)}`:null,weapons:{names:WHEEL_NAMES,owned,current:weaponIndex}});
   if(!active)return;
   aboveGroundHUD();
   if(isEclipse())eclipseHUD();
@@ -4738,7 +4789,8 @@ function updateHUD(){
   $('laserTxt').textContent=(touch?'':'G ')+`×${lasers}`;$('laserTxt').classList.toggle('empty',!lasers);
   {const el=$('grenadeTxt');if(el&&ORD){el.textContent=(touch?'':'X ')+`${ORD.GRENADES[grenadeKind].short} ×${grenades[grenadeKind]||0}`;el.classList.toggle('empty',!grenadeCount());}}
   {const el=$('rideTxt'),v=ride&&vehicles?vehicles.get(ride.id):null;if(el){el.hidden=!v;if(v){const K=VEH.KINDS[v.kind];
-    el.textContent=`${K.name} · ${Math.round(Math.abs(v.speed)*3.6)} km/h${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · hull ${Math.round(v.hp/K.hp*100)}% · fuel ${Math.round(v.fuel/K.fuel*100)}%${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)+'%'}`:''}${K.rockets?` · rockets ${v.rockets}`:''}`;
+    const crew=seatsTaken(v).size+1;
+    el.textContent=`${K.name} · ${seatName(K,ride.seat).toLowerCase()} · ${crew}/${K.seats.length} aboard · ${Math.round(Math.abs(v.speed)*3.6)} km/h${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · hull ${Math.round(v.hp/K.hp*100)}% · fuel ${Math.round(v.fuel/K.fuel*100)}%${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)+'%'}`:''}${K.rockets?` · rockets ${v.rockets}`:''}`;
     el.classList.toggle('low',v.fuel<K.fuel*VEH.PUMP.low);}}}
   $('weaponName').textContent=w.name;$('magTxt').textContent=mag;$('resTxt').textContent='/ '+(infiniteAmmo()?'∞':reserve);$('magTxt').style.color=mag===0?'var(--ember)':'';
   $('ammoLbl').classList.toggle('busy',reloadT>0);
@@ -4757,7 +4809,7 @@ function updateHUD(){
     else if(t==='relic'&&ossuaryWorld.status().engaged[it])prompt=Math.floor(ossuaryWorld.status().turning[it]*100)+'%';
     else if(t==='record')prompt=captionT>6?'':key;
     else if(t==='exit')prompt=fuses===3?key:`${fuses} / 3`;
-    else if(t==='vehicle')prompt=`${key} · ${VEH.KINDS[it.kind].name.toUpperCase()}`;
+    else if(t==='vehicle'){const K=VEH.KINDS[it.kind],held=seatsTaken(it),free=K.seats.length-held.size;prompt=`${key} · ${K.name.toUpperCase()}${free<=0?' · FULL':held.has(0)?` · ${free} SEAT${free===1?'':'S'} FREE`:''}`;}
     else if(t==='leave')prompt=`${key} · OUT`;
     else prompt=key;
   }
@@ -5063,6 +5115,8 @@ function readRemote(peer,pr){
   let r=REMOTES.get(peer);if(!r){r=newRemote(peer);REMOTES.set(peer,r);}
   const was=r.present;r.present=true;claimRig(r);r.role=pr.role==='host'?'host':'guest';
   r.nm=String(pr.nm||'Partner').slice(0,18);if(r.nm!==r.lastNm){r.lastNm=r.nm;setAvatarName(r.rig,r.nm);}
+  // rd: the vehicle and seat this partner holds, if any.
+  r.rd=Array.isArray(pr.rd)&&Number.isInteger(pr.rd[0])&&Number.isInteger(pr.rd[1])&&pr.rd[1]>=0&&pr.rd[1]<8?[pr.rd[0],pr.rd[1]]:null;
   r.gn=Math.floor(finiteNumber(pr.gn,0,0,1e9));r.al=pr.al===0?0:1;r.out=pr.out===2?2:pr.out?1:0;r.ph=typeof pr.ph==='string'?pr.ph:'';
   const q=r.raw;
   // ts: the sender's clock when this state was written (ms). Pose frames (onFast) run ahead of it: the pose here is
@@ -5323,6 +5377,7 @@ function sendNet(force){
   const ff={};for(const id in NET.ff)ff[id]=r2(NET.ff[id]);
   const pk={gn:NET.gen,ph:live?'play':'lobby',al:NET.myAl===false?0:1,out:NET.myOut?(NET.myWay===-1?2:1):0,ff,tk:NET.tk.slice(0,32),lk:NET.lk.slice(0,16),lb:NET.lb};
   if(live)pk.vm=packVisited();
+  pk.rd=live&&ride?[ride.id,ride.seat]:null;   // presence is a patch: null clears the seat once out
   if(NET.g.direct)pk.dl=NET.g.direct();
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
   if(live&&NET.rvPeer){pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/REVIVE_TIME*10));}
@@ -5409,14 +5464,18 @@ function netTick(dt){
     const ox=R.pos.x,oz=R.pos.z,sm=NET.smp,got=R.rt!==null&&R.track.sample(R.rt,sm,.35);
     const tx=got?sm.x:R.raw.x,tz=got?sm.z:R.raw.z,far=Math.hypot(tx-ox,tz-oz)>4,k=far?1:HollowNet.ease(30,dt);
     R.pos.x+=(tx-ox)*k;R.pos.z+=(tz-oz)*k;R.py+=((got?sm.y:R.raw.y||0)-R.py)*k;R.yaw=angLerp(R.yaw,got?sm.yaw:R.raw.yaw,k);R.pitch+=((got?sm.pitch:R.raw.pitch)-R.pitch)*k;
-    const moved=far?0:Math.hypot(R.pos.x-ox,R.pos.z-oz);
+    // A teammate in a vehicle sits in its seat as this machine draws the vehicle, not where their last frame put
+    // them, so the two move as one (no lag between body and car).
+    const rv=R.rd&&vehicles&&isEclipse()?vehicles.get(R.rd[0]):null,seated=!!rv&&!rv.wreck;
+    if(seated){const st=vehicles.seat(rv.id,R.rd[1]);R.pos.x=st.x;R.pos.z=st.z;R.py=st.y-SEAT_DROP;R.vx=R.vz=0;}
+    const moved=far||seated?0:Math.hypot(R.pos.x-ox,R.pos.z-oz);
     // A spectator looks out through the watched partner's eyes, so that body is hidden; the others stay in view.
     const show=R.al&&!R.out&&R!==seen;
     o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py,R.pos.z);o.avatar.rotation.y=R.yaw;
     const down=!R.al&&!R.out&&state!=='coopEnd';o.grave.visible=down;if(down){o.grave.position.set(R.pos.x,R.py,R.pos.z);o.grave.rotation.y=R.yaw;}
-    if(dt>0&&!far){const kv=Math.min(1,dt*8);R.vx+=((R.pos.x-ox)/dt-R.vx)*kv;R.vz+=((R.pos.z-oz)/dt-R.vz)*kv;}
+    if(dt>0&&!far&&!seated){const kv=Math.min(1,dt*8);R.vx+=((R.pos.x-ox)/dt-R.vx)*kv;R.vz+=((R.pos.z-oz)/dt-R.vz)*kv;}
     if(show){setAvatarWeapon(o,R.raw.weapon||0);
-      o.avatar.userData.animate({vx:R.vx,vz:R.vz,yaw:R.yaw,pitch:R.pitch,crouch:R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload},dt);
+      o.avatar.userData.animate({vx:R.vx,vz:R.vz,yaw:R.yaw,pitch:R.pitch,crouch:seated||R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload},dt);
       o.label.position.y=2.12-o.avatar.userData.state.crouch*.32;}
     setLight(o.spot,R.al&&!R.out&&R.raw.torch?2.4:0);
     R.stepD+=moved;if(R.stepD>(R.raw.run?1.1:0.75)){R.stepD=0;if(R.al&&!R.out)sStepAt(R.pos.x,R.pos.z,R.raw.run?0.3:0.13);}
@@ -6158,6 +6217,14 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     ride:id=>{const v=vehicles&&vehicles.get(id);if(v)enterVehicle(v);return ride?{...ride}:null;},
     vehicle:(id,patch)=>{const v=vehicles&&vehicles.get(id);if(!v)return null;for(const k of ['x','y','z','yaw','rotor','fuel','rockets','speed'])if(patch&&Number.isFinite(patch[k]))v[k]=patch[k];return {id:v.id,x:v.x,y:v.y,z:v.z,fuel:v.fuel,rockets:v.rockets,rotor:v.rotor};},
     unride:()=>{if(ride)stepOut(vehicles&&vehicles.get(ride.id));return ride;},riding:()=>ride?{...ride}:null,
+    // seat(i): move to seat i (none: the next free); crew(id): who holds each seat, as this survivor sees it.
+    me:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z}),
+    // Teammates drawn in vehicle `id`: how far each avatar stands from its seat mark (m), and whether it is sitting.
+    seatedAvatars:id=>{const out=[];for(const R of REMOTES.values()){if(!R.rig||!R.rd||R.rd[0]!==id||!R.rig.avatar.visible)continue;const s=vehicles.seat(id,R.rd[1]),a=R.rig.avatar.position;
+      out.push({name:R.nm,seat:R.rd[1],gap:Math.hypot(a.x-s.x,a.z-s.z),sitting:(R.rig.avatar.userData.state?.crouch||0)>.5});}return out;},
+    seat:i=>{switchSeat(Number.isInteger(i)?i:undefined);return ride?{...ride}:null;},
+    crew:id=>{const v=vehicles&&vehicles.get(id);if(!v)return null;const out=new Array(VEH.seatCount(v.kind)).fill(null);if(ride&&ride.id===id)out[ride.seat]='me';
+      for(const R of REMOTES.values())if(R.present&&R.gn===NET.gen&&R.rd&&R.rd[0]===id&&R.rd[1]<out.length)out[R.rd[1]]=R.nm;return out;},
     grenades:value=>{if(value&&typeof value==='object')for(const k of GKINDS)if(Number.isFinite(value[k]))grenades[k]=Math.max(0,Math.floor(value[k]));return {...grenades};},
     throwGrenade:kind=>{if(kind&&GKINDS.includes(kind))grenadeKind=kind;grenadeCD=0;throwGrenade();return {...grenades};},
     action:inputAction,pause,quality:applyQuality,pickupReach,
