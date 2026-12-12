@@ -312,19 +312,19 @@ export function create(o = {}) {
     const { instanceIndex, uint, hash, sin, cos, step, smoothstep, length, time, uv: uvNode, positionLocal, varying, cameraPosition, pow, dot } = TSL;
     const N = opts.count || 96, cell = opts.cell || 0.38, B = opts.blades || 5, SEG = opts.segments || 3, H = opts.height || 0.5;
     // one clump, built once: blades round a small disc, each a tapered strip bent forward, tip to a point
-    const pos = [], nrm = [], uvs = [], index = [];
+    const pos = [], nrm = [], uvs = [], tint = [], index = [];
     let r = 0x2f6b1e; const rand = () => { r = (r * 1664525 + 1013904223) >>> 0; return r / 4294967296; };
     for (let b = 0; b < B; b++) {
       const face = rand() * Math.PI * 2, fx = Math.cos(face), fz = Math.sin(face), sx = -fz, sz = fx;
       const rr = Math.sqrt(rand()) * (opts.spread || 0.13), oa = rand() * Math.PI * 2, ox = Math.cos(oa) * rr, oz = Math.sin(oa) * rr;
-      const h = H * (0.45 + 0.55 * rand()), wd = (opts.width || 0.007) * (0.8 + 0.6 * rand()), bend = 0.2 + 0.35 * rand(), base = pos.length / 3;
+      const h = H * (0.45 + 0.55 * rand()), wd = (opts.width || 0.007) * (0.8 + 0.6 * rand()), bend = 0.2 + 0.35 * rand(), base = pos.length / 3, bt = rand();
       for (let s = 0; s <= SEG; s++) {
         const t = s / SEG, y = h * t * (1 - 0.12 * t * bend), fwd = bend * h * t * t, half = wd * Math.pow(1 - t, 0.8);
         const cx = ox + fx * fwd, cz = oz + fz * fwd;
         if (s < SEG) {
           pos.push(cx - sx * half, y, cz - sz * half, cx + sx * half, y, cz + sz * half);
-          nrm.push(fx, 0.3, fz, fx, 0.3, fz); uvs.push(0, t, 1, t);
-        } else { pos.push(cx, y, cz); nrm.push(fx, 0.3, fz); uvs.push(0.5, 1); }
+          nrm.push(fx, 0.3, fz, fx, 0.3, fz); uvs.push(0, t, 1, t); tint.push(bt, bt);
+        } else { pos.push(cx, y, cz); nrm.push(fx, 0.3, fz); uvs.push(0.5, 1); tint.push(bt); }
       }
       for (let s = 0; s < SEG - 1; s++) { const a = base + s * 2; index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
       const a = base + (SEG - 1) * 2; index.push(a, a + 1, a + 2);
@@ -333,6 +333,7 @@ export function create(o = {}) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setAttribute('bladeTint', new THREE.Float32BufferAttribute(tint, 1));
     g.setIndex(index); g.instanceCount = N * N;
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
 
@@ -353,25 +354,33 @@ export function create(o = {}) {
     const gust = sin(w.x.mul(0.07).add(w.y.mul(0.03)).sub(time.mul(0.9))).mul(sin(w.y.mul(0.05).sub(w.x.mul(0.02)).sub(time.mul(0.55)))).max(0);
     const sway = sin(time.mul(2.1).add(phase).add(h1.mul(6.28))).mul(0.3).add(sin(time.mul(0.8).add(phase.mul(0.41))).mul(0.45)).add(gust.mul(1.8));
     const tip = p.y.mul(p.y).div(H * H).mul(s).mul(opts.wind ?? 0.22).mul(sway);
-    const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1, metalness: 0 });
-    material.name = 'grass';
+    // physical only for its specular strength: blades seen edge on into a low sun must not shine like a wet floor
+    const material = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+    material.name = 'grass'; material.specularIntensityNode = float(opts.specular ?? 0.18);
     material.positionNode = vec3(w.x.add(lx.mul(s)).add(tip.mul(0.8)), p.y.mul(s), w.y.add(lz.mul(s)).add(tip.mul(0.55)));
+    // the blade's facing, turned with the clump and rounded across its width (the side is the facing turned 90 degrees),
+    // leaned toward the sky so the field shades as one surface with a sheen of blades in it
     const n = normalLocalFrom(TSL);
-    const bn = vec3(n.x.mul(c).sub(n.z.mul(sn)), 0, n.x.mul(sn).add(n.z.mul(c)));
-    const nWorld = varying(normalize(bn.mul(0.45).add(vec3(0, 1, 0))), 'vGrassNormal');
+    const fx = n.x.mul(c).sub(n.z.mul(sn)), fz = n.x.mul(sn).add(n.z.mul(c)), across = uvNode().x.sub(0.5).mul(1.4);
+    const bn = varying(vec3(fx.sub(fz.mul(across)), 0, fz.add(fx.mul(across))), 'vGrassBlade');
+    // a blade has two sides: the one seen is lit as itself (the stored normal is the back's: the strip winds the other
+    // way), so a blade with the sun behind it is dark from the front and lit from behind, never dark from both
+    const nWorld = normalize(bn.mul(TSL.faceDirection.negate()).mul(opts.facing ?? 0.55).add(vec3(0, 1, 0)));
     material.normalNode = toView(nWorld);
     const albedo = varying(opts.color ? opts.color(w, h4) : vec3(0.09, 0.1, 0.04), 'vGrassColor');
-    const v = uvNode().y;
-    material.colorNode = albedo.mul(v.mul(0.75).add(0.25));
+    const v = uvNode().y, bt = TSL.attribute('bladeTint', 'float');
+    // each blade its own shade, a few gone yellow; darker toward the root, where the clump shades itself
+    const blade = mix(albedo, albedo.mul(vec3(1.3, 1.08, 0.55)), bt.mul(bt).mul(0.6)).mul(bt.mul(0.44).add(0.78));
+    material.colorNode = blade.mul(v.mul(0.75).add(0.25));
     if (opts.sun) {
       const view = normalize(positionWorld.sub(cameraPosition));
-      const back = pow(dot(view, opts.sun.dir).max(0), 6);
+      const back = pow(dot(view, opts.sun.dir).max(0), 3);
       material.emissiveNode = opts.sun.color.mul(albedo).mul(back.mul(v).mul(v).mul(opts.glow ?? 0.6));
     }
     const mesh = new THREE.Mesh(g, material);
     mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.name = 'grass';
     return {
-      mesh, material, count: N * N, cell,
+      mesh, material, count: N * N, cell, reach,
       update(x, z) { origin.value.set(Math.floor(x / cell) - (N >> 1), Math.floor(z / cell) - (N >> 1)); }
     };
   }

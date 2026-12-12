@@ -409,8 +409,9 @@
     // meadow everywhere else, dry or lush in broad patches. Heights from each map's brightness sharpen the blends
     // (grass blades stand above the mud), damp ground darkens and shines.
     const LAYERS = ['meadow', 'mud', 'track', 'asphalt', 'burnt'];
+    let terrainLow = false;
     function terrainMaterial(arr) {
-      const low = env.quality() === 'low', { color: CA, detail: DA, index: L } = arr, w = positionWorld.xz;
+      const low = terrainLow = env.quality() === 'low', { color: CA, detail: DA, index: L } = arr, w = positionWorld.xz;
       const m = maskAt(w, false), NZ = land.noise();
       // broad irregularity from the kit's noise texture: nA ~1.5 m blotches, nB ~19 to 37 m swells (-1..1)
       const nzS = texture(NZ, w.div(48)), nzL = texture(NZ, w.div(300).add(.37));
@@ -444,40 +445,55 @@
         mc = mix(mc, mc2, k); md = mix(md, md2, k); mn = mix(mn, bump(md2, 1, .8, -.6, .6, .8), k);
       }
       const [uc, ud] = at('mud', w.div(1.9)), [tc, td] = at('track', vec2(w.y, w.x).div(2.6)), [ac, ad] = at('asphalt', w.div(3.6)), [bc, bd] = at('burnt', w.div(1.7));
-      // colours: the meadow drained toward straw where it is dry; the red-brown ruts and the burnt ground darkened
       const grey = c => dot(c, vec3(.2126, .7152, .0722));
-      const dry = m.b;
-      let meadow = mix(mc.rgb, vec3(grey(mc.rgb)).mul(vec3(1.18, 1.02, .7)), dry.mul(.62));
+      // the meadow takes the grass's own colour (lush or dry as the mask says), the photo kept as its light and shade,
+      // more so further off where no blades stand, so the edge of the grass is not seen
+      const dist = length(w.sub(TSL.cameraPosition.xz));
+      const tinted = grassTint(m, float(.5)).mul(grey(mc.rgb).mul(10));
+      let meadow = mix(mc.rgb, tinted, mix(float(.5), float(.85), smoothstep(grassReach.mul(.35), grassReach, dist)));
+      // Beyond the blades the ground stands for them: a meadow seen with the low sun behind the viewer shows the lit
+      // sides of its blades, far brighter than flat ground lit 13 degrees from the horizon would be.
+      const toEye = TSL.cameraPosition.xz.sub(w), sunAt = vec2(SUN.x, SUN.z).normalize();
+      const behind = max(dot(toEye.div(max(dist, float(.001))), sunAt), float(0));
+      meadow = meadow.mul(one.add(behind.mul(behind).mul(CANOPY).mul(smoothstep(grassReach.mul(.5), grassReach, dist))));
       meadow = meadow.mul(low ? one : nB.mul(.14).add(.9));
+      // the red-brown ruts drained a little, the mud and the burnt ground darkened
       const track = mix(vec3(grey(tc.rgb)), tc.rgb, .62).mul(1.05), mud = uc.rgb.mul(.86), tar = ac.rgb.mul(.8), burnt = bc.rgb.mul(.9);
       const C5 = [meadow, mud, track, tar, burnt], D5 = [md, ud, td, ad, bd];
       const N5 = [mn, bump(ud, 1.1, 1, 0, 0, 1), bump(td, 1.8, 0, 1, 1, 0), bump(ad, .9, 1, 0, 0, 1), bump(bd, 1.1, 1, 0, 0, 1)];
       const R5 = [[.62, 1], [.4, .95], [.35, .9], [.62, 1], [.55, 1]];
+      // specular strength: a meadow is a tangle of blades, not a surface, and has no sheen at a grazing look into the sun
+      const S5 = [.2, .55, .5, .75, .35];
       // height blend: the brighter (higher) texel of two neighbours wins the edge between them
       const H5 = C5.map((c, i) => W[i].add(grey(c).mul(1.6)));
       let top = H5[0]; for (let i = 1; i < 5; i++) top = max(top, H5[i]);
       const B5 = H5.map((h, i) => max(h.sub(top).add(.22), float(0)).mul(TSL.step(.001, W[i])));
       let bsum = B5[0]; for (let i = 1; i < 5; i++) bsum = bsum.add(B5[i]);
       const K5 = B5.map(b => b.div(max(bsum, float(1e-4))));
-      let color = C5[0].mul(K5[0]), rough = mix(float(R5[0][0]), float(R5[0][1]), D5[0].b).mul(K5[0]), n = N5[0].mul(K5[0]);
+      let color = C5[0].mul(K5[0]), rough = mix(float(R5[0][0]), float(R5[0][1]), D5[0].b).mul(K5[0]), n = N5[0].mul(K5[0]), spec = K5[0].mul(S5[0]);
       for (let i = 1; i < 5; i++) {
         color = color.add(C5[i].mul(K5[i]));
+        spec = spec.add(K5[i].mul(S5[i]));
         rough = rough.add(mix(float(R5[i][0]), float(R5[i][1]), D5[i].b).mul(K5[i]));
         n = n.add(N5[i].mul(K5[i]));
       }
+      // under the blades the ground lies in their shade (near, where they stand; beyond them the ground is the grass)
+      const canopy = K5[0].mul(one.sub(m.r.mul(.8))).mul(one.sub(m.g)).mul(one.sub(smoothstep(grassReach.mul(.6), grassReach, dist)));
+      color = color.mul(one.sub(canopy.mul(.42)));
       // damp: darker, and wet where it lies on earth rather than on the grass
       const wet = m.a.mul(one.sub(K5[0].mul(.6))).mul(one.sub(K5[3].mul(.5)));
       color = color.mul(one.sub(wet.mul(.38)));
-      rough = rough.mul(one.sub(wet.mul(.55)));
-      const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+      rough = rough.mul(one.sub(wet.mul(.42)));
+      const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 1, metalness: 0 });
       mat.name = 'eclipse-ground';
       mat.colorNode = color; mat.roughnessNode = rough; mat.normalNode = land.toView(normalize(n));
+      mat.specularIntensityNode = mix(spec, float(1), wet.mul(.5));
       return mat;
     }
 
     // The landscape's pieces arrive with the models (load): the ground's array textures, the photographed sky and the
     // image lighting made from it. Until then (or without the kit) the painted ground and sky stay.
-    let landDone = null, skyEntry = null, envMap = null, envSaved = null;
+    let landDone = null, landArr = null, skyEntry = null, envMap = null, envSaved = null;
     const dayFog = new THREE.Color().copy(untone(0xa9b6bc));
     function loadLand() {
       if (!land) return Promise.resolve();
@@ -486,12 +502,12 @@
         const [arr, sky] = await Promise.all([
           land.layers(LAYERS).catch(error => { console.warn('[The Hollow] eclipse ground unavailable:', error); return null; }),
           land.sky('dusk').ready]);
-        if (arr) ground.material = terrainMaterial(arr);
+        if (arr) { landArr = arr; ground.material = terrainMaterial(arr); }
         if (sky) {
           skyEntry = sky; photoSky(sky);
           // the fog takes the photo's horizon, drained like the sky is
           const h = sky.horizon, g = h.r * .2126 + h.g * .7152 + h.b * .0722, k = SKY.sat.value;
-          dayFog.setRGB(g + (h.r - g) * k, g + (h.g - g) * k, g + (h.b - g) * k).multiplyScalar(SKY.dim.value * .92);
+          dayFog.setRGB(g + (h.r - g) * k, g + (h.g - g) * k, g + (h.b - g) * k).multiplyScalar(SKY.dim.value * .74);
           envMap = land.skyEnvironment(sky, SUN, { ground: [.035, .032, .024] });
           if (shown) useEnvironment(true);
         }
@@ -592,38 +608,53 @@
       return road.mul(lane).mul(altar).mul(yard).mul(float(1).sub(m.r.mul(.8))).mul(float(1).sub(m.g)).mul(float(1).sub(m.a.mul(.45))).mul(.95);
     }
     // Grass colour per clump: olive where it is lush, straw where it is dry, dead brown on the plots.
+    const LUSH = [.026, .056, .011], STRAW = [.082, .07, .026], DEAD = [.04, .031, .019];
+    const grassTint = (m, h) => mix(mix(vec3(...LUSH), vec3(...STRAW), m.b.mul(.62).add(h.mul(.22)).min(1)), vec3(...DEAD), m.r.mul(.55));
     function grassColour(w, h) {
-      const m = maskAt(w, true);
-      const lush = vec3(.042, .056, .018), straw = vec3(.105, .084, .042), dead = vec3(.045, .036, .024);
-      let c = mix(lush, straw, m.b.mul(.9).add(h.mul(.3)).min(1));
-      c = mix(c, dead, m.r.mul(.55));
-      return c.mul(h.mul(.4).add(.78));
+      return grassTint(maskAt(w, true), h).mul(h.mul(.4).add(.8));
     }
     const sunU = { dir: uniform(SUN.clone()), color: uniform(new THREE.Color(0, 0, 0)) };
     // grid side, metres per clump, blades per clump, segments per blade
-    const GRASS = { high: [128, .32, 8, 3], medium: [96, .36, 6, 3], low: [64, .42, 5, 2] };
+    const GRASS = { high: [128, .32, 8, 3], medium: [96, .38, 6, 3], low: [64, .42, 5, 2] };
     let field = null;
+    const grassReach = uniform(20);
+    // How much the far meadow brightens with the sun behind the viewer (show_frame: none once the sun is gone).
+    const CANOPY = uniform(1.1);
     function makeGrass(q) {
       if (!land) return null;
       if (field) { group.remove(field.mesh); field.mesh.geometry.dispose(); field.material.dispose(); }
       const [count, cell, blades, segments] = GRASS[q] || GRASS.medium;
-      field = land.grass({ count, cell, blades, segments, height: .46, width: .0065, spread: .14, density: grassDensity, color: grassColour, sun: sunU, wind: .16 });
-      field.quality = q; group.add(field.mesh);
+      field = land.grass({ count, cell, blades, segments, height: .48, width: .015, spread: .14, density: grassDensity, color: grassColour, sun: sunU, wind: .16 });
+      field.quality = q; grassReach.value = field.reach; group.add(field.mesh);
       return field;
     }
     makeGrass(env.quality());
 
-    // The far graves: plain stone tablets with rounded shoulders, each its own shade of weathered grey.
+    // The far graves: plain stone blocks with rounded shoulders, each its own shade of weathered grey, stretched to the
+    // size of the model it stands in for (farShape), so a grave keeps its outline when it changes at the near ring.
     function tabletGeometry() {
-      const s = new THREE.Shape(), w = .31, h = 1.1;
-      s.moveTo(-w, 0); s.lineTo(w, 0); s.lineTo(w, h * .8); s.quadraticCurveTo(w, h, 0, h); s.quadraticCurveTo(-w, h, -w, h * .8); s.lineTo(-w, 0);
-      const g = new THREE.ExtrudeGeometry(s, { depth: .17, bevelEnabled: false, curveSegments: 3 });
-      g.translate(0, 0, -.085); g.deleteAttribute('uv'); return g;
+      const s = new THREE.Shape();
+      s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(.5, .8); s.quadraticCurveTo(.5, 1, 0, 1); s.quadraticCurveTo(-.5, 1, -.5, .8); s.lineTo(-.5, 0);
+      const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 3 });
+      g.translate(0, 0, -.5); g.deleteAttribute('uv'); return g;
+    }
+    const farFit = new Map(), _fb = new THREE.Box3(), _fc = new THREE.Vector3(), _fs = new THREE.Vector3(), _fq = new THREE.Quaternion(), _fm = new THREE.Matrix4();
+    function farShape(type) {
+      const key = type[1] + '/' + type[2], known = farFit.get(key);
+      if (known) return known;
+      const parts = statics.get(key);
+      if (!parts) return _fm.compose(_fc.set(0, 0, 0), _fq.identity(), _fs.set(.62, type[5] * .95, .17));
+      _fb.makeEmpty();
+      for (const p of parts) { if (!p.geometry.boundingBox) p.geometry.computeBoundingBox(); _fb.union(p.geometry.boundingBox); }
+      _fb.getCenter(_fc); _fb.getSize(_fs);
+      const m = new THREE.Matrix4().compose(_fc.setY(_fb.min.y), _fq.identity(), _fs.multiply(new THREE.Vector3(.9, .97, .85)));
+      farFit.set(key, m);
+      return m;
     }
     const farMat = new THREE.MeshStandardNodeMaterial({ color: lin(0x45443e), roughness: .95 });
     {
       const shade = TSL.hash(TSL.instanceIndex), lichen = TSL.hash(TSL.instanceIndex.add(TSL.uint(977)));
-      farMat.colorNode = TSL.materialColor.mul(shade.mul(.5).add(.72)).mul(mix(vec3(1, 1, 1), vec3(.82, .92, .7), lichen.mul(float(1).sub(smoothstep(.1, .8, positionLocal.y)))));
+      farMat.colorNode = TSL.materialColor.mul(shade.mul(shade).mul(.8).add(.45)).mul(mix(vec3(1, 1, 1), vec3(.82, .92, .7), lichen.mul(float(1).sub(smoothstep(.1, .8, positionLocal.y)))));
     }
     const FAR_MAX = 9000;
     const farGraves = new THREE.InstancedMesh(tabletGeometry(), farMat, FAR_MAX);
@@ -857,12 +888,16 @@
       let it = instancers.get(key);
       if (it) return it;
       const parts = statics.get(key); if (!parts) return null;
+      let tris = 0;
       const meshes = parts.map(p => {
         const m = new THREE.InstancedMesh(p.geometry, p.material, capacity);
+        tris += (p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count) / 3;
         // Scenery casts the low sun's long shadows (medium and high: the sun casts none on phones).
-        m.frustumCulled = false; m.count = 0; m.receiveShadow = true; m.castShadow = shadow !== false; group.add(m); return m;
+        m.name = key; m.frustumCulled = false; m.count = 0; m.receiveShadow = true; m.castShadow = shadow !== false; group.add(m); return m;
       });
-      it = { meshes, capacity, count: 0, add(matrix) { if (this.count >= this.capacity) return; for (const m of this.meshes) m.setMatrixAt(this.count, matrix); this.count++; },
+      // A heavy model (a carved headstone of ten thousand triangles) gives way to its stand-in sooner: drawn, and drawn
+      // again into the sun's shadow, only in the inner part of the near ring.
+      it = { meshes, capacity, count: 0, tris, reach: Math.min(1, Math.max(.45, Math.sqrt(3000 / Math.max(1, tris)))), add(matrix) { if (this.count >= this.capacity) return; for (const m of this.meshes) m.setMatrixAt(this.count, matrix); this.count++; },
         end() { for (const m of this.meshes) { m.count = this.count; m.instanceMatrix.needsUpdate = true; } } };
       instancers.set(key, it);
       return it;
@@ -930,7 +965,7 @@
     let tier = '';
     function refill(x, z) {
       view.x = x; view.z = z; dirty = false;
-      const q = env.quality(), near = q === 'low' ? 34 : q === 'medium' ? 46 : 58, far = q === 'low' ? 120 : q === 'medium' ? 170 : 215;
+      const q = env.quality(), near = q === 'low' ? 34 : q === 'medium' ? 46 : 58, far = q === 'low' ? 120 : q === 'medium' ? 170 : 200;
       for (const it of instancers.values()) it.count = 0;
       let farCount = 0;
       const gx = Math.floor(x / GRAVE.dx), gz = Math.floor(z / GRAVE.dz), rx = Math.ceil(far / GRAVE.dx), rz = Math.ceil(far / GRAVE.dz);
@@ -940,8 +975,8 @@
         const g = layout.grave(ix, iz); if (!g) continue;
         const type = GRAVES[g.v];
         const it = d < near && instancer(type[1] + '/' + type[2], q === 'low' ? 90 : 200);
-        if (it) { it.add(place(g.x, -.03, g.z, g.yaw, g.scale, g.tiltX, g.tiltZ)); continue; }
-        if (farCount < FAR_MAX) farGraves.setMatrixAt(farCount++, place(g.x, 0, g.z, g.yaw, g.scale * Math.min(1.25, g.h / 1.2), g.tiltX, g.tiltZ));
+        if (it && d < near * it.reach) { it.add(place(g.x, -.03, g.z, g.yaw, g.scale, g.tiltX, g.tiltZ)); continue; }
+        if (farCount < FAR_MAX) farGraves.setMatrixAt(farCount++, place(g.x, -.03, g.z, g.yaw, g.scale, g.tiltX, g.tiltZ).multiply(farShape(type)));
       }
       farGraves.count = farCount; farGraves.instanceMatrix.needsUpdate = true;
       const treeFar = far * .75, tx = Math.floor(x / TREE), tz = Math.floor(z / TREE), tr = Math.ceil(treeFar / TREE);
@@ -1515,7 +1550,12 @@
       watcher = ctx.local || me;
       stockUp(me);
       const q = env.quality();
-      if (q !== tier && tier) { if (field && field.quality !== q) makeGrass(q); useShadow(true); }
+      if (q !== tier && tier) {
+        if (field && field.quality !== q) makeGrass(q);
+        useShadow(true);
+        // phones drop the ground's second meadow sample and its broad shading (the material is rebuilt once)
+        if (landArr && (q === 'low') !== terrainLow) { const old = ground.material; ground.material = terrainMaterial(landArr); old.dispose(); }
+      }
       if (dirty || tier !== q || Math.hypot(me.x - view.x, me.z - view.z) > 5) { tier = q; refill(me.x, me.z); }
       if (field) field.update(me.x, me.z);
 
@@ -1595,17 +1635,18 @@
       // shapes against a blood horizon rather than everything washed in red. By day with the photographed sky, the sky
       // itself lights the field (image lighting) and the low sun rakes it, warm, with long shadows.
       e.hemi.color.copy(lin(0xb8cbe6)).lerp(lin(0x5a2420), k); e.hemi.groundColor.copy(lin(0x4a4430)).lerp(lin(0x080302), k);
-      env.setLight(e.hemi, lit ? .16 - .04 * k : .5 - .36 * k);
-      e.sun.color.copy(lin(lit ? 0xffcf9c : 0xffe6c0)).lerp(lin(0xff2c18), ramp(.3, 1, k));
+      env.setLight(e.hemi, lit ? .1 - .02 * k : .5 - .36 * k);
+      e.sun.color.copy(lin(lit ? 0xffd8ae : 0xffe6c0)).lerp(lin(0xff2c18), ramp(.3, 1, k));
       if (e.sun.castShadow && sunShade) sunShade.follow(me.x, 0, me.z, SUN);
       else { e.sun.target.position.set(0, 0, 0); e.sun.position.copy(SUN).multiplyScalar(60); }
-      const sunLevel = lit ? 1.5 - 1.15 * ramp(0, .75, k) + .3 * ramp(.85, 1, k) : .7 - .45 * ramp(0, .75, k) + .3 * ramp(.85, 1, k);
+      const sunLevel = lit ? 1.75 - 1.4 * ramp(0, .75, k) + .3 * ramp(.85, 1, k) : .7 - .45 * ramp(0, .75, k) + .3 * ramp(.85, 1, k);
       env.setLight(e.sun, sunLevel);
-      if (lit) scene.environmentIntensity = .95 * (1 - ramp(0, .8, k)) + .04;
-      sunU.color.value.copy(e.sun.color).multiplyScalar(sunLevel * .55 * (1 - .6 * k));
+      if (lit) scene.environmentIntensity = .74 * (1 - ramp(0, .8, k)) + .04;
+      sunU.color.value.copy(e.sun.color).multiplyScalar(sunLevel * .5 * (1 - .6 * k));
+      CANOPY.value = 1.1 * (1 - ramp(0, .6, k));
       _fog.copy(dayFog).lerp(untone(0x1c0302), ramp(.1, .9, k));
       scene.fog.color.copy(_fog); scene.fog.density = (lit ? .0049 : .0036) + (lit ? .0095 : .0108) * k;
-      farMat.color.copy(lin(0x55544c)).lerp(lin(0x140908), k);
+      farMat.color.copy(lin(0x3a3934)).lerp(lin(0x140908), k);
       RIM.value.setRGB(1.1, .12, .035).multiplyScalar(ramp(.55, 1, k));
       mistMat.opacity = .16 * ramp(.5, 1, k);
       for (const s of mists) {
