@@ -112,6 +112,8 @@ catch(e){console.warn('[The Hollow] flares and bolts disabled:',e);arsenal=null;
 const _flFrom=new THREE.Vector3(),burning=[];let meleeT=0,meleeCD=0;
 // Grenades, launcher shells, rockets and the flamethrower (ordnance.js); The Eclipse's cars and helicopters (vehicles.js).
 const ORD=window.HollowOrdnance||null,VEH=window.HollowVehicles||null;let ordnance=null,vehicles=null;
+// Co-op downed state, revive and carry (downed.js): the local survivor's record and whom they carry.
+const DWN=window.HollowDowned||null,downRec=DWN?DWN.create():null;let carryPeer=null,carryVeh=0,carryT=0,downWeapon=-1,useDownAt=0;
 try{ordnance=ORD?ORD.create({THREE,scene,quality:qualityLevel,effects:preferences.effects}):null;}
 catch(e){console.warn('[The Hollow] grenades disabled:',e);ordnance=null;}
 try{vehicles=VEH?VEH.create({THREE,scene,quality:qualityLevel}):null;}
@@ -795,6 +797,8 @@ function takeEclipseKit(){
 }
 // Every blow lands on the armour first.
 function takeDamage(damage){
+  if(downRec&&downRec.down){DWN.hit(downRec,damage);controls?.haptic('hurt');return;}
+  if(NET.rvPeer&&DWN)NET.rvT=DWN.reviveStep(NET.rvT,0,damage);
   const [armor,through,broke]=window.HollowEclipse?HollowEclipse.absorb(P.armor,damage):[0,damage,false];
   P.armor=armor;P.health=Math.max(0,P.health-through);controls?.haptic('hurt');
   if(broke){
@@ -857,7 +861,7 @@ function drawEclipseMap(){
   const a=Math.atan2(-Math.cos(P.yaw),-Math.sin(P.yaw));
   c.fillStyle='rgba(224,64,46,.55)';c.beginPath();c.moveTo(75,75);c.arc(75,75,13,a-.45,a+.45);c.closePath();c.fill();
   c.fillStyle='#fff';c.beginPath();c.arc(75,75,3.2,0,7);c.fill();
-  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R))mark(R.pos.x,R.pos.z,'#7fb2ff',4);
+  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R))mark(R.pos.x,R.pos.z,R.dn?(t%1<.5?'#ff3a22':'#7a1a10'):'#7fb2ff',R.dn?5:4);
 }
 let eclipseMarkCache={seed:0,list:[]};
 function eclipseMarks(){if(eclipseMarkCache.seed!==worldSeed)eclipseMarkCache={seed:worldSeed,list:HollowEclipse.layout(worldSeed).marks};return eclipseMarkCache.list;}
@@ -1492,6 +1496,8 @@ function doorAction(d,action){
   for(const m of monsters)m.repath=0;
 }
 function findInteraction(){
+  if(downRec&&downRec.down)return null;
+  if(carryPeer&&!carryVeh){const v=isEclipse()&&vehicles?vehicles.nearest(P.pos,VEH.ENTER):null;return {type:'carry',item:v&&!v.wreck&&DWN.stretcherSeat(VEH.KINDS[v.kind].seats)>0?v:null};}
   if(ride)return {type:'leave'};
   let found=null,best=3.1;
   for(const d of roomDoors){const distance=Math.hypot(P.pos.x-d.box.x,P.pos.z-d.box.z);if(distance<best&&d.health>0){best=distance;found={type:'door',item:d};}}
@@ -1531,7 +1537,7 @@ function collectLoot(l){
 }
 function rewardLoot(type){
   if(type==='fuse'){fuses=roomLoot.filter(v=>v.type==='fuse'&&v.taken).length;showMsg(`${fuses} / 3`,2);}
-  else if(type==='medical'){P.health=Math.min(100,P.health+45);showMsg('+45%',2);}
+  else if(type==='medical'){P.health=Math.min(100,P.health+45);if(downRec)DWN.heal(downRec);showMsg('+45%',2);}
   else if(type==='laser'){lasers=Math.min(LZ.max,lasers+1);showMsg(`×${lasers}`,2);}
   else if(type==='ammo'){const drop=RULES.AMMO_DROPS.ammo;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;showMsg(ammoText(drop),2);}
   else {const drop=RULES.AMMO_DROPS.supplies;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;decoys=Math.min(5,decoys+1);battery=1;if(ORD)grenades.frag=Math.min(ORD.GRENADES.frag.max,grenades.frag+1);showMsg('+',1.5);}
@@ -1548,6 +1554,7 @@ function queueAction(action){
 }
 function interact(){
   if(state!=='play')return;interaction=findInteraction();if(!interaction||interaction.type==='revive')return;
+  if(interaction.type==='carry'){carryUse(interaction.item);return;}
   if(interaction.type==='leave'){leaveVehicle();return;}
   if(interaction.type==='vehicle'){enterVehicle(interaction.item);return;}
   if(interaction.type==='kit'){takeKit();return;}
@@ -1757,7 +1764,8 @@ function createPostFX(){
 }
 createPostFX();
 // step (Q): walk that way to the next gun carried. Without it the index is taken as given and must be carried.
-function selectWeapon(index,step){
+function selectWeapon(index,step,force){
+  if(!force&&(downRec&&downRec.down||carryPeer&&!carryVeh))return;
   const n=weaponDefs.length;index=(index+n)%n;
   if(step)for(let k=0;k<n&&!owned[index];k++)index=(index+step+n)%n;
   if(!owned[index]||index===weaponIndex)return;
@@ -2194,7 +2202,7 @@ function currentKit(){
   return {health:Math.max(1,P.health),armor:P.armor,armorUsed:P.armorUsed,owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:weaponIndex,decoys,lasers,battery,items:carried.slice(),grenades:{...grenades}};
 }
 function resetSurvivor(kit){
-  kit=kit||freshKit();
+  kit=kit||freshKit();downReset();
   stopAudio();
   P.health=kit.health;P.armor=finiteNumber(kit.armor,0,0,100);P.armorUsed=!!kit.armorUsed;P.crouching=false;P.eye=EYE;P.hidden=false;P.noise=0;P.groundY=0;P.jumpBuffer=0;P.coyote=0;slideT=0;LOCO.reset();P.sprint=0;P.strafe=0;if(atm)atm.clear();fxKill=fxFlash=0;damageT=0;stingerCD=0;aiming=false;semiFired=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;
   for(const k in keys)keys[k]=false;
@@ -2583,8 +2591,10 @@ addEventListener('wheel',e=>{
 },{passive:false});
 function inputAction(action,pressed){
   if(action==='pause'&&pressed){if(state==='pause')resume();else if(['play','spect'].includes(state)){pause();try{document.exitPointerLock();}catch(e){}}return;}
-  if(action==='interact')useHeld=!!pressed&&state==='play';
+  if(action==='interact'){if(pressed&&!useHeld)useDownAt=performance.now();else if(!pressed&&useHeld&&state==='play')carryTap((performance.now()-useDownAt)/1000);}
+  if(action==='interact')useHeld=!!pressed&&state==='play'&&!(downRec&&downRec.down);
   if(state!=='play'&&pressed)return;
+  if(pressed&&handsBusy(action))return;
   if(action==='fire'){mouseDown=pressed;if(pressed){semiFired=false;fireQueued=true;}}
   if(action==='aim')aiming=pressed;
   if(action==='sprint')sprintHeld=pressed;
@@ -2737,9 +2747,11 @@ function updatePlayer(dt){
   if(keys.ArrowUp)P.pitch=Math.min(1.35,P.pitch+1.2*dt);if(keys.ArrowDown)P.pitch=Math.max(-1.35,P.pitch-1.2*dt);
   let ix=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,iz=(keys.KeyW?1:0)-(keys.KeyS?1:0)+touchMove.y;
   if(isEclipse()&&eclipseWorld?.cinematic){ix=0;iz=0;}
+  if(downRec&&downRec.down){downedMove(dt,ix,iz);return;}
   if(ride){rideStep(dt,Math.max(-1,Math.min(1,ix)),Math.max(-1,Math.min(1,iz)));return;}
   const inputLength=Math.hypot(ix,iz);if(inputLength>1){ix/=inputLength;iz/=inputLength;}
-  const mv=LOCO.update(dt,{forward:iz,strafe:ix,sprint:sprintHeld||keys.AltLeft||keys.AltRight||keys.ShiftLeft||keys.ShiftRight,crouch:crouchHeld,aiming,onGround:P.onGround});
+  const laden=!!(carryPeer&&!carryVeh);if(laden)P.jumpBuffer=0;
+  const mv=LOCO.update(dt,{forward:iz,strafe:ix,sprint:!laden&&(sprintHeld||keys.AltLeft||keys.AltRight||keys.ShiftLeft||keys.ShiftRight),crouch:!laden&&crouchHeld,aiming,onGround:P.onGround});
   slideT=mv.slideT;P.crouching=mv.crouching;P.running=mv.running;P.stamina=mv.stamina;P.exhausted=mv.exhausted;P.sprint=mv.sprint;P.strafe=ix;
   P.eye=lerp(P.eye,P.crouching?1.0:EYE,1-Math.exp(-dt*12));
   P.moving=Math.hypot(ix,iz)>.08||slideT>0;
@@ -2750,7 +2762,7 @@ function updatePlayer(dt){
         const vault=roomProps.some(p=>p.h>.8&&p.h<=1.1&&Math.abs(P.pos.x-p.x)<p.w/2+PR+.18&&Math.abs(P.pos.z-p.z)<p.d/2+PR+.18);
         P.velY=vault?5.65:5.15;P.onGround=false;P.coyote=0;P.jumpBuffer=0;P.stamina=mv.stamina;sStep(.1,stepKind());
   }
-  const speed=mv.speed*(weaponDefs[weaponIndex].move||1)*hurtSlow(dt)*(isOssuary()&&ossuaryWorld?ossuaryWorld.wade(P.pos):1)*(isTrain()?.92:isHeart()&&heartWorld?heartWorld.wade(P.pos):1);
+  const speed=mv.speed*(laden?DWN.RULES.carrySpeed:weaponDefs[weaponIndex].move||1)*hurtSlow(dt)*(isOssuary()&&ossuaryWorld?ossuaryWorld.wade(P.pos):1)*(isTrain()?.92:isHeart()&&heartWorld?heartWorld.wade(P.pos):1);
   const fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw),rx=Math.cos(P.yaw),rz=-Math.sin(P.yaw);
   if(slideT>0&&inputLength<.1)iz=1;
   const tx=(fx*iz+rx*ix)*speed,tz=(fz*iz+rz*ix)*speed;
@@ -4216,7 +4228,7 @@ function updateGun(dt){
   // Held a moment, the grenade key picks the next kind carried instead of throwing.
   if(grenadeHeld>=0&&state==='play'){grenadeHeld+=dt;if(grenadeHeld>=.45){grenadeHeld=-2;cycleGrenade();}}
   // At the wheel or the controls both hands are busy: no gun.
-  const visible=gunOut&&!(ride&&ride.seat===0)&&['play','caught','pause'].includes(state);
+  const visible=gunOut&&!(ride&&ride.seat===0)&&!(carryPeer&&!carryVeh)&&!(downRec&&downRec.down&&weaponDefs[weaponIndex].id!=='pistol')&&['play','caught','pause'].includes(state);
   weaponModels.forEach((model,i)=>{model.visible=visible&&i===weaponIndex;if(!model.visible)model.userData.muzzleFlash.visible=false;});
   if(gunOut)torch.visible=false;
   if(!visible){setLight(muzzleLight,0);setLight(fpFlash,0);laserLight(0);return;}
@@ -4383,7 +4395,7 @@ function drawMap(){
   // You: a white dot with a red view cone.
   {const a=Math.atan2(fz,fx);c.fillStyle='rgba(224,64,46,.55)';c.beginPath();c.moveTo(px,pz);c.arc(px,pz,11,a-.45,a+.45);c.closePath();c.fill();}
   c.fillStyle='#fff';c.strokeStyle='rgba(0,0,0,.7)';c.lineWidth=1;c.beginPath();c.arc(px,pz,3.2,0,7);c.fill();c.stroke();
-  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)){c.fillStyle='#7fb2ff';c.beginPath();c.arc(R.pos.x/S*k,R.pos.z/S*k,3,0,7);c.fill();}
+  if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)){c.fillStyle=R.dn?(t%1<.5?'#ff3a22':'#7a1a10'):'#7fb2ff';c.beginPath();c.arc(R.pos.x/S*k,R.pos.z/S*k,R.dn?4:3,0,7);c.fill();}
     else if(inRound(R)&&!R.al&&!R.out){const x=R.pos.x/S*k,z=R.pos.z/S*k;c.strokeStyle='#ff4a3a';c.lineWidth=1.6;c.beginPath();c.moveTo(x,z-3);c.lineTo(x,z+3);c.moveTo(x-2,z-1.2);c.lineTo(x+2,z-1.2);c.stroke();}
 }
 function updatePickups(){
@@ -4482,7 +4494,7 @@ const kill={on:false,hold:false,m:null,x:0,y:0,z:0,yaw:0,fx:0,fz:-1,rx:1,rz:0,fa
   local:new THREE.Vector3(),off:new THREE.Vector3(),eye:new THREE.Vector3(),view:new THREE.Vector3(),dir:new THREE.Vector3(),voice:'stalker',shadows:[]};
 const KILL_JOINTS=HollowKillCam.JOINTS;
 function caught(m){
-  if(!localInDanger())return;if(!NET.inGame)settleQuality();
+  if(!localInDanger())return;if(NET.inGame&&tryGoDown(m&&m.kind))return;if(!NET.inGame)settleQuality();
   if(state==='pause'){showScreen(null);}
   state='caught';caughtT=0;caughtBy=m;torchOn=true;mouseDown=false;
   stopAudio();$('hud').hidden=true;$('msg').style.opacity=0;msgTimer=0;
@@ -4750,7 +4762,8 @@ function updateHUD(){
   let prompt='';const key=touch?'USE':'E';
   if(interaction){
     const t=interaction.type,it=interaction.item;
-    if(t==='revive')prompt=NET.rvPeer===it.peer?Math.min(99,Math.floor(NET.rvT/REVIVE_TIME*100))+'%':key;
+    if(t==='revive')prompt=NET.rvPeer===it.peer?Math.min(99,Math.floor(NET.rvT/reviveTime(it)*100))+'%':it.dn?`HOLD ${key} · TAP CARRY`:key;
+    else if(t==='carry')prompt=it?`${key} · LOAD ${VEH.KINDS[it.kind].name.toUpperCase()}`:`${key} · PUT DOWN`;
     else if(t==='door')prompt=it.locked&&!it.open&&!RULES.insideRoom(it.room,P.pos.x,P.pos.z)?'':key;
     else if(t==='train')prompt=it.ready?key:it.arg==='key'?'KEY':it.arg==='shard'?'SHARD':'POWER';
     else if(t==='bonegate')prompt=ossuaryWorld.canStart(P.pos)?key:`${ossuaryWorld.status().relics} / 3`;
@@ -4881,6 +4894,7 @@ const NET={room:null,roomState:'loading',g:null,code:null,role:null,inGame:false
 // Everyone else in the room, keyed by peer id: the host sees every guest, a guest sees the host and the other guests.
 const REMOTES=new Map(),MAX_GUESTS=3;
 function newRemote(peer){return {present:false,peer,role:'',nm:'Partner',lastNm:'',gn:-1,al:1,out:0,sh:0,lastSh:0,ff:0,ffApplied:0,rv:0,rvApplied:0,rg:'',rp:0,tk:[],lk:[],lb:[0,0,0,0],lastLb:0,dm:[],dmApplied:new Array(MAX_MON).fill(0),ph:'',seed:0,mc:0,mon:null,el:0,
+  dn:0,bo:0,lc:0,sf:0,cb:'',iv:0,cr:'',cv:0,dnSeen:0,dnLabel:'',
   raw:{x:0,z:0,y:0,yaw:0,pitch:0,torch:false,run:false,crouch:false,hidden:false,reload:false,aim:false,health:100,weapon:0},pos:new THREE.Vector3(),vx:0,vz:0,yaw:0,pitch:0,stepD:0,seen:false,actions:[],actionAck:0,grants:[],gk:0,rig:null,
   // ts: the sender's clock on the newest pose taken (s); clock, track: when and where to draw them; rt: the sender time drawn this frame
   ts:-1,monTs:-1,rt:null,py:0,lastPr:null,clock:HollowNet.createClock({extrapolate:.35}),track:HollowNet.createTrack({capacity:48}),monTracks:null};}
@@ -4924,27 +4938,211 @@ function makeGrave(labelTex){
 // The fallen partner whose grave the local survivor stands over, if any.
 function graveNear(){
   if(!NET.inGame||state!=='play')return null;let best=null,bd=REVIVE_R;
-  for(const R of REMOTES.values()){if(!inRound(R)||R.al||R.out||!R.seen)continue;
+  for(const R of REMOTES.values()){if(!inRound(R)||R.out||!R.seen||R.al&&!R.dn||R.cb)continue;
     const d=Math.hypot(P.pos.x-R.pos.x,P.pos.z-R.pos.z);if(d<bd&&Math.abs(P.pos.y-(R.py||0))<1.2){bd=d;best=R;}}
   return best;
 }
 // Holding E over a grave: letting go, stepping out of the ring or hiding starts it over. Done, the count for that
 // partner goes up in presence (rv) and they come back on their own machine.
 function updateRevive(dt){
-  const R=useHeld&&!P.hidden&&!NET.over?graveNear():null;
+  const R=useHeld&&!P.hidden&&!NET.over&&!carryPeer?graveNear():null;
   if(!R){NET.rvPeer=null;NET.rvT=0;return;}
   if(R.peer!==NET.rvPeer){NET.rvPeer=R.peer;NET.rvT=0;}
   NET.rvT+=dt;
-  if(NET.rvT>=REVIVE_TIME){NET.rv[R.peer]=(NET.rv[R.peer]||0)+1;NET.rvPeer=null;NET.rvT=0;useHeld=false;sendNet(true);sPickup('medical');showMsg(R.nm,1.5);}
+  if(NET.rvT>=reviveTime(R)){NET.rv[R.peer]=(NET.rv[R.peer]||0)+1;NET.rvPeer=null;NET.rvT=0;useHeld=false;sendNet(true);sPickup('medical');showMsg(R.nm,1.5);}
 }
 // A partner finished reviving us: up out of the grave where we fell, with some health and a moment's grace.
 function coopRevived(r){
+  if(downRec&&downRec.down){downUp(DWN.RULES.reviveHealth,r.nm);return;}
+  if(NET.myAl!==false)return;
   NET.myAl=true;NET.spect=null;NET.watched=null;NET.rvSeen='';
   P.health=REVIVE_HEALTH;P.vel.set(0,0,0);P.velY=0;P.crouching=false;P.hidden=false;P.stamina=1;P.exhausted=false;damageT=0;grace=3;
   torchOn=battery>.01;gunOut=true;gun.visible=true;camFX.reset();releaseInput();
   if(state==='pause')prevState='play';else{state='play';showScreen(null);if(document.pointerLockElement!==canvas)lock();}
   if(droneGain)fadeTo(droneGain,0.07,1);
   sendNet(true);showMsg(`${REVIVE_HEALTH}%`,2);
+}
+/* ---------- downed, revive and carry (downed.js) ----------
+   In co-op a survivor who would die while a partner still stands goes down instead: crawling, sidearm only, bleeding
+   out (a blow takes more of the clock). A partner holds E beside them to lift them (3.5 s; a hit on the reviver sets it
+   back), or taps E to throw them over a shoulder and carry them: slowly, gun away. On The Eclipse a carrier can lay
+   them in a vehicle's back seat (E beside it) and drive. The level's start, and the back of an ambulance, are safe:
+   there the bleeding stops and the downed survivor steadies and gets up on their own. A third fall on a floor kills,
+   and a medical kit clears the count. Each survivor stays the authority over their own body: see downed.js. */
+const reviveTime=R=>R&&R.dn&&DWN?DWN.RULES.reviveTime:REVIVE_TIME;
+const DOWN_BUSY=['grenade','gkind','decoy','laser','melee','weapon','jump','sprint'],CARRY_BUSY=['grenade','decoy','laser','melee','weapon','jump','sprint','aim','fire'];
+function handsBusy(action){return !!(downRec&&downRec.down&&DOWN_BUSY.includes(action)||carryPeer&&!carryVeh&&CARRY_BUSY.includes(action));}
+// Partners still on their feet in this round.
+const standingPartners=()=>partners().filter(r=>liveRemote(r)&&!r.dn);
+let downFinal=false;
+function tryGoDown(cause){
+  if(!DWN||!downRec||!NET.inGame||NET.over||downFinal||downRec.down)return false;
+  if(cause==='fall'||cause==='buried')return false;
+  if(!DWN.canGoDown(downRec,standingPartners().length))return false;
+  downNow(cause);return true;
+}
+function downNow(cause){
+  DWN.goDown(downRec,cause);
+  if(ride){const v=vehicles&&vehicles.get(ride.id);if(v&&ride.seat>0&&!v.wreck){downRec.vehicle=v.id;ride=null;stopEngine();}else stepOut(v);}
+  if(carryPeer)dropCarry();
+  if(state==='pause')prevState='play';
+  P.health=1;damageT=0;grace=Math.max(grace,1);aiming=false;mouseDown=false;fireQueued=false;useHeld=false;sprintHeld=false;crouchHeld=false;P.crouching=false;P.hidden=false;slideT=0;
+  const pi=weaponDefs.findIndex(w=>w.id==='pistol');downWeapon=weaponIndex;if(pi>=0&&owned[pi]&&weaponIndex!==pi)selectWeapon(pi,0,true);
+  camFX.addTrauma(.7);playerAudio?.hurt(60);controls?.haptic('hurt');sThud(P.pos.x,.2,P.pos.z,.5,70);
+  hud.banner(DWN.lastChance(downRec)?'LAST CHANCE':'DOWN',{tone:'danger',kicker:'Crawl to a partner, or to the start',duration:2.8});
+  sendNet(true);
+}
+// Back up: lifted by a partner (by: their name) or steadied in a safe zone.
+function downUp(health,by){
+  const v=downRec.vehicle&&vehicles?vehicles.get(downRec.vehicle):null;
+  DWN.getUp(downRec);P.health=Math.max(P.health,health);damageT=0;grace=Math.max(grace,2.5);P.vel.set(0,0,0);P.velY=0;
+  if(downWeapon>=0&&owned[downWeapon]&&downWeapon!==weaponIndex)selectWeapon(downWeapon,0,true);downWeapon=-1;
+  if(v&&!v.wreck&&isEclipse()){const K=VEH.KINDS[v.kind];ride={id:v.id,seat:Math.max(1,DWN.stretcherSeat(K.seats)),kind:v.kind};startEngine();}
+  NET.rvSeen='';sPickup('medical');showMsg(`${Math.round(P.health)}%`,2);if(by)hud.banner('UP',{kicker:by,duration:1.6});
+  sendNet(true);
+}
+// The round is over for this survivor (dead for good, or out): nothing carried, nobody down.
+function downDone(how){
+  if(carryPeer)dropCarry();
+  if(!downRec||!downRec.down)return;
+  DWN.getUp(downRec);if(how!=='dead')P.health=Math.max(P.health,DWN.RULES.reviveHealth);
+  if(downWeapon>=0&&owned[downWeapon])selectWeapon(downWeapon,0,true);downWeapon=-1;
+}
+function downReset(){if(!downRec)return;DWN.getUp(downRec);DWN.heal(downRec);carryPeer=null;carryVeh=0;carryT=0;downWeapon=-1;$('downHud').hidden=true;}
+function downDie(){
+  DWN.getUp(downRec);downFinal=true;
+  try{showMsg('…',3);coopLocalDone('dead');}finally{downFinal=false;}
+}
+// The level's safe ground: where the survivors came in.
+function safeZones(){
+  const s=isEclipse()?HollowEclipse.START:isOssuary()?HollowOssuary.START:isTrain()?HollowTrain.START:isHeart()?HollowHeart.START:PED;
+  return s?[{x:s.x,z:s.z}]:[];
+}
+// Where the carried survivor's own eye rides: behind the carrier's shoulder, head down, facing back.
+function carriedAt(c){const yaw=c.yaw;return {x:c.pos.x+Math.sin(yaw)*.5-Math.cos(yaw)*.3,z:c.pos.z+Math.cos(yaw)*.5+Math.sin(yaw)*.3,y:c.py||0};}
+function downedMove(dt,ix,iz){
+  P.running=false;P.sprint=0;P.crouching=false;P.jumpBuffer=0;slideT=0;P.hidden=false;P.strafe=0;
+  const k=1-Math.exp(-dt*8);
+  const v=downRec.vehicle&&vehicles?vehicles.get(downRec.vehicle):null;
+  if(v){const K=VEH.KINDS[v.kind],s=vehicles.seat(v.id,Math.max(0,DWN.stretcherSeat(K.seats)));P.pos.set(s.x,s.y,s.z);P.groundY=s.y;P.velY=0;P.onGround=true;P.eye=lerp(P.eye,.5,k);P.vel.set(0,0,0);P.moving=false;P.noise=.1;return;}
+  const c=downRec.carrier?REMOTES.get(downRec.carrier):null;
+  if(c&&c.seen){const a=carriedAt(c);P.pos.set(a.x,a.y,a.z);P.groundY=a.y;P.velY=0;P.onGround=true;P.eye=lerp(P.eye,1.1,k);P.vel.set(0,0,0);P.moving=false;P.noise=.2;return;}
+  // Crawling: slow, low, no sprint or jump; the walls still hold.
+  const len=Math.hypot(ix,iz);if(len>1){ix/=len;iz/=len;}
+  const sp=DWN.RULES.crawl,fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw),rx=Math.cos(P.yaw),rz=-Math.sin(P.yaw);
+  const kv=1-Math.exp(-10*dt);P.vel.x=lerp(P.vel.x,(fx*iz+rx*ix)*sp,kv);P.vel.z=lerp(P.vel.z,(fz*iz+rz*ix)*sp,kv);
+  movePlayer(P.vel.x*dt,P.vel.z*dt);
+  P.pos.y=groundHeight(P.pos.x,P.pos.z,P.pos.y);P.groundY=P.pos.y;P.velY=0;P.onGround=true;
+  P.eye=lerp(P.eye,DWN.RULES.eye,k);P.moving=len>.08;P.noise=P.moving?.25:.08;
+}
+// A short tap of E beside a downed partner throws them over the shoulder.
+function carryTap(held){
+  if(!DWN||held>DWN.RULES.tap||downRec.down||carryPeer||ride||state!=='play')return;
+  const R=graveNear();if(!R||!R.dn)return;
+  carryPeer=R.peer;carryVeh=0;carryT=0;NET.rvPeer=null;NET.rvT=0;aiming=false;mouseDown=false;fireQueued=false;
+  sMetal(0,150,.08);sendNet(true);showMsg(R.nm,1.2);
+}
+// E while carrying: into the vehicle beside (its back seat), or down on the ground here.
+function carryUse(v){
+  if(!carryPeer)return;
+  if(v){carryVeh=v.id;carryT=0;sMetal(0,240,.12);sendNet(true);return;}
+  dropCarry();
+}
+function dropCarry(){carryPeer=null;carryVeh=0;carryT=0;sendNet(true);}
+function downPresence(pk){
+  // Presence merges key by key: every field goes every time, so a cleared one is cleared for the others too.
+  const d=downRec.down;
+  pk.dn=d?[Math.ceil(downRec.bleed),DWN.lastChance(downRec)?1:0,Math.round(DWN.safeShare(downRec)*10)]:0;
+  pk.cb=d&&downRec.carrier||'';pk.iv=d&&downRec.vehicle||0;pk.cr=carryPeer||'';pk.cv=carryPeer&&carryVeh||0;
+}
+// dn: [bleed-out seconds left, last chance, steadying tenths]; cb, iv: carried by, in vehicle; cr, cv: carrying, loading into.
+function readDown(r,pr){
+  const d=Array.isArray(pr.dn)&&r.al&&!r.out?pr.dn:null;
+  r.dn=d?1:0;r.bo=d?finiteNumber(d[0],0,0,600):0;r.lc=d&&d[1]?1:0;r.sf=d?finiteNumber(d[2],0,0,10):0;
+  r.cb=d&&typeof pr.cb==='string'?pr.cb:'';r.iv=d?Math.floor(finiteNumber(pr.iv,0,0,1e4)):0;
+  r.cr=typeof pr.cr==='string'?pr.cr:'';r.cv=Math.floor(finiteNumber(pr.cv,0,0,1e4));
+}
+const DOWN_RING=new THREE.MeshBasicMaterial({color:0xff3a22,transparent:true,opacity:.6,depthWrite:false,side:THREE.DoubleSide});
+const SAFE_RING=new THREE.MeshBasicMaterial({color:0x8fe0a8,transparent:true,opacity:.22,depthWrite:false,side:THREE.DoubleSide});
+let safeRing=null;
+function downRing(){const m=new THREE.Mesh(new THREE.RingGeometry(.7,.82,32),DOWN_RING);m.rotation.x=-Math.PI/2;m.visible=false;scene.add(m);return m;}
+// A downed partner's body: on the floor where they crawl, across their carrier's shoulders, or laid in a back seat.
+function placeDownBody(o,R){
+  const a=o.avatar;
+  if(!R.dn||R.out||!R.al){if(a.rotation.x!==0){a.rotation.x=0;o.label.position.set(0,2.12,0);}if(o.downRing)o.downRing.visible=false;return;}
+  a.rotation.order='YXZ';
+  let x=R.pos.x,y=(R.py||0)+.1,z=R.pos.z,yaw=R.yaw,ground=true;
+  const cr=R.cb?(R.cb===NET.myPeer?{x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}:(q=>q&&q.seen?{x:q.pos.x,y:q.py||0,z:q.pos.z,yaw:q.yaw}:null)(REMOTES.get(R.cb))):null;
+  const v=!cr&&R.iv&&vehicles?vehicles.get(R.iv):null;
+  if(cr){const s=DWN.shoulder(cr);yaw=s.yaw;x=s.x+Math.sin(yaw)*.95;z=s.z+Math.cos(yaw)*.95;y=s.y;ground=false;}
+  else if(v){const K=VEH.KINDS[v.kind],st=vehicles.seat(v.id,Math.max(0,DWN.stretcherSeat(K.seats)));yaw=v.yaw+Math.PI;x=st.x+Math.sin(yaw)*.9;z=st.z+Math.cos(yaw)*.9;y=st.y-.3;ground=false;}
+  a.position.set(x,y,z);a.rotation.set(-Math.PI/2+.06,yaw,0);
+  o.label.position.set(0,.9,.95);
+  if(!o.downRing)o.downRing=downRing();
+  o.downRing.visible=ground;if(ground){const hx=-Math.sin(yaw)*.85,hz=-Math.cos(yaw)*.85;o.downRing.position.set(x+hx,(R.py||0)+.03,z+hz);}
+}
+function downTick(dt){
+  if(!DWN||!downRec)return;
+  const playing=state==='play'||state==='pause'&&prevState==='play';
+  let anyDown=false;
+  DOWN_RING.opacity=.35+.3*Math.sin(t*5);
+  for(const R of REMOTES.values()){
+    const d=inRound(R)&&R.dn?1:0;if(d)anyDown=true;
+    if(d&&!R.dnSeen&&playing){hud.banner(`${R.nm.toUpperCase()} IS DOWN`,{tone:'danger',kicker:'Hold E beside them · tap E to carry',duration:2.6});sThud(R.pos.x,.2,R.pos.z,.4,60);}
+    R.dnSeen=d;
+    if(R.rig){const text=d?`${R.nm} · ${DWN.clock(R.bo)}`:R.nm;if(text!==R.dnLabel){R.dnLabel=text;setAvatarName(R.rig,text);}}
+  }
+  // The carrier's side: confirmed when the downed survivor names us; loaded when they say they are in the vehicle.
+  if(carryPeer){
+    const R=REMOTES.get(carryPeer);carryT+=dt;
+    if(!R||!liveRemote(R)||!R.dn||!playing||downRec.down)dropCarry();
+    else if(carryVeh&&R.iv===carryVeh){carryPeer=null;carryVeh=0;carryT=0;sendNet(true);showMsg(R.nm,1.5);}
+    else if(R.cb===NET.myPeer)carryT=0;
+    else if(R.cb||carryT>2.5)dropCarry();
+  }
+  // The downed survivor's side: whom to ride with, the bleed-out clock, safe ground.
+  if(downRec.down&&playing){
+    const cur=downRec.carrier?REMOTES.get(downRec.carrier):null;
+    if(cur&&liveRemote(cur)&&!cur.dn&&cur.cr===NET.myPeer&&cur.cv){const v=vehicles&&vehicles.get(cur.cv);if(v&&!v.wreck){downRec.vehicle=v.id;downRec.carrier=null;sMetal(0,200,.12);sendNet(true);}}
+    else{
+      const claims=partners().filter(r=>liveRemote(r)&&!r.dn&&r.cr===NET.myPeer&&!r.cv).map(r=>r.peer);
+      const ch=DWN.chooseCarrier(claims,downRec.carrier);
+      if(ch!==downRec.carrier){
+        if(ch){const c=REMOTES.get(ch);downRec.vehicle=0;P.yaw=c.yaw+Math.PI;P.pitch=-.2;showMsg(c.nm,1.5);}
+        else if(cur&&cur.seen){P.pos.set(cur.pos.x,cur.py||0,cur.pos.z);}
+        downRec.carrier=ch;sendNet(true);
+      }
+    }
+    if(downRec.vehicle){const v=vehicles&&vehicles.get(downRec.vehicle);
+      if(!v||v.wreck||!isEclipse()){downRec.vehicle=0;if(v){const K=VEH.KINDS[v.kind],off=K.width/2+.75,p={x:v.x-Math.cos(v.yaw)*off,z:v.z+Math.sin(v.yaw)*off};RIDE_WORLD.resolve(p,.4);P.pos.set(p.x,0,p.z);}}}
+    const v=downRec.vehicle&&vehicles?vehicles.get(downRec.vehicle):null;
+    const safe=!!(v&&DWN.safeVehicle(v.kind))||DWN.inSafeZone(P.pos.x,P.pos.z,safeZones());
+    const r=DWN.step(downRec,dt,{safe,alone:standingPartners().length===0});
+    if(r==='dead')downDie();else if(r==='up')downUp(DWN.RULES.safeHealth,null);
+  }
+  // Safe ground glows faintly while anyone is down or carried.
+  const showSafe=NET.inGame&&(downRec.down||!!carryPeer||anyDown)&&state!=='coopEnd';
+  if(showSafe&&!safeRing){safeRing=new THREE.Mesh(new THREE.RingGeometry(DWN.RULES.safeRadius-.18,DWN.RULES.safeRadius,64),SAFE_RING);safeRing.rotation.x=-Math.PI/2;scene.add(safeRing);}
+  if(safeRing){safeRing.visible=showSafe;if(showSafe){const s=safeZones()[0];if(s)safeRing.position.set(s.x,.04,s.z);SAFE_RING.opacity=.16+.08*Math.sin(t*2);}}
+  downHud();
+}
+function downHud(){
+  const el=$('downHud');if(!el)return;
+  const carrying=!!carryPeer&&!carryVeh,show=state==='play'&&(downRec.down||carrying);
+  if(el.hidden!==!show)el.hidden=!show;if(!show)return;
+  let title,clock='',fill=0,note='',cls='';
+  if(downRec.down){
+    const steady=downRec.safe>0;
+    title=steady?'STEADYING':DWN.lastChance(downRec)?'LAST CHANCE':downRec.carrier?'CARRIED':'DOWN';cls=steady?'steady':DWN.lastChance(downRec)?'last':'';
+    fill=steady?DWN.safeShare(downRec):DWN.bleedShare(downRec);clock=steady?Math.round(fill*100)+'%':DWN.clock(downRec.bleed);
+    const c=downRec.carrier&&REMOTES.get(downRec.carrier),v=downRec.vehicle&&vehicles?vehicles.get(downRec.vehicle):null;
+    const helper=partners().find(r=>liveRemote(r)&&r.rg===NET.myPeer);
+    note=helper?`${helper.nm} · ${helper.rp*10}%`:c?c.nm:v?VEH.KINDS[v.kind].name:'';
+  }else{const R=REMOTES.get(carryPeer);title='CARRYING';cls='carry';note=R?R.nm:'';}
+  const set=(id,v)=>{const e=$(id);if(e.textContent!==v)e.textContent=v;};
+  set('downTitle',title);set('downClock',clock);set('downNote',note);
+  $('downFill').style.width=(fill*100).toFixed(1)+'%';
+  if(el.className!==cls)el.className=cls;
 }
 const RIGS=[];
 function makeRig(){
@@ -4974,8 +5172,8 @@ function placeRigLights(o){
 }
 function setAvatarName(o,n){const x=o.labelCv.getContext('2d');x.clearRect(0,0,256,64);x.font='30px "Special Elite",monospace';x.textAlign='center';x.textBaseline='middle';
   x.fillStyle='rgba(0,0,0,.55)';const w=Math.min(250,x.measureText(n).width+24);x.fillRect(128-w/2,12,w,40);x.fillStyle='#9fc1ff';x.fillText(n,128,33);o.labelTex.needsUpdate=true;}
-function claimRig(r){if(r.rig)return r.rig;const o=RIGS.find(o=>!o.owner)||makeRig();o.owner=r.peer;r.rig=o;r.lastNm='';return o;}
-function releaseRig(r){if(!r.rig)return;r.rig.owner=null;r.rig.avatar.visible=false;r.rig.grave.visible=false;setLight(r.rig.spot,0);setLight(r.rig.flash,0);r.rig=null;}
+function claimRig(r){if(r.rig)return r.rig;const o=RIGS.find(o=>!o.owner)||makeRig();o.owner=r.peer;r.rig=o;r.lastNm='';r.dnLabel='';return o;}
+function releaseRig(r){if(!r.rig)return;r.rig.owner=null;r.rig.avatar.visible=false;r.rig.avatar.rotation.x=0;if(r.rig.downRing)r.rig.downRing.visible=false;r.rig.grave.visible=false;setLight(r.rig.spot,0);setLight(r.rig.flash,0);r.rig=null;}
 function rigLights(on){for(const o of RIGS){o.spot.visible=on;o.flash.visible=on&&qualityLevel!=='low';if(!on){o.avatar.visible=false;o.grave.visible=false;}}if(!on)myGrave.visible=false;}
 const avatar=makeRig().avatar;
 // The local survivor's own grave, seen from a partner's eyes while waiting to be brought back.
@@ -5075,7 +5273,7 @@ function readRemote(peer,pr){
   r.ff=pr.ff&&typeof pr.ff==='object'&&NET.myPeer?finiteNumber(pr.ff[NET.myPeer],0,0):0;r.tk=Array.isArray(pr.tk)?pr.tk.filter(i=>Number.isInteger(i)&&i>=0&&i<ammoBoxes.length):[];
   r.lk=Array.isArray(pr.lk)?pr.lk.filter(i=>Number.isInteger(i)&&i>=0&&i<laserPickups.length):[];
   // rv: how many times this partner has revived each of the others; rg, rp: whom they are reviving now, and how far (tenths)
-  r.rv=pr.rv&&typeof pr.rv==='object'&&NET.myPeer?finiteNumber(pr.rv[NET.myPeer],0,0):0;r.rg=typeof pr.rg==='string'?pr.rg:'';r.rp=Math.floor(finiteNumber(pr.rp,0,0,10));
+  r.rv=pr.rv&&typeof pr.rv==='object'&&NET.myPeer?finiteNumber(pr.rv[NET.myPeer],0,0):0;readDown(r,pr);r.rg=typeof pr.rg==='string'?pr.rg:'';r.rp=Math.floor(finiteNumber(pr.rp,0,0,10));
   if(NET.inGame&&r.gn===NET.gen&&r.ph==='play')mergeVisited(pr.vm);
   if(Array.isArray(pr.lb)&&pr.lb.length>=3)r.lb=[Math.floor(finiteNumber(pr.lb[0],0,0,1e6)),finiteNumber(pr.lb[1],0,-110,W*S+60),finiteNumber(pr.lb[2],0,-70,W*S+70),finiteNumber(pr.lb[3],0,0,H)];
   if(NET.role==='host'&&r.role==='guest'){r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
@@ -5223,6 +5421,9 @@ function coopRecord(){
 }
 // how: 'out' through the way on, 'back' through the way in, or 'dead'.
 function coopLocalDone(how){
+  const cause=heartCause;heartCause='';
+  if(how==='dead'&&state!=='caught'&&tryGoDown(cause||'hurt'))return;
+  downDone(how);
   NET.myAl=how!=='dead';NET.myOut=how==='out'||how==='back';NET.myWay=how==='back'?-1:1;
   mouseDown=false;setLight(spot,0);setLight(bounce,0);setLight(fpTorchLight,0);setLight(muzzleLight,0);
   torch.visible=false;gun.visible=false;gunOut=false;$('flash').style.opacity=0;
@@ -5325,7 +5526,8 @@ function sendNet(force){
   if(live)pk.vm=packVisited();
   if(NET.g.direct)pk.dl=NET.g.direct();
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
-  if(live&&NET.rvPeer){pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/REVIVE_TIME*10));}
+  if(live&&NET.rvPeer){const R=REMOTES.get(NET.rvPeer);pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/reviveTime(R)*10));}else{pk.rg='';pk.rp=0;}
+  if(downRec){if(live)downPresence(pk);else{pk.dn=0;pk.cb='';pk.iv=0;pk.cr='';pk.cv=0;}}
   if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}
   if(NET.role==='host'){pk.seed=NET.seed;pk.fl=floor;pk.ar=NET.arrive==='back'?1:0;pk.sf=NET.startFl||0;pk.mc=monCount;pk.pts=NET.pts;
     pk.doors=roomDoors.map(d=>[d.open?1:0,d.locked?1:0,Math.round(d.health)]);pk.fuses=roomLoot.filter(l=>l.type==='fuse'&&l.taken).map(l=>l.id);pk.power=exitPowered?1:0;pk.exitOpen=exitOpen?1:0;
@@ -5412,18 +5614,18 @@ function netTick(dt){
     const moved=far?0:Math.hypot(R.pos.x-ox,R.pos.z-oz);
     // A spectator looks out through the watched partner's eyes, so that body is hidden; the others stay in view.
     const show=R.al&&!R.out&&R!==seen;
-    o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py,R.pos.z);o.avatar.rotation.y=R.yaw;
+    o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py,R.pos.z);o.avatar.rotation.y=R.yaw;placeDownBody(o,R);
     const down=!R.al&&!R.out&&state!=='coopEnd';o.grave.visible=down;if(down){o.grave.position.set(R.pos.x,R.py,R.pos.z);o.grave.rotation.y=R.yaw;}
     if(dt>0&&!far){const kv=Math.min(1,dt*8);R.vx+=((R.pos.x-ox)/dt-R.vx)*kv;R.vz+=((R.pos.z-oz)/dt-R.vz)*kv;}
     if(show){setAvatarWeapon(o,R.raw.weapon||0);
-      o.avatar.userData.animate({vx:R.vx,vz:R.vz,yaw:R.yaw,pitch:R.pitch,crouch:R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload},dt);
-      o.label.position.y=2.12-o.avatar.userData.state.crouch*.32;}
+      const still=R.dn&&(R.cb||R.iv);o.avatar.userData.animate({vx:still?0:R.vx,vz:still?0:R.vz,yaw:R.yaw,pitch:R.pitch,crouch:R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload},dt);
+      if(!R.dn)o.label.position.y=2.12-o.avatar.userData.state.crouch*.32;}
     setLight(o.spot,R.al&&!R.out&&R.raw.torch?2.4:0);
     R.stepD+=moved;if(R.stepD>(R.raw.run?1.1:0.75)){R.stepD=0;if(R.al&&!R.out)sStepAt(R.pos.x,R.pos.z,R.raw.run?0.3:0.13);}
     if(R.sh>R.lastSh){const n=Math.min(3,R.sh-R.lastSh),wid=R.raw.weapon;R.lastSh=R.sh;for(let q=0;q<n;q++)setTimeout(()=>sShotAt(R.pos.x,R.pos.z,wid),q*90);setLight(o.flash,preferences.effects?2.5:0);if(preferences.effects)o.avatar.userData.fire();
       if(NET.role==='host'){const noise=weaponDefs[R.raw.weapon]?.noise||30;alertMonsters(noise,R.raw.x,R.raw.z,0);rouseByShot(R.raw.x,R.raw.z,noise);}}
     setLight(o.flash,o.flash.userData.level*Math.max(0,1-dt*30));placeRigLights(o);
-    if(R.rv<R.rvApplied)R.rvApplied=R.rv;else if(R.rv>R.rvApplied){R.rvApplied=R.rv;if(NET.myAl===false&&!NET.myOut&&!NET.over)coopRevived(R);}
+    if(R.rv<R.rvApplied)R.rvApplied=R.rv;else if(R.rv>R.rvApplied){R.rvApplied=R.rv;if((NET.myAl===false||downRec&&downRec.down)&&!NET.myOut&&!NET.over)coopRevived(R);}
     if(R.ff<R.ffApplied)R.ffApplied=R.ff;else if(R.ff-R.ffApplied>.01){const d=R.ff-R.ffApplied;R.ffApplied=R.ff;hurtByPartner(Math.min(d,100),R);}
     // ammo boxes the partner took
     for(const ix of R.tk){const b=ammoBoxes[ix];if(b&&!b.taken){b.taken=true;b.g.visible=false;}}
@@ -5448,6 +5650,7 @@ function netTick(dt){
     const othersDone=partners().every(r=>r.gn===NET.gen&&(!r.al||r.out));
     if(meDone&&othersDone)coopFinish();
   }
+  downTick(dt);
   sendNet(false);eclipseNet();ossuaryNet();trainNet();heartNet();
 }
 $('coopBtn').addEventListener('click',()=>{initAudio();openCoop();});
@@ -6090,9 +6293,11 @@ function snapshot(){return {
   shot:lastShot,gore:gore.snapshot(),
   hurt:{last:hurtLast,slow:hurtSlowT>0?1-(1-hurtSlowF)*Math.min(1,hurtSlowT/hurtSlowDur*1.5):1,slowTime:hurtSlowT,pulse:hurtPulse,muffle:hurtLP?hurtLP.frequency.value:null,fx:hurtFX.snapshot()},
   network:(()=>{const list=partners(),R=list.find(r=>r.role==='guest')||list[0]||NOBODY;return{role:NET.role,inGame:NET.inGame,generation:NET.gen,partner:list.length>0,code:NET.code,partnerY:R.raw.y||0,partnerCrouching:!!R.raw.crouch,
-    partners:list.map(r=>({name:r.nm,role:r.role,present:r.present,alive:!!r.al&&!r.out,inRound:r.gn===NET.gen,avatar:!!r.rig&&r.rig.avatar.visible,x:r.pos.x,z:r.pos.z,y:r.py,yaw:r.yaw,rawX:r.raw.x,rawZ:r.raw.z,
+    partners:list.map(r=>({name:r.nm,role:r.role,present:r.present,alive:!!r.al&&!r.out,inRound:r.gn===NET.gen,down:!!r.dn,bleed:r.bo,carriedBy:r.cb||null,inVehicle:r.iv||0,carrying:r.cr||null,avatar:!!r.rig&&r.rig.avatar.visible,x:r.pos.x,z:r.pos.z,y:r.py,yaw:r.yaw,rawX:r.raw.x,rawZ:r.raw.z,
       link:{delay:r.clock.delay,interval:r.clock.interval,late:r.clock.late,held:r.track.size,starved:r.clock.starved}})),avatars:RIGS.filter(o=>o.owner&&o.avatar.visible).length,spectating:NET.spect&&REMOTES.get(NET.spect)?.nm||null};})(),
-  input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y}
+  input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y},
+  // Co-op downed state (downed.js): this survivor's fall, whom they ride with, whom they carry.
+  downed:downRec?{down:downRec.down,bleed:downRec.bleed,downs:downRec.downs,safe:downRec.safe,carrier:downRec.carrier,vehicle:downRec.vehicle,carrying:carryPeer,loading:carryVeh,me:NET.myPeer,hud:!$('downHud').hidden,title:$('downTitle').textContent}:null
 };}
 window.HollowGame=Object.freeze({snapshot});
 // For liveupdate.js: whether a reload now would interrupt anything.
@@ -6141,6 +6346,10 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // Feed the auto-quality governor `count` frames of `ms` each, starting a fresh window with no settle time.
     autoQualityFrames:(ms,count)=>{const n=finiteNumber(count,0,0,2000),dt=finiteNumber(ms,16,1,1000)/1000;autoMs=autoFrames=autoSettle=0;for(let i=0;i<n;i++)autoQuality(dt);return {quality:qualityLevel,renderScale,wardDetail:wardDetail.value,autoBest};},
     health:value=>{P.health=finiteNumber(value,100,0,100);damageT=0;},torch:value=>{torchOn=value;},
+    // Co-op downed state: down(cause) takes a fatal blow now (down if a partner stands); bleed(s) sets the clock left.
+    down:cause=>{if(state!=='play')return state;if(!tryGoDown(cause||'hurt')){P.health=0;coopLocalDone('dead');}return downRec&&downRec.down?'down':state;},
+    bleed:seconds=>{if(downRec&&downRec.down)downRec.bleed=finiteNumber(seconds,downRec.bleed,0,600);return downRec?downRec.bleed:0;},
+    steady:seconds=>{if(downRec&&downRec.down)downRec.safe=finiteNumber(seconds,downRec.safe,0,DWN.RULES.safeTime);return downRec?downRec.safe:0;},
     // Sets the laser charges carried (0 to LZ.max); returns them.
     lasers:value=>{lasers=Math.floor(finiteNumber(value,LZ.start,0,LZ.max));laserCD=0;return lasers;},
     advance:seconds=>{if(NET.inGame)return;let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='play'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;elapsed+=dt;stepSurvival(dt);updateCameraRig(dt);updateGun(dt);monsters.forEach(m=>animateMonster(m,dt));updatePuffs(dt);}updateHUD();updateHealthVignette();},
