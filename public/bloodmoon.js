@@ -190,6 +190,7 @@
           startDrone();
         }
         if (ph.phase === 'rise') { startDrone(); swell(Math.max(.5, Math.min(ph.left, TIMING.rise))); }
+        if (ph.phase === 'peak' || ph.phase === 'wane') startDrone(); // joined mid-moon (a late co-op guest, a QA jump)
         if (ph.phase === 'calm') stopDrone();
         last = ph.phase; lastIndex = ph.index;
       }

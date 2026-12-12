@@ -4664,7 +4664,7 @@ function bloodMoonTo(phase,index=0){
 }
 function bloodMoonStep(dt){
   const b=bloodMoon;
-  if(!b.on){bloodPace=bloodHear=1;return;}
+  if(!b.on){bloodPace=bloodHear=1;if(b.k||b.omen){b.k=b.omen=0;if(b.audio)b.audio.stop();if(b.veil)b.veil.style.opacity='0';document.body.classList.remove('blood-moon');}return;}
   const seed=bloodMoonSeed();
   if(seed!==b.seed){b.seed=seed;b.drift=0;b.clock=BM_MODE==='now'?BM.clockAt(seed,0,'omen')-2:BM_MODE==='peak'?BM.clockAt(seed,0,'peak'):0;b.last='calm';b.lastIndex=-1;if(b.audio)b.audio.stop();}
   // The moon's clock runs while the level is played (a co-op pause does not stop the round, so it does not stop it).
