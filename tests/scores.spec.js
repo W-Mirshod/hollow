@@ -120,17 +120,22 @@ test('both co-op partners’ runs go on the scoreboard, marked co-op with each o
     const streak=await hostPage.evaluate(()=>{HollowTest.action('aim',false);return HollowGame.snapshot().streak;});
     expect(streak.kills).toBe(1);expect(streak.points).toBeGreaterThan(0);
 
-    // The guest, on one health point, falls to the host's rifle and watches through the host's eyes.
+    // The guest, on one health point, falls to the host's rifle: down (the host still stands), then bled out, and
+    // watches through the host's eyes.
     await hostPage.evaluate(()=>{HollowTest.action('weapon',true);HollowTest.pose({x:45,z:55,yaw:Math.PI});});
     await guestPage.evaluate(()=>{HollowTest.pose({x:45,z:56.6,yaw:0});HollowTest.health(1);});
+    const fallen=async()=>(await guestPage.evaluate(()=>HollowGame.snapshot().downed?.down))||await state(guestPage)==='spect';
     let shots=0;
-    while(await state(guestPage)!=='spect'){
+    while(!await fallen()){
       expect(shots++,'the host’s rifle reaches the guest within a few shots').toBeLessThan(5);
       // The guest's new position reaches the host over the room first.
       await hostPage.waitForTimeout(800);
       await hostPage.evaluate(()=>{HollowTest.action('fire',true);HollowTest.action('fire',false);});
-      await until(async()=>await state(guestPage)==='spect',15000);
+      await until(fallen,15000);
     }
+    await guestPage.evaluate(()=>HollowTest.bleed(0));
+    await until(async()=>await state(guestPage)==='spect',30000);
+    expect(await state(guestPage)).toBe('spect');
 
     // Then a stalker gets the host: the round is over for both.
     await hostPage.evaluate(()=>{
