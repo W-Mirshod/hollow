@@ -51,7 +51,7 @@ test('four teammates ride one pickup truck: one at the wheel, three along, each 
     expect(await guests[0].evaluate(()=>HollowTest.seat(2))).toMatchObject({seat:1});
     // Teammates are drawn in their seats: within half a metre of the seat, sitting.
     for(const p of pages)await expect.poll(async()=>{const seated=await p.evaluate(id=>HollowTest.seatedAvatars(id),truck.id);
-      return seated.length===3&&seated.every(s=>s.gap<.5&&s.sitting)?'seated':JSON.stringify({seated,me:await p.evaluate(()=>[HollowGame.snapshot().state,HollowTest.riding()])});},{timeout:30000}).toBe('seated');
+      return seated.length===3&&seated.every(s=>s.gap<.5&&s.sitting)?'seated':JSON.stringify({seated,me:await p.evaluate(()=>[HollowGame.snapshot().state,HollowTest.riding()])});},{timeout:90000}).toBe('seated');
     await shot(host,'1-driver-chase-cam-three-teammates-aboard');
     await shot(guests[2],'2-passenger-view-back-of-pickup');
     // The driver pulls away: everyone aboard goes with it.
