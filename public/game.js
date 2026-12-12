@@ -142,6 +142,38 @@ function applyEnv(e){
   hemi.color.copy(e.sky);hemi.groundColor.copy(e.gnd);setLight(hemi,e.hi);
   scene.fog.color.copy(e.fog);scene.fog.density=e.fd;
 }
+/* ---------- environment modifiers ---------- */
+// Looks layered over each level's own (Blood Moon, weather). Levels keep writing their base sky, fog and light as they
+// always did; each frame, just before drawing, every modifier in ENV_MODS bends them in turn (in push order), and the
+// next frame starts again from the base (envModsRestore). Only uniform and light values change: no material, no
+// shader rebuild. A modifier is {apply(look,dt)} and optionally {post(uniforms,tuning)} for the film pipeline.
+// look: fog (the scene's FogExp2), hemi, moon (the moonlight DirectionalLight; set levels with look.setLight), sky (the
+// sky dome uniforms: top, hor, bot, moon = the moon disc's colour), exposure (a multiplier, 1 = none), state.
+const ENV_MODS=[];
+const envSaved={on:false,fog:new THREE.Color(),fd:0,sky:new THREE.Color(),gnd:new THREE.Color(),hl:0,moonC:new THREE.Color(),ml:0,top:new THREE.Color(),hor:new THREE.Color(),disc:new THREE.Color()};
+const envLook={fog:null,hemi:null,moon:null,sky:null,setLight,exposure:1,state:''};
+function envModsRestore(){
+  const v=envSaved;if(!v.on)return;v.on=false;
+  const f=scene.fog;if(f){f.color.copy(v.fog);if('density' in f)f.density=v.fd;}
+  hemi.color.copy(v.sky);hemi.groundColor.copy(v.gnd);setLight(hemi,v.hl);
+  moon.color.copy(v.moonC);setLight(moon,v.ml);
+  skyU.top.value.copy(v.top);skyU.hor.value.copy(v.hor);skyU.moon.value.copy(v.disc);
+}
+function envModsApply(dt){
+  envLook.exposure=1;if(!ENV_MODS.length)return;
+  const v=envSaved,f=scene.fog;v.on=true;
+  if(f){v.fog.copy(f.color);v.fd='density' in f?f.density:0;}
+  v.sky.copy(hemi.color);v.gnd.copy(hemi.groundColor);v.hl=hemi.userData.level;
+  v.moonC.copy(moon.color);v.ml=moon.userData.level;
+  v.top.copy(skyU.top.value);v.hor.copy(skyU.hor.value);v.disc.copy(skyU.moon.value);
+  envLook.fog=f;envLook.hemi=hemi;envLook.moon=moon;envLook.sky=skyU;envLook.state=state;
+  for(const mod of ENV_MODS){try{mod.apply(envLook,dt);}catch(e){console.warn('[The Hollow] look modifier dropped:',e);ENV_MODS.splice(ENV_MODS.indexOf(mod),1);break;}}
+}
+// After updatePostFX: the film pipeline's per-frame values (it resets them every frame, so nothing to restore).
+function envModsPost(){
+  if(!fx)return;fx.uniforms.exposure.value=envLook.exposure;
+  for(const mod of ENV_MODS)if(mod.post)mod.post(fx.uniforms,fx.tuning||null);
+}
 
 /* ---------- textures ---------- */
 function noiseFill(ctx,w,h,amt){
@@ -511,7 +543,7 @@ function distField(sx,sz){
 }
 
 /* ---------- static world: hall shell + props ---------- */
-const skyU={top:uniform(untone(0x050203)),hor:uniform(untone(0x1a0505)),bot:uniform(new THREE.Color(0))};
+const skyU={top:uniform(untone(0x050203)),hor:uniform(untone(0x1a0505)),bot:uniform(new THREE.Color(0)),moon:uniform(new THREE.Color(.93,.95,1))};
 const skyMat=new THREE.MeshBasicNodeMaterial({side:THREE.BackSide,depthWrite:false,fog:false});
 {const h=positionLocal.normalize().y;skyMat.colorNode=select(h.greaterThan(0),mix(skyU.hor,skyU.top,h.max(0).pow(.55)),mix(skyU.hor,skyU.bot,h.negate().mul(5).clamp(0,1)));}
 // Above ground the sky is skyNightMat (setOutdoor): the same gradient with a moon, its halo and a field of stars.
@@ -520,7 +552,7 @@ const MOON_DIR=new THREE.Vector3(.6,.45,.65).normalize(),skyNightMat=new THREE.M
 {const d=positionLocal.normalize(),h=d.y,base=select(h.greaterThan(0),mix(skyU.hor,skyU.top,h.max(0).pow(.55)),mix(skyU.hor,skyU.bot,h.negate().mul(5).clamp(0,1)));
   const md=dot(d,vec3(MOON_DIR.x,MOON_DIR.y,MOON_DIR.z)),disc=smoothstep(.99955,.9997,md),halo=smoothstep(.96,1,md).pow(10).mul(.22).add(smoothstep(.6,1,md).pow(4).mul(.04));
   const cell=d.mul(480).floor(),star=step(.9992,hash12(cell.xy.add(cell.z.mul(37.17)))).mul(hash12(cell.xz.add(11.3)).mul(.8).add(.2)).mul(smoothstep(.04,.3,h));
-  skyNightMat.colorNode=base.add(vec3(.93,.95,1).mul(disc.mul(2.2).add(halo))).add(vec3(.75,.8,.9).mul(star));}
+  skyNightMat.colorNode=base.add(skyU.moon.mul(disc.mul(2.2).add(halo))).add(vec3(.75,.8,.9).mul(star));}
 const sky=new THREE.Mesh(new THREE.SphereGeometry(500,32,16),skyMat);
 sky.renderOrder=-10;scene.add(sky);
 // Moonlight on the floors above ground (left out of the lighting below, where it would only light the ceiling). No
@@ -4771,6 +4803,7 @@ function stepSurvival(dt){
 }
 function loop(){
   requestAnimationFrame(loop);
+  envModsRestore();
   timer.update();const rawDt=timer.getDelta(),dt=Math.min(.05,rawDt);t+=dt;frame++;
   const sdt=dopaFrame(rawDt,dt);
   if(rawDt>0&&!document.hidden)frameAverage=lerp(frameAverage,Math.min(rawDt*1000,1000),.065);
@@ -4848,13 +4881,14 @@ function loop(){
   hudT-=dt;if(hudT<=0){hudT=.08;updateHUD();}
   if(state==='play'||state==='spect'){mapT-=dt;if(mapT<=0){mapT=.2;drawMap();}}
   if(!post&&preferences.effects&&qualityLevel!=='low'&&frame%6===0)drawGrain();
+  envModsApply(dt);
   camera.updateMatrixWorld();fpRig.position.copy(camera.position);fpRig.quaternion.copy(camera.quaternion);
   fpHemi.color.copy(hemi.color);fpHemi.groundColor.copy(hemi.groundColor);setLight(fpHemi,Math.max(.25,hemi.userData.level*.9));
   if(state==='play'||state==='spect'){
     for(const r of specialRooms)r.group.visible=Math.hypot(r.group.position.x-camera.position.x,r.group.position.z-camera.position.z)<38;
     for(const m of monsters)m.g.visible=!!m.spawned&&(!m.dead&&Math.hypot(m.pos.x-camera.position.x,m.pos.z-camera.position.z)<42||m.dead&&m.deadT<18&&Math.hypot(m.pos.x-camera.position.x,m.pos.z-camera.position.z)<25);
   }
-  updateAtmosphere(sdt);updatePostFX(dt);
+  updateAtmosphere(sdt);updatePostFX(dt);envModsPost();
   renderer.info.reset();
   // The ward's decor surfaces may still be coming from prepaint.js's workers: wait for them (up to ~10 s) rather than
   // paint them again here.
