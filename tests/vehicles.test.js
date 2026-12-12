@@ -101,3 +101,59 @@ test('a flying helicopter burns fuel, glides down when it is empty and cannot li
   g.y = 5; g.fuel = 1;
   assert.equal(V.refuel(g, 1), false, 'not while in the air');
 });
+
+test('every car and helicopter carries two to four, the wheel first; seats sit inside the body and apart', () => {
+  for (const k of V.ORDER) {
+    const K = V.KINDS[k], n = V.seatCount(k);
+    assert.ok(n >= 2 && n <= 4, `${k}: ${n} seats`);
+    const v = V.make({ id: 1, kind: k, x: 0, z: 0, yaw: .7 });
+    const at = K.seats.map((_, i) => V.seatAt(v, i));
+    for (const s of at) {
+      // In the vehicle's own frame, within its length and width.
+      const lx = s.x * Math.cos(.7) - s.z * Math.sin(.7), lz = s.x * Math.sin(.7) + s.z * Math.cos(.7);
+      assert.ok(Math.abs(lx) <= K.width / 2 && Math.abs(lz) <= K.length / 2, `${k} seat inside`);
+    }
+    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++)
+      assert.ok(Math.hypot(at[i].x - at[j].x, at[i].z - at[j].z) > .6, `${k} seats ${i} and ${j} apart`);
+  }
+  // Most of them take a full squad of four.
+  assert.ok(V.ORDER.filter(k => V.seatCount(k) === 4).length >= 5);
+  assert.equal(V.seatCount('nope'), 0);
+});
+
+test('pickSeat takes the wheel when free, else the first free seat, and -1 when full', () => {
+  assert.equal(V.pickSeat('jeep', []), 0);
+  assert.equal(V.pickSeat('jeep', new Set([0])), 1);
+  assert.equal(V.pickSeat('jeep', [0, 1, 3]), 2);
+  assert.equal(V.pickSeat('jeep', new Set([0, 1, 2, 3])), -1);
+  assert.equal(V.pickSeat('hearse', [0, 1]), -1);
+  assert.equal(V.pickSeat('scout', null), 0);
+});
+
+test('nextSeat goes round the free seats and stays put when the rest are taken', () => {
+  assert.equal(V.nextSeat('gunship', [], 0), 1);
+  assert.equal(V.nextSeat('gunship', [1, 2], 0), 3);
+  assert.equal(V.nextSeat('gunship', [0], 3), 1);
+  assert.equal(V.nextSeat('gunship', new Set([0, 1, 3]), 2), 2);
+  assert.equal(V.nextSeat('cruiser', [2], 3), 0);
+});
+
+test("a partner's vehicle runs ahead of its last report at the speed it was going, so riders move smoothly", () => {
+  const THREE = require('three');
+  const scene = new THREE.Scene(), fleet = V.create({ THREE, scene, quality: 'low' });
+  fleet.spawn([{ id: 1, kind: 'jeep', x: 0, z: 0, yaw: 0 }]);
+  const v = fleet.get(1), world = { resolve() {}, blocks: () => false };
+  // Reports ten times a second of a jeep doing 20 m/s toward -z.
+  let z = 0;
+  for (let i = 0; i < 10; i++) {
+    fleet.apply(1, { x: 0, y: 0, z, yaw: 0, speed: 20 }, 'peer');
+    for (let f = 0; f < 6; f++) fleet.update(1 / 60, { world });
+    z -= 2;
+  }
+  // Between reports it keeps moving: never more than a couple of metres from the true track, and still going.
+  const before = v.z;
+  for (let f = 0; f < 6; f++) fleet.update(1 / 60, { world });
+  assert.ok(v.z < before - .5, 'keeps rolling between reports');
+  assert.ok(Math.abs(v.z - (z + 2 - 2)) < 2.5, `near the true track (${v.z} vs ${z})`);
+  fleet.dispose();
+});
