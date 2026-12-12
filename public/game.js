@@ -911,12 +911,12 @@ let eclipseMarkCache={seed:0,list:[]};
 function eclipseMarks(){if(eclipseMarkCache.seed!==worldSeed)eclipseMarkCache={seed:worldSeed,list:HollowEclipse.layout(worldSeed).marks};return eclipseMarkCache.list;}
 function eclipseHUD(){
   const s=eclipseWorld.status(P.pos),north=P.pos.z>HollowEclipse.GATE.z?'north':'south';
-  $('objectivePips').hidden=true;
-  $('locationText').textContent=s.phase==='day'?'THE GREAT CEMETERY':s.phase==='dawn'?'THE LONG NIGHT ENDS':'THE ECLIPSE';
-  $('objectiveText').textContent=s.phase==='day'?`${Math.round(s.toKit)} m`:s.phase==='ritual'?'':
+  put($('objectivePips'),'hidden',true);
+  put($('locationText'),'text',String(s.phase==='day'?'THE GREAT CEMETERY':s.phase==='dawn'?'THE LONG NIGHT ENDS':'THE ECLIPSE'));
+  put($('objectiveText'),'text',String(s.phase==='day'?`${Math.round(s.toKit)} m`:s.phase==='ritual'?'':
     s.phase==='dawn'?(s.gateOpen?`${s.horde?s.horde+'s · ':''}${Math.round(s.toGate)} m ${north}`:''):
-    s.boss?'':s.wave===3?'3 / 3':`${s.wave} / 3 · ${s.left}s`;
-  $('escapeStatus').textContent=!s.loaded?'…':'';
+    s.boss?'':s.wave===3?'3 / 3':`${s.wave} / 3 · ${s.left}s`));
+  put($('escapeStatus'),'text',String(!s.loaded?'…':''));
   const bar=$('bossBar'),show=!!s.boss;if(bar.hidden===show)bar.hidden=!show;
   const name=bar.querySelector('.boss-name'),title=show?'The Colossus':'The Gravekeeper';if(name.textContent!==title)name.textContent=title;
   if(show){$('bossFill').style.width=(s.boss.hp/s.boss.max*100).toFixed(1)+'%';bar.classList.remove('enraged');}
@@ -1060,12 +1060,12 @@ function startBoneGate(){
 }
 function ossuaryHUD(){
   const s=ossuaryWorld.status();
-  $('locationText').textContent=HollowOssuary.areaAt(P.pos.x,P.pos.z);
+  put($('locationText'),'text',String(HollowOssuary.areaAt(P.pos.x,P.pos.z)));
   const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<s.relics);
-  $('objectivePips').hidden=s.gate>0;if($('legendObj').textContent!=='mirror')$('legendObj').textContent='mirror';
-  $('objectiveText').textContent=s.gate===2?'RUN':s.gate===1?`BURN ${Math.floor(s.burn*100)}%`:`${s.relics} / 3`;
+  put($('objectivePips'),'hidden',!!(s.gate>0));if($('legendObj').textContent!=='mirror')$('legendObj').textContent='mirror';
+  put($('objectiveText'),'text',String(s.gate===2?'RUN':s.gate===1?`BURN ${Math.floor(s.burn*100)}%`:`${s.relics} / 3`));
   // The eclipse clock: how much of the sun the moon has covered.
-  $('escapeStatus').textContent=s.gate===2?'THE SUN IS FREE':s.stage===3?'TOTALITY':`ECLIPSE ${s.eclipse}%`;
+  put($('escapeStatus'),'text',String(s.gate===2?'THE SUN IS FREE':s.stage===3?'TOTALITY':`ECLIPSE ${s.eclipse}%`));
   const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
 }
 function drawOssuaryMarks(c,k){
@@ -1206,14 +1206,14 @@ const HEART_AREAS={narthex:'THE NARTHEX',processional:'THE PROCESSIONAL',westClo
   ash:'THE BELFRY OF ASH',chains:'THE BELFRY OF CHAINS',whispers:'THE BELFRY OF WHISPERS',drowned:'THE DROWNED BELFRY',rotunda:'THE HEART',stair:'THE CRUMBLING STAIR'};
 function heartHUD(){
   const s=heartWorld.status(),area=HollowHeart.areaOf(P.pos.x,P.pos.z);
-  $('locationText').textContent=HEART_AREAS[area]||'THE HOLLOW HEART';
+  put($('locationText'),'text',String(HEART_AREAS[area]||'THE HOLLOW HEART'));
   const pips=$('objectivePips').children,towers=s.stage==='towers'&&s.door;
-  if(s.stage==='towers'&&!s.door){$('objectivePips').hidden=true;$('objectiveText').textContent=s.key?'DOOR':'KEY';$('escapeStatus').textContent='';$('bossBar').hidden=true;return;}
+  if(s.stage==='towers'&&!s.door){put($('objectivePips'),'hidden',true);put($('objectiveText'),'text',String(s.key?'DOOR':'KEY'));put($('escapeStatus'),'text',String(''));$('bossBar').hidden=true;return;}
   for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',towers?i<s.towers:i<s.altars);
-  $('objectivePips').hidden=!(towers||s.stage==='ritual');
+  put($('objectivePips'),'hidden',!!(!(towers||s.stage==='ritual')));
   const legend=towers?'bell':'altar';if($('legendObj').textContent!==legend)$('legendObj').textContent=legend;
-  $('objectiveText').textContent=towers?`${s.towers} / 4`:s.stage==='ritual'?`${s.altars} / 4`:s.stage==='rupture'?'':`RUN · ${s.escapeLeft}s`;
-  $('escapeStatus').textContent='';
+  put($('objectiveText'),'text',String(towers?`${s.towers} / 4`:s.stage==='ritual'?`${s.altars} / 4`:s.stage==='rupture'?'':`RUN · ${s.escapeLeft}s`));
+  put($('escapeStatus'),'text',String(''));
   const mother=heartWorld.mother,bar=$('bossBar'),show=!!mother;if(bar.hidden===show)bar.hidden=!show;
   if(show){const name=bar.querySelector('.boss-name');if(name.textContent!=='The Hollow Mother')name.textContent='The Hollow Mother';
     $('bossFill').style.width=(Math.max(0,mother.hp)/mother.max*100).toFixed(1)+'%';bar.classList.toggle('enraged',mother.state==='hunt');}
@@ -1325,13 +1325,13 @@ function trainUse(it){
 function trainHUD(){
   const s=trainWorld.status(),T=HollowTrain,z=P.pos.z,onTrain=P.pos.x<T.X1+.2;
   const car=onTrain?T.CARS.find(c=>z>=c.z0&&z<=c.z1):null;
-  $('locationText').textContent=!onTrain?s.halt:car?car.name.toUpperCase():z>T.CARS[0].z0?'BETWEEN THE CARRIAGES':'THE LINE';
-  $('objectivePips').hidden=true;if($('legendObj').textContent!=='key')$('legendObj').textContent='key';
+  put($('locationText'),'text',String(!onTrain?s.halt:car?car.name.toUpperCase():z>T.CARS[0].z0?'BETWEEN THE CARRIAGES':'THE LINE'));
+  put($('objectivePips'),'hidden',true);if($('legendObj').textContent!=='key')$('legendObj').textContent='key';
   const km=v=>v>=1000?`${(v/1000).toFixed(1)} km`:`${Math.max(0,Math.round(v))} m`;
-  $('objectiveText').textContent=s.stage==='key'?'FIND THE KEY':s.stage==='power'?(s.breaker>0?`${Math.round(s.breaker*100)}%`:'POWER'):
+  put($('objectiveText'),'text',String(s.stage==='key'?'FIND THE KEY':s.stage==='power'?(s.breaker>0?`${Math.round(s.breaker*100)}%`:'POWER'):
     s.stage==='engine'?'TO THE ENGINE':s.stage==='uncouple'?(s.lever>0?`${Math.round(s.lever*100)}%`:'UNCOUPLE'):
-    s.stage==='brake'?(s.toHalt!==null?km(s.toHalt):'BRAKE'):'GET OFF';
-  $('escapeStatus').textContent=s.stopped?'':`${Math.round(s.speed*3.6)} km/h`;
+    s.stage==='brake'?(s.toHalt!==null?km(s.toHalt):'BRAKE'):'GET OFF'));
+  put($('escapeStatus'),'text',String(s.stopped?'':`${Math.round(s.speed*3.6)} km/h`));
   const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
 }
 function drawTrainMarks(c,k){
@@ -3884,6 +3884,7 @@ function seatHolder(v,seat){
 const seatName=(K,i)=>i===0?(K.type==='heli'?'Pilot':'Driver'):'Seat '+(i+1);
 function seatHint(K,seat){
   if(seat)return `${K.name} · ${seatName(K,seat).toUpperCase()} · ${(controls?controls.touch:IS_TOUCH)?'SEAT':'1-'+K.seats.length} TO MOVE`;
+  if(controls?controls.touch:IS_TOUCH)return K.name;
   return K.name+(K.type==='heli'?' · SPACE UP · C DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE');
 }
 function enterVehicle(v){
@@ -4953,15 +4954,24 @@ function updateHealthVignette(){
   $('healthVignette').style.opacity=(injury*.98).toFixed(3);
   $('healthVignette').style.setProperty('--injury-clear',(65-injury*33).toFixed(1)+'%');
 }
+// HUD writes go through put(): a value reaches the DOM only when it differs from what is there (text, hidden and
+// title compare with the live node, as the level HUDs write some of the same nodes; styles keep the last value
+// written), so the 12 Hz HUD tick causes no mutations or style recalculation while nothing changes.
+// vital(): bars that are full / quiet step aside (fade out and fold away).
+function put(el,prop,value){if(!el)return;
+  if(prop==='text'){if(el.textContent!==value)el.textContent=value;return;}
+  if(prop==='hidden'||prop==='title'){if(el[prop]!==value)el[prop]=value;return;}
+  const k='_hud_'+prop;if(el[k]===value)return;el[k]=value;el.style.setProperty(prop,value);}
+function vital(el,idle){if(el&&el._hudIdle!==idle){el._hudIdle=idle;el.classList.toggle('idle',idle);}}
 function updateHUD(){
   const active=state==='play',w=weaponDefs[weaponIndex],touch=controls?controls.touch:IS_TOUCH;
-  $('hud').hidden=!active;$('ammo').hidden=!(active||state==='spect');$('cross').hidden=!active;
-  $('hud').querySelector('.vitals-panel').hidden=!active;
+  put($('hud'),'hidden',!active);put($('ammo'),'hidden',!(active||state==='spect'));put($('cross'),'hidden',!active);
+  put($('hud').querySelector('.vitals-panel'),'hidden',!active);
     const room=active&&specialRooms.find(r=>RULES.insideRoom(r,P.pos.x,P.pos.z));
     const T=TEXT();
-    $('locationText').textContent=active?(room?room.name:T.areas[P.pos.z<36?0:P.pos.z<72?1:2]):'';
-    $('horrorCaption').textContent=active?captionText:'';
-    $('escapeStatus').textContent=active&&exitPowered&&!exitOpen&&!bossHolds()?Math.ceil(exitRelease)+'s':'';
+    if(!(active&&(isEclipse()||isOssuary()||isTrain()||isHeart())))put($('locationText'),'text',String(active?(room?room.name:T.areas[P.pos.z<36?0:P.pos.z<72?1:2]):''));
+    put($('horrorCaption'),'text',String(active?captionText:''));
+    put($('escapeStatus'),'text',String(active&&exitPowered&&!exitOpen&&!bossHolds()?Math.ceil(exitRelease)+'s':''));
     document.body.classList.toggle('reading-record',active&&captionT>0&&captionText[0]!=='[');
   if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,grenade:ORD?{label:`${ORD.GRENADES[grenadeKind].short} ${grenades[grenadeKind]||0}`,count:grenadeCount()}:null,seat:ride?`Seat ${ride.seat+1}/${VEH.seatCount(ride.kind)}`:null,weapons:{names:WHEEL_NAMES,owned,current:weaponIndex}});
   if(!active)return;
@@ -4970,27 +4980,33 @@ function updateHUD(){
   else if(isOssuary())ossuaryHUD();
   else if(isTrain())trainHUD();
   else if(isHeart())heartHUD();
-  $('armorRow').hidden=!(P.armor>0);if(P.armor>0){$('armorBar').style.width=P.armor+'%';$('armorText').textContent=Math.ceil(P.armor);}
-  $('batBar').style.width=(battery*100).toFixed(1)+'%';$('batBar').style.background=battery<.2?'var(--hp-bad)':'';
-  $('stamBar').style.width=(P.stamina*100).toFixed(1)+'%';$('stamBar').style.background=P.exhausted?'var(--hp-bad)':'';$('stamRow').style.opacity=1;
+  put($('armorRow'),'hidden',!(P.armor>0));if(P.armor>0){$('armorBar').style.width=P.armor+'%';put($('armorText'),'text',String(Math.ceil(P.armor)));}
+  put($('batBar'),'width',(battery*100).toFixed(1)+'%');put($('batBar'),'background',battery<.2?'var(--hp-bad)':'');
+  put($('stamBar'),'width',(P.stamina*100).toFixed(1)+'%');put($('stamBar'),'background',P.exhausted?'var(--hp-bad)':'');
+  // Contextual vitals: stamina while it is being spent or refilled, the torch once it runs low, noise while there is any.
+  vital($('stamRow'),P.stamina>.985&&!P.exhausted);vital($('batRow'),battery>.35);vital($('noiseRow'),P.noise<.06&&!P.crouching);
+  vital($('healthRow'),P.health>=100&&P.armor<=0);
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
-  {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';$('healthBar').style.width=P.health+'%';$('healthBar').style.background=hp;$('healthText').textContent=Math.ceil(P.health)+'%';$('healthText').style.color=hp;const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}
-  $('noiseBar').style.width=Math.round(P.noise*100)+'%';
-  if(!ownWorld())$('objectiveText').textContent=exitOpen?'RUN':bossHolds()||exitPowered?'':`${fuses} / 3`;
-  if(!ownWorld()){const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);$('objectivePips').hidden=exitOpen||bossHolds();if($('legendObj').textContent!==T.one)$('legendObj').textContent=T.one;}
-  $('floorText').textContent=FLOOR().code;
-  $('fpsText').textContent=Math.round(1000/frameAverage)+' FPS';
-  $('laserTxt').textContent=(touch?'':'G ')+`×${lasers}`;$('laserTxt').classList.toggle('empty',!lasers);
-  {const el=$('grenadeTxt');if(el&&ORD){el.textContent=(touch?'':'X ')+`${ORD.GRENADES[grenadeKind].short} ×${grenades[grenadeKind]||0}`;el.classList.toggle('empty',!grenadeCount());}}
-  {const el=$('rideTxt'),v=ride&&vehicles?vehicles.get(ride.id):null;if(el){el.hidden=!v;if(v){const K=VEH.KINDS[v.kind];
+  {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';put($('healthBar'),'width',P.health+'%');put($('healthBar'),'background',hp);put($('healthText'),'text',Math.ceil(P.health)+'%');put($('healthText'),'color',hp);const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}
+  put($('noiseBar'),'width',Math.round(P.noise*100)+'%');
+  if(!ownWorld())put($('objectiveText'),'text',String(exitOpen?'RUN':bossHolds()||exitPowered?'':`${fuses} / 3`));
+  if(!ownWorld()){const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);put($('objectivePips'),'hidden',!!(exitOpen||bossHolds()));if($('legendObj').textContent!==T.one)put($('legendObj'),'text',String(T.one));}
+  put($('floorText'),'text',String(FLOOR().code));
+  put($('fpsText'),'text',Math.round(1000/frameAverage)+' FPS');
+  put($('laserTxt'),'text',String((touch?'':'G ')+`×${lasers}`));$('laserTxt').classList.toggle('empty',!lasers);
+  {const el=$('grenadeTxt');if(el&&ORD){put(el,'text',(touch?'':'X ')+`${ORD.GRENADES[grenadeKind].short} ×${grenades[grenadeKind]||0}`);el.classList.toggle('empty',!grenadeCount());}}
+  {const el=$('rideTxt'),v=ride&&vehicles?vehicles.get(ride.id):null;if(el){put(el,'hidden',!v);if(v){const K=VEH.KINDS[v.kind];
     const crew=seatsTaken(v).size+1;
-    el.textContent=`${K.name} · ${seatName(K,ride.seat).toLowerCase()} · ${crew}/${K.seats.length} aboard · ${Math.round(Math.abs(v.speed)*3.6)} km/h${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · hull ${Math.round(v.hp/K.hp*100)}% · fuel ${Math.round(v.fuel/K.fuel*100)}%${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)+'%'}`:''}${K.rockets?` · rockets ${v.rockets}`:''}`;
+    // One compact gauge: speed large, then crew, hull, fuel (and height, gun heat, rockets where the vehicle has them).
+    if(!el.firstElementChild)el.innerHTML='<b class="ride-speed"></b><small>km/h</small><span class="ride-stats"></span>';
+    put(el.children[0],'text',String(Math.round(Math.abs(v.speed)*3.6)));
+    put(el.children[2],'text',`${K.name} ${crew}/${K.seats.length}${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · hull ${Math.round(v.hp/K.hp*100)} · fuel ${Math.round(v.fuel/K.fuel*100)}${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)}`:''}${K.rockets?` · rkt ${v.rockets}`:''}`);
     el.classList.toggle('low',v.fuel<K.fuel*VEH.PUMP.low);}}}
-  $('weaponName').textContent=w.name;$('magTxt').textContent=mag;$('resTxt').textContent='/ '+(infiniteAmmo()?'∞':reserve);$('magTxt').style.color=mag===0?'var(--ember)':'';
+  put($('weaponName'),'text',w.name);put($('magTxt'),'text',String(mag));put($('resTxt'),'text','/ '+(infiniteAmmo()?'∞':reserve));put($('magTxt'),'color',mag===0?'var(--hp-bad)':!infiniteAmmo()&&mag<=Math.ceil(w.capacity*.25)?'var(--hp-warn)':'');
   $('ammoLbl').classList.toggle('busy',reloadT>0);
-  $('ammoLbl').textContent=reloadT>0?`${reloadT.toFixed(1)}s`:'';
+  put($('ammoLbl'),'text',String(reloadT>0?`${reloadT.toFixed(1)}s`:''));
   if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=String(i<9?i+1:i===9?0:i===10?'-':'=');$('weaponSlots').appendChild(slot);});}
-  [...$('weaponSlots').children].forEach((slot,i)=>{slot.classList.toggle('selected',i===weaponIndex);slot.classList.toggle('locked',!owned[i]);slot.title=owned[i]?weaponDefs[i].name:'Not found yet';});
+  [...$('weaponSlots').children].forEach((slot,i)=>{slot.classList.toggle('selected',i===weaponIndex);slot.classList.toggle('locked',!owned[i]);put(slot,'title',owned[i]?weaponDefs[i].name:'Not found yet');});
   $('reticleHit').style.opacity=hitMarkerT>0?1:0;$('cross').classList.toggle('aiming',aiming);
   // Prompts are the key alone; a revive in progress is its percent; a gate still missing pieces shows its count.
   let prompt='';const key=touch?'USE':'E';
@@ -5008,8 +5024,8 @@ function updateHUD(){
     else if(t==='leave')prompt=`${key} · OUT`;
     else prompt=key;
   }
-  $('interactionPrompt').textContent=prompt;
-  $('controlsHint').textContent='';
+  put($('interactionPrompt'),'text',String(prompt));
+  put($('controlsHint'),'text',String(''));
 }
 /* ---------- The Follower (nemesis.js) ---------- */
 // One creature that comes down with the survivors from level to level and learns their habits: where they hide, the

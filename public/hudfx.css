@@ -4,8 +4,8 @@
   --hfx-bone: #f3ede0; --hfx-blood: #e3463b; --hfx-ember: #e2c596; --hfx-ash: #aeb5aa;
   --hfx-tick: 13px; --hfx-tick-length: 10px; --hfx-tick-width: 2px;
   --hfx-pop-x: 30px; --hfx-pop-y: 13px; --hfx-pop-size: 19px;
-  --hfx-label-top: 33%; --hfx-label-size: 40px;
-  --hfx-banner-top: max(19.5%, 120px); --hfx-banner-size: 28px; --hfx-banner-width: min(700px, 82vw);
+  --hfx-label-top: 33%; --hfx-label-size: 30px;
+  --hfx-banner-top: max(19.5%, 120px); --hfx-banner-size: 19px; --hfx-banner-width: min(520px, 76vw);
   --hfx-arc: 110px;
   --hfx-score-top: calc(var(--safe-top, 24px) + 20px); --hfx-score-right: var(--safe-right, 24px);
   position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; contain: layout paint style;
@@ -61,7 +61,7 @@ html.hfx-active #reticleHit { visibility: hidden; }
 .hfx-calm .hfx-dmg-arc { background: radial-gradient(closest-side, transparent calc(100% - 16px), rgba(170, 52, 44, .4) calc(100% - 5px), rgba(200, 74, 62, .9) calc(100% - 2px), transparent); }
 
 /* Alert banner: dark band, tracked serif headline, mono kicker. */
-.hfx-banner { left: 0; right: 0; top: var(--hfx-banner-top); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 10px; text-align: center; }
+.hfx-banner { left: 0; right: 0; top: var(--hfx-banner-top); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0 7px; text-align: center; }
 .hfx-banner-band { position: absolute; top: 0; bottom: 0; left: 50%; width: var(--hfx-banner-width); transform: translateX(-50%); background: linear-gradient(90deg, transparent, rgba(7, 12, 10, .82) 20%, rgba(7, 12, 10, .82) 80%, transparent); }
 .hfx-banner-band::before, .hfx-banner-band::after { content: ""; position: absolute; left: 10%; right: 10%; height: 1px; background: linear-gradient(90deg, transparent, rgba(215, 189, 148, .6), transparent); }
 .hfx-banner-band::before { top: 0; }
@@ -69,7 +69,7 @@ html.hfx-active #reticleHit { visibility: hidden; }
 .hfx-banner-kicker { position: relative; font: 9px/1 var(--font-mono, monospace); letter-spacing: .34em; padding-left: .34em; text-transform: uppercase; color: var(--hfx-ash); }
 .hfx-banner-kicker:empty { display: none; }
 .hfx-banner-title { position: relative; display: block; }
-.hfx-banner-text, .hfx-banner-ghost { display: block; padding-left: .2em; font: 700 var(--hfx-banner-size)/1.05 var(--font-display, Georgia, serif); letter-spacing: .2em; text-transform: uppercase; white-space: nowrap; }
+.hfx-banner-text, .hfx-banner-ghost { display: block; padding-left: .2em; font: 600 var(--hfx-banner-size)/1.05 "Cormorant", var(--font-display, Georgia, serif); letter-spacing: .34em; text-transform: uppercase; white-space: nowrap; }
 .hfx-banner-text { color: var(--hfx-bone); text-shadow: 0 2px 4px #000; }
 .hfx-banner-ghost { position: absolute; inset: 0; opacity: 0; }
 .hfx-ghost-a { color: rgba(227, 52, 40, .9); }
@@ -93,25 +93,25 @@ html.hfx-active #reticleHit { visibility: hidden; }
 /* Touch and small screens: smaller type, tighter arcs; slots step around the relocated touch HUD. */
 body.touch-mode .hfx-layer, .hfx-layer.hfx-touch {
   --hfx-tick: 11px; --hfx-tick-length: 9px; --hfx-pop-x: 26px; --hfx-pop-size: 16px;
-  --hfx-label-size: 30px; --hfx-banner-size: 24px; --hfx-arc: 96px;
+  --hfx-label-size: 24px; --hfx-banner-size: 16px; --hfx-arc: 96px;
   --hfx-score-top: calc(var(--safe-top, 24px) + 182px); --hfx-score-right: calc(var(--safe-right, 24px) + 5px);
 }
 @media (max-width: 680px) {
-  .hfx-layer { --hfx-label-size: 28px; --hfx-banner-size: 22px; --hfx-arc: 92px; --hfx-banner-width: 96vw; }
+  .hfx-layer { --hfx-label-size: 24px; --hfx-banner-size: 16px; --hfx-arc: 92px; --hfx-banner-width: 92vw; }
 }
 @media (max-width: 680px) and (orientation: portrait) {
   body.touch-mode .hfx-layer, .hfx-layer.hfx-touch {
-    --hfx-label-size: 25px; --hfx-banner-size: 20px; --hfx-arc: 90px;
+    --hfx-label-size: 22px; --hfx-banner-size: 15px; --hfx-arc: 90px;
     --hfx-score-top: calc(var(--safe-top, 16px) + 222px); --hfx-score-right: var(--safe-right, 18px);
     --hfx-banner-top: max(31%, calc(var(--safe-top, 16px) + 244px)); --hfx-label-top: max(38.5%, calc(var(--safe-top, 16px) + 308px));
   }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  .hfx-layer { --hfx-label-size: 26px; --hfx-banner-size: 20px; --hfx-arc: 90px; --hfx-banner-top: max(19%, 104px); --hfx-label-top: max(34%, 162px); }
+  .hfx-layer { --hfx-label-size: 22px; --hfx-banner-size: 16px; --hfx-arc: 90px; --hfx-banner-top: max(19%, 104px); --hfx-label-top: max(34%, 162px); }
   /* Phone landscape: banner under the map, label under the banner, points right of and above the reticle
      (the feedback stack sits on the reticle line here). */
   body.touch-mode .hfx-layer, .hfx-layer.hfx-touch {
-    --hfx-label-size: 22px; --hfx-banner-size: 19px; --hfx-arc: 90px; --hfx-tick: 10px; --hfx-tick-length: 8px;
+    --hfx-label-size: 18px; --hfx-banner-size: 14px; --hfx-arc: 90px; --hfx-tick: 10px; --hfx-tick-length: 8px;
     --hfx-banner-top: calc(var(--safe-top, 12px) + 76px); --hfx-label-top: calc(var(--safe-top, 12px) + 120px);
     --hfx-banner-width: min(340px, calc(100vw - 520px));
     --hfx-pop-x: 30px; --hfx-pop-y: -26px; --hfx-pop-size: 15px; --hfx-score-top: calc(var(--safe-top, 12px) + 146px);
