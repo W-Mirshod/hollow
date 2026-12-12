@@ -1325,7 +1325,7 @@
       const dx = step.x - e.pos.x, dz = step.z - e.pos.z, d = Math.hypot(dx, dz);
       if (d < .05) return;
       const speed = (e.state === 'hunt' ? K.chase : K.walk) * (inWater(e.pos.x, e.pos.z, st.water) && e.type !== 'drowned' ? .7 : 1) * (st.stage === 'escape' && e.type !== 'mother' ? 1.08 : 1)
-        * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1);
+        * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1) * rush;
       const k = Math.min(d, speed * dt), ox = e.pos.x, oz = e.pos.z;
       e.pos.x += dx / d * k; e.pos.z += dz / d * k;
       for (const o of bodies) if (o !== e && o.state !== 'dead') {
@@ -1600,11 +1600,13 @@
       }
       return null;
     }
+    let rush = 1; // creature pace from the game (a Blood Moon speeds them up)
     function update(dt, ctx = {}) {
       if (!shown) return;
       dt = Math.min(dt, .1); frameN++; vis += dt; solidCache = null;
       const targets = ctx.targets || [];
       lastTargets = targets; authoritative = ctx.authoritative !== false; players = Math.max(1, ctx.players || 1);
+      rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1; // a Blood Moon's pace (game.js)
       startDrone(); makeLights();
       const me = ctx.local || (env.local && env.local());
       // The cathedral door swings back slowly on its hinges; the lock glows while someone holds its key.
