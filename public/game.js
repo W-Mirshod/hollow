@@ -174,6 +174,12 @@ function envModsPost(){
   if(!fx)return;fx.uniforms.exposure.value=envLook.exposure;
   for(const mod of ENV_MODS)if(mod.post)mod.post(fx.uniforms,fx.tuning||null);
 }
+// Weather (weather.mjs): drizzle, rain and storms on a seeded schedule; lightning that lights the clouds, throws the fog
+// back for a moment and thunders as late as its distance. Optional like the atmosphere. Its look goes through ENV_MODS.
+let weather=null,weatherSentAt=0;
+const _wxTorch={on:false,position:new THREE.Vector3(),direction:new THREE.Vector3()},_wxIn={anchor:{x:0,z:0},authoritative:true,shelter:0,cover:1,wind:{x:0,z:0},torch:_wxTorch,ambient:.05};
+try{weather=window.HollowWeather?.create({THREE,TSL:window.TSL,scene,camera,quality:qualityLevel,effects:preferences.effects,onStrike:weatherStrike})||null;}
+catch(e){console.warn('[The Hollow] weather disabled:',e);weather=null;}
 
 /* ---------- textures ---------- */
 function noiseFill(ctx,w,h,amt){
@@ -920,6 +926,47 @@ const levelFrameTs=(r,key,d)=>{const ts=Number(d[2]);if(!Number.isFinite(ts))ret
 function onEclipseFrame(d,peer){const r=eclipseFrom(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'eTs',d);if(ts!==null)eclipseWorld.apply(d[1],ts);}
 function onEclipseKit(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host'&&eclipseWorld.canTake({x:r.raw.x,z:r.raw.z},8))eclipseWorld.activate();}
 function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host')eclipseWorld.applyHits(peer,d[1]);}
+
+/* ---------- weather ---------- */
+// Each level takes the weather its own way (weather.mjs PROFILES): open sky gets rain, cloud and bolts; B1 hears the storm
+// on its roof and windows; L5 only the thunder, deep under the hill. On L4 the cars are dry and the tunnels stop it all.
+const WX_TRAIN_DRY=[{x0:50.75,z0:18.2,x1:54.25,z1:98,roof:2.75},{x0:50.75,z0:1.6,x1:54.25,z1:10.2,roof:2.75}];
+function weatherArrive(){
+  if(!weather)return;
+  if(!ENV_MODS.includes(weather.modifier))ENV_MODS.push(weather.modifier);   // after Blood Moon's: a strike flashes white over it
+  weather.setLevel(FLOOR().id,worldSeed,{dry:isTrain()?WX_TRAIN_DRY:[],ground:0});
+  weatherSentAt=0;
+}
+function trainShelter(x,z){return Math.abs(x-52.5)<1.65&&(z>18.2&&z<98||z>1.6&&z<10.2)?1:0;}
+function updateWeather(dt){
+  if(!weather)return;
+  if(AC&&master)weather.setAudio({ac:AC,out:master,noise:noiseBuf});
+  const live=state==='play'||state==='caught'||state==='spect'||state==='dead'&&NET.inGame;
+  const I=_wxIn;I.anchor.x=P.pos.x;I.anchor.z=P.pos.z;I.authoritative=!NET.inGame||NET.role==='host';
+  I.shelter=undefined;I.cover=1;I.wind.x=I.wind.z=0;
+  if(isTrain()&&trainWorld){const st=trainWorld.status();I.shelter=trainShelter(camera.position.x,camera.position.z)?.85:.1;
+    if(window.HollowTrain&&HollowTrain.tunnelAt(st.track))I.cover=0;I.wind.z=Math.min(14,st.speed*.55);}
+  _wxTorch.on=spot.userData.level>0;camera.getWorldPosition(_wxTorch.position);camera.getWorldDirection(_wxTorch.direction);
+  I.ambient=Math.min(.45,.03+hemi.userData.level*.5);I.quiet=!live;
+  weather.update(live?dt:0,I);
+}
+// A strike close enough to feel: the camera takes a jolt; one that lights a creature in the fog brings a sting.
+function weatherStrike(s){
+  if(state!=='play')return;
+  if(s.dist<120&&preferences.motion)camFX.addTrauma(.12*(1-s.dist/120));
+  if(nearestD>6&&nearestD<38&&s.dist<450&&stingerCD<=0&&Math.random()<.6){if(playStinger('scare','lightning'))stingerCD=6;}
+}
+function weatherNet(){
+  if(!weather||!NET.g||!NET.inGame||NET.over||NET.role!=='host')return;
+  const now=performance.now(),st=weather.director.lastStrike,fresh=st&&st.id!==weatherNet.id;
+  if(!fresh&&now-weatherSentAt<1000)return;weatherSentAt=now;if(st)weatherNet.id=st.id;
+  NET.g.emit('wx',[NET.gen,weather.frame()]);
+}
+function onWeatherFrame(d,peer){
+  if(!weather||!Array.isArray(d)||d[0]!==NET.gen||!NET.inGame||NET.role!=='guest')return;
+  const r=REMOTES.get(peer);if(!r||r.role!=='host')return;
+  weather.apply(d[1]);
+}
 
 /* ---------- L3 · Blood Eclipse ---------- */
 // The level itself is bloodeclipse.js: its map, sky, the Mourners, the Shades, the Eclipsed, the mirrors and the Sun Gate. Here:
@@ -2129,6 +2176,7 @@ function setHell(){
   if(isOssuary()){ossuaryLevel().show();ossuaryWorld.keepSky();}else ossuaryWorld?.hide();
   if(isTrain()){trainLevel().show();trainSky();}else trainWorld?.hide();
   if(isHeart())heartLevel().show();else heartWorld?.hide();
+  weatherArrive();
   if(ownWorld()){levelWarmUntil=performance.now()+4000;setTimeout(warmLevel,0);}
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   torchOn=!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
@@ -2711,7 +2759,7 @@ function applyQuality(level,scale){
   qualityLevel=level;wardDetail.value=level==='high'?2:level==='medium'?1:0;
   // Shadow settings are part of the renderer's pipeline cache key: materials need no manual rebuild.
   renderer.shadowMap.enabled=profile.shadows;
-  if(atm)atm.setQuality(level);if(realism)realism.setQuality(level);
+  if(atm)atm.setQuality(level);if(realism)realism.setQuality(level);if(weather)weather.setQuality(level);
   if(fx){fx.setQuality(level);if(!fx.enabled){$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;}}
   muzzleLight.visible=level!=='low';practicalLights.forEach((light,i)=>light.visible=level!=='low'||i===0);
   spot.shadow.mapSize.set(profile.shadowSize,profile.shadowSize);
@@ -2751,6 +2799,7 @@ for(const [id,key] of [['settingsQuality','quality'],['settingsSensitivity','sen
     if((key==='vibration'||key==='fullscreen')&&controls)controls.setOptions({haptics:preferences.vibration,fullscreen:preferences.fullscreen});
     if((key==='effects'||key==='motion')&&fx)fx.setOptions({effects:preferences.effects,motion:preferences.motion});
     if(key==='effects'&&atm)atm.setPreferences({effects:preferences.effects});
+    if(key==='effects'&&weather)weather.setEffects(preferences.effects);
         if(key==='effects'){renderRequested=true;$('grain').style.opacity=preferences.effects?.027:0;if(!preferences.effects){if(creatureAudio)creatureAudio.stop();$('flash').style.opacity=0;setLight(spot,torchOn?3.6:0);weaponModels.forEach(g=>g.userData.muzzleFlash.visible=false);setLight(muzzleLight,0);setLight(fpFlash,0);RIGS.forEach(o=>setLight(o.flash,0));}refreshRoomLights();}
   });
 }
@@ -4665,7 +4714,7 @@ async function warmPlayPipelines(){
     monsters.forEach((m,i)=>{m.g.visible=true;m.g.position.set(views[0][0]+3+(i%4)*.9,0,views[0][1]-1.5+Math.floor(i/4)*1.2);m.g.updateMatrixWorld(true);});
     avatar.visible=true;avatar.userData.weapons.forEach(g=>g.visible=true);avatar.position.set(views[0][0]+2,0,views[0][1]+1.5);avatar.updateMatrixWorld(true);
     dynamicWorld.updateMatrixWorld(true);
-    warmCam.aspect=camera.aspect;warmCam.updateProjectionMatrix();gore.prewarm(true);laserFX.prewarm(true);
+    warmCam.aspect=camera.aspect;warmCam.updateProjectionMatrix();gore.prewarm(true);laserFX.prewarm(true);if(weather)weather.prewarm(true);
     for(const [x,z] of views)for(const yaw of yaws){
       if(state!=='menu'||graphicsDown)break;
       warmCam.position.set(x,EYE,z);warmCam.rotation.set(-.15,yaw,0);warmCam.updateMatrixWorld(true);
@@ -4676,7 +4725,7 @@ async function warmPlayPipelines(){
     if(state==='menu'&&!graphicsDown)await renderer.compileAsync(fpScene,camera);
   }catch(e){console.warn('[The Hollow] pipeline warm-up skipped:',e);}
   finally{
-    warming=false;renderRequested=true;gore.prewarm(false);laserFX.prewarm(false);
+    warming=false;renderRequested=true;gore.prewarm(false);laserFX.prewarm(false);if(weather)weather.prewarm(false);
     if(state==='menu'){monsters.forEach(m=>m.g.visible=false);weaponModels.forEach(g=>g.visible=false);}
     if(!NET.inGame){avatar.visible=false;avatar.userData.weapons.forEach((g,i)=>g.visible=i===RIGS[0].weapon);}
   }
@@ -4694,12 +4743,14 @@ async function warmLevel(){
     if(typeof world.load==='function')await world.load();
     if(token!==levelWarmToken||world!==levelWorld())return;
     const undo=typeof world.prewarm==='function'?world.prewarm():null;
+    if(weather)weather.prewarm(true);
     try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+4000);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);}
-    finally{if(undo)undo();renderRequested=true;}
+    finally{if(undo)undo();if(weather)weather.prewarm(false);renderRequested=true;}
   }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
   finally{if(token===levelWarmToken)levelWarmUntil=0;}
 }
 function updateAtmosphere(dt){
+  updateWeather(dt);
   if(realism)realism.update(state==='pause'?0:dt);
   if(!atm)return;
   for(const l of practicalLights){const c=l.userData.cone;if(c)c.setIntensity(l.visible?l.intensity/(1.75*l.userData.scale):0);}
@@ -5055,6 +5106,7 @@ async function joinRoom(code,role){
   NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle));
   NET.unsubs.push(NET.g.on('o',onOssuaryFrame),NET.g.on('oq',onOssuaryRelic),NET.g.on('og',onOssuaryGate),NET.g.on('oh',onOssuaryHits),
     NET.g.on('tr',onTrainFrame),NET.g.on('tq',onTrainAct),NET.g.on('th',onTrainHits));
+  NET.unsubs.push(NET.g.on('wx',onWeatherFrame));
   NET.unsubs.push(NET.g.on('hf',onHeartFrame),NET.g.on('hu',onHeartUse),NET.g.on('hx',onHeartHits));
   voiceChat?.attach(NET.g);
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
@@ -5482,7 +5534,7 @@ function netTick(dt){
     const othersDone=partners().every(r=>r.gn===NET.gen&&(!r.al||r.out));
     if(meDone&&othersDone)coopFinish();
   }
-  sendNet(false);eclipseNet();ossuaryNet();trainNet();heartNet();
+  sendNet(false);eclipseNet();ossuaryNet();trainNet();heartNet();weatherNet();
 }
 $('coopBtn').addEventListener('click',()=>{initAudio();openCoop();});
 $('coopBack').addEventListener('click',async()=>{await leaveRoom();openMenu();});
@@ -6103,7 +6155,7 @@ function snapshot(){return {
       flashes:{muzzle:!!muzzleFlash?.visible,world:muzzleLight.userData.level,weapon:fpFlash.userData.level,partner:Math.max(0,...RIGS.map(o=>o.flash.userData.level))},
     records:caseNotes.map(n=>({id:n.id,x:n.x,z:n.z,title:n.title})),
     // intensity keeps the r128 light level; candela is the physical value sent to the renderer.
-    atmosphere:atm?atm.snapshot():null,postfx:fx?fx.snapshot():null,realism:realism?realism.snapshot():null,
+    atmosphere:atm?atm.snapshot():null,weather:weather?weather.snapshot():null,postfx:fx?fx.snapshot():null,realism:realism?realism.snapshot():null,
     lighting:practicalLights.map(l=>({visible:l.visible,intensity:l.userData.level,candela:l.intensity,x:l.position.x,z:l.position.z})),
     notes:captionText,
     ...dopaSnapshot(),
@@ -6136,6 +6188,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
   scareAuto=false;
   window.HollowTest=Object.freeze({
     snapshot,maze:()=>grid.map(row=>row.slice()),
+    // Weather: force a phase ('calm','drizzle','rain','storm'), throw a strike now ({dist, angle}), hold the schedule still.
+    weather:Object.freeze({force:p=>weather?weather.force(p):false,strike:o=>weather?weather.strike(o||{}):null,freeze:on=>{if(weather)weather.freeze(on);},hold:age=>{if(weather)weather.hold(age);},snapshot:()=>weather?weather.snapshot():null}),
     // The scare director's "behind you" now (returns whether a creature was placed); scareAuto(true) lets it run by itself.
     scare:()=>ownWorld()?!!levelWorld()?.creep?.():tryLurk(true),scareAuto:value=>{scareAuto=!!value;},
     colliders:()=>roomProps.map(p=>({...p})),
