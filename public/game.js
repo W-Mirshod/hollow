@@ -105,6 +105,11 @@ catch(e){console.warn('[The Hollow] atmosphere disabled:',e);atm=null;}
 let realism=null;
 try{realism=window.HollowRealism?.create({THREE,TSL:window.TSL,scene,camera,spot,quality:qualityLevel,effects:preferences.effects})||null;}
 catch(e){console.warn('[The Hollow] realism layer disabled:',e);realism=null;}
+// Landscape kit (landscape.mjs): photo-scanned surfaces, photographed sky, image lighting and grass for the levels.
+// Optional: a level that finds none keeps its procedural look. Levels reach it as HollowLandscape.kit.
+let landscape=null;
+try{landscape=window.HollowLandscape?.create({THREE,TSL:window.TSL,renderer,quality:qualityLevel})||null;if(landscape)window.HollowLandscape.kit=landscape;}
+catch(e){console.warn('[The Hollow] landscape kit disabled:',e);landscape=null;}
 // The flare pistol's flares, the crossbow's bolts and the gun-butt bash (arsenal.js). Optional like the atmosphere.
 const AR=window.HollowArsenal||null;let arsenal=null;
 try{arsenal=AR?AR.create({THREE,scene,quality:qualityLevel,effects:preferences.effects}):null;}
@@ -2803,7 +2808,7 @@ function applyQuality(level,scale){
   qualityLevel=level;wardDetail.value=level==='high'?2:level==='medium'?1:0;
   // Shadow settings are part of the renderer's pipeline cache key: materials need no manual rebuild.
   renderer.shadowMap.enabled=profile.shadows;
-  if(atm)atm.setQuality(level);if(realism)realism.setQuality(level);if(weather)weather.setQuality(level);
+  if(atm)atm.setQuality(level);if(realism)realism.setQuality(level);if(weather)weather.setQuality(level);if(landscape)landscape.setQuality(level);
   if(fx){fx.setQuality(level);if(!fx.enabled){$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;}}
   muzzleLight.visible=level!=='low';practicalLights.forEach((light,i)=>light.visible=level!=='low'||i===0);
   spot.shadow.mapSize.set(profile.shadowSize,profile.shadowSize);
@@ -6833,6 +6838,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
   scareAuto=false;
   window.HollowTest=Object.freeze({
     snapshot,maze:()=>grid.map(row=>row.slice()),
+    // The landscape kit and what it draws into (QA of surfaces, sky and grass): { kit, scene, camera, renderer }.
+    landscape:()=>({kit:landscape,scene,camera,renderer}),
     // Weather: force a phase ('calm','drizzle','rain','storm'), throw a strike now ({dist, angle}), hold the schedule still.
     weather:Object.freeze({force:p=>weather?weather.force(p):false,strike:o=>weather?weather.strike(o||{}):null,freeze:on=>{if(weather)weather.freeze(on);},hold:age=>{if(weather)weather.hold(age);},snapshot:()=>weather?weather.snapshot():null}),
     // The scare director's "behind you" now (returns whether a creature was placed); scareAuto(true) lets it run by itself.

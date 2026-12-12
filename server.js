@@ -397,7 +397,7 @@ function createGameServer(options = {}) {
   // stylesheet and font with ?v=<its own stamp>, and hand the page the stamps of everything it may load later
   // (window.HollowAssets: v the whole set's version, f each file's stamp), so scripts can stamp what they fetch.
   const LOCAL_REF_RE = /\b(src|href)="(?![a-z][\w+.-]*:|\/\/|#)([^"?#]+\.(?:m?js|css|woff2))"/gi;
-  const MAPPED_RE = /\.(?:m?js|css|woff2|glb|mp3|json)$/;
+  const MAPPED_RE = /\.(?:m?js|css|woff2|glb|mp3|json|webp)$/;
   function renderIndex(html, state) {
     const stampFor = ref => state.stamps.get(ref.replace(/^\.\//, '')) || state.value, map = {};
     for (const [rel, stamp] of state.stamps) if (MAPPED_RE.test(rel)) map[rel] = stamp;
