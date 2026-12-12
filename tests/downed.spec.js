@@ -132,7 +132,7 @@ test('the start is safe ground: a downed survivor carried there steadies and get
   }finally{for(const c of contexts)await c.close();}
 });
 
-test('on The Eclipse a carrier lays a downed partner in the ambulance, where they steady and ride on',async({browser})=>{
+test('on The Eclipse a carrier lays a downed partner in the bed of a pickup, where they steady and ride on',async({browser})=>{
   test.setTimeout(540000);
   const {contexts,host,guest}=await pair(browser,SHOTS?2:1);
   try{
@@ -143,21 +143,21 @@ test('on The Eclipse a carrier lays a downed partner in the ambulance, where the
     await expect.poll(async()=>(await guest.evaluate(()=>HollowTest.vehicles().length)),{timeout:90000}).toBeGreaterThan(0);
     for(const page of [host,guest])await expect.poll(async()=>(await state(page)).state,{timeout:60000}).toBe('play');
     await host.evaluate(()=>HollowTest.freezeAI(true));await guest.evaluate(()=>HollowTest.freezeAI(true));
-    const amb=(await guest.evaluate(()=>HollowTest.vehicles())).find(v=>v.kind==='ambulance');
-    // Down beside the ambulance, out of the start's safe ground.
+    const amb=(await guest.evaluate(()=>HollowTest.vehicles())).find(v=>v.kind==='pickup');
+    // Down beside the pickup, out of the start's safe ground.
     await pose(host,{x:amb.x+1,z:amb.z+3,yaw:0});await pose(guest,{x:amb.x+1,z:amb.z+3.8,yaw:0});
     await expect.poll(async()=>(await mate(guest))?.alive,{timeout:15000}).toBe(true);
     expect(await host.evaluate(()=>HollowTest.down('stalker'))).toBe('down');
     await expect.poll(async()=>(await mate(guest))?.down,{timeout:15000}).toBe(true);
     await tapFor(guest,'TAP CARRY');
     await expect.poll(async()=>(await downed(host)).carrier,{timeout:15000}).toBeTruthy();
-    // Beside the ambulance, E lays them in the back.
-    await tapFor(guest,'LOAD AMBULANCE');
+    // Beside the pickup, E lays them in its open bed.
+    await tapFor(guest,'LOAD PICKUP TRUCK');
     await expect.poll(async()=>(await downed(host)).vehicle,{timeout:15000}).toBe(amb.id);
     await expect.poll(async()=>(await downed(guest)).carrying,{timeout:15000}).toBe(null);
     await expect.poll(async()=>(await mate(guest))?.inVehicle,{timeout:15000}).toBe(amb.id);
-    if(SHOTS){await guest.evaluate(()=>HollowTest.torch(true));await pose(guest,{x:amb.x-1.2,z:amb.z+4.2,yaw:-.35,pitch:-.28});await guest.waitForTimeout(6000);await shot(guest,'6-loaded-in-ambulance');}
-    // The ambulance is safe ground: they steady, get up and ride on as a passenger. (The Eclipse in two software
+    if(SHOTS){await guest.evaluate(()=>HollowTest.torch(true));await pose(guest,{x:amb.x-1.2,z:amb.z+4.2,yaw:-.35,pitch:-.28});await guest.waitForTimeout(6000);await shot(guest,'6-loaded-in-pickup');}
+    // The pickup's bed is safe ground: they steady, get up and ride on as a passenger. (The Eclipse in two software
     // renderers runs a few frames a second: the steadying is wound on to its last half second.)
     await expect.poll(async()=>(await downed(host)).safe,{timeout:30000}).toBeGreaterThan(0);
     await host.evaluate(()=>HollowTest.steady(6.5));

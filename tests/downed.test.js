@@ -79,12 +79,13 @@ test('reviving: held time adds, a hit on the reviver sets it back', () => {
   assert.ok(D.RULES.reviveTime < 5, 'faster than bringing back the dead from a grave');
 });
 
-test('safe zones, the ambulance stretcher and the shoulder carry', () => {
+test('safe zones, the pickup-bed stretcher and the shoulder carry', () => {
   assert.equal(D.inSafeZone(0, 0, [{ x: 3, z: 4 }]), true);
   assert.equal(D.inSafeZone(0, 0, [{ x: 30, z: 4 }]), false);
   assert.equal(D.inSafeZone(0, 0, [{ x: 3, z: 4, r: 2 }]), false);
-  assert.equal(D.safeVehicle('ambulance'), true);
-  assert.equal(D.safeVehicle('jeep'), false);
+  assert.equal(D.safeVehicle('pickup'), true);
+  assert.equal(D.safeVehicle('ambulance'), false, 'no ambulance any more');
+  assert.equal(D.safeVehicle('scout'), false);
   assert.equal(D.stretcherSeat([[0, 0, 0], [1, 0, 0], [0, 0, 1]]), 2);
   assert.equal(D.stretcherSeat([[0, 0, 0]]), -1, 'no back seat on a one-seater');
   const s = D.shoulder({ x: 10, y: 0, z: 10, yaw: 0 });
@@ -96,8 +97,9 @@ test('safe zones, the ambulance stretcher and the shoulder carry', () => {
 
 test('every vehicle on The Eclipse with a back seat can take a downed survivor', () => {
   const V = require('../public/vehicles.js');
-  const amb = V.KINDS.ambulance;
-  assert.ok(D.stretcherSeat(amb.seats) > 0, 'the ambulance has a stretcher');
+  const bed = V.KINDS.pickup;
+  assert.ok(D.stretcherSeat(bed.seats) > 0, 'the pickup bed takes a stretcher');
+  for (const k of D.RULES.safeVehicles) assert.ok(V.KINDS[k], `safe vehicle ${k} exists`);
   for (const k of V.ORDER) assert.ok(D.stretcherSeat(V.KINDS[k].seats) >= 1, k);
 });
 

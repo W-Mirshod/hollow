@@ -3967,7 +3967,7 @@ function rideStep(dt,ix,iz){
     rideNet-=dt;if(NET.inGame&&rideNet<=0){rideNet=seatsTaken(v).size?.05:.1;sendVehicle(v,false);}
     if(!(Math.abs(v.speed)>.5)&&K.type==='car'&&v.fuel<=0&&iz)showMsg('0%',1);
   }
-  const s=vehicles.seat(v.id,ride.seat);P.pos.set(s.x,s.y,s.z);P.groundY=s.y;P.eye=ride.seat?.74:.62;   // a passenger sits up to see out and shoot
+  const s=vehicles.seat(v.id,ride.seat);P.pos.set(s.x,s.y,s.z);P.groundY=s.y;P.eye=K.eyes?K.eyes[ride.seat]||.74:ride.seat?.74:.62;   // a passenger sits up to see out and shoot; the pickup's bed riders kneel up over the cab
 }
 // A car (or a helicopter skimming the ground) knocks down the walking dead in its way; a big one hurts the car.
 function runOver(v){
@@ -5449,7 +5449,7 @@ function coopRevived(r){
    In co-op a survivor who would die while a partner still stands goes down instead: crawling, sidearm only, bleeding
    out (a blow takes more of the clock). A partner holds E beside them to lift them (3.5 s; a hit on the reviver sets it
    back), or taps E to throw them over a shoulder and carry them: slowly, gun away. On The Eclipse a carrier can lay
-   them in a vehicle's back seat (E beside it) and drive. The level's start, and the back of an ambulance, are safe:
+   them in a vehicle's back seat (E beside it) and drive. The level's start, and the open bed of a pickup, are safe:
    there the bleeding stops and the downed survivor steadies and gets up on their own. A third fall on a floor kills,
    and a medical kit clears the count. Each survivor stays the authority over their own body: see downed.js. */
 const reviveTime=R=>R&&R.dn&&DWN?DWN.RULES.reviveTime:REVIVE_TIME;

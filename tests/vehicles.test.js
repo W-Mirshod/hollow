@@ -5,10 +5,18 @@ const assert = require('node:assert/strict');
 const V = require('../public/vehicles');
 const rules = require('../public/systems');
 
-test('there are cars and helicopters, each parked once on The Eclipse', () => {
-  const types = V.ORDER.map(k => V.KINDS[k].type);
-  assert.ok(types.filter(t => t === 'car').length >= 4);
-  assert.ok(types.filter(t => t === 'heli').length >= 2);
+test('one car kind, the open-bed pickup, and the two helicopters, each parked on The Eclipse', () => {
+  assert.deepEqual([...V.ORDER], ['pickup', 'scout', 'gunship']);
+  assert.deepEqual(V.ORDER.filter(k => V.KINDS[k].type === 'car'), ['pickup']);
+  assert.deepEqual(V.ORDER.filter(k => V.KINDS[k].type === 'heli'), ['scout', 'gunship']);
+  assert.equal(V.KINDS.ambulance, undefined, 'the ambulance is gone');
+  assert.ok(V.PARKED.filter(p => p.kind === 'pickup').length >= 4, 'enough pickups for a squad each');
+  // Two of its four seats are in the open bed, behind the cab, out in the air.
+  assert.ok(V.KINDS.pickup.seats.slice(2).every(s => s[2] > 1), 'bed seats behind the cab');
+  // Bed riders kneel up: seat height plus eye clears the cab roof.
+  const P = V.KINDS.pickup;
+  assert.equal(P.eyes.length, P.seats.length);
+  for (const i of [2, 3]) assert.ok(P.seats[i][1] + P.eyes[i] > P.height + .3, `bed seat ${i} eye over the cab`);
   const ids = new Set();
   for (const p of V.PARKED) {
     assert.ok(V.KINDS[p.kind], p.kind);
@@ -25,7 +33,7 @@ test('the armoury holds only the heavy guns and the crates hold known grenades',
 });
 
 test('a car speeds up, turns right on right steer and stops with the handbrake', () => {
-  const v = V.make({ id: 1, kind: 'jeep', x: 0, z: 0, yaw: 0 });
+  const v = V.make({ id: 1, kind: 'pickup', x: 0, z: 0, yaw: 0 });
   for (let i = 0; i < 60; i++) V.stepCar(v, { throttle: 1 }, 1 / 30);
   assert.ok(v.speed > 5, `speed ${v.speed}`);
   assert.ok(v.z < -3, 'forward is -z at yaw 0');
@@ -34,11 +42,11 @@ test('a car speeds up, turns right on right steer and stops with the handbrake',
   assert.ok(v.yaw < yaw, 'right steer lowers yaw');
   for (let i = 0; i < 120; i++) V.stepCar(v, { brake: true }, 1 / 30);
   assert.equal(v.speed, 0);
-  assert.ok(v.speed <= V.KINDS.jeep.top);
+  assert.ok(v.speed <= V.KINDS.pickup.top);
 });
 
 test('a car out of fuel does not drive, and a wall stops it', () => {
-  const v = V.make({ id: 1, kind: 'hearse', x: 0, z: 0, yaw: 0 }); v.fuel = 0;
+  const v = V.make({ id: 1, kind: 'pickup', x: 0, z: 0, yaw: 0 }); v.fuel = 0;
   V.stepCar(v, { throttle: 1 }, .1);
   assert.equal(v.speed, 0);
   const w = V.make({ id: 2, kind: 'pickup', x: 0, z: 0, yaw: 0 });
@@ -63,8 +71,8 @@ test('a helicopter spools up before it lifts, climbs, and settles down without a
 });
 
 test('seats sit inside the body and the bumper is in front of a car', () => {
-  const v = V.make({ id: 3, kind: 'ambulance', x: 10, z: 20, yaw: 0 });
-  const s = V.seatAt(v, 0), L = V.KINDS.ambulance.length;
+  const v = V.make({ id: 3, kind: 'pickup', x: 10, z: 20, yaw: 0 });
+  const s = V.seatAt(v, 0), L = V.KINDS.pickup.length;
   assert.ok(Math.hypot(s.x - 10, s.z - 20) < L);
   const b = V.bumperAt(v);
   assert.ok(b.z < 20, 'front is -z at yaw 0');
@@ -117,16 +125,16 @@ test('every car and helicopter carries two to four, the wheel first; seats sit i
       assert.ok(Math.hypot(at[i].x - at[j].x, at[i].z - at[j].z) > .6, `${k} seats ${i} and ${j} apart`);
   }
   // Most of them take a full squad of four.
-  assert.ok(V.ORDER.filter(k => V.seatCount(k) === 4).length >= 5);
+  assert.ok(V.ORDER.every(k => V.seatCount(k) === 4));
   assert.equal(V.seatCount('nope'), 0);
 });
 
 test('pickSeat takes the wheel when free, else the first free seat, and -1 when full', () => {
-  assert.equal(V.pickSeat('jeep', []), 0);
-  assert.equal(V.pickSeat('jeep', new Set([0])), 1);
-  assert.equal(V.pickSeat('jeep', [0, 1, 3]), 2);
-  assert.equal(V.pickSeat('jeep', new Set([0, 1, 2, 3])), -1);
-  assert.equal(V.pickSeat('hearse', [0, 1]), -1);
+  assert.equal(V.pickSeat('pickup', []), 0);
+  assert.equal(V.pickSeat('pickup', new Set([0])), 1);
+  assert.equal(V.pickSeat('pickup', [0, 1, 3]), 2);
+  assert.equal(V.pickSeat('pickup', new Set([0, 1, 2, 3])), -1);
+  assert.equal(V.pickSeat('ambulance', []), -1, 'gone kinds have no seats');
   assert.equal(V.pickSeat('scout', null), 0);
 });
 
@@ -135,15 +143,15 @@ test('nextSeat goes round the free seats and stays put when the rest are taken',
   assert.equal(V.nextSeat('gunship', [1, 2], 0), 3);
   assert.equal(V.nextSeat('gunship', [0], 3), 1);
   assert.equal(V.nextSeat('gunship', new Set([0, 1, 3]), 2), 2);
-  assert.equal(V.nextSeat('cruiser', [2], 3), 0);
+  assert.equal(V.nextSeat('pickup', [2], 3), 0);
 });
 
 test("a partner's vehicle runs ahead of its last report at the speed it was going, so riders move smoothly", () => {
   const THREE = require('three');
   const scene = new THREE.Scene(), fleet = V.create({ THREE, scene, quality: 'low' });
-  fleet.spawn([{ id: 1, kind: 'jeep', x: 0, z: 0, yaw: 0 }]);
+  fleet.spawn([{ id: 1, kind: 'pickup', x: 0, z: 0, yaw: 0 }]);
   const v = fleet.get(1), world = { resolve() {}, blocks: () => false };
-  // Reports ten times a second of a jeep doing 20 m/s toward -z.
+  // Reports ten times a second of a pickup doing 20 m/s toward -z.
   let z = 0;
   for (let i = 0; i < 10; i++) {
     fleet.apply(1, { x: 0, y: 0, z, yaw: 0, speed: 20 }, 'peer');
