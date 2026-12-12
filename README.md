@@ -96,6 +96,22 @@ Blood Eclipse's Sun Gate opens onto the old Eclipse Siding, where the night trai
 - **One journey:** the train is boarded at the old Eclipse Siding, the red eclipse hangs low behind it and the cathedral spire grows ahead. The conductor's key is carried on in the kit (`items`, id `conductor-key`) for the cathedral gate; a shard of the eclipse carried from level 3 (`eclipse-shard`) opens the strongroom cage over the mail van's M24. `HollowCarry.has/add` reads and gives carried things.
 - **On the way:** an M24 in the mail van and a .44 in the guard's van, 8 ammunition boxes and 3 laser charges, tunnels that put the lamps out, a ghost station at Hollow Junction, and crawling things that come over the tender once the engine is reached.
 
+## The Follower
+
+One creature comes with you from level to level (`public/nemesis.js`), and it learns how you play. It is a tall, bone-pale stalker, unlike anything else on the level.
+
+- **It arrives after you.** About a minute into the run's first level, half a minute into each one after, it shows itself at a distance, ahead of you and in plain view. Look at it and it slips away. Then it comes round behind you.
+- **It telegraphs everything.** You hear it breathing, then whispering as it gets close. Seen in the dark, it goes still for a moment, then creeps; unseen, it moves fast. Before it strikes it stands and screams for just over a second. A strike takes about a third of your health (34), never more, and it goes away for 40 to 80 seconds after each encounter (longer if it hurt someone).
+- **Every encounter has a way out.** Hold your torch beam on it (about a second; double-fast during the scream) and it flees. Shoot it enough (about nine carbine rounds) and it flees. A laser burst that reaches it drives it off at once. Step out of reach during the scream and the strike misses. It cannot be killed: it always comes back.
+- **It learns your habits.** It remembers, per level, where you stand still, crouch or hide (and for how long) and which ways you walk (a heat map of 4 m cells), and over the run how much you use the torch, run, crouch and shoot. Each way of getting rid of it that works twice teaches it a counter, announced on screen:
+  - hiding → **it knows where you hide**: it checks your well-used hiding places first, and a learned one no longer hides you. It claws at it, loudly, for about four seconds first: get out, or light it up.
+  - the torch → **your light holds it less**: the beam has to stay on it twice as long.
+  - the gun → **it comes from behind now**: it approaches from outside your view.
+  - running → **it waits on your way**: it heads for the most-walked place ahead of you.
+- **It remembers you.** What it learned is kept on the device (`localStorage`, `hollow.follower.v1`) between levels and between runs. Habits fade a little every time you come back to a level, so it keeps up when you change how you play.
+- **Co-op.** The host runs it and learns from everyone; it goes after the straggler (whoever stands farthest from the others). Partners draw it from the host's frames (ten a second, event `nm`), each machine decides whether a strike reached its own survivor, and a guest's rounds go to the host (`nh`).
+- `?follower=0` leaves it out. QA: `HollowTest.follower()` reports its state and memory; `follower('summon')`, `follower('place', {x, z, phase})`, `follower('teach', tactic)` and `follower('reset')` drive it.
+
 ## Health packs and firing
 
 - Green health packs lie all through every floor, and across the whole of The Eclipse. Walk over one when hurt for +45. A taken pack is back after 20 seconds, and every one returns with each Eclipse wave. Packs are each survivor's own.
