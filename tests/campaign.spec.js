@@ -17,7 +17,7 @@ async function ready(page,name='Campaign QA'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1&eclipse=0');
+  await page.goto('/?qa=1&b1=1&eclipse=0');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());
@@ -431,4 +431,26 @@ test('The Last Train is played fourth and linked both ways: aboard from L3, off 
   const again=await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return {snap:HollowGame.snapshot(),status:HollowTest.train().status()};});
   expect(again.snap).toMatchObject({floor:route.train,seed:l4.seed,arrive:'back'});
   expect(again.status).toMatchObject({entered:'done',stopped:true,rear:false});
+});
+
+test('B1 is off the route: Play starts the run on B2 · The Eclipse, with no way back down and no B1 in the level picker',async({page})=>{
+  page.hollowErrors=[];pages.push(page);
+  page.on('pageerror',error=>page.hollowErrors.push(error.message));
+  await page.addInitScript(()=>{
+    localStorage.setItem('hollow.playerName','Route QA');
+    localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
+  });
+  await page.goto('/?qa=1');
+  await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
+  const levels=await page.locator('#startFloor option').allTextContents();
+  expect(levels[0]).toBe('B2');
+  expect(levels).not.toContain('B1');
+  await start(page);
+  const snap=await snapshot(page),route=await page.evaluate(()=>HollowTest.route());
+  expect(snap.floor).toBe(1);
+  expect(route.route[0]).toBe(1);
+  expect(route.route).not.toContain(0);
+  expect(route.prev).toBe(-1);
+  await expect(page.locator('#floorText')).toContainText('B2');
+  await page.screenshot({path:'artifacts/campaign-starts-on-eclipse.png'});
 });

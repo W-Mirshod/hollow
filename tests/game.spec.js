@@ -11,7 +11,7 @@ async function ready(page,name='QA Explorer'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1&eclipse=0');await page.waitForFunction(()=>!!window.HollowTest);
+  await page.goto('/?qa=1&b1=1&eclipse=0');await page.waitForFunction(()=>!!window.HollowTest);
 }
 // A run starts with the sidearm alone; these checks cover the whole kit, so the survivor is handed all three guns.
 async function start(page){await ready(page);await page.locator('#startDarkBtn').click();await expect.poll(()=>page.evaluate(()=>HollowGame.snapshot().state)).toBe('play');await page.evaluate(()=>{HollowTest.silence();HollowTest.arm();});}

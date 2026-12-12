@@ -18,7 +18,7 @@ async function ready(page,quality='low'){
     localStorage.setItem('hollow.playerName','Above Ground QA');
     localStorage.setItem('hollow.settings',JSON.stringify({quality,motion:false,effects:true,sensitivity:1,volume:0}));
   },quality);
-  await page.goto('/?qa=1&eclipse=0');
+  await page.goto('/?qa=1&b1=1&eclipse=0');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());

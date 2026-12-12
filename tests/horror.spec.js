@@ -23,7 +23,7 @@ async function ready(page){
     // Do not overwrite saved settings on reload: persistence is part of the test.
     if(!localStorage.getItem('hollow.settings'))localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0,effects:true}));
   });
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&b1=1');
   await page.waitForFunction(()=>!!window.HollowTest&&!!window.HollowGame);
   await expect(page.locator('#menu')).toBeVisible();
 }

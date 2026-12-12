@@ -17,7 +17,7 @@ async function ready(page,name){
       send(data){keep(wire.sent,data);return super.send(data);}
     };
   },name);
-  await page.goto('/?qa=1');await page.waitForFunction(()=>!!window.HollowTest);
+  await page.goto('/?qa=1&b1=1');await page.waitForFunction(()=>!!window.HollowTest);
 }
 const state=page=>page.evaluate(()=>HollowGame.snapshot());
 const pose=(page,position)=>page.evaluate(position=>HollowTest.pose(position),position);

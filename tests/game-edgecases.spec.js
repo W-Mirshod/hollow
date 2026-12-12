@@ -18,7 +18,7 @@ async function ready(page){
     localStorage.setItem('hollow.playerName','Edge-case QA');
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));
   });
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&b1=1');
   await page.waitForFunction(()=>!!window.HollowTest&&!!window.HollowGame);
 }
 

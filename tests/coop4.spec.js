@@ -10,7 +10,7 @@ async function ready(page,name){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1');await page.waitForFunction(()=>!!window.HollowTest);
+  await page.goto('/?qa=1&b1=1');await page.waitForFunction(()=>!!window.HollowTest);
 }
 async function state(page){return page.evaluate(()=>HollowGame.snapshot());}
 async function pose(page,position){await page.evaluate(position=>HollowTest.pose(position),position);}

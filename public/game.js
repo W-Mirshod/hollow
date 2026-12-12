@@ -355,13 +355,18 @@ const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',it
 const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f.id==='graveyard'&&HEART_ON?HEART_FLOOR:f)
   .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:8,lasers:3,release:50,ossuary:true,weapons:Object.freeze({})})]:[])
   .concat(TRAIN_ON?[Object.freeze({id:'train',code:'L4',name:'The Last Train',item:'key',items:'keys',exit:'way out at the halt',active:0,sleepers:0,ammo:8,lasers:3,release:25,train:true,weapons:Object.freeze({})})]:[]);
-// The way through the run, in play order, as FLOOR_LIST indexes: B1, B2, L3 Blood Eclipse, L4 The Last Train, S2. Levels are linked both
+// The way through the run, in play order, as FLOOR_LIST indexes: B2, L3 Blood Eclipse, L4 The Last Train, S2. Levels are linked both
 // ways along it (levels.js): nextFloor is where a level's way on leads, prevFloor where its way in leads back to.
 const OSSUARY_INDEX=FLOOR_LIST.findIndex(f=>f.ossuary);
 const TRAIN_INDEX=FLOOR_LIST.findIndex(f=>f.train);
 // S1's slot: Blood Eclipse before it, and The Last Train in its place when the train is on.
-const ROUTE=Object.freeze(FLOOR_LIST.map((f,i)=>i).filter(i=>i!==OSSUARY_INDEX&&i!==TRAIN_INDEX)
+// B1 · Blackwater Ward is off the route: a run starts on B2 · The Eclipse. Its index, world and code stay (saves, co-op,
+// QA), and ?b1=1 puts it back at the head of the route. Without The Eclipse (?eclipse=0) the underground B2 is the start.
+const B1_ON=new URLSearchParams(location.search).get('b1')==='1';
+const ROUTE=Object.freeze(FLOOR_LIST.map((f,i)=>i).filter(i=>i!==OSSUARY_INDEX&&i!==TRAIN_INDEX&&(B1_ON||FLOOR_LIST[i].id!=='b1'))
   .flatMap(i=>FLOOR_LIST[i].id==='garden'?[...(OSSUARY_INDEX>=0?[OSSUARY_INDEX]:[]),TRAIN_INDEX>=0?TRAIN_INDEX:i]:[i]));
+// Where a new run starts: the first level on the route.
+const START_FLOOR=ROUTE[0];
 const nextFloor=i=>LEVELS.nextOf(i);
 const prevFloor=i=>LEVELS.backOf(i);
 const lastFloor=i=>nextFloor(i)<0;
@@ -2219,8 +2224,9 @@ function takeWeapon(index){
 }
 function newGame(){
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
-  // A dark run started from the title reuses the world the menu prebuilt and warmed (warmPlayPipelines): always B1.
-  floor=0;scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();
+  // A dark run started from the title starts on the route's first level, reusing the world the menu prebuilt and
+  // warmed (warmPlayPipelines) when there is one.
+  floor=START_FLOOR;scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();
   if(!prebuiltSeed){worldSeed=1+Math.floor(Math.random()*2e9);buildMazeSeeded(worldSeed);}
   prebuiltSeed=0;startFloor(freshKit());
   if(droneGain)droneGain.gain.value=0.07;
@@ -2243,9 +2249,9 @@ function fillFloorPickers(){
     sel.addEventListener('change',()=>{for(const other of ['startFloor','coopFloor'])if($(other)&&other!==id)$(other).value=sel.value;});}
 }
 fillFloorPickers();
-// Play: B1 as ever, or straight onto the picked floor with the guns found above it.
+// Play: the first level, or straight onto the picked floor with the guns found above it.
 function newGameAt(index){
-  if(!index){newGame();return;}
+  if(index===START_FLOOR||!ROUTE.includes(index)){newGame();return;}
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;prebuiltSeed=0;
   scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();
   enterFloor(index,startKit(index));
@@ -4620,10 +4626,10 @@ async function warmPlayPipelines(){
   warming=warmed=true;
   const views=[[PED.x-.85,PED.z],[W*S/2,W*S/2]],yaws=[0,Math.PI/2,Math.PI,-Math.PI/2];
   try{
-    // Build the next dark run's B1 world now, unless one is already waiting (Play then skips the ~1-2 s build), and
-    // compile it in its play lighting. Play always starts on B1, whichever floor the last run ended on.
+    // Build the next dark run's first level now, unless one is already waiting (Play then skips the build), and
+    // compile it in its play lighting. Play always starts there, whichever floor the last run ended on.
     HollowVisuals.settleSurfaces();
-    floor=0;if(!prebuiltSeed){const seed=1+Math.floor(Math.random()*2e9);buildMazeSeeded(seed);prebuiltSeed=seed;}
+    floor=START_FLOOR;if(!prebuiltSeed){const seed=1+Math.floor(Math.random()*2e9);buildMazeSeeded(seed);prebuiltSeed=seed;}
     // Let the title breathe between the build and the rest: a Play click made meanwhile enters this ward at once.
     await new Promise(resolve=>setTimeout(resolve,0));
     if(state!=='menu')return;

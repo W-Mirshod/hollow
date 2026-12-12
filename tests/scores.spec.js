@@ -19,7 +19,7 @@ async function ready(page,name,uid){
     localStorage.setItem('hollow.playerName',name);localStorage.setItem('hollow.uid',uid);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));
   },{name,uid});
-  await page.goto('/?qa=1');await page.waitForFunction(()=>!!window.HollowTest);
+  await page.goto('/?qa=1&b1=1');await page.waitForFunction(()=>!!window.HollowTest);
 }
 const state=async page=>(await page.evaluate(()=>HollowGame.snapshot())).state;
 async function until(check,timeout){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return true;await new Promise(done=>setTimeout(done,250));}return false;}

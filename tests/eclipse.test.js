@@ -20,8 +20,9 @@ test('the graveyard covers the square kilometre and is the same for a seed', () 
     if (a.grave(ix, iz)) graves++;
     if (JSON.stringify(a.grave(ix, iz)) !== JSON.stringify(other.grave(ix, iz))) different++;
   }
-  assert.ok(graves > 4000, `only ${graves} graves in the sample`);
-  assert.ok(different > 3000);
+  // Thinned out for the cars (DENSITY), but still a crowded graveyard.
+  assert.ok(graves > 2500, `only ${graves} graves in the sample`);
+  assert.ok(different > 2000);
   assert.equal(a.grave(-1, 10), null);
   assert.equal(a.grave(Math.ceil(E.SIZE / E.GRAVE.dx) + 2, 10), null);
 });
@@ -34,6 +35,28 @@ test('the way from the start to the kit and on to the gate is open', () => {
       const x = Math.abs(z - E.CENTRE.z) < 5 ? E.CENTRE.x + 2.4 : E.CENTRE.x;
       const p = layout.resolve({ x, z }, .32);
       assert.ok(Math.hypot(p.x - x, p.z - z) < .01, `seed ${seed}: blocked at ${x},${z}`);
+    }
+  }
+});
+
+test('cars can drive the length of the avenue and every cross lane, two abreast', () => {
+  const car = 1.1; // half a car's width (vehicles.js circles)
+  for (const seed of [1, 99, 4242, 123456]) {
+    const layout = E.layout(seed);
+    const free = (x, z) => { const p = layout.resolve({ x, z }, car); return Math.hypot(p.x - x, p.z - z) < .01; };
+    // The altar ring (crypts and angels) and the cemetery gate are driven round or through, not along two lanes.
+    const nearAltar = (x, z) => Math.hypot(x - E.CENTRE.x, z - E.CENTRE.z) < 30 || Math.abs(z - E.GATE.z) < 4 && Math.abs(x - E.GATE.x) < 18;
+    // Two lanes of traffic on the avenue, a car's width either side of its middle.
+    for (let z = 2; z < E.SIZE - 2; z += .5) for (const dx of [-2.4, 2.4]) {
+      const x = E.CENTRE.x + dx; if (nearAltar(x, z)) continue;
+      assert.ok(free(x, z), `seed ${seed}: avenue blocked at ${x},${z}`);
+    }
+    for (let k = -11; k <= 11; k++) {
+      const z = E.CENTRE.z + k * E.LANE; if (z < 2 || z > E.SIZE - 2) continue;
+      for (let x = 2; x < E.SIZE - 2; x += .5) for (const dz of [-1.6, 1.6]) {
+        if (nearAltar(x, z + dz)) continue;
+        assert.ok(free(x, z + dz), `seed ${seed}: lane ${k} blocked at ${x},${z + dz}`);
+      }
     }
   }
 });

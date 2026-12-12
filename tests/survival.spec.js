@@ -20,7 +20,7 @@ async function ready(page,name='Survival QA'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&b1=1');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 async function snapshot(page){return page.evaluate(()=>HollowGame.snapshot());}

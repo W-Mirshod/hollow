@@ -19,7 +19,7 @@ async function ready(page,name='Guns QA'){
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
   },name);
   // The Eclipse off: level 2 is played as B2 · The Hollow, the maze where the guns lie.
-  await page.goto('/?qa=1&eclipse=0');
+  await page.goto('/?qa=1&b1=1&eclipse=0');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());

@@ -19,7 +19,7 @@ async function boot(page,name='Laser QA'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:true,sensitivity:1,volume:0,effects:true}));
   },name);
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&b1=1');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 async function ready(page){

@@ -46,7 +46,7 @@
   });
   const ORDER = Object.freeze(['hearse', 'pickup', 'jeep', 'ambulance', 'cruiser', 'scout', 'gunship']);
   // Parked south of the start (500, 628) where the avenue (x 496.6–503.4) crosses the lane at z 635 and runs on: the
-  // cars face out along the lanes, the helicopters sit on the avenue behind the stair to B1. None of it is ground the
+  // cars face out along the lanes, the helicopters sit on the avenue behind the start. None of it is ground the
   // level uses: graves, trees and fences keep clear of the avenue and the lanes.
   const PARKED = Object.freeze([
     Object.freeze({ id: 1, kind: 'hearse', x: 489.5, z: 635, yaw: Math.PI / 2 }),

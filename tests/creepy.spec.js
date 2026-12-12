@@ -14,7 +14,7 @@ async function ready(page){
     localStorage.setItem('hollow.playerName','Blackwater QA');
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0,effects:true}));
   });
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&b1=1');
   await page.waitForFunction(()=>!!window.HollowTest&&!!window.HollowGame);
   await page.locator('#startDarkBtn').click();
   await expect.poll(async()=>(await page.evaluate(()=>HollowGame.snapshot())).state).toBe('play');

@@ -18,7 +18,7 @@ async function ready(page,settings={}){
     localStorage.setItem('hollow.playerName','Kill QA');
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:true,effects:true,sensitivity:1,volume:0,...settings}));
   },settings);
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&b1=1');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.kill==='function');
   await page.locator('#startDarkBtn').click();
   await expect.poll(()=>page.evaluate(()=>HollowGame.snapshot().state)).toBe('play');

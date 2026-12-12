@@ -19,6 +19,10 @@
   const EDGE = 30;                       // metres of bare grass a survivor may walk past the last grave
   const GRAVE = Object.freeze({ dx: 3.6, dz: 5 });
   const TREE = 17, FENCE = 2.9, LANE = 45;
+  // Room to drive: the avenue (half width) and the cross lanes (half width) are kept clear for the cars, the cross
+  // lanes' fences stand just off their edge, and graves, trees and fence runs are thinned out across the field.
+  const AVENUE = 6, LANE_HALF = 4, FENCE_OFF = LANE_HALF + .4;
+  const DENSITY = Object.freeze({ graves: .72, trees: .2, fences: .16 });
   const RITUAL = 14;                     // seconds of the cinematic
   const WAVES = Object.freeze([0, 60, 135]); // night seconds at which waves 1, 2 and 3 begin
   const ARMOR = 100;
@@ -61,7 +65,7 @@
     const list = [];
     const add = (model, node, x, z, yaw, r, h, scale = 1) => list.push({ model, node, x, z, yaw, scale, r: r * scale, h: h * scale });
     const face = (x, z) => Math.atan2(CENTRE.x - x, CENTRE.z - z);
-    add('ruin', 'chantry', 541, 458, face(541, 458) + Math.PI / 2, 5.6, 19);
+    add('ruin', 'chantry', 541, 477, face(541, 477) + Math.PI / 2, 5.6, 19);
     for (let i = 0; i < 8; i++) {
       const a = (i + .5) / 8 * Math.PI * 2, x = CENTRE.x + Math.sin(a) * 37, z = CENTRE.z + Math.cos(a) * 37;
       add('crypt', 'crypt', x, z, face(x, z), 2.5, 5.4);
@@ -70,12 +74,12 @@
       const a = (i + .5) / 6 * Math.PI * 2, x = CENTRE.x + Math.sin(a) * 9.5, z = CENTRE.z + Math.cos(a) * 9.5;
       add(i % 2 ? 'angels' : 'angel', i % 2 ? 'mourningAngel' : 'angel', x, z, face(x, z), .9, i % 2 ? 3.4 : 4.2);
     }
-    for (const [x, z, s] of [[372, 338, 1.5], [668, 296, 1.9], [286, 566, 1.3], [724, 612, 1.4], [455, 188, 2.2]])
+    for (const [x, z, s] of [[372, 338, 1.5], [668, 296, 1.9], [286, 566, 1.3], [724, 612, 1.4], [455, 207, 2.2]])
       add('ruin', 'chantry', x, z, hash(x, z, 3, seed) * 6.28, 5.6, 19, s);
     // Crypts and angels scattered over the whole kilometre.
     for (let ix = 0; ix < 12; ix++) for (let iz = 0; iz < 12; iz++) {
       const x = (ix + .2 + hash(ix, iz, 11, seed) * .6) * SIZE / 12, z = (iz + .2 + hash(ix, iz, 12, seed) * .6) * SIZE / 12;
-      if (Math.hypot(x - CENTRE.x, z - CENTRE.z) < 75 || list.some(l => Math.hypot(l.x - x, l.z - z) < 12)) continue;
+      if (Math.hypot(x - CENTRE.x, z - CENTRE.z) < 75 || onRoad(x, z, 4) || list.some(l => Math.hypot(l.x - x, l.z - z) < 12)) continue;
       const roll = hash(ix, iz, 13, seed), yaw = (hash(ix, iz, 14, seed) - .5) * .8;
       if (roll < .4) add('crypt', 'crypt', x, z, yaw, 2.5, 5.4);
       else if (roll < .7) add('angel', 'angel', x, z, yaw, .9, 4.2);
@@ -85,11 +89,14 @@
     return list;
   }
 
+  // The avenue and the cross lanes, widened by `margin` metres either side.
+  function onRoad(x, z, margin = 0) {
+    return Math.abs(x - CENTRE.x) < AVENUE + margin || Math.abs(((z - CENTRE.z) % LANE + LANE * 1.5) % LANE - LANE / 2) < LANE_HALF + margin;
+  }
   // Ground kept clear of graves and trees: the altar, the two avenues, the cross lanes, the start and the gate.
   function clearing(x, z) {
     if (Math.hypot(x - CENTRE.x, z - CENTRE.z) < 19) return true;
-    if (Math.abs(x - CENTRE.x) < 3.4) return true;
-    if (Math.abs(((z - CENTRE.z) % LANE + LANE * 1.5) % LANE - LANE / 2) < 2.2) return true;
+    if (onRoad(x, z)) return true;
     if (Math.hypot(x - START.x, z - START.z) < 6) return true;
     return Math.abs(x - GATE.x) < 10 && Math.abs(z - GATE.z) < 6;
   }
@@ -105,7 +112,7 @@
       if (g !== undefined) return g;
       g = null;
       let x = (ix + .5) * GRAVE.dx, z = (iz + .5) * GRAVE.dz;
-      if (x > 0 && x < SIZE && z > 0 && z < SIZE && hash(ix, iz, 1, seed) < .85) {
+      if (x > 0 && x < SIZE && z > 0 && z < SIZE && hash(ix, iz, 1, seed) < DENSITY.graves) {
         x += (hash(ix, iz, 3, seed) - .5) * .8; z += (hash(ix, iz, 4, seed) - .5) * 1.1;
         if (!clearing(x, z) && !blocked(x, z, 1.4)) {
           let pick = hash(ix, iz, 2, seed) * WEIGHT, v = 0;
@@ -126,7 +133,7 @@
       if (t !== undefined) return t;
       t = null;
       const x = (ix + .15 + hash(ix, iz, 21, seed) * .7) * TREE, z = (iz + .15 + hash(ix, iz, 22, seed) * .7) * TREE;
-      if (x > 0 && x < SIZE && z > 0 && z < SIZE && hash(ix, iz, 23, seed) < .34 && !clearing(x, z) && !blocked(x, z, 2.5))
+      if (x > 0 && x < SIZE && z > 0 && z < SIZE && hash(ix, iz, 23, seed) < DENSITY.trees && !clearing(x, z) && !blocked(x, z, 2.5))
         t = { x, z, kind: hash(ix, iz, 24, seed) < .45 ? 'tree' : 'snag', yaw: hash(ix, iz, 25, seed) * 6.28, scale: .75 + hash(ix, iz, 26, seed) * .6 };
       treeCache.set(key, t);
       return t;
@@ -134,11 +141,11 @@
 
     // Broken iron fences: short runs along the cross lanes, and the long wings either side of the gate.
     // Segment i of line k spans x in [i, i + 1) * FENCE at z; returns 0 none, 1 whole, 2 or 3 broken.
-    const laneZ = k => CENTRE.z + k * LANE + 2.6;
+    const laneZ = k => CENTRE.z + k * LANE + FENCE_OFF;
     function fence(i, k) {
       const x = (i + .5) * FENCE, z = laneZ(k);
-      if (x < 0 || x > SIZE || z < 0 || z > SIZE || Math.abs(x - CENTRE.x) < 6 || Math.hypot(x - CENTRE.x, z - CENTRE.z) < 22) return 0;
-      if (hash(i >> 3, k, 31, seed) > .3) return 0;
+      if (x < 0 || x > SIZE || z < 0 || z > SIZE || Math.abs(x - CENTRE.x) < AVENUE + 2.6 || Math.hypot(x - CENTRE.x, z - CENTRE.z) < 22) return 0;
+      if (hash(i >> 3, k, 31, seed) > DENSITY.fences) return 0;
       const roll = hash(i, k, 32, seed);
       return roll < .62 ? 1 : roll < .72 ? 2 : roll < .82 ? 3 : 0;
     }
@@ -166,7 +173,7 @@
       for (let ix = tx - 1; ix <= tx + 1; ix++) for (let iz = tz - 1; iz <= tz + 1; iz++) {
         const t = tree(ix, iz); if (t) circle(p, r, t.x, t.z, .45 * t.scale);
       }
-      const k = Math.round((p.z - CENTRE.z - 2.6) / LANE), i = Math.floor(p.x / FENCE);
+      const k = Math.round((p.z - CENTRE.z - FENCE_OFF) / LANE), i = Math.floor(p.x / FENCE);
       for (let n = i - 1; n <= i + 1; n++) if (fence(n, k)) bar(p, r, (n + .5) * FENCE, laneZ(k), FENCE / 2);
       if (Math.abs(p.z - GATE.z) < 3) {
         for (const w of wings) bar(p, r, w.x, w.z, FENCE / 2);
@@ -1677,5 +1684,5 @@
     };
   }
 
-  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, CLIPS, layout: create_layout, absorb, waveAt, caps, hash, create };
+  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, AVENUE, LANE, LANE_HALF, DENSITY, onRoad, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, CLIPS, layout: create_layout, absorb, waveAt, caps, hash, create };
 });

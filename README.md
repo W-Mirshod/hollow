@@ -13,7 +13,7 @@ npm start
 
 Open <http://127.0.0.1:3077>. To try a phone on the same Wi-Fi, run `HOST=0.0.0.0 npm start` and open `http://YOUR_COMPUTER_LAN_IP:3077` on the phone. Allow that port through your local firewall. Use HTTPS for a public deployment.
 
-Choose **Play** to enter the ward immediately, or **Multiplay** to play with a friend. Dying on B1 offers **Re-enter the ward**, a fresh run; dying deeper offers **Retry B2 · The Eclipse** (or S1 · The Overgrown Garden, S2 · Blackwater Graveyard), which restarts that floor with what you carried down. Reaching each floor from B2 on saves a checkpoint on the device (the Garden and the Graveyard announce **CHECKPOINT REACHED**), and the main menu then shows **Continue** from the furthest floor reached. After escaping, **Play again** starts a fresh run. Both result screens also offer **Main menu**. A modern WebGL-capable browser is required.
+Choose **Play** to start straight on **B2 · The Eclipse** (B1 · Blackwater Ward is off the route; `?b1=1` puts it back at the head of the run), or **Multiplay** to play with a friend. Dying offers **Retry B2 · The Eclipse** (or S1 · The Overgrown Garden, S2 · Blackwater Graveyard), which restarts that floor with what you carried down. Reaching each floor from B2 on saves a checkpoint on the device (the Garden and the Graveyard announce **CHECKPOINT REACHED**), and the main menu then shows **Continue** from the furthest floor reached. After escaping, **Play again** starts a fresh run. Both result screens also offer **Main menu**. A modern WebGL-capable browser is required.
 
 ## Ward navigation and escape
 
@@ -29,7 +29,7 @@ B1's ten labeled rooms include the infirmary, records archive, generator, armory
 
 Five levels: **B1 · Blackwater Ward**, **B2 · The Eclipse**, **L3 · Blood Eclipse**, **S1 · The Overgrown Garden** and **S2 · Blackwater Graveyard**. Each level's way on leads to the next, and the way you came in leads back:
 
-- On B2's maze-less Eclipse, a stone stair-head a few steps behind where you first stand goes back down to B1 (not while the ritual or the night is on). On L3 the pilgrims' stair at the south end leads back to The Eclipse. On S1 and S2 the double doors at the start lead back to the level before. B1's own doors stay shut.
+- The Eclipse is where a run starts, so it has no way back (with `?b1=1`, a stone stair-head a few steps behind the start goes back down to B1). On L3 the pilgrims' stair at the south end leads back to The Eclipse. On S1 and S2 the double doors at the start lead back to the level before. B1's own doors stay shut.
 - Going back puts you just inside the previous level's way on, looking back in, with everything you carry. Its way on stays open behind you.
 - A level is remembered from the moment you leave it (`public/levels.js`): it is rebuilt from the same seed, the pickups, fuses and keys you took stay taken, notes you read stay read, a dead Gravekeeper stays dead and a survived Eclipse comes back in daylight with its north gate open. About half the creatures are up again, in new places.
 - Coming back is a checkpoint too, even on B1. The device save (version 2) keeps the levels remembered so far; saves from the old five-floor order are not continued.
@@ -61,6 +61,8 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 
 B2 is open sky and a graveyard one kilometre square, with bare grass beyond it (`public/eclipse.js`). It begins bright and empty. Walk north to the pillar of light, arm yourself from the gun cases round it, and press **E** (touch **USE**) at the kit.
 
+The ground is kept open for the cars: the north–south avenue is 12 m wide and each cross lane (every 45 m) 8 m wide, with their fences set just off the edge, and graves, trees, fence runs and the scattered crypts and angels are thinned out and kept off the roads (`AVENUE`, `LANE_HALF` and `DENSITY` in `public/eclipse.js`).
+
 - **The kit** restores health to 100% and puts on a helmet and protective clothing: a second bar of 100 that takes every blow first. When it is used up it breaks off and cannot be refilled. What is left of it carries on to later floors; it is given once a run.
 - **The eclipse.** A ring of fire races round the altar, the sun is eaten and the camera watches it (about 14 seconds; **Enter** skips it in solo play).
 - **Three waves** follow: the risen, ghouls, crawlers and the Burnt climb out of the graves, while reaper wraiths, winged fiends and skulls, flint maws and gargoyles circle and dive (each shrieks first). The third wave brings the Colossus; when it falls, the north gate opens onto the stair down to B3 · The Ossuary.
@@ -86,7 +88,7 @@ Beyond The Eclipse, up the pilgrims' stair, stands the hill-sanctum of Saint Hel
 
 ## L4 · The Last Train
 
-Blood Eclipse's Sun Gate opens onto the old Eclipse Siding, where the night train north stood waiting for the sun and is now pulling away; the level opens with the survivor just aboard its rear platform (`public/train.js`). It is played in S1's place on the route, so the order is B1, The Eclipse, L3 Blood Eclipse, L4, S2. `?train=0` brings S1 back.
+Blood Eclipse's Sun Gate opens onto the old Eclipse Siding, where the night train north stood waiting for the sun and is now pulling away; the level opens with the survivor just aboard its rear platform (`public/train.js`). It is played in S1's place on the route, so the order is The Eclipse, L3 Blood Eclipse, L4, L5. `?train=0` brings S1 back.
 
 - **The run, rear to front:** the guard's van, two sleeper cars (Kestrel and Wren) with twelve compartments, the dining car, the mail van, the tender and the engine. Passengers lie in their berths and at their tables, asleep until noise, light or a bullet wakes them.
 - **The steps:** find the conductor's key in one of the sleeper compartments (the seed decides which) to open the door to the dining car; throw the breaker there to bring the power back (it wakes the train, and the Conductor climbs aboard at the rear); get to the engine and pull the brake, which will not hold with the dead weight behind; hold the coupling lever between the dining car and the sleepers to let the infected rear carriages go (nobody may still be on them); then brake again so the train stands at Cathedral Halt's platform, under the cathedral on its hill. Too early and it stops short, too late and it runs past to the next halt.
