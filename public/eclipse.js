@@ -43,12 +43,13 @@
 
   // name, model file, node, weight, collision radius, height, may lean
   const GRAVES = Object.freeze([
-    ...[1, 2, 3, 4, 5, 6, 7].map(i => ['tomb' + i, 'tombs', 'tomb' + i, 9, .5, 1.4, true]),
-    ['headA', 'stones2', 'headA', 6, .35, 1.05, true], ['headB', 'stones2', 'headB', 6, .35, 1.25, true],
+    // No crosses: tomb1, tomb5–7, headB, crossA and the Celtic cross are left out.
+    ...[2, 3, 4].map(i => ['tomb' + i, 'tombs', 'tomb' + i, 9, .5, 1.4, true]),
+    ['headA', 'stones2', 'headA', 6, .35, 1.05, true],
     ['sarcophagus', 'stones2', 'sarcophagus', 3, 1, .8, false],
     ['slabA', 'stones', 'slabA', 4, .45, 1.1, true], ['slabB', 'stones', 'slabB', 4, .42, 1.15, true],
-    ['crossA', 'stones', 'crossA', 4, .45, 1.8, true], ['marble', 'headstone', 'marble', 3, .45, 1.9, false],
-    ['celtic', 'celtic', 'celtic', 3, .5, 2.6, false], ['mourner', 'laurenz', 'mourner', 1.2, .6, 2.1, false],
+    ['marble', 'headstone', 'marble', 3, .45, 1.9, false],
+    ['mourner', 'laurenz', 'mourner', 1.2, .6, 2.1, false],
     ['gargoyle', 'gargoyle', 'gargoyle', .8, .55, 1.7, false]
   ].map(Object.freeze));
   const WEIGHT = GRAVES.reduce((s, g) => s + g[3], 0);
@@ -497,13 +498,16 @@
     function mound(x, z, s) { const m = mounds[moundNext++ % mounds.length]; m.position.set(x, -.04, z); m.scale.set(s, s * .22, s * 1.5); m.visible = true; }
 
     /* ---------- assets ---------- */
-    const MODELS = ['tombs', 'stones', 'stones2', 'celtic', 'laurenz', 'headstone', 'crypt', 'fence', 'gate', 'tree', 'tree2', 'angel', 'angels', 'ruin',
+    const MODELS = ['tombs', 'stones', 'stones2', 'laurenz', 'headstone', 'crypt', 'fence', 'gate', 'tree', 'tree2', 'angel', 'angels', 'ruin',
       'gargoyle', 'hell', 'lich', 'scythe', 'wingdemon', 'wingskull', 'zombie', 'ghoul', 'burnt', 'crawler', 'flint'];
+    // No crosses anywhere on the field: the crypt keeps its spire, cut just below the cross on top (5.6 m model).
+    const CROSS_CUT = Object.freeze({ 'crypt/crypt': 4.9 });
     const SKINNED = new Set(['zombie', 'ghoul', 'burnt', 'crawler', 'flint']);
     const statics = new Map(), rigs = new Map();
     let loading = null, loaded = false, loadedCount = 0, cloneSkinned = null;
 
-    function bakeParts(node) {
+    // cutAbove: drop every triangle that reaches above this height (the crypt's ringed cross on its spire).
+    function bakeParts(node, cutAbove = Infinity) {
       const parts = [];
       node.traverse(o => {
         if (!o.isMesh) return;
@@ -515,7 +519,14 @@
           g.setAttribute(name, new THREE.BufferAttribute(out, n));
         }
         if (src.index) g.setIndex(src.index.clone());
-        g.applyMatrix4(o.matrixWorld); g.computeBoundingSphere();
+        g.applyMatrix4(o.matrixWorld);
+        if (cutAbove < Infinity) {
+          const pos = g.attributes.position, index = g.index ? g.index.array : Array.from({ length: pos.count }, (_, i) => i), keep = [];
+          for (let i = 0; i + 2 < index.length; i += 3)
+            if (Math.max(pos.getY(index[i]), pos.getY(index[i + 1]), pos.getY(index[i + 2])) <= cutAbove) keep.push(index[i], index[i + 1], index[i + 2]);
+          g.setIndex(keep);
+        }
+        g.computeBoundingSphere();
         parts.push({ geometry: g, material: o.material });
       });
       return parts;
@@ -580,7 +591,7 @@
               const kind = KIND_IDS.find(k => KINDS[k].model === name);
               gltf.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.material = skin(o.material, kind); } });
               rigs.set(name, { scene: gltf.scene, clips });
-            } else for (const child of gltf.scene.children) statics.set(name + '/' + child.name, bakeParts(child));
+            } else for (const child of gltf.scene.children) statics.set(name + '/' + child.name, bakeParts(child, CROSS_CUT[name + '/' + child.name]));
             loadedCount++;
           } catch (error) { console.warn('[The Hollow] eclipse model skipped:', name, error); }
         }));

@@ -1603,9 +1603,9 @@ function findInteraction(){
 }
 function automaticLoot(type){return type==='ammo'||type==='supplies';}
 function pickupReach(item,player,radius=1.15){
-  // The Eclipse is open ground with no maze to navigate: only something solid in between can stop a hand there.
+  // The Eclipse and L3–L5 have no maze to navigate: only something solid in between can stop a hand there.
   return (player.y||0)<.65&&Math.hypot(player.x-item.x,player.z-item.z)<radius&&
-    (isEclipse()?los(player.x,player.z,item.x,item.z):movementClear(player.x,player.z,item.x,item.z,.01));
+    (ownWorld()?los(player.x,player.z,item.x,item.z):movementClear(player.x,player.z,item.x,item.z,.01));
 }
 function requestLoot(l){
   if(l.taken||l.pending)return;
@@ -1618,7 +1618,7 @@ function collectLoot(l){
   if(l.taken)return;
   if(l.type==='fuse'&&(!NET.inGame||NET.role==='host'))alertMonsters(24,l.x,l.z,5);
   if(l.type==='medical'&&P.health>=100){showMsg('100%',1.5);return;}
-  if(l.type==='weapon'){l.taken=true;l.g.visible=false;takeWeapon(l.weapon);return;}
+  if(l.type==='weapon'){l.taken=true;l.g.visible=false;takeWeapon(l.weapon,l.ammo);return;}
   if(l.type==='grenades'){l.taken=true;l.g.visible=false;takeGrenades(l.kinds);return;}
   l.taken=true;l.g.visible=false;sPickup(l.type);
   rewardLoot(l.type);
@@ -2308,13 +2308,28 @@ function resetSurvivor(kit){
 }
 // A gun the survivor already carries is not lying on this floor (one not found yet stays until it is).
 function stowOwnedWeapons(){for(const l of roomLoot)if(l.type==='weapon'){const has=!!owned[l.weapon];l.taken=has;l.g.visible=!has;}}
-function takeWeapon(index){
+function takeWeapon(index,ammo){
   const w=weaponDefs[index];if(!w)return;
   weapons[weaponIndex]={mag,reserve};owned[index]=true;
-  weapons[index]={mag:w.capacity,reserve:weapons[index].reserve+w.reserve};
+  // A gun someone dropped holds just the rounds it was dropped with; a fresh find comes loaded with its spare.
+  weapons[index]=ammo?{mag:ammo.mag,reserve:weapons[index].reserve+ammo.reserve}:{mag:w.capacity,reserve:weapons[index].reserve+w.reserve};
   if(index!==weaponIndex)selectWeapon(index);else{mag=weapons[index].mag;reserve=weapons[index].reserve;}
   playStinger('pickup','weapon');
   hud.banner('NEW WEAPON',{tone:'objective',kicker:w.name,duration:2.6});
+}
+// H: throw the gun in hand down in front of you, with its rounds, to pick up again with E. The sidearm stays.
+let dropCount=0;
+function dropWeapon(){
+  if(state!=='play'||ride||downRec&&downRec.down)return;
+  const index=weaponIndex,w=weaponDefs[index];
+  if(!w||RULES.STARTING_WEAPONS.includes(w.id)||!owned[index])return;
+  const fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw),p={x:P.pos.x+fx*1.1,z:P.pos.z+fz*1.1};resolve(p,.35);
+  if(!los(P.pos.x,P.pos.z,p.x,p.z)){p.x=P.pos.x;p.z=P.pos.z;}
+  const loot=makeWeaponLoot(index,p.x,p.z,{id:'dropped'+(++dropCount)});
+  loot.g.rotation.y=P.yaw;loot.ammo={mag,reserve};roomLoot.push(loot);
+  owned[index]=false;weapons[index]={mag:0,reserve:0};mag=0;reserve=0;
+  selectWeapon(index+1,1,true);
+  sMetal(0,180,.12);showMsg(w.name.split(' · ')[0]+' dropped',1.6);
 }
 function newGame(){
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
@@ -2649,23 +2664,25 @@ function sAmbient(){
 
 /* ---------- input ---------- */
 addEventListener('keydown',e=>{
-  if(e.target&&['INPUT','TEXTAREA','SELECT','BUTTON'].includes(e.target.tagName))return;
-  if(state==='play'&&['AltLeft','AltRight','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ControlLeft','ControlRight'].includes(e.code))e.preventDefault();
+  if(e.target&&['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
+  // A button still focused from the menu (Play, Resume) would take Space as a click: in play it gives the key up.
+  if(e.target&&e.target.tagName==='BUTTON'){if(state!=='play')return;e.target.blur();}
+  if(state==='play'&&['AltLeft','AltRight','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   keys[e.code]=true;
   if(!e.repeat){
-    const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:'melee',KeyM:'map',KeyX:'grenade',KeyZ:'gkind',Space:'jump',Escape:'pause'};
+    const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:'melee',KeyM:'map',KeyX:'grenade',KeyZ:'gkind',KeyH:'drop',Space:'jump',Escape:'pause'};
     if(actions[e.code])inputAction(actions[e.code],true);
     const slotKey=/^Digit[1-9]$/.test(e.code)?Number(e.code.slice(-1)):e.code==='Digit0'?10:e.code==='Minus'?11:e.code==='Equal'?12:0;
     // In a vehicle, 1 to 4 pick the seat; on foot they pick the gun.
     if(state==='play'&&ride&&slotKey>=1&&slotKey<=4)switchSeat(slotKey-1);
     else if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);}
-    if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',true);
+    if(['KeyC','AltLeft','AltRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
     if(NET.g&&e.code==='KeyT')voiceChat?.toggleMic();
     if(NET.g&&e.code==='KeyY')voiceChat?.toggleSpeaker();
   }
 },{passive:false});
-addEventListener('keyup',e=>{if(e.code==='AltLeft'||e.code==='AltRight')e.preventDefault();keys[e.code]=false;if(e.code==='KeyE')inputAction('interact',false);if(e.code==='KeyX')inputAction('grenade',false);if(e.code==='Space')inputAction('jump',false);if(['KeyC','ControlLeft','ControlRight'].includes(e.code))inputAction('crouch',false);},{passive:false});
+addEventListener('keyup',e=>{if(e.code==='AltLeft'||e.code==='AltRight')e.preventDefault();keys[e.code]=false;if(e.code==='KeyE')inputAction('interact',false);if(e.code==='KeyX')inputAction('grenade',false);if(e.code==='Space')inputAction('jump',false);if(['KeyC','AltLeft','AltRight'].includes(e.code))inputAction('crouch',false);},{passive:false});
 function look(dx,dy){if(state!=='play')return;const touch=controls?controls.touch:IS_TOUCH;const sensitivity=(touch?3.4/Math.max(320,innerWidth)*touchFriction():.0022)*preferences.sensitivity*(aiming?.62:1);P.yaw-=dx*sensitivity;P.pitch=Math.max(-1.35,Math.min(1.35,P.pitch-dy*sensitivity));}
 addEventListener('mousemove',e=>{
   if(state!=='play'||document.pointerLockElement!==canvas)return;
@@ -2707,6 +2724,7 @@ function inputAction(action,pressed){
   if(action==='decoy')throwDecoy();
   if(action==='laser')fireLaser();
   if(action==='melee')meleeBash();
+  if(action==='drop')dropWeapon();
   if(action==='seat')switchSeat();
   if(action==='map'){mapExpanded=!mapExpanded;$('map').classList.toggle('expanded',mapExpanded);mapT=0;}
 }
@@ -2848,7 +2866,7 @@ function updatePlayer(dt){
   if(ride){rideStep(dt,Math.max(-1,Math.min(1,ix)),Math.max(-1,Math.min(1,iz)));return;}
   const inputLength=Math.hypot(ix,iz);if(inputLength>1){ix/=inputLength;iz/=inputLength;}
   const laden=!!(carryPeer&&!carryVeh);if(laden)P.jumpBuffer=0;
-  const mv=LOCO.update(dt,{forward:iz,strafe:ix,sprint:!laden&&(sprintHeld||keys.AltLeft||keys.AltRight||keys.ShiftLeft||keys.ShiftRight),crouch:!laden&&crouchHeld,aiming,onGround:P.onGround});
+  const mv=LOCO.update(dt,{forward:iz,strafe:ix,sprint:!laden&&(sprintHeld||keys.ShiftLeft||keys.ShiftRight),crouch:!laden&&crouchHeld,aiming,onGround:P.onGround});
   slideT=mv.slideT;P.crouching=mv.crouching;P.running=mv.running;P.stamina=mv.stamina;P.exhausted=mv.exhausted;P.sprint=mv.sprint;P.strafe=ix;
   P.eye=lerp(P.eye,P.crouching?1.0:EYE,1-Math.exp(-dt*12));
   P.moving=Math.hypot(ix,iz)>.08||slideT>0;
@@ -3888,7 +3906,7 @@ const seatName=(K,i)=>i===0?(K.type==='heli'?'Pilot':'Driver'):'Seat '+(i+1);
 function seatHint(K,seat){
   if(seat)return `${K.name} · ${seatName(K,seat).toUpperCase()} · ${(controls?controls.touch:IS_TOUCH)?'SEAT':'1-'+K.seats.length} TO MOVE`;
   if(controls?controls.touch:IS_TOUCH)return K.name;
-  return K.name+(K.type==='heli'?' · SPACE UP · C DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE');
+  return K.name+(K.type==='heli'?' · SPACE UP · S DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE');
 }
 function enterVehicle(v){
   if(!vehicles||!v||v.wreck||state!=='play')return;
@@ -3957,7 +3975,7 @@ function rideStep(dt,ix,iz){
   if(ride.seat===0){
     let res;
     if(K.type==='car'){const before=v.yaw;res=vehicles.drive(v.id,{throttle:iz,steer:ix,brake:jumpHeld||!!keys.Space},dt,RIDE_WORLD);P.yaw+=v.yaw-before;}
-    else res=vehicles.drive(v.id,{forward:iz,strafe:ix,lift:(jumpHeld||keys.Space?1:0)-(crouchHeld||keys.KeyC||keys.ControlLeft?1:0),yaw:P.yaw},dt,RIDE_WORLD);
+    else res=vehicles.drive(v.id,{forward:Math.max(0,iz),strafe:ix,lift:(jumpHeld||keys.Space?1:0)-(iz<-.3||crouchHeld||keys.KeyC||keys.AltLeft||keys.AltRight?1:0),yaw:P.yaw},dt,RIDE_WORLD);
     if(res.impact>6){if(vehicles.damage(v.id,(res.impact-6)*3)){wreckVehicle(v);return;}camFX.addTrauma(Math.min(.8,res.impact/25));sThud(v.x,1,v.z,Math.min(1,res.impact/15),110);}
     if(res.landing>5){if(vehicles.damage(v.id,(res.landing-5)*14)){wreckVehicle(v);return;}camFX.addTrauma(.5);sThud(v.x,.5,v.z,.8,90);}
     if(Math.abs(v.speed)>4&&v.y<1.6&&runOver(v))return;
@@ -4591,6 +4609,20 @@ function healthPlaces(){
     for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
       const p={x:(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z:(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID};
       healthLayout.resolve(p,.6);
+      healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
+    }
+    return;
+  }
+  // L3–L5 are built by their own modules, with no maze grid: the same grid round the survivor, set clear by the level's
+  // own collision (a pack shoved far from its square was inside something solid and is left out).
+  if(ownWorld()){
+    const E=HollowEclipse,gx=Math.floor(P.pos.x/HEALTH_GRID),gz=Math.floor(P.pos.z/HEALTH_GRID),key=`w:${floor}:${worldSeed}:${gx}:${gz}`;
+    if(key===healthKey)return;
+    healthKey=key;healthSpots=[];
+    for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
+      const x=(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z=(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID,p={x,z};
+      resolve(p,.6);
+      if(Math.hypot(p.x-x,p.z-z)>HEALTH_GRID*.3||blocksRay(p.x,.3,p.z)||healthSpots.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<3))continue;
       healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
     }
     return;
@@ -5453,7 +5485,7 @@ function coopRevived(r){
    there the bleeding stops and the downed survivor steadies and gets up on their own. A third fall on a floor kills,
    and a medical kit clears the count. Each survivor stays the authority over their own body: see downed.js. */
 const reviveTime=R=>R&&R.dn&&DWN?DWN.RULES.reviveTime:REVIVE_TIME;
-const DOWN_BUSY=['grenade','gkind','decoy','laser','melee','weapon','jump','sprint'],CARRY_BUSY=['grenade','decoy','laser','melee','weapon','jump','sprint','aim','fire'];
+const DOWN_BUSY=['grenade','gkind','decoy','laser','melee','weapon','drop','jump','sprint'],CARRY_BUSY=['grenade','decoy','laser','melee','weapon','drop','jump','sprint','aim','fire'];
 function handsBusy(action){return !!(downRec&&downRec.down&&DOWN_BUSY.includes(action)||carryPeer&&!carryVeh&&CARRY_BUSY.includes(action));}
 // Partners still on their feet in this round.
 const standingPartners=()=>partners().filter(r=>liveRemote(r)&&!r.dn);
