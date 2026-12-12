@@ -3,8 +3,11 @@
    level is built (PARKED), the heavy-gun armoury beside them (ARMORY), one car step (stepCar) and one helicopter step
    (stepHeli). Both take the level's `resolve(p, r)` (pushes a circle out of graves, trees, fences and buildings) and
    `blocks(x, y, z)`, and report how hard they hit something this step.
-   The effect: each vehicle is built from simple shapes (no model files) and kept in step with its state: wheels turn
-   and steer, rotors spin, the driven car's lamps light the road, a sheriff's cruiser flashes, a wreck smokes.
+   The effect: each vehicle is built at once from simple shapes, then dressed in its real model (models/vehicles/<kind>.glb,
+   credits in models/eclipse/CREDITS.html) when that has loaded; the shapes stay as the stand-in if it never does. Either
+   way it is kept in step with its state: wheels turn and steer, rotors spin, the driven car's lamps light the road, a
+   sheriff's cruiser flashes, a wreck smokes. Each model file carries its moving parts as named nodes on their pivots
+   (wheel_FL, wheel_FR, wheel_RL, wheel_RR; rotor*, tail), front toward -Z, ground at y = 0, at the kind's length.
    HollowVehicles.create({ THREE, scene, quality }) returns
      spawn(list) list() get(id) nearest(p, range) drive(id, input, dt, world) apply(id, pose) pose(id) seat(id, i)
      (seat 0 drives; the rest carry teammates: pickSeat and nextSeat choose one, given the seats others hold)
@@ -16,6 +19,10 @@
   else root.HollowVehicles = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
+  const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
+  const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
+  // Each model under its own content stamp (prepaint.js), else this script's.
+  const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const finite = (v, d) => Number.isFinite(v) ? v : d;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const approach = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
@@ -392,6 +399,73 @@
       return g;
     }
 
+    /* ---------- the real models ---------- */
+    // Where a dressed vehicle's flashing bar sits, over its model's own light bar: [x, y, z, w, h, d] per lamp.
+    const BARS = { cruiser: [[-.3, 1.43, .31, .58, .2, .32], [.3, 1.43, .31, .58, .2, .32]], ambulance: [[0, 2.5, -1.79, 1.5, .09, .07]] };
+    const models = new Map(), wantModels = o.models !== false && typeof document !== 'undefined' && typeof URL === 'function';
+    let modelsLoading = null;
+    // Starts (once) the download of every kind's model; resolves when all have arrived or failed. Each vehicle is
+    // dressed the moment its kind's model is in.
+    function load() {
+      if (!wantModels || disposed) return Promise.resolve(false);
+      if (modelsLoading) return modelsLoading;
+      modelsLoading = (async () => {
+        const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+          import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+        const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+        const base = new URL('models/vehicles/', SCRIPT || location.href);
+        await Promise.all(Object.keys(KINDS).map(async kind => {
+          try {
+            const gltf = await loader.loadAsync(stamped(new URL(kind + '.glb', base).href));
+            if (disposed) return;
+            gltf.scene.traverse(m => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; if (m.material && m.material.map) m.material.map.anisotropy = 4; } });
+            models.set(kind, gltf.scene);
+            for (const v of vehicles.values()) if (v.kind === kind) dress(v);
+          } catch (error) { console.warn('[The Hollow] vehicle model unavailable, keeping the stand-in:', kind, error); }
+        }));
+        return models.size > 0;
+      })().catch(error => { console.warn('[The Hollow] vehicle models unavailable:', error); return false; });
+      return modelsLoading;
+    }
+    // Swaps a vehicle's stand-in shapes for its model: the model's wheels and rotors take over the turning.
+    function dress(v) {
+      const model = models.get(v.kind);
+      if (!model || !v.g || v.shape) return;
+      const K = KINDS[v.kind], shape = model.clone(true);
+      shape.name = 'model-' + v.kind;
+      const shadow = quality !== 'low';
+      shape.traverse(m => { if (m.isMesh) m.castShadow = shadow; });
+      for (const c of v.body.children) c.visible = false;
+      v.body.add(shape); v.shape = shape;
+      const part = name => shape.children.find(c => c.name === name);
+      if (K.type === 'car') {
+        const wheels = [];
+        for (const [name, front] of [['wheel_FL', true], ['wheel_FR', true], ['wheel_RL', false], ['wheel_RR', false]]) {
+          const w = part(name); if (!w) continue;
+          const pivot = new THREE.Group(), spin = new THREE.Group();
+          pivot.position.copy(w.position); w.position.set(0, 0, 0); pivot.add(spin); spin.add(w); shape.add(pivot);
+          wheels.push({ pivot, spin, front });
+        }
+        if (wheels.length) v.wheels = wheels;
+        // The flashing bar stays, moved over the model's light bar; the lamps (night glow boxes) go with the stand-in.
+        const bars = BARS[v.kind];
+        if (v.bar && bars) v.bar.forEach((b, i) => { const s = bars[i] || bars[0]; b.position.set(s[0], s[1], s[2]); b.scale.set(s[3], s[4], s[5]); b.rotation.set(0, 0, 0); });
+      } else {
+        const blades = shape.children.filter(c => /^rotor/.test(c.name));
+        if (blades.length) {
+          const hub = new THREE.Group(); hub.position.copy(blades[0].position);
+          for (const b of blades) { b.position.sub(hub.position); hub.add(b); }
+          shape.add(hub);
+          const size = new THREE.Box3().setFromObject(hub).getSize(new THREE.Vector3());
+          hub.add(v.disc); v.disc.position.set(0, 0, 0); v.disc.visible = true; v.disc.scale.setScalar(Math.max(size.x, size.z) / 2 / K.rotor);
+          v.rotor3d = hub;
+        }
+        const tail = part('tail'); if (tail) v.tail3d = tail;
+      }
+      v.burnt = false;   // a wreck dressed late burns again on its next update
+      place(v);
+    }
+
     function build(v) {
       const K = KINDS[v.kind];
       const g = K.type === 'car' ? buildCar(v, K) : buildHeli(v, K);
@@ -406,6 +480,7 @@
       }
       root.add(g); v.g = g;
       place(v);
+      dress(v);
     }
     function place(v) {
       if (!v.g) return;
@@ -416,6 +491,7 @@
 
     function spawn(list) {
       clear();
+      load();
       for (const spec of list || PARKED) { const v = make(spec); if (v) { vehicles.set(v.id, v); build(v); } }
       return [...vehicles.values()];
     }
@@ -494,7 +570,7 @@
         if (v.lamps) for (const l of v.lamps) l.material = on ? lampOn() : lampOff();
         if (on && K.type === 'car' && !lit) lit = v;
         if (on && v.bar && !siren) siren = v;
-        if (v.bar) { const phase = Math.floor(time * 6) % 2; v.bar.forEach((b, i) => { b.material.emissiveIntensity = on ? (i % 2 === phase ? 4 : .2) : 0; }); }
+        if (v.bar) { const phase = Math.floor(time * 6) % 2; v.bar.forEach((b, i) => { b.material.emissiveIntensity = on ? (i % 2 === phase ? 4 : .2) : 0; if (v.shape) b.visible = on; }); }   // over a model's own bar, only while it flashes
         if (v.turret && v.id === c.driven && Number.isFinite(c.aimPitch)) v.turret.rotation.x = clamp(c.aimPitch - v.pitch, -.6, .3);
         // Smoke: thick from a wreck, a thin trail from a badly hurt one.
         if (v.smoke) {
@@ -550,13 +626,16 @@
       clear(); disposed = true; if (root.parent) root.parent.remove(root);
       for (const x of owned) if (x && typeof x.dispose === 'function') x.dispose();
       owned.length = 0;
+      for (const m of models.values()) m.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const mm of [].concat(o.material)) { for (const k in mm) if (mm[k] && mm[k].isTexture) mm[k].dispose(); mm.dispose(); } });
+      models.clear();
     }
     return Object.freeze({
       spawn, clear, drive, apply, pose, update, nearest, damage, snapshot, dispose,
       list: () => [...vehicles.values()], get: id => vehicles.get(id) || null,
       seat: (id, i) => { const v = vehicles.get(id); return v ? seatAt(v, i) : null; },
       bumper: id => { const v = vehicles.get(id); return v ? bumperAt(v) : null; },
-      setQuality: q => { if (q) quality = q; }, root
+      setQuality: q => { if (q) quality = q; }, root, load,
+      dressed: () => [...vehicles.values()].filter(v => v.shape).map(v => v.kind)
     });
   }
 

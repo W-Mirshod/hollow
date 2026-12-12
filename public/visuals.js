@@ -1,10 +1,15 @@
 /* The Hollow / Blackwater Ward — self-contained procedural PBR assets.
- * No downloads, per-frame allocations, or per-creature lights. Units are metres.
+ * No per-frame allocations or per-creature lights. Units are metres. The one download: a gun that has a real model
+ * (GUN_FILES, models/guns/, credits in models/eclipse/CREDITS.html) is built from shapes at once and wears its model
+ * when that arrives.
  * Meshes are batched per material and joint; shared textures live for the session.
  */
 (function (global) {
   'use strict';
 
+  const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
+  const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
+  const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const stores = new WeakMap();
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -3443,6 +3448,8 @@
       muzzle.x, muzzle.y, muzzle.z + 0.011, boreSize, boreSize, 1, 0, Math.PI);
     bore.castShadow = false;
     const hands = { glove, rubber, sleeve: gunMaterial(THREE, 'flashlight:sleeve', 0x22292d, 0, 'gun-fabric', null, world) };
+    // The pistol's hand in a group of its own, so the gun's shapes can give way to its model without the hand.
+    const handHold = kind === 'pistol' ? joint(THREE, g, 'hand', 0, 0, 0) : g;
     // Where a carrier's hands hold the weapon (weapon space): firing grip, and the support hand (null: one-handed).
     const grips = extra ? extra.grips : {
       rifle: { right: [0, -0.1, 0.07], left: [0, -0.045, -0.25] },
@@ -3455,7 +3462,7 @@
       gripHand(THREE, g, hands, [0, -0.118, 0.066], -0.27, 0.0225, 0.033, 0.05, [0.36, -0.5, 0.79]);
       supportHand(THREE, g, hands, [0, 0.003, -0.31], 0.037, 0.0425, [-0.42, -0.46, 0.78]);
     } else if (kind === 'pistol') {
-      gripHand(THREE, g, hands, [0, -0.102, 0.042], -0.29, 0.026, 0.0435, 0.062, [0.34, -0.52, 0.78]);
+      gripHand(THREE, handHold, hands, [0, -0.102, 0.042], -0.29, 0.026, 0.0435, 0.062, [0.34, -0.52, 0.78]);
     } else if (extra) {
       extra.hands(hands);
     } else {
@@ -3475,7 +3482,50 @@
     if (extra) for (const key of ['cylinder', 'rounds', 'cover', 'strings']) if (extra[key]) g.userData[key] = extra[key];
     if (extra && extra.pose && !world) g.userData.pose = extra.pose;
     if (extra && extra.view && !world) g.userData.view = extra.view;
+    if (GUN_FILES[kind]) wearModel(THREE, g);
     return g;
+  }
+
+  // ---------- real gun models ----------
+  // kind -> file in models/guns/. Each file: an unnamed body, plus 'slide' (rides the bolt joint) and 'magazine' (rides
+  // the magazine joint), already in the gun's own frame (muzzle toward -Z); muzzle: where the barrel ends there.
+  const GUN_FILES = Object.freeze({ pistol: { file: 'pistol', muzzle: [0, 0.047, -0.252] } });
+  const gunModels = new Map(), gunWaiting = [];
+  let gunLoading = null, gunsOff = false;
+  function loadGunModels(THREE) {
+    if (gunLoading || gunsOff) return gunLoading;
+    if (typeof document === 'undefined' || typeof URL !== 'function' || /[?&]gunmodels=0\b/.test(typeof location !== 'undefined' ? location.search : '')) { gunsOff = true; return null; }
+    gunLoading = (async () => {
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+        import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+      const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+      const base = new URL('models/guns/', SCRIPT || location.href);
+      await Promise.all(Object.entries(GUN_FILES).map(async ([kind, spec]) => {
+        try {
+          const gltf = await loader.loadAsync(stamped(new URL(spec.file + '.glb', base).href));
+          gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+          gunModels.set(kind, gltf.scene);
+        } catch (error) { console.warn('[The Hollow] gun model unavailable, keeping the built one:', kind, error); }
+      }));
+      for (const g of gunWaiting.splice(0)) if (gunModels.has(g.userData.kind)) wearModel(THREE, g);
+    })().catch(error => { console.warn('[The Hollow] gun models unavailable:', error); gunsOff = true; gunWaiting.length = 0; });
+    return gunLoading;
+  }
+  // Swaps a gun's shapes (not its hand, flash or joints) for its model; waits for the model if it is still coming.
+  function wearModel(THREE, g) {
+    const kind = g.userData.kind, model = gunModels.get(kind);
+    if (!model) { if (!gunsOff) { gunWaiting.push(g); loadGunModels(THREE); } return; }
+    if (g.userData.wearing) return;
+    const { bolt, magazine, muzzleFlash } = g.userData;
+    for (const holder of [g, bolt, magazine]) for (const c of holder.children) if (c.isMesh && c !== muzzleFlash) c.visible = false;
+    const copy = model.clone(true);
+    const slide = copy.getObjectByName('slide'), mag = copy.getObjectByName('magazine');
+    if (slide) { bolt.add(slide); slide.position.sub(bolt.position); }
+    if (mag) { magazine.add(mag); mag.position.sub(magazine.position); }
+    copy.name = 'model'; g.add(copy);
+    const m = GUN_FILES[kind].muzzle;
+    g.userData.muzzlePosition.set(m[0], m[1], m[2]); muzzleFlash.position.set(m[0], m[1], m[2]);
+    g.userData.wearing = true;
   }
 
   function makeFlashlight(THREE) {

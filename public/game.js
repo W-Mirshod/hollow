@@ -116,7 +116,8 @@ const ORD=window.HollowOrdnance||null,VEH=window.HollowVehicles||null;let ordnan
 const DWN=window.HollowDowned||null,downRec=DWN?DWN.create():null;let carryPeer=null,carryVeh=0,carryT=0,downWeapon=-1,useDownAt=0;
 try{ordnance=ORD?ORD.create({THREE,scene,quality:qualityLevel,effects:preferences.effects}):null;}
 catch(e){console.warn('[The Hollow] grenades disabled:',e);ordnance=null;}
-try{vehicles=VEH?VEH.create({THREE,scene,quality:qualityLevel}):null;}
+// ?vehmodels=0 keeps the simple-shape stand-ins (no model downloads), for comparison and for weak links.
+try{vehicles=VEH?VEH.create({THREE,scene,quality:qualityLevel,models:new URLSearchParams(location.search).get('vehmodels')!=='0'}):null;}
 catch(e){console.warn('[The Hollow] vehicles disabled:',e);vehicles=null;}
 const GKINDS=ORD?ORD.ORDER:['frag','fire','flash','sticky','smoke','holy'];
 const freshGrenades=()=>({frag:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
@@ -4903,7 +4904,8 @@ async function warmLevel(){
   const token=++levelWarmToken,world=levelWorld();
   if(!world||typeof renderer.compileAsync!=='function'||graphicsDown){levelWarmUntil=0;return;}
   try{
-    if(typeof world.load==='function')await world.load();
+    // The Eclipse's cars and helicopters are dressed in their models before the pass, so it compiles those too.
+    await Promise.all([typeof world.load==='function'?world.load():null,isEclipse()&&vehicles&&vehicles.load?vehicles.load():null]);
     if(token!==levelWarmToken||world!==levelWorld())return;
     const undo=typeof world.prewarm==='function'?world.prewarm():null;
     if(weather)weather.prewarm(true);
@@ -6843,6 +6845,11 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     advanceCaught:seconds=>{let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='caught'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;updateCaught(dt,true);if(caughtBy){if(!caughtBy.eclipse)animateMonster(caughtBy,dt);else if(kill.on){levelWorld()?.frameHead(caughtBy);killPlace(caughtBy);}}}return killSnapshot();},
     // Cars, helicopters and grenades on The Eclipse: vehicles() lists them; ride(id) gets in at the wheel, unride() out;
     // grenades({frag:2}) sets what is carried and returns it; throwGrenade(kind) throws one now.
+    vehicleModels:()=>vehicles&&vehicles.dressed?vehicles.dressed():[],
+    vehicleParts:()=>vehicles?vehicles.list().map(v=>({kind:v.kind,type:VEH.KINDS[v.kind].type,model:!!v.shape&&v.shape.visible,
+      wheels:(v.wheels||[]).filter(w=>w.spin.children.some(c=>c.name.startsWith('wheel_'))).length,
+      rotor:!!(v.rotor3d&&v.shape&&v.rotor3d.parent===v.shape),tail:!!(v.tail3d&&v.tail3d.name==='tail')})):[],
+    gunModel:()=>({kind:gun.userData.kind,wearing:!!gun.userData.wearing,slide:!!gun.userData.bolt.getObjectByName('slide'),magazine:!!gun.userData.magazine.getObjectByName('magazine')}),
     vehicles:()=>vehicles?vehicles.list().map(v=>({id:v.id,kind:v.kind,x:v.x,y:v.y,z:v.z,yaw:v.yaw,speed:v.speed,hp:v.hp,wreck:v.wreck})):[],
     ride:id=>{const v=vehicles&&vehicles.get(id);if(v)enterVehicle(v);return ride?{...ride}:null;},
     vehicle:(id,patch)=>{const v=vehicles&&vehicles.get(id);if(!v)return null;for(const k of ['x','y','z','yaw','rotor','fuel','rockets','speed'])if(patch&&Number.isFinite(patch[k]))v[k]=patch[k];return {id:v.id,x:v.x,y:v.y,z:v.z,fuel:v.fuel,rockets:v.rockets,rotor:v.rotor};},
