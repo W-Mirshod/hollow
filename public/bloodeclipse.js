@@ -324,7 +324,9 @@
     const angle = (a, b, k) => { const tau = Math.PI * 2, d = ((b - a + Math.PI) % tau + tau) % tau - Math.PI; return a + d * k; };
     const makeCanvas = env.canvas || ((w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
     const low = () => !!(env.quality && env.quality() === 'low');
-    const light = (l, v) => { if (env.setLight) env.setLight(l, v); else l.intensity = v; };
+    // The game's setLight scales each light by its userData.scale (physical units); the ones made here get the game's own
+    // factors (pi for a directional light, 4 for a lamp) rather than none (which left them at NaN).
+    const light = (l, v) => { if (env.setLight) { if (l.userData.scale === undefined) l.userData.scale = l.isDirectionalLight ? Math.PI : 4; env.setLight(l, v); } else l.intensity = v; };
     const colour = hex => env.untone ? env.untone(hex) : new THREE.Color(hex);
 
     const group = new THREE.Group(); group.name = 'bloodeclipse';
@@ -345,7 +347,7 @@
     let eyeGeo = null;
     let creepT = 50, behindN = 0;
 
-    /* ---------- textures: drawn once on canvases ---------- */
+    /* ---------- textures: drawn once on canvases (the stand-ins, and what the kit does not cover) ---------- */
     function tex(c, repeat, srgb) {
       const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
       if (repeat) t.repeat.set(repeat[0], repeat[1]);
@@ -429,8 +431,8 @@
     }
     function cloth() {
       const S = 256, c = makeCanvas(S, S), ctx = c.getContext('2d');
-      ctx.fillStyle = '#4a1410'; ctx.fillRect(0, 0, S, S);
-      for (let x = 0; x < S; x += rand(3, 8)) { ctx.fillStyle = `rgba(${Math.random() < .5 ? '10,4,4' : '120,60,40'},${rand(.05, .18)})`; ctx.fillRect(x, 0, rand(1, 3), S); }
+      ctx.fillStyle = '#6e5644'; ctx.fillRect(0, 0, S, S);
+      for (let x = 0; x < S; x += rand(3, 8)) { ctx.fillStyle = `rgba(${Math.random() < .5 ? '20,12,8' : '150,120,96'},${rand(.05, .18)})`; ctx.fillRect(x, 0, rand(1, 3), S); }
       for (let i = 0; i < 12; i++) blob(ctx, rand(0, S), rand(0, S), rand(10, 40), 'rgba(15,5,5,.5)', 'rgba(15,5,5,0)');
       speckle(ctx, S, 14);
       return tex(c, null, true);
@@ -456,39 +458,126 @@
       return tex(normalFrom(hc, 1.2), [5, 5]);
     }
 
-    let mats = null;
+    // The red sky as an environment: what the stone, the bronze and the wet flags reflect. It stands in for the ward's
+    // while the level is shown (scene.environment), so the statues and the creatures stand in the same light.
+    function skyEnv() {
+      const W = 256, H = 128, c = makeCanvas(W, H), ctx = c.getContext('2d');
+      const gr = ctx.createLinearGradient(0, 0, 0, H);
+      gr.addColorStop(0, '#060203'); gr.addColorStop(.28, '#1a0607'); gr.addColorStop(.44, '#3e100a'); gr.addColorStop(.5, '#2c0b07');
+      gr.addColorStop(.56, '#140706'); gr.addColorStop(1, '#0a0706');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+      const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    // Photo-scanned surfaces from the landscape kit (landscape.mjs, public/textures/) when the game has one; the canvas
+    // stand-ins above otherwise (and in node, for the tests).
+    const KIT = TSL && TSL.texture && THREE.MeshStandardNodeMaterial && typeof self !== 'undefined' && self.HollowLandscape && self.HollowLandscape.kit ? self.HollowLandscape.kit : null;
+    // Lantern light on the stone: the burning lanterns nearest the eye, summed in the shader from one uniform array (a light
+    // each would cost far more); the few real lights still go to the nearest of them.
+    const GLOW_N = low() ? 4 : 10, GLOW_R = 9.5;
+    const glowU = KIT && TSL.uniformArray ? TSL.uniformArray(Array.from({ length: GLOW_N }, () => new THREE.Vector4(0, -60, 0, 0)), 'vec4') : null;
+    let glowNode = null;
+    function lanternGlow() {
+      if (glowNode || !glowU) return glowNode;
+      const { Fn, Loop, float, vec3, dot, max, clamp, positionWorld, normalWorld } = TSL;
+      glowNode = Fn(() => {
+        const acc = float(0).toVar();
+        Loop(GLOW_N, ({ i }) => {
+          const L = glowU.element(i), d = L.xyz.sub(positionWorld), d2 = dot(d, d);
+          const win = clamp(float(1).sub(d2.mul(1 / (GLOW_R * GLOW_R))), 0, 1);
+          const facing = max(dot(normalWorld, d.mul(d2.add(1e-4).inverseSqrt())), 0).mul(.8).add(.2);
+          acc.addAssign(L.w.mul(win).mul(win).mul(facing).div(d2.add(1.6)));
+        });
+        return vec3(1, .5, .2).mul(acc);
+      })();
+      return glowNode;
+    }
+
+    let mats = null, envTex = null;
     function materials() {
       if (mats) return mats;
-      const wall = basalt(), floor = flags(), rune = runes();
+      const rune = runes();
       const std = o => new THREE.MeshStandardMaterial(o), add = o => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...o });
-      mats = {
-        wall: std({ map: wall.map, normalMap: wall.normal, roughness: .86, metalness: 0, color: 0xc9b4ac }),
-        cap: std({ map: wall.map, roughness: .8, metalness: 0, color: 0x8f7c76 }),
-        floor: std({ map: floor.map, normalMap: floor.normal, roughness: .9, metalness: 0 }),
-        shift: std({ map: rune.map, emissiveMap: rune.glow, emissive: 0xff2a0a, emissiveIntensity: .15, roughness: .3, metalness: .25, color: 0x5a5054 }),
-        cloth: std({ map: cloth(), roughness: .95, metalness: 0, side: THREE.DoubleSide }),
-        iron: std({ color: 0x241e1b, roughness: .6, metalness: .7 }),
-        bronze: std({ color: 0xb88a4a, roughness: .3, metalness: 1, emissive: 0x1a0a02 }),
+      const common = {
+        cloth: std({ map: cloth(), roughness: .95, metalness: 0, side: THREE.DoubleSide, vertexColors: true }),
+        // old bronze, dark and dulled: it catches the low sun in streaks rather than shining like a coin
+        bronze: std({ color: 0x6e5030, roughness: .52, metalness: .9, emissive: 0x000000 }),
         mirror: std({ color: 0xf6dcae, roughness: .05, metalness: 1, emissive: 0x000000 }),
-        stone: std({ color: 0xa69a92, roughness: .86, metalness: 0, vertexColors: true }),
         bark: std({ color: 0x2b211b, roughness: 1, metalness: 0, vertexColors: true }),
         blood: std({ color: 0x3a0405, roughness: .05, metalness: .25, normalMap: ripples(), transparent: true, opacity: .95 }),
         dial: std({ map: dialTex(), roughness: .7, metalness: .2 }),
-        flame: add({ color: 0xff7a34, opacity: .95 }),
+        void: std({ color: 0x030202, roughness: 1, metalness: 0 }),
+        // flames and lit glass are brighter than white: the bloom takes them
+        flame: add({ color: new THREE.Color(5, 2, .6), opacity: .95 }),
+        glass: add({ color: 0xffffff, opacity: 1, side: THREE.DoubleSide }),
         beam: add({ color: 0xffc98a, opacity: .22, side: THREE.DoubleSide, fog: false }),
         shaft: add({ color: 0xff8a50, opacity: .05, side: THREE.DoubleSide, fog: false }),
         lens: new THREE.MeshBasicMaterial({ color: 0x5a2a10, fog: false }),
         shade: std({ color: 0x060405, roughness: .22, metalness: .15, emissive: 0x000000 }),
         eye: new THREE.MeshBasicMaterial({ color: 0xff2a10, fog: false }),
         halo: add({ color: 0xff3a14, opacity: .7, side: THREE.DoubleSide, fog: false }),
-        dark: std({ color: 0x050304, roughness: .4, metalness: 0, emissive: 0x200202 })
+        dark: std({ color: 0x050304, roughness: .4, metalness: 0, emissive: 0x200202 }),
+        // a candle behind the shutters of a house no one should be living in
+        lit: new THREE.MeshBasicMaterial({ color: new THREE.Color(.78, .36, .12) })
+      };
+      if (!KIT) {
+        const wall = basalt(), floor = flags(), vc = { vertexColors: true, metalness: 0 };
+        mats = { ...common,
+          wall: std({ map: wall.map, normalMap: wall.normal, roughness: .86, color: 0xc9b4ac, ...vc }),
+          ashlar: std({ map: wall.map, normalMap: wall.normal, roughness: .8, color: 0xe0d0c4, ...vc }),
+          plaster: std({ color: 0x9a8474, roughness: .95, ...vc }),
+          brick: std({ color: 0x7a3a2c, roughness: .9, ...vc }),
+          roof: std({ color: 0x4a2822, roughness: .8, side: THREE.DoubleSide, ...vc }),
+          wood: std({ color: 0x3a281e, roughness: .9, ...vc }),
+          iron: std({ color: 0x241e1b, roughness: .6, metalness: .7, vertexColors: true }),
+          cap: std({ map: wall.map, roughness: .8, color: 0x8f7c76, ...vc }),
+          stone: std({ color: 0xa69a92, roughness: .86, ...vc }),
+          floor: std({ map: floor.map, normalMap: floor.normal, roughness: .9, metalness: 0 }),
+          shift: std({ map: rune.map, emissiveMap: rune.glow, emissive: 0xff2a0a, emissiveIntensity: .15, roughness: .3, metalness: .25, color: 0x5a5054 })
+        };
+        return mats;
+      }
+      const { positionWorld: P, smoothstep, mix, vec3, float, mx_noise_float } = TSL, rich = !low();
+      // Age on every wall: soot and rising damp toward the foot, blotches, and rain streaks down the courses.
+      const aged = (o = {}) => c => {
+        let out = c.mul(mix(vec3(.4, .32, .29), vec3(1, 1, 1), smoothstep(0, o.foot || 1.5, P.y)));
+        if (rich) {
+          out = out.mul(mx_noise_float(P.mul(o.blot || .19)).mul(.2).add(.95));
+          if (o.streak) out = out.mul(float(1).sub(smoothstep(.15, .8, mx_noise_float(vec3(P.x.mul(1.9), P.y.mul(.13), P.z.mul(1.9)))).mul(o.streak)));
+        }
+        return out;
+      };
+      const glow = lanternGlow();
+      const S = (set, o, lamp = true) => { const m = KIT.surface(set, o); m.vertexColors = true; if (lamp && glow) m.emissiveNode = m.colorNode.mul(glow); return m; };
+      envTex = skyEnv();
+      mats = { ...common,
+        wall: S('masonry', { scale: 3, tint: 0xc8b4a2, rough: [.72, 1], normal: 1.3, color: aged({ streak: .4 }) }),
+        ashlar: S('ashlar', { scale: 2.6, tint: 0xead6bc, bright: 1.5, rough: [.62, .98], normal: 1.2, color: aged({ streak: .3 }) }),
+        plaster: S('plaster', { scale: 2.6, tint: 0xc4a892, bright: .9, rough: [.8, 1], normal: 1.1, color: aged({ streak: .45, foot: 1.9 }) }),
+        brick: S('brick_old', { scale: 2.2, tint: 0xc8a494, bright: .88, rough: [.72, 1], normal: 1.2, color: aged({ streak: .3 }) }),
+        roof: S('roof_tiles', { mapping: 'uv', repeat: [.5, .5], tint: 0xc08a78, bright: .8, rough: [.5, .92], normal: 1.2, side: THREE.DoubleSide }),
+        wood: S('planks', { scale: 1.7, tint: 0xb89c88, bright: 1.05, rough: [.68, 1], normal: 1.1, color: aged({}) }),
+        iron: S('rust', { scale: 1.4, tint: 0x9a7868, bright: .8, rough: [.45, .95], metal: .4, normal: .8 }),
+        cap: S('ashlar', { scale: 2.6, tint: 0xdcc6ac, bright: 1.35, rough: [.6, .95], normal: 1 }),
+        stone: S('ashlar', { scale: 2.2, tint: 0xd4bea4, bright: 1.3, rough: [.6, .98], normal: 1.1, color: aged({}) }),
+        floor: S('cobbles', { mapping: 'top', scale: 2.2, tint: 0xa89486, bright: .8, rough: [.5, 1] }),
+        // the carved walls: black stone polished like glass, the sun-glyphs burning red when they move
+        shift: (() => { const m = S('ashlar', { scale: 2.4, tint: 0x3c3438, bright: 1, rough: [.18, .5], normal: 1.4 }, false);
+          m.emissive = new THREE.Color(0xff2a0a).multiplyScalar(.42); m.emissiveMap = rune.glow; m.emissiveIntensity = .15; m.metalness = .2; return m; })()
       };
       return mats;
     }
 
     /* ---------- geometry helpers ---------- */
+    const flatCache = new WeakMap();
     function merge(parts) {
-      let count = 0; const flat = parts.map(p => { const geo = p.geo.index ? p.geo.toNonIndexed() : p.geo; count += geo.attributes.position.count; return { ...p, geo }; });
+      let count = 0;
+      const flat = parts.map(p => {
+        let geo = p.geo;
+        if (geo.index) { let f = flatCache.get(geo); if (!f) { f = geo.toNonIndexed(); flatCache.set(geo, f); } geo = f; }
+        count += geo.attributes.position.count; return { ...p, geo };
+      });
       const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = new Float32Array(count * 2), col = new Float32Array(count * 3);
       const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3(); let o = 0;
       for (const p of flat) {
@@ -518,6 +607,12 @@
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(idx); geo.computeVertexNormals(); return geo;
     }
+    // Flat polygons (roof planes) with uvs in metres along and up them: [{pos: [], uv: [], nor: []}] -> geometry.
+    function polys(list) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(list.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(list.nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(list.uv, 2)); return geo;
+    }
     // A shrouded mourning figure in stone (the stand-in when the angel model is not there): pose k leans and bows it.
     function figureGeo() {
       const prof = [[.42, 0], [.44, .08], [.36, .5], [.3, .95], [.27, 1.25], [.2, 1.45], [.1, 1.58], [.02, 1.62]].map(([r, y]) => new THREE.Vector2(r, y));
@@ -535,90 +630,304 @@
 
     /* ---------- the sanctum ---------- */
     const arch = new THREE.Group(); group.add(arch);
-    // A low red fill from behind the survivors (the sun is ahead, north): the faces they walk toward are not pure silhouette.
-    const fill = new THREE.DirectionalLight(0xff5236, 0); fill.position.set(N * CELL / 2 + 20, 30, N * CELL + 60); fill.target.position.set(N * CELL / 2, 0, N * CELL / 2); group.add(fill); group.add(fill.target);
+    // A low warm fill from behind the survivors (the sun is ahead, north): the faces they walk toward are not pure silhouette.
+    const fill = new THREE.DirectionalLight(0xffffff, 0); fill.color.setRGB(.5, .4, .36, THREE.LinearSRGBColorSpace); fill.userData.scale = Math.PI;
+    fill.position.set(N * CELL / 2 + 20, 30, N * CELL + 60); fill.target.position.set(N * CELL / 2, 0, N * CELL / 2); group.add(fill); group.add(fill.target);
     const lights = [], shiftRigs = {}, mirrorRigs = [], statueFigs = [], beams = [], floaters = [];
     let gateDoors = [], lens = null, lensBeam = null, skyBeam = null, flames = null, lanternList = [], waterMesh = null, bellRig = null, armillary = null, floatMesh = null;
-    const SUN = new THREE.Vector3(0, .42, -1).normalize(), LENS = new THREE.Vector3(ALTAR.x, 10.5, ALTAR.z - .2);
+    const SUN = new THREE.Vector3(0, .42, -1).normalize(), LENS = new THREE.Vector3(ALTAR.x, 10.5, ALTAR.z - .2), CENTRE = new THREE.Vector3(N * CELL / 2, 0, N * CELL / 2);
     const wallCell = (cx, cz) => cx >= 0 && cz >= 0 && cx < N && cz < N && PLAN[cz][cx] === '#' && !(cx === ALTAR.cx && cz === ALTAR.cz) && !(cx === GATE.cx && cz === 0);
-    function face(list, cx, cz, dxn, dzn, y0, y1, T) {
-      const mx = at(cx) + dxn * CELL / 2, mz = at(cz) + dzn * CELL / 2, dx = dzn, dz = -dxn;
-      const ax = mx - dx * CELL / 2, az = mz - dz * CELL / 2, bx = mx + dx * CELL / 2, bz = mz + dz * CELL / 2;
-      const u0 = (ax * dx + az * dz) / T, u1 = u0 + CELL / T;
-      list.push([[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], u0, u1, y0 / T, y1 / T]);
+    const isWall = (cx, cz) => cx < 0 || cz < 0 || cx >= N || cz >= N || wallCell(cx, cz);
+
+    // What each block of the sanctum is: the outer rampart (house fronts where it backs the market, dressed stone round
+    // the stair), the precinct of the altar, the avenue's arcade, little plastered houses in the market, the brick chapel,
+    // ruins in the orchard, and the odd ones built on their own (stalls, piers, columns, the tower, the gate's pylons).
+    const cellKey = (cx, cz) => cx + ',' + cz;
+    const CHAPEL = new Set(['29,17', '30,17', '31,17', '32,17', '28,18', '28,20', '29,21', '31,21', '32,21']);
+    const PIERS = new Set(['4,3', '8,3', '4,9', '8,9']), COLUMNS = new Set(['26,3', '29,3', '26,9', '29,9']), PYLONS = new Set(['16,2', '18,2']);
+    const stallCell = (cx, cz) => cx >= 1 && cx <= 10 && cz >= 18 && cz <= 26 && PLAN[cz][cx] === '#';
+    const towerCell = (cx, cz) => cz === 13 && (cx === 9 || cx === 10);
+    const special = (cx, cz) => { const k = cellKey(cx, cz); return PIERS.has(k) || COLUMNS.has(k) || PYLONS.has(k) || k === '29,6' || stallCell(cx, cz) || towerCell(cx, cz); };
+    const edgeCell = (cx, cz) => cx <= 1 || cx >= N - 2 || cz <= 1 || cz >= N - 2 || cz === 11 || (cz >= 28 && (cx < 12 || cx > 21));
+    function styleOf(cx, cz) {
+      if (CHAPEL.has(cellKey(cx, cz))) return 'chapel';
+      if ((cx === 14 || cx === 20) && cz >= 12 && cz <= 27) return 'avenue';
+      if (cz >= 28 && !edgeCell(cx, cz)) return 'grand';
+      if (edgeCell(cx, cz)) return 'rampart';
+      if (cz >= 12) return cx <= 13 ? 'shrine' : 'ruin';
+      return 'precinct';
     }
+    function faceStyle(style, nx, nz) {
+      if (style !== 'rampart') return style;
+      if (nz >= 28 && nx >= 13 && nx <= 21) return 'grand';
+      if (nx >= 1 && nx <= 13 && nz >= 12 && nz <= 28) return 'house';
+      if (nz <= 10 && nx >= 12 && nx <= 22) return 'precinct';
+      return 'rampart';
+    }
+    const BODY = { rampart: 'wall', grand: 'ashlar', house: 'plaster', precinct: 'ashlar', avenue: 'ashlar', shrine: 'plaster', ruin: 'wall', chapel: 'brick' };
+    const broken = (style, cx, cz, h) => style === 'ruin' || (style === 'chapel' && hash(cx, cz * 5) > .2) || (style === 'avenue' && hash(cx * 3, cz) < .35) ||
+      (style === 'rampart' && h > 7 && hash(cx * 7, cz * 3) < .12);
+
+    // Geometry gathered by material while architecture() runs, merged into one mesh each at the end.
+    let parts = null, sides = null, roofs = null;
+    const WHITE = [1, 1, 1], C_DK = [.8, .76, .73], C_PL = [1.1, 1.06, 1.02];
+    const UNIT = new THREE.BoxGeometry(1, 1, 1), CYL = new THREE.CylinderGeometry(.5, .5, 1, 12), CYL16 = new THREE.CylinderGeometry(.5, .5, 1, 16);
+    const put = (key, geo, m, c) => { (parts[key] || (parts[key] = [])).push({ geo, m, c: c || WHITE }); };
+    const box = (key, x, y, z, sx, sy, sz, c, ry = 0) => put(key, UNIT, M(x, y, z, 0, ry, 0, sx, sy, sz), c);
+    // A face: cell (cx, cz), outward normal (nx, nz), along it t = (-nz, nx); (x, z) its middle on the ground.
+    const faceOf = (cx, cz, nx, nz) => ({ cx, cz, nx, nz, tx: -nz, tz: nx, x: at(cx) + nx * CELL / 2, z: at(cz) + nz * CELL / 2 });
+    const pt = (f, u, v, y) => [f.x + f.tx * u + f.nx * v, y, f.z + f.tz * u + f.nz * v];
+    // A box in the frame of face f: u along it (the cell's edges at -1.5 and 1.5), v out from it, y up.
+    function fbox(key, f, u0, u1, v0, v1, y0, y1, c) {
+      const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, su = u1 - u0, sv = v1 - v0;
+      box(key, f.x + f.tx * cu + f.nx * cv, (y0 + y1) / 2, f.z + f.tz * cu + f.nz * cv, f.nx ? sv : su, y1 - y0, f.nx ? su : sv, c);
+    }
+    // A run (plinth, string course, cornice) along face f: at its +u end it carries on past a convex corner and stops
+    // short of a concave one; at its -u end it stops short of the run that turned the corner, so nothing overlaps.
+    const runEnd = (f, d) => isWall(f.cx + f.tx + f.nx, f.cz + f.tz + f.nz) ? -d : isWall(f.cx + f.tx, f.cz + f.tz) ? 0 : d;
+    const runStart = (f, v0) => v0 < 0 && !isWall(f.cx - f.tx, f.cz - f.tz) && !isWall(f.cx - f.tx + f.nx, f.cz - f.tz + f.nz) ? -v0 : 0;
+    const run = (key, f, y0, y1, v0, v1, c) => fbox(key, f, -1.5 + runStart(f, v0), 1.5 + runEnd(f, v1), v0, v1, y0, y1, c);
+    // A wall's own face from y0 to y1 (a quad; the kit projects the texture in world space, so the courses run on).
+    const side = (key, f, y0, y1) => { const a = pt(f, 1.5, 0, y0), b = pt(f, -1.5, 0, y0), c = pt(f, -1.5, 0, y1), d = pt(f, 1.5, 0, y1); (sides[key] || (sides[key] = [])).push([a, b, c, d, 0, 1, y0 / 3, y1 / 3]); };
+    // A flat polygon, its uvs in metres along its first edge and up it (roof tiles run down the slope).
+    const tv = new THREE.Vector3(), ta = new THREE.Vector3(), tb = new THREE.Vector3(), tn = new THREE.Vector3();
+    function facet(key, pts) {
+      const p0 = new THREE.Vector3(...pts[0]);
+      ta.set(...pts[1]).sub(p0); tb.set(...pts[2]).sub(p0); tn.crossVectors(ta, tb);
+      if (tn.y < 0) { pts = pts.slice().reverse(); p0.set(...pts[0]); ta.set(...pts[1]).sub(p0); tb.set(...pts[2]).sub(p0); tn.crossVectors(ta, tb); }
+      tn.normalize(); ta.normalize(); tb.crossVectors(tn, ta); if (tb.y < 0) tb.negate();
+      const L = roofs[key] || (roofs[key] = { pos: [], uv: [], nor: [] });
+      const emit = p => { tv.set(...p).sub(p0); L.pos.push(...p); L.uv.push(tv.dot(ta), tv.dot(tb)); L.nor.push(tn.x, tn.y, tn.z); };
+      for (let i = 1; i < pts.length - 1; i++) { emit(pts[0]); emit(pts[i]); emit(pts[i + 1]); }
+    }
+    // A diamond (box turned 45 degrees about the face's normal): the pointed head of a lancet window.
+    function diamond(key, f, u, y, s, v = .03) {
+      const x = f.x + f.tx * u + f.nx * v / 2, z = f.z + f.tz * u + f.nz * v / 2;
+      put(key, UNIT, f.nx ? M(x, y, z, Math.PI / 4, 0, 0, v, s, s) : M(x, y, z, 0, 0, Math.PI / 4, s, s, v));
+    }
+
+    /* ---------- props: models the architecture places, instanced (simple stand-ins until they load) ---------- */
+    const props = {}, propCircles = [];
+    // drawn only within this many metres of the eye (the rest are always drawn)
+    // the props big enough to throw a shadow worth its cost (doors lie flat on their walls, the rest is small)
+    const CAST = new Set(['barrel', 'crate2', 'table', 'gothic', 'pillar', 'stump', 'log', 'rubble']);
+    const PROP_R = { pot: 28, pot2: 24, bucket: 28, rock7: 24, crate: 36, crate2: 36, table: 36, rubble: 44, bricks: 44, door: 46, barrel: 40, log: 40, stump: 40 };
+    function putProp(name, x, y, z, ry = 0, s = 1, o) { (props[name] || (props[name] = { list: [], meshes: [] })).list.push(Object.assign({ x, y, z, ry, s }, o)); }
+    const propM = p => p.m || (p.m = M(p.x, p.y, p.z, p.rx || 0, p.ry, p.rz || 0, p.s * (p.sx || 1), p.s * (p.sy || 1), p.s * (p.sz || 1)));
+    // Somewhere to put a prop: open ground, clear of everything the rules place (lanterns, statues, mirrors, spawns).
+    const KEEP = [...LANTERNS, ...STATUES, ...MIRRORS, ...WELLS, ...PLINTHS, ...TREES, START, BACK_ENTRY, { x: at(6), z: at(7) + .6 }];
+    const clearAt = (x, z, r) => !solid(MAP, cellOf(x), cellOf(z)) && !inWater(x, z) && KEEP.every(p => Math.hypot(p.x - x, p.z - z) > r + 1.1) &&
+      propCircles.every(c => Math.hypot(c.x - x, c.z - z) > r + c.r + .3);
+
+    // The rules' facts kept for the eye: the wall heights, the open lanes and the stair all stay as they were.
+    function facade(f, style, h, r) {
+      const straight = isWall(f.cx + f.tx, f.cz + f.tz) && !isWall(f.cx + f.tx + f.nx, f.cz + f.tz + f.nz);
+      const convex = !isWall(f.cx + f.tx, f.cz + f.tz) && !isWall(f.cx + f.tx + f.nx, f.cz + f.tz + f.nz);
+      const top = broken(style, f.cx, f.cz, h);
+      const cope = (o = .12) => { if (!top) run('cap', f, h - .1, h + .14, -.45, o); };
+      const cornice = () => { if (top) return; run('ashlar', f, h - .66, h - .48, 0, .1); run('ashlar', f, h - .48, h - .14, 0, .28); cope(.32); };
+      const pilaster = d => { if (straight) fbox('ashlar', f, 1.5 - .32, 1.5 + .32, 0, d, .2, h - (top ? .9 : .5)); };
+      const quoins = () => { if (!convex) return; for (let y = .9, i = 0; y < h - .8; y += .52, i++) { const L = i % 2 ? .42 : .7; fbox('ashlar', f, 1.5 - L, 1.56, 0, .06, y, y + .46, C_PL); } };
+      const rubbleAt = (name, s) => { const u = (r - .5) * 1.6; if (clearAt(f.x + f.nx * .7 + f.tx * u, f.z + f.nz * .7 + f.tz * u, .5)) putProp(name, f.x + f.nx * .05 + f.tx * u, 0, f.z + f.nz * .05 + f.tz * u, r * 9, s); };
+      if (style === 'rampart') {
+        run('ashlar', f, 0, .85, 0, .24, C_DK); run('ashlar', f, .85, 1, 0, .12, C_DK);
+        if (h > 6.2) run('ashlar', f, 4.3, 4.5, 0, .1);
+        cope();
+        if (h > 6.4) for (const u of [-.75, .75]) if (top ? u < 0 : hash(f.cx * 3 + (u > 0 ? 1 : 0), f.cz * 5 + f.nz + 2) > .15) fbox('wall', f, u - .46, u + .46, -.56, .02, h + .14, h + 1.12);
+        if (h > 6 && r < .3) {
+          fbox('wall', f, -.6, .6, 0, .3, 0, h * .55); fbox('ashlar', f, -.66, .66, 0, .34, h * .55, h * .55 + .22, C_DK); fbox('wall', f, -.5, .5, 0, .18, h * .55 + .22, h * .82);
+        } else if (h > 6 && r > .6) {
+          fbox('void', f, -.09, .09, 0, .025, 4.75, 5.9); fbox('ashlar', f, -.24, .24, 0, .07, 4.62, 4.75, C_DK); fbox('ashlar', f, -.26, .26, 0, .08, 5.9, 6.05, C_DK);
+        }
+        if (top || r > .82) rubbleAt('rubble', .9 + r * .4);
+      } else if (style === 'grand') {
+        run('ashlar', f, 0, .8, 0, .26, C_DK); run('ashlar', f, .8, .95, 0, .14, C_DK);
+        if (h > 4.6) run('ashlar', f, 3.4, 3.62, 0, .12);
+        pilaster(.18); quoins(); cornice();
+      } else if (style === 'house') {
+        run('ashlar', f, 0, .45, 0, .1, C_DK);
+        run('wood', f, 4.62, 4.88, 0, .16);
+        eave(f, 4.86, 5.5, .95);
+        if (r < .3) door(f, .85); else if (r < .72) shutters(f, 1.25, 2.4, .55);
+        else if (r > .8) { // a table put out against the wall, something left on it
+          const tx = f.x + f.nx * .55, tz = f.z + f.nz * .55;
+          if (clearAt(tx, tz, .65)) { putProp('table', tx, 0, tz, Math.atan2(f.nx, f.nz), 1); propCircles.push({ x: tx, z: tz, r: .62 }); putProp(r > .9 ? 'pot2' : 'bucket', tx + f.tx * .28, .8, tz + f.tz * .28, r * 20, r > .9 ? 1 : .7); }
+        }
+        if (h > 6.8) casement(f, 5.6, 6.6, .42);
+        cope();
+      } else if (style === 'precinct') {
+        run('ashlar', f, 0, .7, 0, .22, C_DK); run('ashlar', f, .7, .82, 0, .11, C_DK);
+        pilaster(.15); quoins();
+        if (h > 4) cornice(); else cope(.2);
+      } else if (style === 'avenue') {
+        run('ashlar', f, 0, .6, 0, .2, C_DK);
+        pilaster(.16); cornice();
+        if (top && r < .5) rubbleAt('rubble', .8 + r * .5);
+      } else if (style === 'shrine') {
+        run('ashlar', f, 0, .45, 0, .1, C_DK);
+        if (r < .3) door(f, .72); else casement(f, 1.8, 2.75, .34);
+      } else if (style === 'ruin') {
+        if (r < .65) rubbleAt(r < .3 ? 'bricks' : 'rubble', r < .3 ? .5 : .85 + r * .4);
+      } else if (style === 'chapel') {
+        run('ashlar', f, 0, .6, 0, .16, C_DK);
+        if (h > 4.2 && r > .25) { const g = r > .8 ? 'lit' : 'void'; fbox(g, f, -.32, .32, 0, .03, 1.9, 3.45); diamond(g, f, 0, 3.45, .45); fbox('ashlar', f, -.46, .46, 0, .12, 1.78, 1.9, C_DK); }
+        if (r < .55) rubbleAt('bricks', .45 + r * .3);
+      }
+    }
+    // A door in its stone frame (the model, a plank stand-in until it loads).
+    function door(f, s) {
+      const w = 1.02 * s, hh = 2.96 * s;
+      fbox('ashlar', f, -w - .14, w + .14, 0, .16, hh, hh + .26, C_DK); fbox('ashlar', f, -w - .14, -w, 0, .14, 0, hh, C_DK); fbox('ashlar', f, w, w + .14, 0, .14, 0, hh, C_DK);
+      putProp('door', f.x - f.nx * .06, 0, f.z - f.nz * .06, Math.atan2(f.nx, f.nz), s);
+      const r = hash(f.cx * 13, f.cz * 17);
+      if (r < .5) putProp('pot', f.x + f.tx * (w + .45) + f.nx * .32, 0, f.z + f.tz * (w + .45) + f.nz * .32, r * 12, .75);
+      else putProp('bucket', f.x - f.tx * (w + .4) + f.nx * .26, 0, f.z - f.tz * (w + .4) + f.nz * .26, r * 12, .9);
+    }
+    function shutters(f, y0, y1, w) {
+      fbox(hash(f.cx * 7 + 1, f.cz * 13 + f.nx * 3 + f.nz) < .3 ? 'lit' : 'void', f, -w, w, 0, .02, y0, y1);
+      fbox('wood', f, -w, -.015, 0, .06, y0 + .03, y1 - .03, C_DK); fbox('wood', f, .015, w, 0, .06, y0 + .03, y1 - .03, C_DK);
+      fbox('ashlar', f, -w - .12, w + .12, 0, .13, y0 - .1, y0, C_DK); fbox('wood', f, -w - .08, w + .08, 0, .09, y1, y1 + .16);
+    }
+    function casement(f, y0, y1, w) {
+      fbox(hash(f.cx * 5 + 2, f.cz * 11 + f.nx * 7 + f.nz * 2) < .16 ? 'lit' : 'void', f, -w, w, 0, .025, y0, y1);
+      fbox('ashlar', f, -w - .14, w + .14, 0, .14, y0 - .12, y0, C_DK); fbox('ashlar', f, -w - .1, w + .1, 0, .1, y1, y1 + .2, C_DK);
+      fbox('wood', f, w + .04, w * 2 + .04, 0, .05, y0 + .02, y1 - .02);
+    }
+    // A lean-to of tiles over a house front, on rafters, a little above head height.
+    function eave(f, yLow, yTop, p) {
+      const u1 = 1.5 + (isWall(f.cx + f.tx + f.nx, f.cz + f.tz + f.nz) ? -p : 0), u0 = -1.5 + (isWall(f.cx - f.tx + f.nx, f.cz - f.tz + f.nz) ? p : 0);
+      facet('roof', [pt(f, u0, -.05, yTop), pt(f, u1, -.05, yTop), pt(f, u1, p, yLow), pt(f, u0, p, yLow)]);
+      for (const u of [-1.1, -.37, .37, 1.1]) if (u > u0 + .1 && u < u1 - .1) fbox('wood', f, u - .05, u + .05, 0, p + .04, yLow - .16, yLow - .02);
+    }
+    // A hipped roof over a block: the eaves w by d at y, the ridge (along x, `ridge` long) hgt higher.
+    function hipRoof(x, z, w, d, y, hgt, ridge = 0) {
+      const NW = [x - w / 2, y, z - d / 2], NE = [x + w / 2, y, z - d / 2], SE = [x + w / 2, y, z + d / 2], SW = [x - w / 2, y, z + d / 2];
+      const R0 = [x - ridge / 2, y + hgt, z], R1 = [x + ridge / 2, y + hgt, z];
+      facet('roof', ridge ? [NW, NE, R1, R0] : [NW, NE, R1]); facet('roof', ridge ? [SE, SW, R0, R1] : [SE, SW, R0]);
+      facet('roof', [NE, SE, R1]); facet('roof', [SW, NW, R0]);
+      // fascia boards along the eaves
+      box('wood', x, y - .08, z - d / 2, w + .04, .16, .06); box('wood', x, y - .08, z + d / 2, w + .04, .16, .06);
+      box('wood', x - w / 2, y - .08, z, .06, .16, d); box('wood', x + w / 2, y - .08, z, .06, .16, d);
+    }
+    // Broken tops: blocks standing up from the wall's top, ragged.
+    function jag(cx, cz, h, key) {
+      const n = 2 + (hash(cx, cz * 3) * 3 | 0);
+      for (let i = 0; i < n; i++) {
+        const a = hash(cx * 5 + i, cz * 7), b = hash(cx * 11 + i, cz * 3 + 1), c = hash(cx + i * 13, cz + 5);
+        const w = .7 + a * .9, d = .6 + b * .9, hh = .25 + c * .85;
+        box(key, at(cx) + (a - .5) * (3 - w), h + hh / 2 - .05, at(cz) + (b - .5) * (3 - d), w, hh, d, [.92, .9, .88], (c - .5) * .5);
+      }
+    }
+
+    // A stall of the Shadow Market (two cells, solid to 2.5 m): a shuttered plank booth, its counter of goods before a
+    // dark hatch, the flap propped up over the lane, a tiled lean-to roof.
+    const BOOTH_CLOTH = [[1.05, .5, .4], [1.05, .86, .6], [.62, .56, .52], [1, .95, .9], [.8, .42, .36]], candleAt = [];
+    function booth(x, z, i) {
+      const W = 6, D = 3, fz = i % 2 ? 1 : -1, r = hash(i * 7, 31);
+      const front = { cx: -9, cz: -9, nx: 0, nz: fz, tx: -fz, tz: 0, x, z: z + fz * D / 2 };
+      box('wood', x, 1.2, z, W - .3, 2.4, D - .3);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('wood', x + sx * (W / 2 - .13), 1.4, z + sz * (D / 2 - .13), .24, 2.8, .24, [.7, .64, .6]);
+      const tint = BOOTH_CLOTH[(i * 5 + 2) % BOOTH_CLOTH.length], gap = .06 + r * .34;
+      fbox('void', front, -2.45, 2.45, -.15, -.12, 1.1, 2.12);
+      // a curtain drawn across the hatch, not quite closed
+      fbox('cloth', front, -2.42, -gap, -.12, -.1, 1.12, 2.1, tint); fbox('cloth', front, gap, 2.42, -.12, -.1, 1.12, 2.1, tint);
+      fbox('wood', front, -2.7, 2.7, -.15, .14, .96, 1.06, [.85, .8, .76]);
+      fbox('wood', front, -2.7, 2.7, -.15, -.05, 2.12, 2.24, [.7, .64, .6]);
+      put('cloth', UNIT, M(x, 2.42, z + fz * (D / 2 + .38), -fz * .36, 0, 0, 5.3, .03, 1.1), tint);
+      // a candle burning down at each end of the counter
+      for (const u of [-2.5, 2.48]) {
+        const cx = x + fz * u, cz = z + fz * (D / 2 + .02), hgt = .08 + hash(i * 5, u > 0 ? 3 : 1) * .1;
+        put('cap', CYL, M(cx, 1.06 + hgt / 2, cz, 0, 0, 0, .055, hgt, .055), [1.3, 1.24, 1.1]);
+        candleAt.push([cx, 1.06 + hgt + .04, cz]);
+      }
+      for (const sx of [-2.5, 2.5]) put('wood', UNIT, M(x + sx, 1.82, z + fz * (D / 2 + .55), -fz * .62, 0, 0, .05, 1.35, .05), [.6, .55, .5]);
+      const back = z - fz * (D / 2 + .25), edge = z + fz * (D / 2 + .3);
+      facet('roof', [[x - W / 2 - .25, 2.98, back], [x + W / 2 + .25, 2.98, back], [x + W / 2 + .25, 2.56, edge], [x - W / 2 - .25, 2.56, edge]]);
+      // goods along the counter
+      for (let k = 0; k < 4; k++) {
+        const u = -2.1 + k * 1.4 + (hash(i, k) - .5) * .4, kind = ['crate', 'pot2', 'bucket', 'pot', 'crate2'][(i + k * 3) % 5];
+        const s = { crate: .8, pot2: 1.2, bucket: .62, pot: .6, crate2: .55 }[kind];
+        putProp(kind, x - fz * u * -1, 1.06, z + fz * (D / 2 - .02), hash(i * 3, k) * 6.3, s, kind === 'crate2' ? { ry: Math.PI / 2 + (hash(i, k * 5) - .5) * .4 } : null);
+      }
+      // a barrel or a crate at one end, out in the lane (solid)
+      const sx = r < .28 ? -1 : 1, bx = x + sx * (W / 2 + .34), bz = z + (hash(i, 9) - .5) * 1.4;
+      if (r < .55 && clearAt(bx, bz, .42)) { putProp('barrel', bx, 0, bz, r * 20, 1); propCircles.push({ x: bx, z: bz, r: .42 }); }
+    }
+
     function architecture() {
-      const m = materials(), T = 3, sides = [], tops = [], L = N * CELL;
-      const add = (geo, mat, cast) => { const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; mesh.castShadow = !!cast; arch.add(mesh); return mesh; };
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(L, L), m.floor); floor.rotation.x = -Math.PI / 2; floor.position.set(L / 2, 0, L / 2); floor.receiveShadow = true; arch.add(floor);
-      const caps = [], merlons = [], rubble = [];
+      const m = materials(), L = N * CELL;
+      parts = {}; sides = {}; roofs = {};
+      const addMesh = (geo, mat, cast) => { const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; mesh.castShadow = !!cast; arch.add(mesh); return mesh; };
+      arch.add(ground());
+      // Every block's faces, its details where it faces open ground, and its top.
       for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-        if (!wallCell(cx, cz)) continue;
-        const h = heightAt(cx, cz); let edge = false;
+        if (!wallCell(cx, cz) || special(cx, cz)) continue;
+        const h = heightAt(cx, cz), style = styleOf(cx, cz);
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const nx = cx + dx, nz = cz + dz; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
-          const nh = wallCell(nx, nz) ? heightAt(nx, nz) : 0;
-          if (nh < h) { face(sides, cx, cz, dx, dz, nh, h, T); if (!nh) edge = true; }
+          const nh = wallCell(nx, nz) ? heightAt(nx, nz) : 0; if (nh >= h) continue;
+          const f = faceOf(cx, cz, dx, dz), fs = nh ? style : faceStyle(style, nx, nz), body = BODY[fs];
+          if (fs === 'house') { side('plaster', f, nh, Math.min(h, 4.75)); if (h > 4.75) side('wall', f, Math.max(nh, 4.75), h); }
+          else side(body, f, nh, h);
+          if (!nh && PLAN[nz][nx] === '.') facade(f, fs, h, hash(cx * 31 + dx * 7 + 3, cz * 17 + dz * 5 + 11));
         }
         const x0 = cx * CELL, x1 = x0 + CELL, z0 = cz * CELL, z1 = z0 + CELL;
-        tops.push([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0], x0 / T, x1 / T, z1 / T, z0 / T]);
-        if (edge) {
-          caps.push({ geo: new THREE.BoxGeometry(CELL + .3, .32, CELL + .3), m: M(at(cx), h + .1, at(cz)), c: [1, 1, 1] });
-          if (h > 6.4 && (cx + cz) % 2 === 0) merlons.push({ geo: new THREE.BoxGeometry(1.1, 1, 1.1), m: M(at(cx), h + .75, at(cz), 0, rand(-.1, .1)), c: [.9, .88, .86] });
-          if (h < 3) continue;
-          for (let i = 0; i < 2; i++) rubble.push({ geo: new THREE.DodecahedronGeometry(rand(.12, .32), 0), m: M(at(cx) + rand(-1.9, 1.9), .08, at(cz) + rand(-1.9, 1.9), rand(0, 3), rand(0, 3), 0, 1, rand(.5, .9), 1), c: [.8, .76, .74] });
-        }
+        (sides.cap || (sides.cap = [])).push([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0], 0, 1, 0, 1]);
+        if (broken(style, cx, cz, h)) jag(cx, cz, h, BODY[style]);
+        // the little houses of the market wear hipped roofs
+        if (style === 'shrine') hipRoof(at(cx), at(cz), 3.7, 3.7, h, 1.5);
       }
-      add(quads(sides), m.wall, true); add(quads(tops), m.cap); add(merge(caps), m.cap, true);
-      if (merlons.length) add(merge(merlons), m.cap, true);
-      // rubble that lands inside a wall is hidden by it; what lies in the open stays on the flags
-      add(merge(rubble), m.stone);
+      special3();
       // The carved walls, one rig per letter, each rising and sinking as a piece.
       for (const mark of Object.keys(SHIFT_STAGES)) {
-        const parts = SHIFTS.filter(s => s.mark === mark).map(s => ({ geo: new THREE.BoxGeometry(CELL - .04, 4.4, CELL - .04), m: M(at(s.cx), 2.2, at(s.cz)), c: [1, 1, 1] }));
-        if (!parts.length) continue;
-        const mesh = add(merge(parts), m.shift.clone(), true);
+        const ps = SHIFTS.filter(s => s.mark === mark).map(s => ({ geo: UNIT, m: M(at(s.cx), 2.2, at(s.cz), 0, 0, 0, CELL - .04, 4.4, CELL - .04), c: WHITE }));
+        if (!ps.length) continue;
+        const mesh = addMesh(merge(ps), m.shift.clone(), true);
         shiftRigs[mark] = { mesh, y: 0, want: 0, glow: 0 };
       }
       // Stairs up: south to The Eclipse, north beyond the Sun Gate.
-      const steps = [];
       for (let i = 0; i < 7; i++) {
-        steps.push({ geo: new THREE.BoxGeometry(2.8, .2 + i * .24, .45), m: M(at(17), (.2 + i * .24) / 2, 97.2 + i * .45), c: [.6, .55, .52] });
-        steps.push({ geo: new THREE.BoxGeometry(2.8, .2 + i * .24, .45), m: M(at(17), (.2 + i * .24) / 2, 4.3 - i * .45), c: [.6, .55, .52] });
+        for (const [z, dir] of [[97.2, 1], [4.3, -1]]) {
+          box('ashlar', at(17), (.2 + i * .24) / 2, z + dir * i * .45, 2.8, .2 + i * .24, .45, C_DK);
+          box('cap', at(17), .2 + i * .24 - .02, z + dir * (i * .45 - .2), 2.86, .06, .1, WHITE);
+        }
       }
-      add(merge(steps), m.stone, true);
-      // The Sun Gate: two bronze leaves with a sun across them, under a lintel and a black disc.
+      // The Sun Gate: two bronze leaves with a sun across them, between the pylons, under a lintel and a black disc.
       gateDoors = [-1, 1].map(s => {
         const leaf = new THREE.Group(), slab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 6.6, .3), m.bronze); slab.position.set(s * .75, 3.3, 0); slab.castShadow = true; leaf.add(slab);
         const sun = new THREE.Mesh(new THREE.TorusGeometry(.9, .09, 6, 24, Math.PI), m.bronze); sun.rotation.z = s > 0 ? -Math.PI / 2 : Math.PI / 2; sun.position.set(0, 4.4, .18); leaf.add(sun);
+        const bands = new THREE.Mesh(merge([.7, 2.2, 5.6].map(y => ({ geo: UNIT, m: M(s * .75, y, .17, 0, 0, 0, 1.44, .12, .05), c: WHITE }))), m.iron); leaf.add(bands);
         leaf.position.set(GATE.x, 0, (GATE.cz + 1) * CELL - .3); arch.add(leaf); leaf.userData.side = s; return leaf;
       });
-      const lintel = [{ geo: new THREE.BoxGeometry(5, .8, 1.2), m: M(GATE.x, 7.4, (GATE.cz + 1) * CELL - .3), c: [.7, .64, .6] },
-        { geo: new THREE.CylinderGeometry(1.3, 1.3, .3, 32), m: M(GATE.x, 9, (GATE.cz + 1) * CELL - .1, Math.PI / 2), c: [.12, .08, .08] }];
-      add(merge(lintel), m.stone, true);
-      // The Sun Altar: a bronze-inlaid dais, the altar stone, and the lens high on its iron column.
-      const dais = new THREE.Mesh(new THREE.CylinderGeometry(ALTAR.r, ALTAR.r + .25, .1, 64), m.cap); dais.position.set(ALTAR.x, .03, ALTAR.z); dais.receiveShadow = true; arch.add(dais);
-      const inlay = [{ geo: new THREE.TorusGeometry(ALTAR.r - .35, .06, 4, 64), m: M(ALTAR.x, .09, ALTAR.z, Math.PI / 2), c: [1, 1, 1] }];
-      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; inlay.push({ geo: new THREE.BoxGeometry(.08, .03, ALTAR.r - 2.4), m: M(ALTAR.x + Math.sin(a) * (ALTAR.r / 2 + .7), .09, ALTAR.z + Math.cos(a) * (ALTAR.r / 2 + .7), 0, a), c: [1, 1, 1] }); }
-      add(merge(inlay), m.bronze);
-      add(merge([{ geo: new THREE.BoxGeometry(2.6, 1.25, 2.6), m: M(ALTAR.x, .62, ALTAR.z), c: [.75, .7, .68] },
-        { geo: new THREE.CylinderGeometry(.28, .4, 10, 8), m: M(ALTAR.x, 5, ALTAR.z - 1.05), c: [.6, .56, .54] }]), m.stone, true);
+      box('ashlar', GATE.x, 7.4, (GATE.cz + 1) * CELL - .3, 5.6, .8, 1.3, C_DK);
+      box('ashlar', GATE.x, 7.9, (GATE.cz + 1) * CELL - .3, 5.9, .2, 1.45, WHITE);
+      put('stone', new THREE.CylinderGeometry(1.3, 1.3, .3, 40), M(GATE.x, 9.05, (GATE.cz + 1) * CELL - .1, Math.PI / 2), [.12, .08, .08]);
+      // The Sun Altar: a bronze-inlaid dais, the altar stone, and the lens high on its column.
+      const dais = new THREE.Mesh(new THREE.CylinderGeometry(ALTAR.r, ALTAR.r + .25, .12, 64), m.cap); dais.position.set(ALTAR.x, .04, ALTAR.z); dais.receiveShadow = true; arch.add(dais);
+      const inlay = [{ geo: new THREE.TorusGeometry(ALTAR.r - .35, .06, 4, 64), m: M(ALTAR.x, .1, ALTAR.z, Math.PI / 2), c: WHITE }];
+      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; inlay.push({ geo: UNIT, m: M(ALTAR.x + Math.sin(a) * (ALTAR.r / 2 + .7), .1, ALTAR.z + Math.cos(a) * (ALTAR.r / 2 + .7), 0, a, 0, .08, .03, ALTAR.r - 2.4), c: WHITE }); }
+      addMesh(merge(inlay), m.bronze);
+      box('stone', ALTAR.x, .17, ALTAR.z, 2.9, .34, 2.9, C_DK); box('stone', ALTAR.x, .72, ALTAR.z, 2.5, .8, 2.5); box('stone', ALTAR.x, 1.18, ALTAR.z, 2.8, .14, 2.8, C_PL);
+      put('stone', CYL16, M(ALTAR.x, .6, ALTAR.z - 1.05, 0, 0, 0, 1.1, 1.2, 1.1), C_DK);
+      put('stone', new THREE.CylinderGeometry(.3, .38, 1, 16), M(ALTAR.x, 5.6, ALTAR.z - 1.05, 0, 0, 0, 1, 9.4, 1));
+      for (const y of [1.3, 4.2, 7.4, 10]) put('iron', CYL16, M(ALTAR.x, y, ALTAR.z - 1.05, 0, 0, 0, .86 - y * .02, .16, .86 - y * .02));
       lens = new THREE.Group(); lens.position.copy(LENS); arch.add(lens);
-      const glass = new THREE.Mesh(new THREE.SphereGeometry(.7, 24, 16), m.lens); lens.add(glass); lens.userData.glass = glass;
+      const glassBall = new THREE.Mesh(new THREE.SphereGeometry(.7, 24, 16), m.lens); lens.add(glassBall); lens.userData.glass = glassBall;
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, .09, 8, 32), m.bronze); lens.add(ring); lens.userData.ring = ring;
-      const lensLight = new THREE.PointLight(0xffb070, 0, 26, 1.4); lens.add(lensLight); lens.userData.light = lensLight;
+      const lensLight = new THREE.PointLight(0xffb070, 0, 26, 1.4); lensLight.userData.scale = 4; lens.add(lensLight); lens.userData.light = lensLight;
       // Beams: from each mirror to the lens, a faint shaft from the sky to each mirror, and the lens's own two.
       const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true); beamGeo.translate(0, .5, 0);
       const beamOf = (mat, r) => { const b = new THREE.Mesh(beamGeo, mat); b.visible = false; b.frustumCulled = false; b.userData.r = r; arch.add(b); return b; };
       MIRRORS.forEach(() => beams.push({ to: beamOf(m.beam, .07), sky: beamOf(m.shaft, .16) }));
       lensBeam = beamOf(m.beam, .2); skyBeam = beamOf(m.beam, .35);
-      // The three mirrors: a disc of polished bronze in a yoke on a stone drum, lying face down until turned.
+      // The three mirrors: a disc of polished bronze in an iron yoke on a stone drum, lying face down until turned.
       mirrorRigs.length = 0;
       for (const r of MIRRORS) {
         const rig = new THREE.Group(); rig.position.set(r.x, 0, r.z); arch.add(rig);
-        const base = new THREE.Mesh(merge([{ geo: new THREE.CylinderGeometry(.6, .75, 1.5, 12), m: M(0, .75, 0), c: [.8, .76, .72] },
-          { geo: new THREE.BoxGeometry(.12, 1.6, .2), m: M(-1.25, 2.3, 0), c: [.3, .28, .26] }, { geo: new THREE.BoxGeometry(.12, 1.6, .2), m: M(1.25, 2.3, 0), c: [.3, .28, .26] },
-          { geo: new THREE.BoxGeometry(2.62, .14, .2), m: M(0, 1.55, 0), c: [.3, .28, .26] }]), m.stone); base.castShadow = true; rig.add(base);
+        const base = new THREE.Mesh(merge([{ geo: CYL16, m: M(0, .12, 0, 0, 0, 0, 1.9, .24, 1.9), c: C_DK }, { geo: new THREE.CylinderGeometry(.6, .75, 1.3, 16), m: M(0, .89, 0), c: WHITE },
+          { geo: CYL16, m: M(0, 1.56, 0, 0, 0, 0, 1.35, .1, 1.35), c: C_PL }]), m.stone); base.castShadow = true; base.receiveShadow = true; rig.add(base);
+        const yoke = new THREE.Mesh(merge([{ geo: UNIT, m: M(-1.25, 2.3, 0, 0, 0, 0, .12, 1.6, .2) }, { geo: UNIT, m: M(1.25, 2.3, 0, 0, 0, 0, .12, 1.6, .2) },
+          { geo: UNIT, m: M(0, 1.62, 0, 0, 0, 0, 2.62, .14, .2) }]), m.iron); yoke.castShadow = true; rig.add(yoke);
         const pivot = new THREE.Group(); pivot.position.y = 2.6; rig.add(pivot);
         const disc = new THREE.Mesh(new THREE.CircleGeometry(1.1, 32), m.mirror.clone()); disc.position.z = .04; pivot.add(disc);
         const back = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, .08, 32), m.iron); back.rotation.x = Math.PI / 2; pivot.add(back);
@@ -627,57 +936,62 @@
         const from = new THREE.Vector3(r.x, 2.6, r.z), toLens = LENS.clone().sub(from).normalize(), aim = toLens.clone().add(SUN).normalize();
         const rest = new THREE.Object3D(); rest.position.copy(from); rest.lookAt(from.clone().add(new THREE.Vector3(Math.sin(r.id * 2.1) * .5, -1, Math.cos(r.id * 2.1) * .5)));
         const aimed = new THREE.Object3D(); aimed.position.copy(from); aimed.lookAt(from.clone().add(aim));
-        const glow = new THREE.PointLight(0xffc080, 0, 8, 1.6); glow.position.y = 2.6; rig.add(glow);
+        const glow = new THREE.PointLight(0xffc080, 0, 8, 1.6); glow.userData.scale = 4; glow.position.y = 2.6; rig.add(glow);
         mirrorRigs.push({ rig, pivot, disc, glow, rest: rest.quaternion.clone(), aimed: aimed.quaternion.clone(), from, p: 0 });
         pivot.quaternion.copy(rest.quaternion);
       }
-      // Lanterns on iron posts, flames on top (one instanced mesh), a few real lights shared out to the nearest.
-      const posts = [], flameAt = [];
+      // Lanterns on iron posts, the flame inside each (one instanced mesh), a few real lights shared out to the nearest.
+      const flameAt = [];
       lanternList = LANTERNS.map((l, i) => {
-        posts.push({ geo: new THREE.CylinderGeometry(.05, .07, 2.4, 6), m: M(l.x, 1.2, l.z), c: [1, 1, 1] }, { geo: new THREE.BoxGeometry(.34, .42, .34), m: M(l.x, 2.55, l.z), c: [.7, .6, .5] },
-          { geo: new THREE.ConeGeometry(.28, .22, 4), m: M(l.x, 2.87, l.z, 0, Math.PI / 4), c: [1, 1, 1] });
+        box('stone', l.x, .16, l.z, .27, .32, .27, C_DK); put('iron', CYL, M(l.x, 1.27, l.z, 0, 0, 0, .1, 1.9, .1)); box('iron', l.x, 2.2, l.z, .26, .04, .26);
+        putProp('lantern', l.x, 2.22, l.z, hash(i, 77) * 6.3, 1.7);
         flameAt.push([l.x, 2.5, l.z]);
         return { ...l, i, on: true, lit: 1, flicker: rand(0, 10) };
       });
-      add(merge(posts), m.iron, true);
-      flames = new THREE.InstancedMesh(new THREE.ConeGeometry(.11, .38, 6), m.flame, flameAt.length);
+      flames = new THREE.InstancedMesh(new THREE.ConeGeometry(.05, .19, 6), m.flame, flameAt.length);
       flameAt.forEach((f, i) => flames.setMatrixAt(i, M(f[0], f[1], f[2])));
       flames.instanceMatrix.needsUpdate = true; flames.frustumCulled = false; arch.add(flames);
-      for (let i = 0; i < (low() ? 3 : 6); i++) { const l = new THREE.PointLight(0xff6a2a, 0, 15, 1.3); arch.add(l); lights.push(l); }
+      for (let i = 0; i < (low() ? 3 : 6); i++) { const l = new THREE.PointLight(0xffffff, 0, 15, 1.4); l.color.setRGB(1, .46, .16, THREE.LinearSRGBColorSpace); l.userData.scale = 4; arch.add(l); lights.push(l); }
       // The statues of the Weeping Avenue on their plinths, turned to the avenue.
       for (const s of STATUES) {
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(.95, .4, .95), m.cap); plinth.position.set(s.x, .2, s.z); plinth.castShadow = true; arch.add(plinth);
+        box('stone', s.x, .19, s.z, .95, .38, .95, C_DK); box('stone', s.x, .41, s.z, 1.04, .06, 1.04, C_PL);
         const fig = new THREE.Group(); fig.position.set(s.x, .4, s.z); fig.rotation.y = s.yaw; fig.userData.look = s.yaw; arch.add(fig); statueFigs.push(fig);
         dressStatue(fig, (statueFigs.length * 7) % POSES);
       }
-      // The Ash Orchard: dead trees, black and bare.
-      for (const t of TREES) { const tree = new THREE.Group(); tree.position.set(t.x, 0, t.z); tree.rotation.y = rand(0, 6.3); tree.scale.setScalar(rand(.85, 1.2)); arch.add(tree); dressTree(tree); }
-      // The Shadow Market: torn tarps on poles over the stalls.
-      const poles = [], tarps = [];
-      for (const z of [18, 20, 22, 24, 26]) for (const x of [2.5, 5.5, 8.5]) {
-        const cx = x * CELL + CELL / 2 - CELL / 2, cz = at(z);
-        for (const [ox, oz] of [[-2.9, -1.6], [2.9, -1.6], [-2.9, 1.6], [2.9, 1.6]]) poles.push({ geo: new THREE.CylinderGeometry(.04, .05, 3.2, 5), m: M(cx + ox, 1.6, cz + oz), c: [1, 1, 1] });
-        tarps.push({ geo: new THREE.PlaneGeometry(6, 3.6, 4, 2), m: M(cx, 3.1, cz, -Math.PI / 2 + rand(-.12, .12), 0, rand(-.08, .08)), c: [1, 1, 1] });
+      // The Ash Orchard: dead trees, black and bare; stumps and fallen trunks.
+      const KINDS = ['deadtree', 'tree2', 'snag', 'deadtree', 'tree2', 'deadtree', 'snag', 'tree2', 'deadtree', 'tree2', 'snag', 'deadtree'];
+      TREES.forEach((t, i) => { const tree = new THREE.Group(); tree.position.set(t.x, 0, t.z); tree.rotation.y = hash(i, 5) * 6.3; tree.scale.setScalar(.88 + hash(i, 9) * .3); tree.userData.kind = KINDS[i % KINDS.length]; arch.add(tree); dressTree(tree); });
+      for (const [x, z, ry] of [[at(22) - .6, at(16) + .3, 1], [at(30) + .5, at(25) - .4, 2.5], [at(32) + .4, at(14) + .6, 4]]) if (clearAt(x, z, .6)) { putProp('stump', x, 0, z, ry, 1); propCircles.push({ x, z, r: .62 }); }
+      for (const [x, z, ry] of [[at(21) + .1, at(25), Math.PI / 2 + .1], [at(33) - .5, at(15) + .4, Math.PI / 2 - .15], [at(27) + .4, at(12) - .9, .08]]) if (clearAt(x, z, .3)) putProp('log', x, 0, z, ry, 1);
+      // The Ash Chapel: its saint on a round plinth in the corner, roof beams fallen in.
+      { const x = 98.6, z = 55.4; put('stone', new THREE.CylinderGeometry(.85, .9, .4, 10), M(x, .2, z), C_DK); putProp('gothic', x, .4, z, -1.16, 1.1); propCircles.push({ x, z, r: .95 }); }
+      put('wood', UNIT, M(at(31), .13, at(18) - .95, 0, .12, .04, 5.2, .26, .3), [.55, .5, .46]);
+      put('wood', UNIT, M(at(30) + .2, .32, at(20) + .5, 0, -.5, .12, 4.6, .24, .28), [.55, .5, .46]);
+      // The Shadow Market's stalls.
+      let bi = 0;
+      for (const cz of [18, 20, 22, 24, 26]) for (const cx of [2, 5, 8]) booth((cx + 1) * CELL, at(cz), bi++);
+      { const c = new THREE.InstancedMesh(flames.geometry, m.flame, candleAt.length); candleAt.forEach((f, i) => c.setMatrixAt(i, M(f[0], f[1], f[2], 0, 0, 0, .42)));
+        c.instanceMatrix.needsUpdate = true; c.computeBoundingSphere(); arch.add(c); }
+      // Barrels and crates gathered in quiet corners (solid), stones fallen at the foot of the ruins.
+      corners();
+      // The Hall of Hours: the sundial round its column, cut in dark stone and inlaid with bronze.
+      if (KIT) {
+        const dial = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.3, .06, 64), m.cap); dial.position.set(at(29), .03, at(6)); dial.receiveShadow = true; arch.add(dial);
+        const hours = [{ geo: new THREE.TorusGeometry(6.9, .07, 4, 96), m: M(at(29), .065, at(6), Math.PI / 2), c: WHITE }, { geo: new THREE.TorusGeometry(5.4, .05, 4, 96), m: M(at(29), .065, at(6), Math.PI / 2), c: WHITE }];
+        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, rr = 6.15; hours.push({ geo: UNIT, m: M(at(29) + Math.sin(a) * rr, .065, at(6) + Math.cos(a) * rr, 0, a, 0, i % 3 ? .07 : .14, .02, 1.3), c: WHITE }); }
+        addMesh(merge(hours), m.bronze);
+      } else {
+        const dial = new THREE.Mesh(new THREE.CircleGeometry(7.2, 48), m.dial); dial.rotation.x = -Math.PI / 2; dial.position.set(at(29), .015, at(6)); dial.receiveShadow = true; arch.add(dial);
       }
-      add(merge(poles), m.iron); add(merge(tarps), m.cloth);
-      // The bell tower over Bell Square: a cupola on the tall block, its bell tolling with each change of the eclipse.
-      const tx = (at(9) + at(10)) / 2, tz = at(13), th = heightAt(9, 13);
-      const cup = [];
-      for (const [ox, oz] of [[-2.6, -1.1], [2.6, -1.1], [-2.6, 1.1], [2.6, 1.1]]) cup.push({ geo: new THREE.BoxGeometry(.35, 2.6, .35), m: M(tx + ox, th + 1.3, tz + oz), c: [1, 1, 1] });
-      cup.push({ geo: new THREE.ConeGeometry(3.6, 2.2, 4), m: M(tx, th + 3.7, tz, 0, Math.PI / 4, 0, 1, 1, .55), c: [.55, .5, .5] });
-      add(merge(cup), m.cap, true);
-      bellRig = new THREE.Group(); bellRig.position.set(tx, th + 2.4, tz); arch.add(bellRig);
-      const bellProf = [[0, 0], [.75, -.05], [.7, -.25], [.5, -.5], [.45, -1.1], [.3, -1.35], [0, -1.4]].map(([r, y]) => new THREE.Vector2(r, y));
-      const bell = new THREE.Mesh(new THREE.LatheGeometry(bellProf.reverse(), 20), m.bronze); bell.position.y = .1; bellRig.add(bell); bellRig.userData.swing = 0;
-      // The Hall of Hours: the sundial round its central column.
-      const dial = new THREE.Mesh(new THREE.CircleGeometry(7.2, 48), m.dial); dial.rotation.x = -Math.PI / 2; dial.position.set(at(29), .015, at(6)); dial.receiveShadow = true; arch.add(dial);
-      // The Observatory: a great armillary sphere, its rings still turning.
+      // The Observatory: a great armillary sphere on its pedestal, its rings still turning.
       armillary = new THREE.Group(); armillary.position.set(at(6), 2.1, at(7) + .6); arch.add(armillary);
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(.3, .5, 2.1, 8), m.cap); stand.position.y = -1.05; armillary.add(stand);
-      for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(1.25 - i * .22, .05, 6, 40), m.bronze); r.rotation.set(i * .9, i * .6, 0); armillary.add(r); }
-      // The blood pool.
+      const stand = new THREE.Mesh(merge([{ geo: new THREE.CylinderGeometry(.3, .5, 2.1, 12), m: M(0, -1.05, 0), c: WHITE }, { geo: CYL16, m: M(0, -1.98, 0, 0, 0, 0, 1.3, .24, 1.3), c: C_DK }]), m.stone);
+      stand.castShadow = true; armillary.add(stand);
+      for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(1.25 - i * .22, .05, 6, 40), m.bronze); r.rotation.set(i * .9, i * .6, 0); r.castShadow = true; armillary.add(r); }
+      // The blood pool, in a low kerb.
       const W0 = WATER.x0 * CELL, W1 = (WATER.x1 + 1) * CELL, Z0 = WATER.z0 * CELL, Z1 = (WATER.z1 + 1) * CELL;
-      waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(W1 - W0, Z1 - Z0), m.blood); waterMesh.rotation.x = -Math.PI / 2; waterMesh.position.set((W0 + W1) / 2, .03, (Z0 + Z1) / 2); arch.add(waterMesh);
+      waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(W1 - W0, Z1 - Z0), m.blood); waterMesh.rotation.x = -Math.PI / 2; waterMesh.position.set((W0 + W1) / 2, .04, (Z0 + Z1) / 2); arch.add(waterMesh);
+      for (const [x, z, sx, sz] of [[(W0 + W1) / 2, Z0, W1 - W0 + .36, .36], [(W0 + W1) / 2, Z1, W1 - W0 + .36, .36], [W0, (Z0 + Z1) / 2, .36, Z1 - Z0], [W1, (Z0 + Z1) / 2, .36, Z1 - Z0]]) box('stone', x, .06, z, sx, .12, sz, C_DK);
       // Stones that lift when the world turns.
       const n = low() ? 24 : 48;
       floatMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.18, 0), m.cap, n); floatMesh.frustumCulled = false; arch.add(floatMesh);
@@ -685,7 +999,166 @@
         let cx, cz; do { cx = 1 + (Math.random() * (N - 2) | 0); cz = 12 + (Math.random() * 16 | 0); } while (solid(MAP, cx, cz));
         floaters.push({ x: at(cx) + rand(-1.2, 1.2), z: at(cz) + rand(-1.2, 1.2), s: rand(.6, 1.6), lift: rand(1.2, 3.2), spin: rand(.5, 2), ph: rand(0, 6) });
       }
+      // Everything gathered above: one mesh per material.
+      for (const key of new Set([...Object.keys(parts), ...Object.keys(sides), ...Object.keys(roofs)])) {
+        const list = (parts[key] || []).slice();
+        if (sides[key]) list.push({ geo: quads(sides[key]), m: new THREE.Matrix4(), c: WHITE });
+        if (roofs[key]) list.push({ geo: polys(roofs[key]), m: new THREE.Matrix4(), c: WHITE });
+        const mesh = addMesh(merge(list), m[key], key !== 'void' && key !== 'lit'); mesh.name = 'arch:' + key;
+      }
+      parts = sides = roofs = null;
+      for (const c of propCircles) staticCircles.push(c);
+      standIns(); applyProps();
       station();
+    }
+
+    // The blocks built on their own: the Sun Gate's pylons, the observatory's piers, the columns of the Hall of Hours,
+    // the dial's gnomon, the bell tower.
+    function special3() {
+      for (const k of PYLONS) {
+        const [cx, cz] = k.split(',').map(Number), x = at(cx), z = at(cz);
+        box('ashlar', x, .45, z, 3.5, .9, 3.9, C_DK); box('ashlar', x, 4.6, z, 3.2, 7.4, 3.6); box('ashlar', x, 8.12, z, 3.5, .36, 3.9, C_DK);
+        box('ashlar', x, 8.42, z, 3.3, .24, 3.7); box('ashlar', x, 2.4, z, 3.3, .2, 3.7, C_DK);
+        put('ashlar', new THREE.ConeGeometry(1, 1, 4), M(x, 9.05, z, 0, Math.PI / 4, 0, 2.3, 1.05, 2.5), C_PL);
+      }
+      for (const k of PIERS) {
+        const [cx, cz] = k.split(',').map(Number), x = at(cx), z = at(cz);
+        box('ashlar', x, .6, z, 2.7, 1.2, 2.7, C_DK); box('ashlar', x, 1.29, z, 2.9, .18, 2.9);
+        putProp('pillar', x, 1.36, z, hash(cx, cz) * 6.3, 2.6);
+        for (let i = 0; i < 2; i++) { const a = hash(cx * 3 + i, cz) * 6.3, d = 2.1 + i * .4, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (clearAt(px, pz, .3)) putProp('rock7', px, 0, pz, a * 3, 2.2 + i); }
+      }
+      for (const k of COLUMNS) {
+        const [cx, cz] = k.split(',').map(Number), x = at(cx), z = at(cz), H = heightAt(cx, cz), cut = H < 4.4;
+        box('ashlar', x, .25, z, 2.3, .5, 2.3, C_DK); put('ashlar', CYL16, M(x, .62, z, 0, 0, 0, 2, .24, 2), C_DK);
+        const top = cut ? H - .2 : H - .75;
+        put('ashlar', new THREE.CylinderGeometry(.72, .8, 1, 20), M(x, (.74 + top) / 2, z, 0, 0, 0, 1, top - .74, 1));
+        if (!cut) { put('ashlar', new THREE.CylinderGeometry(1, .76, 1, 20), M(x, H - .57, z, 0, 0, 0, 1, .36, 1), C_PL); box('ashlar', x, H - .2, z, 2.1, .4, 2.1, C_PL); }
+        else for (let i = 0; i < 3; i++) box('ashlar', x + (hash(cx, i) - .5) * .7, top + .15 + i * .1, z + (hash(cz, i) - .5) * .7, .6, .3 + hash(i, cx) * .4, .5, WHITE, i);
+      }
+      { // the gnomon of the dial: an obelisk with a bronze tip
+        const x = at(29), z = at(6), H = heightAt(29, 6) + 1.4;
+        box('ashlar', x, .35, z, 1.9, .7, 1.9, C_DK);
+        put('ashlar', new THREE.CylinderGeometry(.42, .64, 1, 4, 1), M(x, .7 + (H - .7) / 2, z, 0, Math.PI / 4, 0, 1, H - .7, 1));
+        put('bronze', new THREE.ConeGeometry(.42, .8, 4), M(x, H + .4, z, 0, Math.PI / 4));
+      }
+      { // the bell tower over Bell Square: a dressed-stone shaft, the belfry open on its piers, a hipped roof of tiles
+        const x = (at(9) + at(10)) / 2, z = at(13), h = heightAt(9, 13), B = h - 2.7;
+        box('ashlar', x, .5, z, 6.4, 1, 3.4, C_DK); box('ashlar', x, B / 2, z, 6, B, 3);
+        for (const y of [4.2, B]) box('ashlar', x, y, z, 6.24, .24, 3.24, C_DK);
+        for (const [ox, oz, w, d] of [[-2.65, -1.15, .7, .7], [2.65, -1.15, .7, .7], [-2.65, 1.15, .7, .7], [2.65, 1.15, .7, .7], [0, -1.2, .6, .6], [0, 1.2, .6, .6]])
+          box('ashlar', x + ox, B + 1.35, z + oz, w, 2.7, d);
+        box('ashlar', x, h + .05, z, 6.5, .3, 3.5, C_DK);
+        for (const s of [-1, 1]) casement({ cx: 9, cz: 13, nx: 0, nz: s, tx: -s, tz: 0, x, z: z + s * 1.5 }, 6.2, 7.6, .28);
+        const f = { cx: 9, cz: 13, nx: 0, nz: 1, tx: -1, tz: 0, x: x + 1.5, z: z + 1.5 };
+        fbox('ashlar', f, -1.05, 1.05, 0, .16, 2.52, 2.78, C_DK); putProp('door', f.x, 0, f.z - .06, 0, .85);
+        hipRoof(x, z, 6.9, 3.9, h + .2, 2.6, 3.2);
+        bellRig = new THREE.Group(); bellRig.position.set(x, h - .35, z); arch.add(bellRig);
+        const bellProf = [[0, 0], [.75, -.05], [.7, -.25], [.5, -.5], [.45, -1.1], [.3, -1.35], [0, -1.4]].map(([r, y]) => new THREE.Vector2(r, y));
+        const bell = new THREE.Mesh(new THREE.LatheGeometry(bellProf.reverse(), 20), materials().bronze); bell.position.y = .1; bell.name = 'stand-in'; bellRig.add(bell); bellRig.userData.swing = 0;
+      }
+    }
+
+    // Barrels and crates in the quiet corners of the market, the stair and the orchard (solid: you walk round them),
+    // and loose stones at the foot of the ruins.
+    function corners() {
+      const ok = (cx, cz) => !solid(MAP, cx, cz);
+      let n = 0;
+      for (let cz = 12; cz < 32 && n < 14; cz++) for (let cx = 1; cx < 34 && n < 14; cx++) {
+        if (!ok(cx, cz) || stallCell(cx, cz) || (cx >= 15 && cx <= 19 && cz <= 27) || hash(cx * 19, cz * 23) > .5) continue;
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          if (!isWall(cx + sx, cz) || !isWall(cx, cz + sz) || isWall(cx - sx, cz) || isWall(cx, cz - sz) || isWall(cx - sx, cz - sz)) continue;
+          const bx = at(cx) + sx * (CELL / 2 - .5), bz = at(cz) + sz * (CELL / 2 - .5);
+          if (!clearAt(bx, bz, .5)) continue;
+          const r = hash(cx * 7, cz * 11);
+          putProp('barrel', bx, 0, bz, r * 9, 1); propCircles.push({ x: bx, z: bz, r: .44 });
+          const cx2 = bx - sx * 1.05, cz2 = at(cz) + sz * (CELL / 2 - .36);
+          if (r < .6 && clearAt(cx2, cz2, .45)) { putProp('crate2', cx2, 0, cz2, Math.PI / 2 + (r - .3) * .3, 1); propCircles.push({ x: cx2, z: cz2, r: .5 }); if (r < .3) putProp('crate', cx2, .46, cz2, r * 5, .9); }
+          else if (clearAt(bx, at(cz) - sz * .2, .3)) putProp('bucket', bx - sx * .1, 0, bz - sz * 1.0, r * 6, .9);
+          n++; break;
+        }
+      }
+      // loose stones by the ruins and the observatory
+      for (let i = 0; i < (low() ? 24 : 56); i++) {
+        const cx = 2 + (hash(i, 401) * (N - 4) | 0), cz = 2 + (hash(i, 409) * (N - 4) | 0); if (!ok(cx, cz)) continue;
+        let near = null;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (wallCell(cx + dx, cz + dz) && !stallCell(cx + dx, cz + dz) && /ruin|chapel|rampart/.test(styleOf(cx + dx, cz + dz))) near = [dx, dz];
+        if (!near && !(cz <= 10 && cx <= 10)) continue;
+        const [dx, dz] = near || [0, 0], x = at(cx) + dx * 1.1 + (hash(i, 7) - .5) * (dx ? .6 : 2.4), z = at(cz) + dz * 1.1 + (hash(i, 9) - .5) * (dz ? .6 : 2.4);
+        if (clearAt(x, z, .2)) putProp('rock7', x, 0, z, hash(i, 3) * 6.3, 1.4 + hash(i, 5) * 1.4);
+      }
+    }
+
+    // What underfoot at (x, z): cobbles in the market, flagstones on the avenue, the stair and the precinct, ash in the
+    // orchard, rubble drifted against the old walls; wet hollows; the shade at a wall's foot; blood by the pool and altar.
+    const vnoise = (x, z) => { const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+      const a = hash(xi, zi), b = hash(xi + 1, zi), c = hash(xi, zi + 1), d = hash(xi + 1, zi + 1); return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz; };
+    function zoneW(cx, cz) {
+      if (cx >= 15 && cx <= 19 && cz >= 11 && cz <= 27) return [0, 1, 0, 0];
+      if (cx >= 13 && cx <= 21 && cz >= 28) return [0, 1, 0, 0];
+      if (cx >= 12 && cx <= 22 && cz <= 10) return [0, 1, 0, .08];
+      if (cx >= 24 && cz <= 10) return [0, .75, 0, .3];
+      if (cx <= 10 && cz <= 10) return [0, .45, .1, .6];
+      if (cx >= 29 && cx <= 33 && cz >= 18 && cz <= 20) return [0, .5, .2, .5];
+      if (cx >= 21 && cz >= 12 && cz <= 27) return [0, 0, 1, .05];
+      return [1, 0, 0, 0];
+    }
+    function wallDist(x, z) {
+      const gx = cellOf(x), gz = cellOf(z); let best = 9;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        const cx = gx + dx, cz = gz + dz; if (!isWall(cx, cz) || stallCell(cx, cz)) continue;
+        const x0 = cx * CELL, z0 = cz * CELL, ex = Math.max(x0 - x, 0, x - x0 - CELL), ez = Math.max(z0 - z, 0, z - z0 - CELL);
+        best = Math.min(best, Math.hypot(ex, ez));
+      }
+      return best;
+    }
+    function groundAt(x, z) {
+      const j = (vnoise(x * .22, z * .22) - .5) * 3, k = (vnoise(x * .22 + 9.1, z * .22 + 4.7) - .5) * 3;
+      const w = zoneW(cellOf(x + j), cellOf(z + k)).slice(), d = wallDist(x, z), near = clamp01((1.4 - d) / 1.2);
+      const formal = w[1] > .9;
+      w[3] += near * (formal ? .2 : .9) + (vnoise(x * .5 + 3, z * .5 + 8) > .78 ? .4 : 0); w[2] += near * (formal ? .35 : .15);
+      const sum = w[0] + w[1] + w[2] + w[3] || 1;
+      const ao = 1 - .5 * clamp01((1 - d) / 1);
+      const pool = Math.max(WATER.x0 * CELL - x, 0, x - (WATER.x1 + 1) * CELL, 0) + Math.max(WATER.z0 * CELL - z, 0, z - (WATER.z1 + 1) * CELL, 0);
+      const altar = Math.abs(Math.hypot(x - ALTAR.x, z - ALTAR.z) - ALTAR.r - .6);
+      const blood = Math.max(clamp01(1 - pool / 2.6) * (.6 + .4 * vnoise(x * 1.3, z * 1.3)), clamp01(1 - altar / 1.6) * .5 * vnoise(x * .9 + 5, z * .9));
+      const wet = Math.max(clamp01((vnoise(x * .14 + 31, z * .14 + 17) - .64) / .12) * (1 - near) * (w[2] > .5 ? .4 : 1), blood * .8);
+      return [w[0] / sum, w[1] / sum, w[2] / sum, w[3] / sum, wet, ao, blood];
+    }
+    const GROUND_SETS = ['cobbles', 'flagstones', 'burnt', 'rubble'], GROUND_SCALE = [2.1, 3.6, 3.2, 2.6];
+    const GROUND_TINT = [[.54, .5, .47], [.68, .63, .59], [.8, .74, .7], [.56, .51, .48]];
+    function ground() {
+      const L = N * CELL, step = low() ? 3 : 1.5, n = Math.round(L / step);
+      const geo = new THREE.PlaneGeometry(L, L, n, n); geo.rotateX(-Math.PI / 2); geo.translate(L / 2, 0, L / 2);
+      const P = geo.attributes.position, cnt = P.count, wgt = new Float32Array(cnt * 4), wet = new Float32Array(cnt), col = new Float32Array(cnt * 3);
+      for (let i = 0; i < cnt; i++) {
+        const [a, b, c, d, wt, ao, red] = groundAt(P.getX(i), P.getZ(i));
+        wgt[i * 4] = a; wgt[i * 4 + 1] = b; wgt[i * 4 + 2] = c; wgt[i * 4 + 3] = d; wet[i] = wt;
+        col[i * 3] = ao * (1 - red * .2); col[i * 3 + 1] = ao * (1 - red * .7); col[i * 3 + 2] = ao * (1 - red * .72);
+      }
+      geo.setAttribute('weight', new THREE.BufferAttribute(wgt, 4)); geo.setAttribute('wet', new THREE.BufferAttribute(wet, 1)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mesh = new THREE.Mesh(geo, materials().floor); mesh.receiveShadow = true; mesh.name = 'ground';
+      if (KIT) KIT.layers(GROUND_SETS).then(layers => { mesh.material = groundMaterial(layers); }).catch(error => console.warn('[The Hollow] blood eclipse: ground layers unavailable:', error));
+      return mesh;
+    }
+    function groundMaterial(Lr) {
+      const { texture, attribute, positionWorld, vec3, float, int, mix, pow, dot } = TSL;
+      const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 }); mat.name = 'bloodeclipse:ground';
+      const p = positionWorld.xz, w = attribute('weight', 'vec4'), wet = attribute('wet', 'float'), shade = attribute('color', 'vec3');
+      const wc = [w.x, w.y, w.z, w.w], c = [], d = [], h = [];
+      for (let i = 0; i < 4; i++) {
+        const st = p.mul(1 / GROUND_SCALE[i]), ci = texture(Lr.color, st).depth(int(i));
+        c.push(ci.rgb.mul(vec3(...GROUND_TINT[i]))); d.push(texture(Lr.detail, st).depth(int(i)).rgb);
+        // the stones stand proud of the joints and the dust: blend on their height (brightness), not straight across
+        h.push(wc[i].mul(pow(dot(ci.rgb, vec3(.3, .55, .15)).add(.22), float(3))).add(wc[i].mul(.015)));
+      }
+      const sum = h[0].add(h[1]).add(h[2]).add(h[3]).add(1e-4);
+      const blend = a => a[0].mul(h[0]).add(a[1].mul(h[1])).add(a[2].mul(h[2])).add(a[3].mul(h[3])).div(sum);
+      const det = blend(d), color = blend(c).mul(shade).mul(mix(float(1), float(.45), wet));
+      mat.colorNode = color;
+      mat.normalNode = KIT.toView(KIT.planeNormal({ r: det.x, g: det.y }, mix(float(1.15), float(.2), wet), vec3(1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
+      mat.roughnessNode = mix(mix(float(.68), float(1), det.z), float(.1), wet);
+      const glow = lanternGlow(); if (glow) mat.emissiveNode = color.mul(glow);
+      return mat;
     }
 
     // Past the Sun Gate: an arch in the north rampart over Eclipse Siding, the old rail platform where the last train
@@ -774,12 +1247,49 @@
       if (train.k >= 1 && !train.whistled) { train.whistled = true; tone('sawtooth', 523, 523, 1.6, .03); tone('sawtooth', 659, 659, 1.6, .025); if (env.msg) env.msg('The last train is waiting at the platform'); }
     }
 
+
     /* ---------- models (optional: every one has a stand-in) ---------- */
     // The Shades and the Eclipsed are creatures of the shared bestiary (creatures.js): a Grinner gone black as a hole in
     // the light, and a Pale grown tall and dark that came down out of the sun.
     const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
     const LOOK = { shade: { tint: [.15, .12, .12], rough: .22 }, eclipsed: { tint: [.3, .22, .22], rough: .45, ember: 0x2a0303 } };
-    let rigs = {}, loading = null;
+    // Stand-ins for the props, in each model's own size, until (unless) the models load.
+    const STAND = {
+      lantern: () => [[new THREE.BoxGeometry(.2, .36, .2).translate(0, .18, 0), 'glass']],
+      barrel: () => [[new THREE.CylinderGeometry(.34, .34, .87, 14).translate(0, .435, 0), 'wood']],
+      crate: () => [[new THREE.BoxGeometry(.82, .35, .4).translate(0, .175, 0), 'wood']],
+      crate2: () => [[new THREE.BoxGeometry(.52, .46, 1.15).translate(0, .23, 0), 'wood']],
+      door: () => [[new THREE.BoxGeometry(2, 2.96, .12).translate(0, 1.48, 0), 'wood']],
+      pillar: () => [[new THREE.CylinderGeometry(.34, .37, 1.57, 14).translate(0, .785, 0), 'stone']],
+      stump: () => [[new THREE.CylinderGeometry(.5, .66, .55, 10).translate(0, .275, 0), 'bark']],
+      table: () => [[merge([{ geo: UNIT, m: M(0, .77, 0, 0, 0, 0, 1.14, .06, .7), c: WHITE }, ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => ({ geo: UNIT, m: M(sx * .5, .37, sz * .29, 0, 0, 0, .06, .74, .06), c: WHITE }))]), 'wood']],
+      gothic: () => [[figGeo || (figGeo = figureGeo()), 'stone']]
+    };
+    function standIns() {
+      const m = materials();
+      for (const [name, set] of Object.entries(props)) {
+        if (!STAND[name]) continue;
+        for (const [geo, key] of STAND[name]()) { const mesh = instanced(name, geo, m[key], CAST.has(name)); if (mesh) mesh.userData.stand = true; }
+      }
+      lanternGlass();
+    }
+    function instanced(name, geo, mat, cast) {
+      const set = props[name]; if (!set || !set.list.length) return null;
+      const mesh = new THREE.InstancedMesh(geo, mat, set.list.length); mesh.name = 'prop:' + name;
+      set.list.forEach((p, i) => mesh.setMatrixAt(i, propM(p)));
+      mesh.instanceMatrix.needsUpdate = true; mesh.castShadow = !!cast; mesh.receiveShadow = true;
+      mesh.computeBoundingSphere(); mesh.frustumCulled = !PROP_R[name];
+      arch.add(mesh); set.meshes.push(mesh); return mesh;
+    }
+    // The lanterns' glass glows from the flame inside (per lantern: lit, guttering, dark).
+    let glassMeshes = [];
+    function lanternGlass() {
+      glassMeshes = (props.lantern ? props.lantern.meshes : []).filter(mesh => mesh.material === materials().glass);
+      for (const mesh of glassMeshes) { for (let i = 0; i < mesh.count; i++) mesh.setColorAt(i, tmpGlass.setRGB(0, 0, 0)); mesh.instanceColor.needsUpdate = true; }
+    }
+    const tmpGlass = new THREE.Color();
+
+    let rigs = {}, loading = null, propsReady = false;
     function load() {
       if (loading) return loading;
       if (typeof window === 'undefined') { loading = Promise.resolve(); return loading; }
@@ -787,7 +1297,9 @@
         const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
         let decoder = null; try { decoder = (await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder; } catch (e) { decoder = null; }
         const loader = new GLTFLoader(); if (decoder) loader.setMeshoptDecoder(decoder);
-        const get = name => loader.loadAsync(stamped(new URL(`models/eclipse/${name}.glb`, SCRIPT || location.href).href)).catch(error => { console.warn(`[The Hollow] blood eclipse: ${name} model unavailable, using a stand-in:`, error); return null; });
+        const from = dir => name => loader.loadAsync(stamped(new URL(`models/${dir}/${name}.glb`, SCRIPT || location.href).href)).catch(error => { console.warn(`[The Hollow] blood eclipse: ${name} model unavailable, using a stand-in:`, error); return null; });
+        const get = from('eclipse');
+        const dressing = dressProps(from('bloodeclipse')).catch(error => console.warn('[The Hollow] blood eclipse: props unavailable, keeping the stand-ins:', error));
         const q = low() ? 'low' : 'high';
         const creature = name => CR ? CR.load(name, q).catch(error => { console.warn(`[The Hollow] blood eclipse: ${name} unavailable, using a stand-in:`, error); return null; }) : null;
         const [angel, tree, shade, dark] = await Promise.all([get('angel'), get('tree2'), creature('grinner'), creature('pale')]);
@@ -797,14 +1309,80 @@
         // Stone: one material for every statue, keeping each model's own normal map if it has one.
         const stoneOf = scene => scene.traverse(o => { if (o.isMesh) { o.castShadow = true; const src = o.material; o.material = new THREE.MeshStandardMaterial({ map: src.map || null, normalMap: src.normalMap || null, color: 0xb0a49a, roughness: .88, metalness: 0 }); } });
         if (angel) { stoneOf(angel.scene); rigs.angel = { scene: angel.scene, fit: fit(angel.scene, 2.15) }; }
-        if (tree) { tree.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = new THREE.MeshStandardMaterial({ map: o.material.map || null, color: 0x2a201b, roughness: 1, metalness: 0 }); } }); rigs.tree = { scene: tree.scene, fit: fit(tree.scene, 6.5) }; }
+        if (tree) { tree.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = new THREE.MeshStandardMaterial({ map: o.material.map || null, color: 0x2a201b, roughness: 1, metalness: 0 }); } }); rigs['tree:tree2'] = { scene: tree.scene, fit: fit(tree.scene, 6.5) }; }
         for (const f of statueFigs) dressStatue(f, f.userData.pose || 0);
         for (const s of mourners) dressStatue(s.g, s.pose, true);
         for (const e of shades) dressShade(e);
         if (eclipsed) dressEclipsed(eclipsed);
+        await dressing;
         arch.traverse(o => { if (o.userData.tree) dressTree(o); });
       })().catch(error => { console.warn('[The Hollow] blood eclipse: models unavailable, using stand-ins:', error); });
       return loading;
+    }
+    // The sanctum's own models (models/bloodeclipse/, credits in CREDITS.html there): each prop's stand-in gives way to
+    // the model, instanced; the bell goes up into its tower; the dead trees take their kinds.
+    // The models may arrive before the sanctum is built (the game loads them early) or after: they are kept, and put in
+    // place by whichever comes last (dressProps here, or architecture() through applyProps).
+    const PROP_FILES = ['lantern', 'barrel', 'crate', 'crate2', 'bucket', 'pot', 'pot2', 'table', 'door', 'gothic', 'rock7', 'stump', 'log', 'pillar', 'rubble', 'bricks'];
+    let propPieces = null;
+    async function dressProps(get) {
+      const names = [...PROP_FILES, 'bell', 'deadtree', 'snag'];
+      const loaded = await Promise.all(names.map(get));
+      const small = low() ? 512 : 1024;
+      // what each kind of prop is made to look like in the red light: darker wood, blackened trees, stone kept pale
+      const LOOK = { deadtree: .45, snag: .7, door: .8, barrel: .85, crate: .85, crate2: .85, bucket: .85, table: .85, bricks: .62, rubble: .7, gothic: .5, pillar: .5 };
+      const out = {};
+      names.forEach((name, i) => {
+        const gltf = loaded[i]; if (!gltf) return;
+        const scene = gltf.scene; scene.updateMatrixWorld(true);
+        const pieces = [];
+        scene.traverse(o => {
+          if (!o.isMesh) return;
+          // the files are quantized (16-bit positions scaled by their node): back to floats before the node's transform goes in
+          const geo = o.geometry.clone(); for (const k of ['position', 'normal', 'tangent']) if (geo.attributes[k]) geo.setAttribute(k, floatAttr(geo.attributes[k]));
+          geo.applyMatrix4(o.matrixWorld); if (!geo.attributes.normal) geo.computeVertexNormals(); // two scans come without normals
+          let mat = o.material;
+          for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (mat[k]) shrink(mat[k], small);
+          if (/glass/i.test(mat.name || '')) mat = materials().glass;
+          else {
+            // two of the scans come unlit (baked light in the texture): they take the sanctum's light like the rest
+            mat = mat.isMeshBasicMaterial ? new THREE.MeshStandardMaterial({ map: mat.map, color: mat.color, roughness: .92, metalness: 0, side: mat.side, alphaTest: mat.alphaTest }) : mat.clone();
+            if (LOOK[name]) mat.color.multiplyScalar(LOOK[name]); mat.envMapIntensity = .8;
+          }
+          pieces.push([geo, mat]);
+        });
+        if (name === 'deadtree' || name === 'snag') {
+          const g = new THREE.Group(); for (const [geo, mat] of pieces) { const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; g.add(mesh); }
+          rigs['tree:' + name] = { scene: g, fit: { s: name === 'snag' ? 1.15 : 1, y: 0 } };
+        } else out[name] = pieces;
+      });
+      propPieces = out;
+      applyProps();
+    }
+    function applyProps() {
+      if (!propPieces || !bellRig) return;
+      for (const [name, pieces] of Object.entries(propPieces)) {
+        if (name === 'bell') {
+          for (const c of bellRig.children.filter(c => c.name === 'stand-in')) bellRig.remove(c);
+          for (const [geo, mat] of pieces) { const mesh = new THREE.Mesh(geo, mat); mesh.position.y = -1.5; mesh.castShadow = true; bellRig.add(mesh); }
+          continue;
+        }
+        const set = props[name]; if (!set) continue;
+        for (const mesh of set.meshes.filter(o => o.userData.stand)) { arch.remove(mesh); mesh.dispose(); }
+        set.meshes = set.meshes.filter(o => !o.userData.stand);
+        for (const [geo, mat] of pieces) instanced(name, geo, mat, CAST.has(name) && mat !== materials().glass);
+      }
+      propPieces = null; lanternGlass(); propT = 0; propsReady = true;
+    }
+    function floatAttr(a) {
+      if (a.isBufferAttribute && a.array instanceof Float32Array) return a;
+      const n = a.count, k = a.itemSize, out = new Float32Array(n * k), get = ['getX', 'getY', 'getZ', 'getW'];
+      for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) out[i * k + j] = a[get[j]](i);
+      return new THREE.BufferAttribute(out, k);
+    }
+    function shrink(t, max) {
+      const img = t && t.image; if (!img || !(img.width > max) || typeof document === 'undefined') return;
+      try { const c = makeCanvas(max, Math.max(1, Math.round(max * img.height / img.width))); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); t.image = c; t.needsUpdate = true; } catch (e) { /* keep it as it came */ }
     }
     function dressStatue(fig, pose, weeping) {
       const inner = fig.userData.inner || new THREE.Group(); if (!fig.userData.inner) { fig.add(inner); fig.userData.inner = inner; }
@@ -819,10 +1397,39 @@
     }
     function dressTree(tree) {
       tree.userData.tree = true; tree.clear();
-      if (rigs.tree) { const s = rigs.tree.scene.clone(true); s.scale.setScalar(rigs.tree.fit.s); s.position.y = rigs.tree.fit.y * rigs.tree.fit.s; tree.add(s); return; }
+      const rig = rigs['tree:' + (tree.userData.kind || 'tree2')] || rigs['tree:tree2'] || rigs['tree:deadtree'];
+      if (rig) { const s = rig.scene.clone(true); s.scale.setScalar(rig.fit.s); s.position.y = rig.fit.y * rig.fit.s; tree.add(s); return; }
       const parts = [{ geo: new THREE.CylinderGeometry(.18, .38, 4.6, 7), m: M(0, 2.3, 0, .05), c: [1, 1, 1] }];
       for (let i = 0; i < 5; i++) { const a = i * 1.3, y = 2.4 + i * .5; parts.push({ geo: new THREE.CylinderGeometry(.04, .1, 2.4 - i * .25, 5), m: M(Math.cos(a) * .7, y + .5, Math.sin(a) * .7, Math.sin(a) * .9, 0, -Math.cos(a) * .9), c: [.9, .85, .82] }); }
       const mesh = new THREE.Mesh(merge(parts), materials().bark); mesh.castShadow = true; tree.add(mesh);
+    }
+
+    // Every frame, the scenery: lantern light into the shader, the glass glowing, props near the eye drawn.
+    let propT = 0;
+    function dressStep(vx, vz) {
+      if (glowU) {
+        const near = lanternList.filter(l => l.lit > .02).map(l => [l, (l.x - vx) ** 2 + (l.z - vz) ** 2]).sort((a, b) => a[1] - b[1]);
+        for (let i = 0; i < GLOW_N; i++) {
+          const p = near[i], u = glowU.array[i];
+          if (p) { const l = p[0], f = .84 + .16 * Math.sin(l.flicker) * Math.sin(l.flicker * 2.3); u.set(l.x, 2.4, l.z, l.lit * f * 7 * (1 + hiccupK)); } else u.set(0, -60, 0, 0);
+        }
+      }
+      if (glassMeshes.length) {
+        for (const l of lanternList) {
+          const f = l.lit * (.85 + .15 * Math.sin(l.flicker) * Math.sin(l.flicker * 2.3));
+          tmpGlass.setRGB(1.25 * f, .48 * f, .13 * f);
+          for (const mesh of glassMeshes) if (l.i < mesh.count) mesh.setColorAt(l.i, tmpGlass);
+        }
+        for (const mesh of glassMeshes) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+      if (--propT > 0) return; propT = 12;
+      const far = low() ? .6 : 1;
+      for (const [name, set] of Object.entries(props)) {
+        const R = PROP_R[name]; if (!R) continue;
+        const r2 = (R * far) ** 2; let n = 0;
+        for (const p of set.list) if ((p.x - vx) ** 2 + (p.z - vz) ** 2 < r2) { for (const mesh of set.meshes) mesh.setMatrixAt(n, propM(p)); n++; }
+        for (const mesh of set.meshes) { mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; }
+      }
     }
 
     /* ---------- the sky, the sun and the light ---------- */
@@ -847,7 +1454,7 @@
       const base = mix(night, dayCloud, U.dawn);
       const R = .11, disc = fall(R * .97, R * 1.03, rad).mul(front);
       const moon = fall(R * .98, R * 1.05, length(vec2(px, py).sub(U.moon.mul(R)))).mul(front).mul(float(1).sub(U.dawn));
-      const sunLight = C(0xffe9c2).mul(disc.mul(2.4).add(exp(rad.sub(R).max(0).mul(-22)).mul(.5))).mul(float(1).sub(U.k.mul(.9)).max(U.dawn));
+      const sunLight = C(0xffe9c2).mul(disc.mul(1.5).add(exp(rad.sub(R).max(0).mul(-22)).mul(.32))).mul(float(1).sub(U.k.mul(.9)).max(U.dawn));
       const rays = mx_noise_float(vec3(sin(ang).mul(6), cos(ang).mul(6), time.mul(.25))).mul(.5).add(.5);
       const out = rad.sub(R).max(0);
       const ring = exp(out.mul(-60)).mul(1.8).add(exp(out.mul(-11)).mul(rays.mul(rays)).mul(1.4)).mul(smoothstep(R * .98, R * 1.01, rad));
@@ -859,9 +1466,51 @@
       return skyMat = mat;
     }
     function keepSky() { if (!shown) return; const s = makeSky(); if (s && env.sky) env.sky.material = s; if (env.lights && env.lights.sun) env.lights.sun.visible = true; }
-    const C0 = { fogRed: colour(0x2a0503), fogBlack: colour(0x070101), fogDawn: colour(0x8a5a3c), hemiRed: colour(0xb0503a), hemiDawn: colour(0xd8b498), gndRed: colour(0x2e0d07),
-      sunRed: colour(0xff4a1e), sunDawn: colour(0xffd6a0) };
-    const tmpC = new THREE.Color(), sunDir = new THREE.Vector3();
+    // Light colours are linear: a near-neutral sky light and a warmer bounce from the ground (the level's grade turns them
+    // to oxblood; starting neutral keeps the stone readable through it), and a red-orange sun.
+    const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+    const C0 = { fogRed: colour(0x260605), fogBlack: colour(0x070101), fogDawn: colour(0x8a5a3c), hemiRed: lin(.26, .245, .25), hemiDawn: colour(0xd8b498), gndRed: lin(.13, .08, .062),
+      sunRed: lin(1, .36, .15), sunDawn: colour(0xffd6a0) };
+    const tmpC = new THREE.Color(), sunDir = new THREE.Vector3(), sunAt = new THREE.Vector3(), shX = new THREE.Vector3(), shY = new THREE.Vector3(), UP_Y = new THREE.Vector3(0, 1, 0);
+    // While the level is shown the sun throws shadows round the survivor (the low tier draws none) and the red sky is what
+    // everything reflects (scene.environment); all of it goes back as it was when it is hidden.
+    let sunWas = null;
+    function sunLight(on) {
+      const sun = env.lights && env.lights.sun;
+      if (on && !sunWas) {
+        const s = sun && sun.shadow, c = s && s.camera;
+        sunWas = { env: scene.environment, envI: scene.environmentIntensity, cast: sun ? sun.castShadow : false, auto: s ? s.autoUpdate : true,
+          target: sun && sun.target ? sun.target.position.clone() : null, pos: sun ? sun.position.clone() : null,
+          shadow: s ? { size: s.mapSize.clone(), bias: s.bias, normalBias: s.normalBias, radius: s.radius,
+            cam: c ? [c.left, c.right, c.top, c.bottom, c.near, c.far] : null } : null };
+        if (envTex) scene.environment = envTex;
+        if (sun && sun.target && s) {
+          sunAt.copy(CENTRE); sun.target.position.copy(CENTRE); sun.target.updateMatrixWorld();
+          const q = env.quality ? env.quality() : 'high', size = q === 'high' ? 2048 : 1024;
+          sun.castShadow = q !== 'low';
+          // The shadow node resizes its own map to mapSize when it next draws it (the map is never disposed here).
+          s.mapSize.set(size, size);
+          c.left = -34; c.right = 34; c.top = 20; c.bottom = -20; c.near = 20; c.far = 240; c.updateProjectionMatrix();
+          s.bias = -.0005; s.normalBias = .05; s.radius = 2;
+        }
+      } else if (!on && sunWas) {
+        scene.environment = sunWas.env; scene.environmentIntensity = sunWas.envI;
+        if (sun) {
+          sun.castShadow = sunWas.cast;
+          const s = sun.shadow, w = sunWas.shadow;
+          if (s) {
+            s.autoUpdate = sunWas.auto !== false;
+            if (w) {
+              s.mapSize.copy(w.size); s.bias = w.bias; s.normalBias = w.normalBias; s.radius = w.radius;
+              if (w.cam && s.camera) { const c = s.camera; [c.left, c.right, c.top, c.bottom, c.near, c.far] = w.cam; c.updateProjectionMatrix(); }
+            }
+          }
+          if (sunWas.target) { sun.target.position.copy(sunWas.target); sun.target.updateMatrixWorld(); }
+          if (sunWas.pos) sun.position.copy(sunWas.pos);
+        }
+        sunAt.set(0, 0, 0); sunWas = null;
+      }
+    }
     function sky(dt) {
       dawnK += ((gate === 2 ? 1 : 0) - dawnK) * Math.min(1, dt * .5);
       if (U) {
@@ -873,14 +1522,15 @@
       // The shadows lengthen: the light drops toward the horizon as the moon covers the sun.
       const el = .5 - .32 * k + .15 * dawnK; sunDir.set(0, el, -1).normalize();
       if (L.sun) {
-        L.sun.visible = true; L.sun.position.copy(sunDir).multiplyScalar(60);
-        L.sun.color.copy(tmpC.copy(C0.sunRed).lerp(C0.sunDawn, dawnK)); light(L.sun, (1.9 * dark + 1.6 * dawnK) * (1 - hiccupK * .7));
+        L.sun.visible = true; L.sun.position.copy(sunDir).multiplyScalar(120).add(sunAt);
+        L.sun.color.copy(tmpC.copy(C0.sunRed).lerp(C0.sunDawn, dawnK)); light(L.sun, (1.5 * dark + 1.4 * dawnK) * (1 - hiccupK * .7));
       }
-      light(fill, (.55 * dark + .2 * dawnK) * (1 - hiccupK * .6));
-      if (L.hemi) { L.hemi.color.copy(tmpC.copy(C0.hemiRed).lerp(C0.hemiDawn, dawnK)); L.hemi.groundColor.copy(C0.gndRed); light(L.hemi, (.6 * dark + .85 * dawnK) * (1 - hiccupK * .5)); }
+      light(fill, (.5 * dark + .25 * dawnK) * (1 - hiccupK * .6));
+      if (L.hemi) { L.hemi.color.copy(tmpC.copy(C0.hemiRed).lerp(C0.hemiDawn, dawnK)); L.hemi.groundColor.copy(C0.gndRed); light(L.hemi, (1.05 * dark + .14 + .5 * dawnK) * (1 - hiccupK * .5)); }
+      if (sunWas && envTex) scene.environmentIntensity = (.45 * dark + .15 + .6 * dawnK) * (1 - hiccupK * .5);
       if (scene.fog) {
         scene.fog.color.copy(tmpC.copy(C0.fogRed).lerp(C0.fogBlack, k).lerp(C0.fogDawn, dawnK));
-        if ('density' in scene.fog) scene.fog.density = (.016 + .02 * k) * (1 - dawnK * .5);
+        if ('density' in scene.fog) scene.fog.density = (.013 + .02 * k) * (1 - dawnK * .5);
       }
     }
 
@@ -1509,7 +2159,21 @@
       }
       if (bellRig) { bellRig.userData.swing *= Math.exp(-dt * .5); bellRig.rotation.z = Math.sin(clock * 2.2) * bellRig.userData.swing; if (stage !== bellRig.userData.stage) { bellRig.userData.stage = stage; bellRig.userData.swing = .4; } }
       if (armillary) { armillary.children.forEach((r, i) => { if (i) r.rotation.y += dt * (.1 + i * .07) * (1 + hiccupK * 8); }); }
-      trainStep(dt);
+      // The sun's shadow box follows the eye a whole texel at a time (so its edges do not crawl), and is drawn every
+      // other frame: the stone does not move and the sun moves slowly.
+      const sunL = env.lights && env.lights.sun;
+      if (sunWas && sunL && sunL.castShadow && sunL.shadow) {
+        const sh = sunL.shadow, texel = (sh.camera.right - sh.camera.left) / sh.mapSize.x;
+        shX.crossVectors(UP_Y, sunDir).normalize(); shY.crossVectors(sunDir, shX);
+        // centred a little ahead of the eye, where most of what it sees is
+        const lv = ctx.local || (env.local && env.local()), ahead = lv && Number.isFinite(lv.yaw) ? 12 : 0, yaw = ahead ? lv.yaw : 0;
+        const cx = vx - Math.sin(yaw) * ahead, cz = vz - Math.cos(yaw) * ahead;
+        const a = Math.round((cx * shX.x + cz * shX.z) / texel) * texel, b = Math.round((cx * shY.x + cz * shY.z) / texel) * texel;
+        sunAt.copy(shX).multiplyScalar(a).addScaledVector(shY, b).addScaledVector(sunDir, cx * sunDir.x + cz * sunDir.z);
+        sunL.target.position.copy(sunAt); sunL.target.updateMatrixWorld(); sunL.position.copy(sunDir).multiplyScalar(120).add(sunAt);
+        sh.autoUpdate = false; if (frameN % 2 === 0) sh.needsUpdate = true;
+      }
+      trainStep(dt); dressStep(vx, vz);
       if (waterMesh && waterMesh.material.normalMap) waterMesh.material.normalMap.offset.set(Math.sin(clock * .05) * .2, clock * .01);
     }
 
@@ -1692,7 +2356,7 @@
     function setShown(on) {
       if (on === shown) return;
       shown = on;
-      if (on) { scene.add(group); keepSky(); } else { scene.remove(group); stopSound(); }
+      if (on) { scene.add(group); keepSky(); sunLight(true); } else { scene.remove(group); stopSound(); sunLight(false); }
     }
     const status = () => ({ relics: turned.filter(Boolean).length, mirrors: turned.slice(), turning: turning.slice(), engaged: engaged.slice(), gate, burn,
       release: burn * BURN, left: Math.max(0, Math.ceil((1 - burn) * BURN)), eclipse: Math.round(k * 100), k, stage, stageName: STAGES[stage], hiccups: hiccupN,
@@ -1738,7 +2402,9 @@
       get loaded() { return !loading || !!(rigs.shade || rigs.angel); },
       get relics() { return turned.slice(); },
       get train() { return train.k; },
-      get shown() { return shown; }
+      get shown() { return shown; },
+      // QA and screenshots: the sanctum's own models have loaded (or failed and kept their stand-ins)
+      get dressed() { return propsReady; }
     };
   }
 

@@ -19,6 +19,10 @@ Needs (outside this repo): `npm i @gltf-transform/core@4 @gltf-transform/functio
 - `donor.mjs <raw folder> <kind|all>`: a gun with no animated rig of its own (AA-12, flare gun, RPG-7, crossbow, nail
   gun) hung on a donor rig's animated gun body, in its arms, written as `<kind>_donor.glb` for `viewmodel.mjs`
   (placement, parts and fixes per kind in its `DONORS` table). `viewmodels.sh` runs it first.
+- `heart.mjs [name ...]`: the props of L5 The Hollow Heart (bells, candles, skulls, chandelier, brazier, statue,
+  sarcophagus, broken pillar, chains) into public/models/heart/. `RAW=<folder of Objaverse GLBs by uid>`; each entry
+  turns (`rot`), scales one dimension to metres (`fit`, `size`), stands the prop on y=0 or hangs it from it (`hang`),
+  drops flame meshes (`drop`), simplifies (`ratio`) and caps textures (`tex`). Credits: public/models/heart/CREDITS.html.
 
 - `survivor.mjs <in.glb> <out.glb> '<json>'`: a Sketchfab (Mixamo-rigged) character into a partner body: the A-pose
   bind kept, `drop` parts deleted (the carried rifle), loose parts bound to a bone (`bind`), bones renamed without
