@@ -5358,11 +5358,12 @@ function loop(){
   const cine=state==='play'&&isEclipse()?eclipseWorld.camera():null;
   if(cine&&preferences.motion){camera.position.lerp(cine.position,cine.weight);camera.quaternion.slerp(cine.quaternion,cine.weight);}
   fpRig.visible=!(cine&&cine.weight>.05&&preferences.motion)&&!(ride&&ride.seat===0);
-  dramaCine(cine,dt);
-  {const bars=Math.max(cine?cine.bars:0,dramaBars()),el=$('cineBars');if(el&&el.dataset.k!==bars.toFixed(2)){el.dataset.k=bars.toFixed(2);el.style.setProperty('--bars',bars.toFixed(2));document.body.classList.toggle('cinematic',bars>.05);}}
+  {const bars=cine?cine.bars:0,el=$('cineBars');if(el&&el.dataset.k!==bars.toFixed(2)){el.dataset.k=bars.toFixed(2);el.style.setProperty('--bars',bars.toFixed(2));document.body.classList.toggle('cinematic',bars>.05);}}
   baseFov=lerp(baseFov,aiming&&!reloadT&&!P.running?55:72,1-Math.exp(-dt*10));
-  const fov=baseFov+(spectating?0:cam.fov+dramaFov());
-  if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
+  const fov=baseFov+(spectating?0:cam.fov);
+
+  {const f=fov+(spectating?0:dramaFov());if(Math.abs(camera.fov-f)>.01){camera.fov=f;camera.updateProjectionMatrix();}}
+  dramaCine(cine,dt);
   torch.position.y=-0.27+cam.weapon.y;
   sky.position.copy(camera.position);
   updateListener();
@@ -6537,8 +6538,8 @@ addEventListener('keydown',e=>{if(!e.repeat&&state==='play'&&e.code!=='Escape')d
 addEventListener('pointerdown',e=>{if(state==='play'&&(e.pointerType==='touch'||document.pointerLockElement===canvas))dramaSkip();},{capture:true});
 const dramaBars=()=>drama&&state==='play'?drama.pose.bars:0;
 const dramaFov=()=>drama&&state==='play'?drama.pose.view.fov:0;
-// The render path, after the eclipse's cinematic (which always wins): the view's tilt, the shot's camera, the title,
-// the CSS pulse when there is no film pipeline, and ten times a second, who can be seen.
+// The render path, after the eclipse's cinematic (which always wins): the view's tilt, the shot's camera, the title, the
+// letterbox, the CSS pulse when there is no film pipeline, and ten times a second, who can be seen.
 function dramaCine(cine,dt){
   if(!drama)return;
   const pose=drama.pose,play=state==='play';
@@ -6549,6 +6550,10 @@ function dramaCine(cine,dt){
       camera.position.lerp(_dramaV,C.weight);camera.quaternion.slerp(_dramaQ,C.weight);if(C.weight>.05)fpRig.visible=false;}
   }
   const title=play&&pose.title;if(title!==dramaTitleOn){dramaTitleOn=title;$('dramaTitle').classList.toggle('on',title);}
+  // Letterbox: the taller of the eclipse's bars (written above into data-k) and the shot's; rewritten only on a change.
+  const el=$('cineBars');
+  if(el){const c=Number(el.dataset.k)||0,b=Math.max(c,dramaBars()),k=b.toFixed(2)+'/'+(el.dataset.k||'');
+    if(el.dataset.d!==k){el.dataset.d=k;el.style.setProperty('--bars',b.toFixed(2));document.body.classList.toggle('cinematic',b>.05);}}
   // Written in steps of 1/32, on a compositor layer of its own that exists only while it shows (styles.css).
   const op=play&&!(fx&&fx.enabled)?Math.round(Math.min(.95,pose.post.vignette*.9+pose.post.pulse*.6)*32)/32:0;
   if(op!==dramaPulseOp){const el=$('dramaPulse');if((op>0)!==(dramaPulseOp>0))el.classList.toggle('on',op>0);dramaPulseOp=op;el.style.opacity=String(op);}

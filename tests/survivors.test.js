@@ -126,6 +126,9 @@ test('the credits name the artists and licences', () => {
   for (const s of ['jeandiz', 'S.W.A.T. Operator', 'FSB Operator', 'creativecommons.org/licenses/by/4.0', 'Quaternius', 'Universal Animation Library',
     '9e82fabf26194896b5ad4a364d864eab', '43a561e941704eefb1ab0614be4f0049']) assert.ok(html.includes(s), s);
   for (const f of S.FILES.bodies) assert.ok(html.includes(f + '.glb'), f);
+  // The menu's Credits link opens the Eclipse page; it has to lead on to these.
+  const menu = fs.readFileSync(path.join(ROOT, 'public/models/eclipse/CREDITS.html'), 'utf8');
+  assert.ok(menu.includes('href="../survivors/CREDITS.html"'));
 });
 
 test('the game boots survivors.js before game.js, preloads and checks it', () => {
