@@ -474,7 +474,7 @@
     const KIT = TSL && TSL.texture && THREE.MeshStandardNodeMaterial && typeof self !== 'undefined' && self.HollowLandscape && self.HollowLandscape.kit ? self.HollowLandscape.kit : null;
     // Lantern light on the stone: the burning lanterns nearest the eye, summed in the shader from one uniform array (a light
     // each would cost far more); the few real lights still go to the nearest of them.
-    const GLOW_N = low() ? 6 : 10, GLOW_R = 9.5;
+    const GLOW_N = low() ? 4 : 10, GLOW_R = 9.5;
     const glowU = KIT && TSL.uniformArray ? TSL.uniformArray(Array.from({ length: GLOW_N }, () => new THREE.Vector4(0, -60, 0, 0)), 'vec4') : null;
     let glowNode = null;
     function lanternGlow() {
@@ -1425,7 +1425,7 @@
         for (const mesh of glassMeshes) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
       if (--propT > 0) return; propT = 12;
-      const far = low() ? .72 : 1;
+      const far = low() ? .6 : 1;
       for (const [name, set] of Object.entries(props)) {
         const R = PROP_R[name]; if (!R) continue;
         const r2 = (R * far) ** 2; let n = 0;
