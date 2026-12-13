@@ -1480,20 +1480,36 @@
     function sunLight(on) {
       const sun = env.lights && env.lights.sun;
       if (on && !sunWas) {
-        sunWas = { env: scene.environment, envI: scene.environmentIntensity, cast: sun ? sun.castShadow : false, auto: sun && sun.shadow ? sun.shadow.autoUpdate : true,
-          target: sun && sun.target ? sun.target.position.clone() : null, pos: sun ? sun.position.clone() : null };
+        const s = sun && sun.shadow, c = s && s.camera;
+        sunWas = { env: scene.environment, envI: scene.environmentIntensity, cast: sun ? sun.castShadow : false, auto: s ? s.autoUpdate : true,
+          target: sun && sun.target ? sun.target.position.clone() : null, pos: sun ? sun.position.clone() : null,
+          shadow: s ? { size: s.mapSize.clone(), bias: s.bias, normalBias: s.normalBias, radius: s.radius,
+            cam: c ? [c.left, c.right, c.top, c.bottom, c.near, c.far] : null } : null };
         if (envTex) scene.environment = envTex;
-        if (sun && sun.target && sun.shadow) {
+        if (sun && sun.target && s) {
           sunAt.copy(CENTRE); sun.target.position.copy(CENTRE); sun.target.updateMatrixWorld();
-          const q = env.quality ? env.quality() : 'high', size = q === 'high' ? 2048 : 1024, s = sun.shadow;
+          const q = env.quality ? env.quality() : 'high', size = q === 'high' ? 2048 : 1024;
           sun.castShadow = q !== 'low';
-          if (s.mapSize.x !== size) { s.mapSize.set(size, size); if (s.map) { s.map.dispose(); s.map = null; } }
-          const c = s.camera; c.left = -34; c.right = 34; c.top = 20; c.bottom = -20; c.near = 20; c.far = 240; c.updateProjectionMatrix();
+          // The shadow node resizes its own map to mapSize when it next draws it (the map is never disposed here).
+          s.mapSize.set(size, size);
+          c.left = -34; c.right = 34; c.top = 20; c.bottom = -20; c.near = 20; c.far = 240; c.updateProjectionMatrix();
           s.bias = -.0005; s.normalBias = .05; s.radius = 2;
         }
       } else if (!on && sunWas) {
         scene.environment = sunWas.env; scene.environmentIntensity = sunWas.envI;
-        if (sun) { sun.castShadow = sunWas.cast; if (sun.shadow) sun.shadow.autoUpdate = sunWas.auto !== false; if (sunWas.target) { sun.target.position.copy(sunWas.target); sun.target.updateMatrixWorld(); } if (sunWas.pos) sun.position.copy(sunWas.pos); }
+        if (sun) {
+          sun.castShadow = sunWas.cast;
+          const s = sun.shadow, w = sunWas.shadow;
+          if (s) {
+            s.autoUpdate = sunWas.auto !== false;
+            if (w) {
+              s.mapSize.copy(w.size); s.bias = w.bias; s.normalBias = w.normalBias; s.radius = w.radius;
+              if (w.cam && s.camera) { const c = s.camera; [c.left, c.right, c.top, c.bottom, c.near, c.far] = w.cam; c.updateProjectionMatrix(); }
+            }
+          }
+          if (sunWas.target) { sun.target.position.copy(sunWas.target); sun.target.updateMatrixWorld(); }
+          if (sunWas.pos) sun.position.copy(sunWas.pos);
+        }
         sunAt.set(0, 0, 0); sunWas = null;
       }
     }
