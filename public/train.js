@@ -1151,7 +1151,7 @@
       for (const c of cs) {
         const content = contents[c.i], zc = (c.z0 + c.z1) / 2;
         prop(ci, 'suitcase', 52.67, 2.15, c.z0 + rand(.5, .9), Math.PI / 2 + rand(-.1, .1), .95);
-        if (Math.random() < .6) prop(ci, 'suitcase2', 52.68, 2.15, c.z1 - rand(.5, .8), Math.PI / 2 + rand(-.1, .1), .9);
+        if (!low() && Math.random() < .6) prop(ci, 'suitcase2', 52.68, 2.15, c.z1 - rand(.5, .8), Math.PI / 2 + rand(-.1, .1), .9);
         if (content === 'bag') {
           prop(ci, 'suitcase', 52.3, 0, zc - .6, rand(-.4, .4), 1.05);
           prop(ci, 'suitcase2', X0 + .36, .47, zc - .55, Math.PI / 2 + rand(-.2, .2), .95, 0, .06);
