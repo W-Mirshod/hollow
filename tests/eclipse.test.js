@@ -83,9 +83,17 @@ test('three waves, harder each time, and larger for a group', () => {
 test('every model the level draws ships with the game and is credited', () => {
   const dir = path.join(__dirname, '..', 'public', 'models', 'eclipse');
   const credits = fs.readFileSync(path.join(dir, 'CREDITS.html'), 'utf8');
-  const wanted = new Set([...E.GRAVES.map(g => g[1]), ...Object.values(E.KINDS).map(k => k.model), 'crypt', 'fence', 'gate', 'tree', 'tree2', 'angel', 'angels', 'ruin', 'scythe']);
+  const wanted = new Set([...E.GRAVES.map(g => g[1]), 'crypt', 'fence', 'gate', 'tree', 'tree2', 'angel', 'angels', 'ruin']);
   for (const name of wanted) {
     assert.ok(fs.statSync(path.join(dir, name + '.glb')).size < 1024 * 1024, name);
     assert.ok(credits.includes(name + '.glb:'), name + ' has no credit');
+  }
+});
+
+test('every creature the level sends is one of the bestiary', () => {
+  const C = require('../public/creatures.js');
+  for (const [kind, K] of Object.entries(E.KINDS)) {
+    assert.ok(C.ROSTER[K.model], kind + ' is drawn as an unknown creature');
+    assert.ok(K.size > 0 && K.r > 0 && K.hp > 0 && K.speed > 0, kind);
   }
 });

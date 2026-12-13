@@ -77,7 +77,7 @@
   const NOISE = Object.freeze({ shot: 22, run: 6, walk: 3, door: 9, breaker: 60, lever: 40, brake: 30, laser: 18 });
 
   const PASSENGER = Object.freeze({ name: 'Passenger', hp: 4.5, walk: 1.35, chase: 2.7, reach: 1.15, damage: 18, cooldown: 1.3, radius: .36, height: 1.8, head: 1.6, rise: 1.4 });
-  const CRAWLER = Object.freeze({ name: 'Crawling thing', hp: 3.5, chase: 4.6, reach: 1.05, damage: 12, cooldown: 1.1, radius: .45, height: .9, head: .55, rise: .9 });
+  const CRAWLER = Object.freeze({ name: 'Crawling thing', hp: 3.5, chase: 4.6, reach: 1.05, damage: 12, cooldown: 1.1, radius: .45, height: 1.15, head: .7, rise: .9 });
   const CONDUCTOR = Object.freeze({ name: 'The Conductor', hp: 45, walk: 1.9, hunt: 4.4, reach: 1.6, damage: 52, cooldown: 1.8, radius: .52, height: 2.35, head: 2.1, down: 14, hearing: 22, sight: 15 });
   const KINDS = Object.freeze({ passenger: PASSENGER, crawler: CRAWLER, conductor: CONDUCTOR });
   const STATES = Object.freeze(['sleep', 'rise', 'chase', 'roam', 'attack', 'down', 'climb', 'hunt']);
@@ -287,11 +287,12 @@
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
   const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
-  // The creature files (eclipse's): the frames of each clip in the one take, at 30 a second.
+  // Who rides the train (the bestiary, creatures.js): the passengers are the Hollowed, the thing that crawls out of the
+  // luggage is a hell hound, and the Conductor is the Sow in his cap. tint: how each is dressed under the car lamps.
   const RIGS = Object.freeze({
-    passenger: { file: 'zombie', src: 2.6, clips: { idle: [.4, 4.2], walk: [4.55, 7.0] } },
-    crawler: { file: 'crawler', src: 1.5, clips: { walk: [0, 5.1] } },
-    conductor: { file: 'ghoul', src: 3.15, clips: { idle: [.7, 4.6], walk: [29.46, 30.24], attack: [9.8, 10.85], hit: [7.0, 7.65], death: [8.85, 9.62] } }
+    passenger: Object.freeze({ model: 'hollowed', tint: [.92, .9, .86] }),
+    crawler: Object.freeze({ model: 'hound', tint: [1.2, 1.15, 1.12], glow: 1.3 }),
+    conductor: Object.freeze({ model: 'sow', tint: [.78, .74, .74] })
   });
 
   function create(env) {
@@ -967,44 +968,15 @@
     }
 
     /* ---------- creatures ---------- */
-    let rigs = null, loading = null, cloneSkinned = null;
-    function cut(rig, clip, name, from, to) {
-      const tracks = [], up = new THREE.Vector3(), q = new THREE.Quaternion(), v = new THREE.Vector3(), base = new THREE.Vector3();
-      for (const track of clip.tracks) {
-        const size = track.getValueSize(), interpolant = track.createInterpolant();
-        const count = Math.max(2, Math.round((to - from) * 30) + 1), times = new Float32Array(count), values = new Float32Array(count * size);
-        for (let i = 0; i < count; i++) { times[i] = (to - from) * i / (count - 1); const s = interpolant.evaluate(from + times[i]); for (let k = 0; k < size; k++) values[i * size + k] = s[k]; }
-        const parsed = THREE.PropertyBinding.parseTrackName(track.name);
-        if (name !== 'death' && parsed.propertyName === 'position' && /hips|pelvis|root/i.test(parsed.nodeName)) {
-          const node = rig.getObjectByName(parsed.nodeName);
-          if (node && node.parent) {
-            node.parent.getWorldQuaternion(q); up.set(0, 1, 0).applyQuaternion(q.invert()).normalize(); base.copy(node.position);
-            for (let i = 0; i < count; i++) { v.fromArray(values, i * 3).sub(base); const lift = v.dot(up); v.copy(up).multiplyScalar(lift).add(base).toArray(values, i * 3); }
-          }
-        }
-        tracks.push(new track.constructor(track.name, times, values));
-      }
-      return new THREE.AnimationClip(name, to - from, tracks);
-    }
+    const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
+    let rigs = null, loading = null;
     function load() {
       if (loading) return loading;
-      if (typeof window === 'undefined') { loading = Promise.resolve(); return loading; }
+      if (typeof window === 'undefined' || !CR) { loading = Promise.resolve(); return loading; }
       loading = (async () => {
-        const [{ GLTFLoader }, skeleton] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
-        let decoder = null; try { decoder = (await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder; } catch (e) { decoder = null; }
-        cloneSkinned = skeleton.clone;
-        const loader = new GLTFLoader(); if (decoder) loader.setMeshoptDecoder(decoder);
-        const out = {};
+        const out = {}, quality = low() ? 'low' : 'high';
         await Promise.all(Object.entries(RIGS).map(async ([type, R]) => {
-          try {
-            const gltf = await loader.loadAsync(stamped(new URL('models/eclipse/' + R.file + '.glb', SCRIPT || location.href).href));
-            gltf.scene.updateMatrixWorld(true);
-            const clips = {};
-            for (const [name, [a, c]] of Object.entries(R.clips)) clips[name] = cut(gltf.scene, gltf.animations[0], name, a, c);
-            const tint = type === 'conductor' ? 0x5a5866 : type === 'crawler' ? 0x8f877c : 0x9c958a;
-            gltf.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; const src = o.material; o.material = new THREE.MeshStandardMaterial({ map: src.map || null, normalMap: src.normalMap || null, color: tint, roughness: .55, metalness: 0 }); } });
-            out[type] = { scene: gltf.scene, clips, src: R.src };
-          } catch (error) { console.warn('[The Hollow] train: model skipped:', R.file, error); }
+          try { out[type] = await CR.load(R.model, quality); } catch (error) { console.warn('[The Hollow] train: creature skipped:', R.model, error); }
         }));
         rigs = out;
         for (const e of enemies) dress(e);
@@ -1027,22 +999,32 @@
       }
       const g = new THREE.Group(); b.finish(g, true); return g;
     }
+    const _cv = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cs = new THREE.Vector3();
     function dress(e) {
-      e.inner.clear(); e.mixer = null; e.actions = {}; e.headBone = null; e.current = null;
-      const R = rigs && rigs[e.type];
-      if (R && cloneSkinned) {
-        const model = cloneSkinned(R.scene); e.inner.add(model); e.inner.scale.setScalar(e.stats.height / R.src);
-        e.mixer = new THREE.AnimationMixer(model);
-        model.traverse(o => { if (!e.headBone && o.isBone && /head/i.test(o.name)) e.headBone = o; });
-        for (const [name, clip] of Object.entries(R.clips)) e.actions[name] = e.mixer.clipAction(clip);
+      e.inner.clear(); e.mixer = null; e.actions = {}; e.headBone = null; e.current = null; e.cr = null; e.rig = null;
+      const R = rigs && rigs[e.type], head = e.g.userData.head;
+      if (head && head.parent !== e.g) { e.g.add(head); head.position.set(0, e.stats.head, .12); head.quaternion.identity(); head.scale.setScalar(1); }
+      if (R && CR) {
+        const b = CR.body(R), look = RIGS[e.type];
+        CR.paint(b, look, 'train:' + e.type);
+        e.inner.add(b.model); e.inner.scale.setScalar(e.stats.height / R.src);
+        Object.assign(e, { cr: b, rig: R, mixer: b.mixer, actions: b.actions, headBone: b.headBone });
+        // The head marker rides on the head bone, its eyeshine in the eyes (none for the eyeless crawler).
+        CR.anchor(b, e.g, head, EYES[e.type].at);
+        if (b.info.eyes === null) { if (e.glint) e.glint.grp.removeFromParent(); e.glint = null; }
         if (e.type === 'conductor' && e.headBone) {
-          // his cap, on whatever is left of his head
+          // His cap, set level on the crown of the Sow's head in its rest pose, then carried by the head bone.
           const cap = new THREE.Group();
-          const crown = new THREE.Mesh(new THREE.CylinderGeometry(.13, .14, .1, 12), solo('cloth')); crown.position.y = .1; cap.add(crown);
-          const peak = new THREE.Mesh(new THREE.BoxGeometry(.2, .015, .1), solo('iron')); peak.position.set(0, .06, .12); cap.add(peak);
-          const badge = new THREE.Mesh(new THREE.BoxGeometry(.06, .04, .01), solo('brass')); badge.position.set(0, .11, .14); cap.add(badge);
-          model.updateMatrixWorld(true); const s = new THREE.Vector3(); e.headBone.getWorldScale(s); cap.scale.setScalar(1 / Math.max(.001, s.x) * e.inner.scale.x);
-          e.headBone.add(cap);
+          const crown = new THREE.Mesh(new THREE.CylinderGeometry(.13, .14, .1, 12), solo('cloth')); crown.position.y = .05; cap.add(crown);
+          const peak = new THREE.Mesh(new THREE.BoxGeometry(.2, .015, .1), solo('iron')); peak.position.set(0, .01, .12); cap.add(peak);
+          const badge = new THREE.Mesh(new THREE.BoxGeometry(.06, .04, .01), solo('brass')); badge.position.set(0, .06, .14); cap.add(badge);
+          e.g.updateMatrixWorld(true);
+          const head = e.headBone, k = e.stats.height / 2.35;
+          head.getWorldPosition(_cv); e.g.worldToLocal(_cv); _cv.add(_cs.set(0, .2 * k, .03 * k)); e.g.localToWorld(_cv);
+          head.worldToLocal(cap.position.copy(_cv));
+          head.getWorldQuaternion(_cq).invert(); cap.quaternion.copy(_cq).multiply(e.g.getWorldQuaternion(new THREE.Quaternion()));
+          head.getWorldScale(_cs); cap.scale.setScalar(k * 1.25 / Math.max(.001, _cs.x));
+          head.add(cap);
         }
       } else e.inner.add(standIn(e.type));
     }
@@ -1529,10 +1511,15 @@
         else if (s === 'down') { e.inner.rotation.x = e.mixer && e.actions.death ? 0 : -1.4; e.inner.position.y = e.mixer && e.actions.death ? 0 : .3; }
         else { e.inner.rotation.x = 0; e.inner.position.y = e.mixer ? 0 : Math.abs(Math.sin(clock * 7 + e.id)) * .03; }
         if (e.mixer) {
+          // Walk, run or sprint, whichever fits how fast it goes, the feet in step with the floor (creatures.js).
           const moving = s === 'chase' || s === 'roam' || s === 'hunt';
-          play(e, s === 'down' ? (e.actions.death ? 'death' : 'idle') : s === 'attack' ? (e.actions.attack ? 'attack' : 'walk') : moving ? 'walk' : (e.actions.idle ? 'idle' : 'walk'), s === 'down' || s === 'attack');
-          if (e.actions.walk) e.actions.walk.timeScale = e.still ? 0 : moving ? Math.max(.5, (e.spd || 1) / (e.type === 'crawler' ? 2 : 1.3)) : .3;
+          const step = moving && HC ? HC.gait(e.rig, e.stats.height, e.spd || 1, 'walk', e.current) : null;
+          play(e, s === 'down' ? (e.actions.death ? 'death' : 'idle') : s === 'attack' ? (e.actions.attack ? (e.id % 2 && e.actions.attack2 ? 'attack2' : 'attack') : 'walk') : step ? step.clip : (e.actions.idle ? 'idle' : 'walk'), s === 'down' || s === 'attack');
+          const now = e.actions[e.current];
+          if (now && step) now.timeScale = e.still ? 0 : step.rate;
+          else if (now && !moving) now.timeScale = s === 'attack' ? 1.15 : 1;
           e.mixer.update(s === 'sleep' ? 0 : mdt);
+          if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(env.quality ? env.quality() : 'high'));
         }
       }
       // blows land on whoever is in reach when they fall, judged on each survivor's own screen
@@ -1589,7 +1576,8 @@
     }
     function frameHead(e) {
       if (!e || !e.headBone) return;
-      e.g.updateMatrixWorld(true); const head = e.g.userData.head;
+      const head = e.g.userData.head; if (head.parent !== e.g) return; // it rides on the head bone already
+      e.g.updateMatrixWorld(true);
       e.g.worldToLocal(e.headBone.getWorldPosition(head.position)); head.position.y += .08; e.g.userData.headHeight = head.position.y;
     }
 
@@ -1755,6 +1743,8 @@
       guest(on) { guestBuild = !!on; },
       // QA and screenshots: stand a sleeper up in the aisle behind the survivors now (host or solo).
       creep: () => authoritative ? behindYou(0, lastTargets, true) : false,
+      // QA and screenshots: one of them, awake, here (host or solo).
+      qaSpawn: (type, x, z, state = 'roam') => authoritative && TYPES.includes(type) ? spawn(type, x, z, state) : null,
       grid: () => grid(st),
       resolve: (p, r) => resolve(st, p, r),
       blocks: (x, y, z) => blocks(st, x, y, z),

@@ -159,10 +159,11 @@
 
   // The things that live here. Speeds in m/s.
   const KINDS = Object.freeze({
-    ringer: Object.freeze({ name: 'Bellringer', model: 'ghoul', kind: 'stalker', hp: 6.5, walk: 1.3, chase: 4.15, reach: 1.7, damage: 26, cooldown: 1.5, radius: .45, height: 2.25, head: 1.95, size: 2.25, src: 3.15, vision: 17, hearing: 1 }),
-    drowned: Object.freeze({ name: 'The Drowned', model: 'crawler', kind: 'crawler', hp: 3.6, walk: 1.6, chase: 5.3, reach: 1.45, damage: 16, cooldown: 1.15, radius: .5, height: .95, head: .6, size: .95, src: 1.5, vision: 11, hearing: 1.2 }),
-    ashen: Object.freeze({ name: 'The Ashen', model: 'burnt', kind: 'shrieker', hp: 4.6, walk: 2, chase: 5.9, reach: 1.5, damage: 20, cooldown: 1.25, radius: .42, height: 1.85, head: 1.62, size: 1.85, src: 2.3, vision: 15, hearing: 1 }),
-    mother: Object.freeze({ name: 'The Hollow Mother', model: 'ghoul', kind: 'warden', hp: 170, walk: 2.2, chase: 4.7, reach: 3.2, damage: 58, cooldown: 2.1, radius: 1.15, height: 5.6, head: 4.85, size: 5.6, src: 3.15, vision: 60, hearing: 3, boss: true, down: 11 })
+    // model: the creature it is drawn as (creatures.js); size: metres tall.
+    ringer: Object.freeze({ name: 'Bellringer', model: 'pale', kind: 'stalker', hp: 6.5, walk: 1.3, chase: 4.15, reach: 1.7, damage: 26, cooldown: 1.5, radius: .45, height: 2.25, head: 1.95, size: 2.25, vision: 17, hearing: 1 }),
+    drowned: Object.freeze({ name: 'The Drowned', model: 'hound', kind: 'crawler', hp: 3.6, walk: 1.6, chase: 5.3, reach: 1.45, damage: 16, cooldown: 1.15, radius: .5, height: 1.15, head: .75, size: 1.15, vision: 11, hearing: 1.2 }),
+    ashen: Object.freeze({ name: 'The Ashen', model: 'grinner', kind: 'shrieker', hp: 4.6, walk: 2, chase: 5.9, reach: 1.5, damage: 20, cooldown: 1.25, radius: .42, height: 1.85, head: 1.62, size: 1.85, vision: 15, hearing: 1 }),
+    mother: Object.freeze({ name: 'The Hollow Mother', model: 'sow', kind: 'warden', hp: 170, walk: 2.2, chase: 4.7, reach: 3.2, damage: 58, cooldown: 2.1, radius: 1.15, height: 5.6, head: 4.85, size: 5.6, vision: 60, hearing: 3, boss: true, down: 11 })
   });
   const STATES = Object.freeze(['rise', 'roam', 'hunt', 'attack', 'down', 'dead']);
   const NOISE = Object.freeze({ shot: 40, run: 12, walk: 5, crouch: 1.4, water: 2, bell: 90, chime: 26, wrong: 70, winch: 30, laser: 30 });
@@ -370,11 +371,6 @@
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
   const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
-  const CLIPS = Object.freeze({
-    ghoul: { idle: [.7, 4.6], walk: [29.46, 30.24], attack: [9.8, 10.85], hit: [7.0, 7.65], death: [8.85, 9.62] },
-    crawler: { walk: [0, 5.1] },
-    burnt: { walk: [0, 1] }
-  });
 
   function create(env) {
     const THREE = env.THREE, scene = env.scene;
@@ -1156,54 +1152,22 @@
 
     /* ---------- the creatures ---------- */
     const KIND_IDS = Object.keys(KINDS);
-    const rigs = new Map(); let loading = null, cloneSkinned = null;
-    const LOOK = { ringer: [0x8a8078, .62, 0], drowned: [0x7d8f86, .22, 0], ashen: [0x6a584c, .8, 0x2a0a02], mother: [0x6a2a24, .32, 0x1c0302] };
-    const skins = new Map();
-    function skinFor(src, type) {
-      const key = src.uuid + type; let mat = skins.get(key); if (mat) return mat;
-      const [color, rough, emissive] = LOOK[type];
-      mat = new THREE.MeshStandardMaterial({ map: src.map || null, normalMap: src.normalMap || null, color, roughness: rough, metalness: 0, emissive, emissiveMap: emissive ? src.map || null : null, emissiveIntensity: emissive ? 1.4 : 0 });
-      skins.set(key, mat); return mat;
-    }
-    function cut(rig, clip, name, from, to, travel) {
-      const tracks = [], up = new THREE.Vector3(), q = new THREE.Quaternion(), v = new THREE.Vector3(), base = new THREE.Vector3();
-      for (const track of clip.tracks) {
-        const size = track.getValueSize(), interpolant = track.createInterpolant();
-        const count = Math.max(2, Math.round((to - from) * 30) + 1), times = new Float32Array(count), values = new Float32Array(count * size);
-        for (let i = 0; i < count; i++) { times[i] = (to - from) * i / (count - 1); const s = interpolant.evaluate(from + times[i]); for (let k = 0; k < size; k++) values[i * size + k] = s[k]; }
-        const parsed = THREE.PropertyBinding.parseTrackName(track.name);
-        if (!travel && parsed.propertyName === 'position' && /hips|pelvis|root/i.test(parsed.nodeName)) {
-          const node = rig.getObjectByName(parsed.nodeName);
-          if (node && node.parent) {
-            node.parent.getWorldQuaternion(q); up.set(0, 1, 0).applyQuaternion(q.invert()).normalize(); base.copy(node.position);
-            for (let i = 0; i < count; i++) { v.fromArray(values, i * 3).sub(base); const lift = v.dot(up); v.copy(up).multiplyScalar(lift).add(base).toArray(values, i * 3); }
-          }
-        }
-        tracks.push(new track.constructor(track.name, times, values));
-      }
-      return new THREE.AnimationClip(name, to - from, tracks);
-    }
+    const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
+    const rigs = new Map(); let loading = null;
+    // How each is dressed under the lamps and the heart's glow: tint over its own maps; glow keeps the hound's veins
+    // alight; ember: the Ashen's cracks still burning.
+    const LOOK = { ringer: { tint: [.86, .84, .8], rough: .7 }, drowned: { tint: [.9, 1.02, .98], rough: .45, glow: 1.2 },
+      ashen: { tint: [.5, .42, .38], rough: .8, ember: 0x2a0a02 }, mother: { tint: [.86, .5, .46], rough: .5 } };
     function load() {
       if (loading) return loading;
-      if (typeof window === 'undefined') { loading = Promise.resolve(); return loading; }
+      if (typeof window === 'undefined' || !CR) { loading = Promise.resolve(); return loading; }
       loading = (async () => {
-        const [{ GLTFLoader }, skeleton] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
-        let decoder = null; try { decoder = (await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder; } catch (e) { decoder = null; }
-        cloneSkinned = skeleton.clone;
-        const loader = new GLTFLoader(); if (decoder) loader.setMeshoptDecoder(decoder);
-        const base = new URL('models/eclipse/', SCRIPT || location.href);
-        await Promise.all(Object.keys(CLIPS).map(async name => {
-          try {
-            const gltf = await loader.loadAsync(stamped(new URL(name + '.glb', base).href));
-            gltf.scene.updateMatrixWorld(true);
-            const clips = {};
-            for (const [clip, [a, b]] of Object.entries(CLIPS[name])) clips[clip] = cut(gltf.scene, gltf.animations[0], clip, a, b, clip === 'death');
-            gltf.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } });
-            rigs.set(name, { scene: gltf.scene, clips });
-          } catch (error) { console.warn('[The Hollow] heart: model skipped, using a stand-in:', name, error); }
+        const q = quality() === 'low' ? 'low' : 'high';
+        await Promise.all([...new Set(KIND_IDS.map(k => KINDS[k].model))].map(async name => {
+          try { rigs.set(name, await CR.load(name, q)); } catch (error) { console.warn('[The Hollow] heart: creature skipped, using a stand-in:', name, error); }
         }));
         for (const e of bodies) dress(e);
-      })().catch(error => { console.warn('[The Hollow] heart: models unavailable:', error); });
+      })().catch(error => { console.warn('[The Hollow] heart: creatures unavailable:', error); });
       return loading;
     }
     // A figure of capsules for when the model has not come (or never will): hunched, long-armed.
@@ -1222,13 +1186,17 @@
       return mesh;
     }
     function dress(e) {
-      const K = KINDS[e.type], rig = rigs.get(K.model);
-      e.inner.clear(); e.mixer = null; e.actions = {}; e.headBone = null; e.current = null;
-      if (rig && cloneSkinned) {
-        const model = cloneSkinned(rig.scene); e.inner.add(model); e.inner.scale.setScalar(K.size / K.src);
-        model.traverse(o => { if (o.isMesh) o.material = skinFor(o.material, e.type); if (!e.headBone && o.isBone && /head/i.test(o.name)) e.headBone = o; });
-        e.mixer = new THREE.AnimationMixer(model);
-        for (const [name, clip] of Object.entries(rig.clips)) e.actions[name] = e.mixer.clipAction(clip);
+      const K = KINDS[e.type], rig = rigs.get(K.model), head = e.g.userData.head;
+      e.inner.clear(); e.mixer = null; e.actions = {}; e.headBone = null; e.current = null; e.cr = null; e.rig = null;
+      if (head && head.parent !== e.g) { e.g.add(head); head.position.set(0, K.head, .15 * K.size / 2); head.quaternion.identity(); head.scale.setScalar(1); }
+      if (rig && CR) {
+        const b = CR.body(rig);
+        CR.paint(b, LOOK[e.type], 'heart:' + e.type);
+        e.inner.add(b.model); e.inner.scale.setScalar(K.size / rig.src);
+        Object.assign(e, { cr: b, rig, mixer: b.mixer, actions: b.actions, headBone: b.headBone });
+        // The head marker rides on the head bone, its eyeshine in the eyes (none for the eyeless Drowned).
+        CR.anchor(b, e.g, head, EYES[e.type].at);
+        if (b.info.eyes === null) { if (e.glint) e.glint.grp.removeFromParent(); e.glint = null; }
         e.mixer.update(rand(0, 2));
       } else { e.inner.scale.setScalar(1); e.inner.add(standIn(e.type)); }
     }
@@ -1787,14 +1755,22 @@
         const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > (e.type === 'mother' ? 9 : 5);
         const mdt = dread ? dread.hold(e, f, dt, creepy() && far && (s === 'hunt' || s === 'roam' && e.type !== 'drowned')) : dt;
         if (dread) dread.shine(e, eye, EYES[e.type], s === 'hunt' || s === 'attack' || e.lurkT > 0 ? 1 : s === 'roam' ? .6 : 0, sees);
+        // How fast it really goes (a guest's bodies move by the host's word).
+        const moved = e.px === undefined ? 0 : Math.hypot(e.pos.x - e.px, e.pos.z - e.pz) / Math.max(dt, 1e-3);
+        e.px = e.pos.x; e.pz = e.pos.z; e.spd = (e.spd || 0) + (Math.min(moved, 12) - (e.spd || 0)) * (1 - Math.exp(-dt * 6));
         if (e.mixer) {
           const has = n => !!e.actions[n];
+          // Walk, run or sprint by its speed, feet in step (creatures.js); it rises from the floor with its own
+          // getting-up, and strikes with either of its blows.
+          const step = (s === 'roam' || s === 'hunt') && HC ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), 'walk', e.current, e.type === 'mother' ? .25 : .3) : null;
           if (s === 'dead' || s === 'down') play(e, has('death') ? 'death' : 'walk', has('death'));
-          else if (s === 'attack') play(e, has('attack') ? 'attack' : 'walk', has('attack'));
-          else if (s === 'rise') play(e, has('idle') ? 'idle' : 'walk');
-          else play(e, 'walk');
-          const walk = e.actions.walk; if (walk) walk.timeScale = e.still ? 0 : s === 'hunt' ? (e.type === 'mother' ? 1.5 : 1.9) : s === 'attack' && !has('attack') ? 2.4 : s === 'rise' ? .3 : .8;
+          else if (s === 'attack') play(e, has('attack') ? (e.id % 2 && has('attack2') ? 'attack2' : 'attack') : 'walk', has('attack'));
+          else if (s === 'rise') play(e, has('rise') && e.type !== 'mother' ? 'rise' : has('scream') ? 'scream' : has('idle') ? 'idle' : 'walk', has('rise'));
+          else play(e, step ? step.clip : 'walk');
+          const now = e.actions[e.current];
+          if (now) now.timeScale = e.still ? 0 : step ? step.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : 1;
           e.mixer.update(mdt * (s === 'dead' && !has('death') ? 0 : 1));
+          if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(quality()));
         } else {
           e.inner.position.y = s === 'attack' ? .15 : Math.abs(Math.sin(vis * 6 + e.id)) * (s === 'hunt' ? .08 : .03);
           e.inner.rotation.x = s === 'attack' ? .5 : 0;
@@ -1802,7 +1778,8 @@
         // Those without a death of their own sink and fall over; the newly risen climb out of the floor.
         const lay = (s === 'dead' || s === 'down') && !(e.actions && e.actions.death) ? Math.min(1, e.t * 2 + (e.deadT || 0)) : 0;
         e.inner.rotation.z = lay * 1.45; e.inner.position.x = lay * K.size * .25;
-        const sink = s === 'dead' ? Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && e.type !== 'mother' ? Math.max(0, 1 - e.t / 1.2) * K.size : 0;
+        // (one with a getting-up of its own lies on the floor and gets up instead)
+        const sink = s === 'dead' ? Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && e.type !== 'mother' && !(e.actions && e.actions.rise) ? Math.max(0, 1 - e.t / 1.2) * K.size : 0;
         f.position.y = -sink;
         if (e.type === 'mother' && s === 'rise') f.position.y = -Math.max(0, 1 - e.t / 2.4) * 3;
         f.visible = !(s === 'dead' && e.deadT > 6.5);
@@ -1862,7 +1839,8 @@
     }
     function frameHead(e) {
       if (!e || !e.heart || !e.headBone) return;
-      e.g.updateMatrixWorld(true); const head = e.g.userData.head;
+      const head = e.g.userData.head; if (head.parent !== e.g) return; // it rides on the head bone already
+      e.g.updateMatrixWorld(true);
       e.g.worldToLocal(e.headBone.getWorldPosition(head.position)); head.position.y += .08; e.g.userData.headHeight = head.position.y;
     }
 
@@ -1992,6 +1970,8 @@
       guest(on) { guestBuild = !!on; },
       // QA and screenshots: stand a Bellringer behind the survivors now (host or solo).
       creep: () => authoritative ? behindYou(0, lastTargets, true) : false,
+      // QA and screenshots: one of them, here (host or solo).
+      qaSpawn: (type, x, z, state = 'roam') => authoritative && KINDS[type] ? spawn(type, x, z, 0, state) : null,
       grid: () => g,
       resolve: (p, r) => resolve(g, p, r),
       blocks: (x, y, z) => blocks(g, x, y, z),

@@ -1,0 +1,178 @@
+{
+ "Depressed_ID": {
+  "start": 1279,
+  "end": 1459,
+  "cost": 8.8,
+  "speed": 0.002,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   180
+  ]
+ },
+ "BentForward_ID": {
+  "start": 983,
+  "end": 1163,
+  "cost": 8.6,
+  "speed": 0.002,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   180
+  ]
+ },
+ "DragRightLeg_FW": {
+  "start": 1720,
+  "end": 1807,
+  "cost": 22.2,
+  "speed": 0.517,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   87
+  ]
+ },
+ "Depressed_FW": {
+  "start": 834,
+  "end": 929,
+  "cost": 28.8,
+  "speed": 0.65,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   95
+  ]
+ },
+ "BentForward_FR": {
+  "start": 1616,
+  "end": 1663,
+  "cost": 64.8,
+  "speed": 1.661,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   47
+  ]
+ },
+ "OnToesBentForward_ID": {
+  "start": 745,
+  "end": 931,
+  "cost": 22.1,
+  "speed": 0.001,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   186
+  ]
+ },
+ "OnToesBentForward_FW": {
+  "start": 6297,
+  "end": 6364,
+  "cost": 23.6,
+  "speed": 0.833,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   67
+  ]
+ },
+ "Heavyset_ID": {
+  "start": 1264,
+  "end": 1452,
+  "cost": 5.3,
+  "speed": 0.001,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   188
+  ]
+ },
+ "Heavyset_FW": {
+  "start": 778,
+  "end": 855,
+  "cost": 28.1,
+  "speed": 0.993,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   77
+  ]
+ },
+ "Heavyset_FR": {
+  "start": 767,
+  "end": 826,
+  "cost": 62.4,
+  "speed": 1.541,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   59
+  ]
+ },
+ "BeatChest_ID_150": {
+  "start": 1128,
+  "end": 1357,
+  "cost": 8.1,
+  "speed": 0.0,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   229
+  ]
+ },
+ "Stiff_ID": {
+  "start": 1135,
+  "end": 1315,
+  "cost": 4.9,
+  "speed": 0.001,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   180
+  ]
+ },
+ "InTheDark_ID": {
+  "start": 1223,
+  "end": 1482,
+  "cost": 68.9,
+  "speed": 0.005,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   259
+  ]
+ },
+ "Monk_FW": {
+  "start": 1431,
+  "end": 1526,
+  "cost": 20.9,
+  "speed": 0.598,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   95
+  ]
+ },
+ "OnToesCrouched_FW": {
+  "start": 1425,
+  "end": 1499,
+  "cost": 23.5,
+  "speed": 0.663,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   74
+  ]
+ },
+ "Rushed_FR": {
+  "start": 123,
+  "end": 164,
+  "cost": 149.5,
+  "speed": 0.806,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   41
+  ]
+ }
+}

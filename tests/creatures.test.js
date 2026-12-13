@@ -1,0 +1,79 @@
+'use strict';
+// The bestiary (public/creatures.js): every creature ships in a full and a phone file, credited, within its budget.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const C = require('../public/creatures.js');
+
+const DIR = path.join(__dirname, '..', 'public');
+const credits = fs.readFileSync(path.join(DIR, 'models', 'creatures', 'CREDITS.html'), 'utf8');
+
+test('each creature ships a full file and a lighter phone file, credited', () => {
+  assert.ok(C.NAMES.length >= 7);
+  for (const name of C.NAMES) {
+    const hi = path.join(DIR, C.file(name, 'high')), lo = path.join(DIR, C.file(name, 'low'));
+    assert.equal(C.file(name, 'medium'), C.file(name, 'high'));
+    assert.match(C.file(name, 'low'), /_lo\.glb$/);
+    const hiSize = fs.statSync(hi).size, loSize = fs.statSync(lo).size;
+    assert.ok(hiSize < 1.5 * 1024 * 1024, `${name}: ${hiSize} bytes`);
+    assert.ok(loSize < 1024 * 1024 && loSize < hiSize, `${name} phone file: ${loSize} bytes`);
+    assert.ok(credits.includes(name + '.glb:'), name + ' has no credit');
+    // A real glTF binary: magic, version 2, and the creature's own declared length.
+    const head = Buffer.alloc(12); const fd = fs.openSync(lo, 'r'); fs.readSync(fd, head, 0, 12, 0); fs.closeSync(fd);
+    assert.equal(head.toString('ascii', 0, 4), 'glTF');
+    assert.equal(head.readUInt32LE(4), 2);
+    assert.equal(head.readUInt32LE(8), loSize);
+  }
+  assert.throws(() => C.file('zombie', 'high'));
+});
+
+test('a creature is sized by its height in the file, faces +Z, and its clips are named for the game', () => {
+  for (const name of C.NAMES) {
+    const R = C.ROSTER[name];
+    assert.ok(R.height > 0, name);
+    if (R.take) for (const [clip, spec] of Object.entries(R.take)) {
+      assert.match(clip, /^(idle2?|walk2?|run|sprint|attack2?|hit|death|rise|scream)$/, `${name}.${clip}`);
+      assert.ok(spec.length === 1 || (spec.length === 3 && spec[2] > spec[1]), `${name}.${clip}`);
+    }
+  }
+});
+
+test('the far mesh takes over sooner on weaker tiers, and only the nearest few wear the full one', () => {
+  assert.ok(C.farAt('high') > C.farAt('medium'));
+  assert.equal(C.farAt('low'), 0);
+  assert.ok(C.nearMax('high') > C.nearMax('medium'));
+  assert.equal(C.nearMax('low'), 0);
+});
+
+test('a clip walks as fast as the creature is drawn', () => {
+  const rig = { src: 2, clips: { walk: { userData: { speed: 1 } }, idle: { userData: { speed: 0 } }, sway: { userData: { speed: .05 } } } };
+  assert.equal(C.pace(rig, 'walk', 4), 2);
+  assert.equal(C.pace(rig, 'walk', 1), .5);
+  assert.equal(C.pace(rig, 'idle', 4), 0);
+  assert.equal(C.pace(rig, 'sway', 4), 0, 'an idle that drifts is not a gait');
+  assert.equal(C.pace(rig, 'run', 4), 0);
+  assert.equal(C.pace(null, 'walk', 4), 0);
+});
+
+test('a body walks, runs or sprints, whichever gait is nearest its speed, and keeps its feet on the ground', () => {
+  const clip = speed => ({ userData: { speed } });
+  const rig = { src: 2, clips: { walk: clip(.5), walk2: clip(.6), run: clip(1.5), sprint: clip(5), idle: clip(0) } };
+  assert.equal(C.gait(rig, 2, .5).clip, 'walk');
+  assert.equal(C.gait(rig, 2, .5).rate, 1);
+  assert.equal(C.gait(rig, 2, 1.4).clip, 'run');
+  assert.equal(C.gait(rig, 2, 4.4).clip, 'sprint');
+  assert.ok(Math.abs(C.gait(rig, 2, 4.4).rate - .88) < 1e-9);
+  // Drawn twice the size, every pace doubles.
+  assert.equal(C.gait(rig, 4, 1).clip, 'walk');
+  assert.equal(C.gait(rig, 2, .55, 'walk2').clip, 'walk2');
+  // Held a little past the halfway mark (no flicker between two gaits), then it changes.
+  const mid = Math.sqrt(.5 * 1.5);
+  assert.equal(C.gait(rig, 2, mid * 1.05, 'walk', 'walk').clip, 'walk');
+  assert.equal(C.gait(rig, 2, mid * 1.05, 'walk', null).clip, 'run');
+  assert.equal(C.gait(rig, 2, mid * 1.3, 'walk', 'walk').clip, 'run');
+  // Rates stay within reason; a rig with no measured gait just walks.
+  assert.equal(C.gait(rig, 2, 40).rate, 2.3);
+  assert.equal(C.gait(rig, 2, .01).rate, .3);
+  assert.deepEqual(C.gait({ src: 1, clips: { walk: clip(0) } }, 1, 2), { clip: 'walk', rate: 1, pace: 0 });
+});
