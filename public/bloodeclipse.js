@@ -1342,7 +1342,7 @@
           if (!o.isMesh) return;
           // the files are quantized (16-bit positions scaled by their node): back to floats before the node's transform goes in
           const geo = o.geometry.clone(); for (const k of ['position', 'normal', 'tangent']) if (geo.attributes[k]) geo.setAttribute(k, floatAttr(geo.attributes[k]));
-          geo.applyMatrix4(o.matrixWorld);
+          geo.applyMatrix4(o.matrixWorld); if (!geo.attributes.normal) geo.computeVertexNormals(); // two scans come without normals
           let mat = o.material;
           for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (mat[k]) shrink(mat[k], small);
           if (/glass/i.test(mat.name || '')) mat = materials().glass;
@@ -2111,8 +2111,11 @@
       if (sunWas && sunL && sunL.castShadow && sunL.shadow) {
         const sh = sunL.shadow, texel = (sh.camera.right - sh.camera.left) / sh.mapSize.x;
         shX.crossVectors(UP_Y, sunDir).normalize(); shY.crossVectors(sunDir, shX);
-        const a = Math.round((vx * shX.x + vz * shX.z) / texel) * texel, b = Math.round((vx * shY.x + vz * shY.z) / texel) * texel;
-        sunAt.copy(shX).multiplyScalar(a).addScaledVector(shY, b).addScaledVector(sunDir, vx * sunDir.x + vz * sunDir.z);
+        // centred a little ahead of the eye, where most of what it sees is
+        const lv = ctx.local || (env.local && env.local()), ahead = lv && Number.isFinite(lv.yaw) ? 12 : 0, yaw = ahead ? lv.yaw : 0;
+        const cx = vx - Math.sin(yaw) * ahead, cz = vz - Math.cos(yaw) * ahead;
+        const a = Math.round((cx * shX.x + cz * shX.z) / texel) * texel, b = Math.round((cx * shY.x + cz * shY.z) / texel) * texel;
+        sunAt.copy(shX).multiplyScalar(a).addScaledVector(shY, b).addScaledVector(sunDir, cx * sunDir.x + cz * sunDir.z);
         sunL.target.position.copy(sunAt); sunL.target.updateMatrixWorld(); sunL.position.copy(sunDir).multiplyScalar(120).add(sunAt);
         sh.autoUpdate = false; if (frameN % 2 === 0) sh.needsUpdate = true;
       }
