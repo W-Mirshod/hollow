@@ -46,10 +46,11 @@
     // The underground Hollow (no Eclipse): raw meat red, black where the torch is not.
     hollow: look({ lift: [0.01, 0.002, 0.002], gain: [1.05, 0.94, 0.88], shadow: [0.95, 0.86, 0.86], high: [1.1, 0.98, 0.84],
       saturation: 0.8, keepReds: 1, toe: 0.06, contrast: 0.36, bloom: 0.6, vignette: 0.66, grain: 0.42 }),
-    // L3 Blood Eclipse: one hue. Everything reads in oxblood and ember, crushed to black under the swallowed sun.
-    bloodeclipse: look({ lift: [0.012, 0.0, 0.002], gamma: [1.0, 0.96, 0.96], gain: [1.04, 0.9, 0.82], shadow: [1.0, 0.82, 0.84],
-      high: [1.08, 0.96, 0.82], balance: -0.05, saturation: 0.82, keepReds: 1, toe: 0.045, contrast: 0.4, bloom: 0.5, threshold: 1.1,
-      vignette: 0.7, grain: 0.42, chromatic: 0.0035, fog: [1.0, 0.88, 0.86], exposure: 1.06 }),
+    // L3 Blood Eclipse: oxblood and ember. Early on the stone keeps a little of its own colour under the red sun (shadows
+    // brown-black, not crushed); as the moon closes it drains into one hue, crushed to black under the swallowed sun.
+    bloodeclipse: look({ lift: [0.01, 0.002, 0.002], gamma: [1.0, 0.98, 0.98], gain: [1.03, 0.95, 0.88], shadow: [0.94, 0.88, 0.9],
+      high: [1.06, 0.97, 0.84], balance: -0.05, saturation: 0.78, keepReds: 0.6, toe: 0.03, contrast: 0.36, bloom: 0.5, threshold: 1.1,
+      vignette: 0.66, grain: 0.4, chromatic: 0.0035, fog: [1.0, 0.9, 0.88], exposure: 1.06 }),
     bloodeclipseDeep: look({ lift: [0.008, 0.0, 0.002], gamma: [1.0, 0.94, 0.94], gain: [1.06, 0.86, 0.78], shadow: [1.0, 0.76, 0.8],
       high: [1.12, 0.94, 0.78], balance: 0, saturation: 0.75, keepReds: 1, toe: 0.07, contrast: 0.48, bloom: 0.7, threshold: 1.0,
       vignette: 0.82, grain: 0.5, chromatic: 0.004, fog: [1.0, 0.82, 0.82] }),
