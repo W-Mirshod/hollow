@@ -35,6 +35,12 @@ roughness. Add one line per set: `<folder>: <Poly Haven id>, <author>, CC0, <lin
 - gravel: gravel, Dimitrios Savva, CC0, https://polyhaven.com/a/gravel
 - brick_dark: dark_brick_wall, Dario Barresi and Dimitrios Savva, CC0, https://polyhaven.com/a/dark_brick_wall
 - hessian: hessian_230, colormass and Rico Cilliers, CC0, https://polyhaven.com/a/hessian_230
+- cave_rock: dark_rock, Amal Kumar, CC0, https://polyhaven.com/a/dark_rock
+- cathedral_stone: medieval_blocks_03, Rob Tuytel, CC0, https://polyhaven.com/a/medieval_blocks_03
+- pavers: stone_pavers, Amal Kumar, CC0, https://polyhaven.com/a/stone_pavers
+- smooth_stone: rock_surface, Amal Kumar, CC0, https://polyhaven.com/a/rock_surface
+- rusty_iron: rusty_metal_05, Amal Kumar, CC0, https://polyhaven.com/a/rusty_metal_05
+- old_timber: rough_wood, Rob Tuytel, CC0, https://polyhaven.com/a/rough_wood
 
 ## Skies
 

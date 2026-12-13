@@ -9,5 +9,9 @@ Needs (outside this repo): `npm i @gltf-transform/core@4 @gltf-transform/functio
   simplifies (`ratio`), re-encodes textures as WebP (base colour 1024, other maps 512) and compresses with meshopt.
   `"dump":"<regex>"` prints matching parts' bounds instead, to find the boxes.
 - `pistol.mjs <service_pistol_2k.gltf> public/models/guns/pistol.glb`: Poly Haven's Service Pistol into the sidearm's frame.
+- `heart.mjs [name ...]`: the props of L5 The Hollow Heart (bells, candles, skulls, chandelier, brazier, statue,
+  sarcophagus, broken pillar, chains) into public/models/heart/. `RAW=<folder of Objaverse GLBs by uid>`; each entry
+  turns (`rot`), scales one dimension to metres (`fit`, `size`), stands the prop on y=0 or hangs it from it (`hang`),
+  drops flame meshes (`drop`), simplifies (`ratio`) and caps textures (`tex`). Credits: public/models/heart/CREDITS.html.
 
 Sources and licences: public/models/eclipse/CREDITS.html.

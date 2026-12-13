@@ -556,7 +556,7 @@
         bronze: std({ color: 0x7a5530, roughness: .38, metalness: .85, emissive: 0x120804 }),
         iron: std({ color: 0x2b2724, roughness: .62, metalness: .7 }),
         wood: std({ color: 0x3a2a1c, roughness: .9, metalness: 0 }),
-        wax: std({ color: 0xe0d6bc, roughness: .5, metalness: 0, emissive: 0x2a1606 }),
+        wax: std({ color: 0xe0d6bc, roughness: .5, metalness: 0, emissive: 0x2a1606, vertexColors: true }),
         cloth: std({ color: 0x3b3530, roughness: 1, metalness: 0, side: THREE.DoubleSide }),
         water: std({ color: 0x0a0f10, roughness: .05, metalness: .2, transparent: true, opacity: .88 }),
         grate: std({ color: 0x1b1715, roughness: .6, metalness: .6, emissive: 0xff4a10, emissiveIntensity: 0 }),
@@ -569,6 +569,10 @@
         sprite: new THREE.SpriteMaterial({ map: glow, color: 0xffa860, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
         glow
       };
+      // The same names for the parts the rebuilt halls use, then the kit's real surfaces over all of them.
+      Object.assign(mats, { wallUV: mats.wall, web: mats.vault, rockUV: mats.rock, timber: mats.wood, slab: mats.rock });
+      const k = kitLooks();
+      if (k) Object.assign(mats, k, { vault: k.web, slab: k.wall });
       return mats;
     }
 
@@ -625,483 +629,859 @@
       geo.computeVertexNormals(); return uvScale(geo, w / 6, h / 6);
     }
 
+    /* ---------- the look: real surfaces, light baked into the stone, flames drawn by a shader ---------- */
+    // Surfaces come from the landscape kit (photo-scanned cathedral stone, cave rock, flagstones, rusted iron, old timber);
+    // without it the level keeps the canvas textures above. The light of every torch, candle and brazier is baked once
+    // into a map over the floor plan (three heights, stopped by the walls) that the stone shows as emissive: pools of
+    // firelight round each flame and deep dark between. The heart's pulse adds its red to the rotunda in the same pass.
+    const TX = typeof self !== 'undefined' && self.TSL ? self.TSL : null;
+    const KIT = TX && typeof self !== 'undefined' && self.HollowLandscape && self.HollowLandscape.kit ? self.HollowLandscape.kit : null;
+    const rich = () => quality() !== 'low';
+    const BAKE = { x0: -6, z0: -12, w: 118, h: 146, scale: 6, layers: [.4, 2.8, 7], gain: 2.8 };
+    const bakeLights = [];               // {x, y, z, i, r, cold}: what the light map is baked from
+    let bakeTex = null, bakeNode = null, heartU = null;
+    const glowAt = (x, y, z, i, r = 9, cold = false) => bakeLights.push({ x, y, z, i, r, cold });
+    function bakeNodeFor() {
+      if (bakeNode || !TX) return bakeNode;
+      const T = TX, p = T.positionWorld, res = rich() ? .5 : .75, W = Math.ceil(BAKE.w / res), H = Math.ceil(BAKE.h / res);
+      bakeTex = new THREE.DataTexture(new Uint8Array(W * H * 4), W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
+      bakeTex.magFilter = bakeTex.minFilter = THREE.LinearFilter; bakeTex.generateMipmaps = false; bakeTex.needsUpdate = true;
+      heartU = T.uniform(0);
+      const s = T.texture(bakeTex, p.xz.sub(T.vec2(BAKE.x0, BAKE.z0)).div(T.vec2(BAKE.w, BAKE.h)));
+      const [l0, l1, l2] = BAKE.layers;
+      const a = s.r.mul(s.r), b = s.g.mul(s.g), c = s.b.mul(s.b);
+      const low = T.mix(a, b, T.clamp(p.y.sub(l0).div(l1 - l0), 0, 1)), high = T.mix(b, c, T.clamp(p.y.sub(l1).div(l2 - l1), 0, 1));
+      let warm = T.select(p.y.lessThan(l1), low, high).mul(T.clamp(T.float(1.7).sub(p.y.div(10)), 0, 1)).mul(BAKE.scale * BAKE.gain);
+      warm = warm.div(warm.mul(.4).add(1));   // a soft knee: pools stay bright, the stone right by a flame does not burn white
+      if (rich()) warm = warm.mul(T.mx_noise_float(T.vec3(p.x.mul(.35), p.z.mul(.35), T.time.mul(1.6))).mul(.16).add(1));
+      const cold = s.a.mul(s.a).mul(BAKE.scale);
+      const dc = T.length(p.xz.sub(T.vec2(CENTRE.x, CENTRE.z))), dh = T.length(p.sub(T.vec3(CENTRE.x, 5.4, CENTRE.z)));
+      const heart = heartU.mul(T.smoothstep(R + 2.5, R - .5, dc)).div(dh.div(5.5).pow(2).add(1));
+      // the red of the drop under the stair, climbing the cavern walls from far below
+      const abyss = T.smoothstep(14, -30, p.y).mul(T.smoothstep(27.4, 28.6, p.x)).mul(T.smoothstep(77.6, 76.4, p.x)).mul(T.smoothstep(27.2, 25.8, p.z)).mul(1.4);
+      bakeNode = T.vec3(1, .5, .22).mul(warm).add(T.vec3(.32, .48, .8).mul(cold)).add(T.vec3(.85, .07, .035).mul(heart)).add(T.vec3(1, .16, .06).mul(abyss));
+      return bakeNode;
+    }
+    const lit = mat => { const b = bakeNodeFor(); if (b && mat.isNodeMaterial) mat.emissiveNode = TX.diffuseColor.rgb.mul(b); return mat; };
+    // The bake: every texel of the plan gathers the flames it can see (walls of solid cells stop light; the cavern and the
+    // station beyond the grid are open), at three heights, packed as sqrt for precision in the dark.
+    function bake() {
+      if (!bakeTex) return;
+      const W = bakeTex.image.width, H = bakeTex.image.height, sx = BAKE.w / W, sz = BAKE.h / H;
+      const acc = [new Float32Array(W * H), new Float32Array(W * H), new Float32Array(W * H), new Float32Array(W * H)];
+      const solid = (x, z) => { const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+        if (cz < 0 || cx >= 9 && cx <= 25 && cz <= 8) return false;            // the cavern is open air
+        if (cz >= N) return Math.abs(x - at(17)) > 2.2 && (z < 106 || x < 45);  // the stair down to the platform
+        if (cx < 0 || cx >= N) return true;
+        return MAP[cz][cx] === 1 && !GATE_CELLS.some(([a, b]) => a === cx && b === cz) && !DOOR_CELLS.some(([a, b]) => a === cx && b === cz); };
+      for (const e of bakeLights) {
+        const i0 = Math.max(0, Math.floor((e.x - e.r - BAKE.x0) / sx)), i1 = Math.min(W - 1, Math.ceil((e.x + e.r - BAKE.x0) / sx));
+        const j0 = Math.max(0, Math.floor((e.z - e.r - BAKE.z0) / sz)), j1 = Math.min(H - 1, Math.ceil((e.z + e.r - BAKE.z0) / sz));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const x = BAKE.x0 + (i + .5) * sx, z = BAKE.z0 + (j + .5) * sz, dx = x - e.x, dz = z - e.z, d2 = dx * dx + dz * dz;
+          if (d2 > e.r * e.r) continue;
+          const d = Math.sqrt(d2), steps = Math.floor(d / .45);
+          let seen = true;
+          for (let k = 1; k < steps; k++) { const t = k * .45; if (t < .5 || d - t < .75) continue; if (solid(e.x + dx * t / d, e.z + dz * t / d)) { seen = false; break; } }
+          if (!seen) continue;
+          const win = (1 - d2 / (e.r * e.r)) ** 2, o = j * W + i;
+          if (e.cold) { acc[3][o] += e.i * win / (1 + d2 / 9); continue; }
+          BAKE.layers.forEach((ly, L) => { const dy = e.y - ly; acc[L][o] += e.i * win / (1 + (d2 + dy * dy) / 2.6); });
+        }
+      }
+      const data = bakeTex.image.data;
+      for (let o = 0; o < W * H; o++) for (let c = 0; c < 4; c++) data[o * 4 + c] = Math.round(255 * Math.sqrt(Math.min(1, acc[c][o] / BAKE.scale)));
+      bakeTex.needsUpdate = true;
+    }
+    // Light carried by real point lights near the viewer, and by the bake everywhere: a torch on a wall, a candle, ...
+    const fire = (x, y, z, i = 1, r = 9) => glowAt(x, y, z, i, r);
+
+    // The kit's surfaces, wet where water runs down the rock and pools on the flags.
+    let looks = null;
+    function kitLooks() {
+      if (looks || !KIT) return looks;
+      const T = TX, p = T.positionWorld, wetting = rich();
+      const wetOf = kind => {
+        if (!wetting) return null;
+        if (kind === 'floor') return T.smoothstep(.12, .5, T.mx_noise_float(T.vec3(p.x.mul(.16), 1.7, p.z.mul(.16))).add(T.mx_noise_float(T.vec3(p.x.mul(.6), 4.1, p.z.mul(.6))).mul(.3)));
+        return T.smoothstep(0, .45, T.mx_noise_float(T.vec3(p.x.add(p.z).mul(.8), p.y.mul(.09), p.z.sub(p.x).mul(.25)))).mul(T.clamp(T.float(1.3).sub(p.y.div(14)), .25, 1));
+      };
+      const surf = (set, o, wetKind, wet = 1) => {
+        const w = wetKind ? wetOf(wetKind) : null;
+        const mat = KIT.surface(set, Object.assign({}, o, w ? { color: c => c.mul(T.float(1).sub(w.mul(.45 * wet))), roughness: r => T.mix(r, T.float(.1), w.mul(.85 * wet)) } : {}));
+        mat.vertexColors = true;
+        return lit(mat);
+      };
+      const node = (o, colorNode) => { const mat = new THREE.MeshStandardNodeMaterial(o); if (colorNode) mat.colorNode = colorNode; mat.vertexColors = !!o.vertexColors; return lit(mat); };
+      const verd = T.smoothstep(.1, .6, T.mx_noise_float(p.mul(2.3)).add(T.normalWorld.y.mul(.35)));
+      looks = {
+        wall: surf('cathedral_stone', { scale: 2.6, tint: 0xb09c8c, rough: [.5, .95] }, 'wall', .6),
+        wallUV: surf('cathedral_stone', { mapping: 'uv', tint: 0xb09c8c, rough: [.5, .95] }, 'wall', .6),
+        tower: surf('cathedral_stone', { scale: 3, tint: 0x8c7e74, rough: [.55, 1] }, 'wall', .9),
+        trim: surf('smooth_stone', { scale: 1.6, tint: 0xc4b2a0, rough: [.4, .9] }, 'wall', .4),
+        web: surf('smooth_stone', { mapping: 'uv', tint: 0x9a887a, rough: [.6, 1] }, null),
+        floor: surf('pavers', { mapping: 'top', scale: 2.6, tint: 0xd8c8b8, bright: 1.5, rough: [.3, .85] }, 'floor', .7),
+        rock: surf('cave_rock', { scale: 5, tint: 0xd0b2a0, bright: 2.6, rough: [.22, .8] }, 'wall', 1),
+        rockUV: surf('cave_rock', { mapping: 'uv', tint: 0xd0b2a0, bright: 2.6, rough: [.22, .8] }, 'wall', 1),
+        iron: surf('rusty_iron', { scale: 1.2, metal: .5, tint: 0x9a887a, rough: [.4, .85] }, null),
+        timber: surf('old_timber', { mapping: 'uv', tint: 0x9a7a60, rough: [.55, .95] }, null),
+        bronze: node({ metalness: .85, roughness: .36 }, T.mix(T.vec3(.32, .2, .09), T.vec3(.16, .3, .24), verd)),
+        wax: node({ color: 0xd8ccb0, roughness: .5, metalness: 0, vertexColors: true }),
+        cloth: node({ color: 0x5a1c16, roughness: 1, metalness: 0, side: THREE.DoubleSide })
+      };
+      return looks;
+    }
+
+    /* ---------- the batch: static parts gathered per region and material, merged at the end ---------- */
+    // Regions far from the viewer (past the fog's reach) are hidden as a whole.
+    const REGIONS = { rot: [28, 28, 77, 77], nar: [38, 72, 67, 106], sta: [44, 98, 72, 130], wcl: [0, 24, 31, 81], ecl: [74, 24, 105, 81],
+      ash: [0, 0, 28, 28], chn: [77, 0, 105, 28], wsp: [0, 77, 28, 105], drw: [77, 77, 105, 105], cav: [26, -12, 79, 31] };
+    const CAST = new Set();             // the merged halls cast no shadows (props, doors and bells do)
+    const batches = new Map();
+    const IDENT = new THREE.Matrix4();
+    // The long cloisters are cut in three (north, middle, south): from the rotunda only their middle shows through its door.
+    const SPLIT = { wcl: 1, ecl: 1 }, partAt = (region, z) => SPLIT[region] ? (z < 36 ? 'n' : z > 69 ? 's' : 'm') : '';
+    const _bc = new THREE.Vector3();
+    const put = (region, mat, geo, m = IDENT, c = null) => {
+      let part = '';
+      if (SPLIT[region]) { if (m !== IDENT) part = partAt(region, m.elements[14]); else { geo.computeBoundingBox(); part = partAt(region, geo.boundingBox.getCenter(_bc).z); } }
+      const key = region + '|' + mat + '|' + part; let b = batches.get(key); if (!b) batches.set(key, b = []); b.push({ geo, m, c }); };
+    function flush(m) {
+      for (const [key, parts] of batches) {
+        const [region, k, part] = key.split('|'), mat = k.replace('!', '');   // 'trim!': the same surface, casting shadows
+        const mesh = new THREE.Mesh(merge(parts), m[mat] || m.wall); mesh.receiveShadow = true; mesh.castShadow = CAST.has(mat) || k.endsWith('!'); mesh.name = 'heart:' + region + '|' + k + (part ? ':' + part : '');
+        mesh.matrixAutoUpdate = false; mesh.updateMatrix(); mesh.userData.region = region; mesh.userData.part = part; arch.add(mesh);
+      }
+      batches.clear();
+    }
+    // What can be seen from where: the halls open into each other only through a few doors (the cathedral door shuts
+    // the narthex off until it opens). Everything regional lives in one group per region; the ones that cannot be
+    // seen from the viewer's region, or are past the fog, are hidden as a whole. The heart's light is dimmed where its
+    // hall cannot be seen.
+    const SEES = { rot: 'rot nar wcl ecl cav', nar: 'nar sta rot', wcl: 'wcl rot ash wsp', ecl: 'ecl rot chn drw', ash: 'ash wcl', chn: 'chn ecl', drw: 'drw ecl', wsp: 'wsp wcl', cav: 'cav rot', sta: 'sta nar' };
+    const zones = {};
+    const regionAt = (x, z) => z > 103 ? 'sta' : z < 0 ? 'cav' : Math.hypot(x - CENTRE.x, z - CENTRE.z) < R + 1.5 ? 'rot' : regionOf(Math.max(0, Math.min(N - 1, cellOf(x))), Math.max(0, Math.min(N - 1, cellOf(z))));
+    // After the build: every regional child of the architecture into its region's group.
+    const zoneParts = {};                // region -> { n, m, s } groups inside its zone (the split cloisters)
+    const zoneOf = (region, part) => part && zoneParts[region] ? zoneParts[region][part] : zones[region] || arch;
+    function zoneAll() {
+      for (const r of Object.keys(REGIONS)) { zones[r] = new THREE.Group(); zones[r].name = 'heart-zone:' + r;
+        if (SPLIT[r]) { zoneParts[r] = {}; for (const k of ['n', 'm', 's']) { const g2 = new THREE.Group(); g2.name = 'heart-zone:' + r + ':' + k; zones[r].add(g2); zoneParts[r][k] = g2; } } }
+      const c = new THREE.Vector3();
+      for (const o of arch.children.slice()) {
+        if (o === flameSprite) continue;
+        let r = o.userData.region, part = o.userData.part;
+        if (!r || part === undefined) { if (o.isMesh && !o.isInstancedMesh && o.position.lengthSq() < 1e-6 && o.geometry) { o.geometry.computeBoundingBox(); o.geometry.boundingBox.getCenter(c); } else c.copy(o.position); r = r || regionAt(c.x, c.z); part = partAt(r, c.z); }
+        arch.remove(o); zoneOf(r, part).add(o);
+      }
+      for (const r of Object.keys(zones)) arch.add(zones[r]);
+    }
+    let cullT = 0, heartSeen = 1, camRef = null, camFor = null;
+    const seenNow = new Set(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4();
+    // The openings one region is seen through from another: a box round each doorway, deep enough to hold anyone
+    // standing in it. A region beyond a doorway is drawn only while that doorway is in view (checked every frame, so
+    // turning never shows a hall arriving).
+    const PORTALS = (() => {
+      const B = (x0, y0, z0, x1, y1, z1) => new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+      const d0 = Math.sqrt(R * R - (DOOR + .05) ** 2), lo = d0 - .3, hi = d0 + 2.4, w = DOOR + .2, top = 10.8, C = CENTRE;
+      return { 'rot wcl': B(C.x - hi, 0, C.z - w, C.x - lo, top, C.z + w), 'ecl rot': B(C.x + lo, 0, C.z - w, C.x + hi, top, C.z + w),
+        'nar rot': B(C.x - w, 0, C.z + lo, C.x + w, top, C.z + hi), 'cav rot': B(at(16) - 1.7, 0, 9 * CELL - .6, at(18) + 1.7, 13, 9 * CELL + .6),
+        'nar sta': B(at(17) - 2.6, -4, 103 - .4, at(17) + 2.6, 5, N * CELL + .4),
+        'ash wcl': B(at(5) - 1.7, 0, 9 * CELL - .6, at(5) + 1.7, 4.5, 9 * CELL + .6), 'wcl wsp': B(at(5) - 1.7, 0, 26 * CELL - .6, at(5) + 1.7, 4.5, 26 * CELL + .6),
+        'chn ecl': B(at(29) - 1.7, 0, 9 * CELL - .6, at(29) + 1.7, 4.5, 9 * CELL + .6), 'drw ecl': B(at(29) - 1.7, 0, 26 * CELL - .6, at(29) + 1.7, 4.5, 26 * CELL + .6) };
+    })();
+    // A doorway is in view when the eye stands in it, or when what is left of either face of its box, cut by the six
+    // planes of the view, is not empty (exact, where a box-against-planes test lets doorways behind the eye through).
+    const _faces = new Map(), _eye = new THREE.Box3();
+    const facesOf = b => { let f = _faces.get(b); if (f) return f;
+      const ax = b.max.x - b.min.x < b.max.z - b.min.z ? 'x' : 'z', V = (x, y, z) => new THREE.Vector3(x, y, z);
+      f = [b.min[ax], b.max[ax]].map(k => ax === 'x' ? [V(k, b.min.y, b.min.z), V(k, b.min.y, b.max.z), V(k, b.max.y, b.max.z), V(k, b.max.y, b.min.z)]
+        : [V(b.min.x, b.min.y, k), V(b.max.x, b.min.y, k), V(b.max.x, b.max.y, k), V(b.min.x, b.max.y, k)]);
+      _faces.set(b, f); return f; };
+    function clipped(poly, planes) {
+      for (const pl of planes) { const out = [];
+        for (let i = 0; i < poly.length; i++) { const a = poly[i], b2 = poly[(i + 1) % poly.length], da = pl.distanceToPoint(a), db = pl.distanceToPoint(b2);
+          if (da >= 0) out.push(a); if ((da >= 0) !== (db >= 0)) out.push(a.clone().lerp(b2, da / (da - db))); }
+        if (!out.length) return false; poly = out; }
+      return true;
+    }
+    const portalSeen = (b, eye) => _eye.copy(b).expandByScalar(.25).containsPoint(eye) || facesOf(b).some(f => clipped(f, _fr.planes));
+    const portalOf = (a, b) => PORTALS[a < b ? a + ' ' + b : b + ' ' + a];
+    let cullHere = 'nar';
+    function cull(v, dt) {
+      if (!v || !zones.rot) return;
+      cullT -= dt;
+      if (cullT <= 0) {
+        cullT = .2;
+        const here = cullHere = regionAt(v.x, v.z); seenNow.clear(); for (const r of SEES[here].split(' ')) seenNow.add(r);
+        if (here === 'nar' && v.z > 28 * CELL - .2 && doorOpen <= 0) seenNow.delete('rot');
+        if (here === 'nar' && st.stage === 'escape') seenNow.add('cav');
+        heartSeen = seenNow.has('rot') ? (here === 'wcl' || here === 'ecl' ? .55 : 1) : .08;
+        const far = quality() === 'low' ? 60 : 78;
+        for (const r of Object.keys(zones)) { const [x0, z0, x1, z1] = REGIONS[r], dx = Math.max(x0 - v.x, 0, v.x - x1), dz = Math.max(z0 - v.z, 0, v.z - z1);
+          if (dx * dx + dz * dz > far * far) seenNow.delete(r); }
+      }
+      // the doorways in view this frame
+      if (camFor !== v) { camFor = v; camRef = env.scene && env.scene.children.find(o => o.isCamera && o.position === v) || null; }
+      const cam = camRef;
+      if (cam) { cam.updateMatrixWorld(); _fr.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); }
+      for (const [r, g2] of Object.entries(zones)) {
+        let on = seenNow.has(r);
+        if (on && cam && r !== cullHere) { const p = portalOf(cullHere, r); if (p) on = portalSeen(p, cam.position); }
+        g2.visible = on;
+        // a split cloister seen from the rotunda: only its middle, through the door
+        if (zoneParts[r]) { const all = cullHere !== 'rot'; zoneParts[r].n.visible = zoneParts[r].s.visible = all; }
+      }
+    }
+
+    /* ---------- flames: every one in the level in a single draw ---------- */
+    // Camera-facing quads; the shader draws a licking tongue of fire with a white core and a warm halo, each flame on
+    // its own clock. Per flame: centre, size (w, h; 0 puts it out) and a seed. sconces[] keep their old meaning.
+    const flameList = [];                // {x, y, z, w, h, seed, sconce}
+    let flameSprite = null, flamePos = null, flameSize = null;
+    // (x, y, z) is the wick: the quad is centred above it so the tongue (h tall, w wide) stands on it.
+    const flame = (x, y, z, h = .3, w = h * .45, sconce = null) => { flameList.push({ x, y: y + h * .484, z, sw: w * 2.5, sh: h * 1.61, seed: Math.random(), sconce }); return flameList.length - 1; };
+    function makeFlames() {
+      const n = Math.max(1, flameList.length);
+      flamePos = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); flameSize = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
+      const seeds = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+      flameList.forEach((f, i) => { flamePos.setXYZ(i, f.x, f.y, f.z); flameSize.setXY(i, f.sw, f.sh); seeds.setX(i, f.seed); });
+      if (!TX) {   // no node materials: the old cones
+        const geo = new THREE.ConeGeometry(.11, .42, 6, 1, true).translate(0, .21, 0);
+        flameSprite = new THREE.InstancedMesh(geo, materials().flame, n);
+        flameList.forEach((f, i) => flameSprite.setMatrixAt(i, M(f.x, f.y - f.sh * .3, f.z, 0, 0, 0, f.sw / .55, f.sh / .65, f.sw / .55)));
+        arch.add(flameSprite); return;
+      }
+      const T = TX, seed = T.instancedBufferAttribute(seeds), u = T.uv();
+      const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      mat.positionNode = T.instancedBufferAttribute(flamePos); mat.scaleNode = T.instancedBufferAttribute(flameSize);
+      const t = T.time.add(seed.mul(31));
+      // q: the flame's own frame, base at the origin, tip at y = 1.
+      const qy = u.y.sub(.2).div(.62), sway = T.sin(t.mul(7.3)).mul(.07).add(T.sin(t.mul(12.9).add(qy.mul(5))).mul(.05)).mul(qy.max(0).pow(1.6));
+      const qx = u.x.sub(.5).div(.2).sub(sway.mul(5));
+      const width = T.select(qy.lessThan(.22), T.sqrt(T.float(1).sub(qy.sub(.22).div(.42).pow(2)).max(0)), T.float(1).sub(qy.sub(.22).div(.8)).max(0).pow(1.3));
+      const d = T.abs(qx).div(width.max(.001)), lick = T.float(1).add(T.sin(t.mul(17).add(qy.mul(9))).mul(.06));
+      const body = T.smoothstep(1, .25, d).mul(T.smoothstep(-.25, .05, qy)).mul(T.smoothstep(1.02, .7, qy.div(lick)));
+      const core = T.smoothstep(.6, 0, d).mul(T.smoothstep(.75, .1, qy)).mul(T.smoothstep(-.2, .1, qy));
+      const halo = T.exp(T.length(u.sub(T.vec2(.5, .36)).mul(T.vec2(1.25, 1))).mul(-7)).mul(.55);
+      const flick = T.sin(t.mul(23)).mul(.06).add(T.sin(t.mul(9.7)).mul(.08)).add(1);
+      const col = T.mix(T.vec3(1, .3, .06), T.vec3(1, .78, .42), core).mul(body.mul(2.4)).add(T.vec3(1, .9, .7).mul(core.mul(1.6))).add(T.vec3(1, .42, .12).mul(halo));
+      mat.colorNode = T.vec4(col.mul(flick), 1);
+      flameSprite = new THREE.Sprite(mat); flameSprite.count = n; flameSprite.frustumCulled = false; flameSprite.name = 'heart:flames';
+      arch.add(flameSprite);
+    }
+    // Flames on falling stone go out; a sconce's flame follows its slab down.
+    function flicker(dt) {
+      for (const s of sconces) s.flicker = (s.flicker || 0) + dt * rand(12, 22);
+      if (!flamePos) return;
+      let moved = false;
+      flameList.forEach((f, i) => {
+        const s = f.sconce; if (!s) return;
+        const sl = s.slab !== undefined ? slabs[s.slab] : null, y = sl ? sl.mesh.position.y : 0;
+        const out = s.out && (!sl || sl.mesh.position.y < -3);
+        if (out !== !!f.out || y !== (f.dy || 0)) { f.out = out; f.dy = y; moved = true;
+          if (flameSprite.isSprite) { flamePos.setY(i, f.y + y); flameSize.setXY(i, out ? 0 : f.sw, out ? 0 : f.sh); }
+          else flameSprite.setMatrixAt(i, M(f.x, f.y + y - f.sh * .3, f.z, 0, 0, 0, out ? 0 : f.sw / .55, out ? 0 : f.sh / .65, out ? 0 : f.sw / .55)); }
+      });
+      if (moved) { flamePos.needsUpdate = flameSize.needsUpdate = true; if (flameSprite.isInstancedMesh) flameSprite.instanceMatrix.needsUpdate = true; }
+    }
+
+    /* ---------- props: real models, instanced, arriving when they load ---------- */
+    const propList = new Map();          // name -> [{m, region}]
+    const prop = (name, region, x, y, z, ry = 0, s = 1, rx = 0, rz = 0, sy = s, sz = s) => {
+      let l = propList.get(name); if (!l) propList.set(name, l = []);
+      l.push({ m: M(x, y, z, rx, ry, rz, s, sy, sz), region });
+    };
+    let propsLoading = null;
+    function loadProps() {
+      if (propsLoading || typeof window === 'undefined' || !propList.size) return propsLoading;
+      propsLoading = (async () => {
+        const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+        let decoder = null; try { decoder = (await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder; } catch (e) { decoder = null; }
+        const loader = new GLTFLoader(); if (decoder) loader.setMeshoptDecoder(decoder);
+        const base = new URL('models/heart/', SCRIPT || location.href), m = materials();
+        const mm = new THREE.Matrix4();
+        await Promise.all([...propList].map(async ([name, list]) => {
+          try {
+            const gltf = await loader.loadAsync(stamped(new URL(name + '.glb', base).href));
+            gltf.scene.updateMatrixWorld(true);
+            const meshes = []; gltf.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+            const groups = new Map(); for (const it of list) { const key = it.region + '|' + partAt(it.region, it.m.elements[14]); let g2 = groups.get(key); if (!g2) groups.set(key, g2 = []); g2.push(it); }
+            for (const o of meshes) {
+              const mat = name === 'bell' ? m.bronze : name === 'chains' ? m.iron : propMaterial(o.material, name);
+              for (const [key, items] of groups) {
+                const [region, part] = key.split('|');
+                const im = new THREE.InstancedMesh(o.geometry, mat, items.length);
+                items.forEach((it, i) => im.setMatrixAt(i, mm.multiplyMatrices(it.m, o.matrixWorld)));
+                im.castShadow = CASTS.has(name) && region !== 'cav'; im.receiveShadow = true;
+                im.computeBoundingSphere(); im.matrixAutoUpdate = false; im.name = 'heart:' + name;
+                zoneOf(region, part).add(im);
+              }
+            }
+            for (const fn of propWait.get(name) || []) fn(meshes);
+          } catch (error) { console.warn('[The Hollow] heart: prop skipped:', name, error); }
+        }));
+      })().catch(error => { console.warn('[The Hollow] heart: props unavailable:', error); });
+      return propsLoading;
+    }
+    const CASTS = new Set(['statue', 'sarcophagus', 'brazier', 'pillar']);   // the props that throw the torch's shadow
+    const propWait = new Map();          // name -> callbacks given the model's meshes (the bells hung in their frames)
+    const whenProp = (name, fn) => { let l = propWait.get(name); if (!l) propWait.set(name, l = []); l.push(fn); if (!propList.has(name)) propList.set(name, []); };
+    function propMaterial(src, name) {
+      if (!TX || !src || src.isNodeMaterial) return src;
+      const out = new THREE.MeshStandardNodeMaterial();
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'roughness', 'metalness', 'transparent', 'alphaTest', 'side', 'normalScale']) if (src[k] !== undefined && src[k] !== null) out[k] = src[k];
+      out.color.copy(src.color);
+      if (name === 'candles' || name === 'candle') out.color.multiply(new THREE.Color(0xb8a888));
+      if (name === 'skulls') out.color.multiply(new THREE.Color(0x8a8278));
+      if (name === 'statue' || name === 'pillar' || name === 'sarcophagus') out.color.multiplyScalar(.8);
+      return lit(out);
+    }
+
+    /* ---------- geometry ---------- */
+    // A pointed (gothic) arch of span w and rise r: its height at u along the span; two arcs that meet at the apex.
+    const pointed = (u, w, r) => { const rho = (r * r + w * w / 4) / w, k = Math.min(u, w - u); return Math.sqrt(Math.max(0, rho * rho - (k - rho) * (k - rho))); };
+    // Points of a pointed arch from (ax, az) to (bx, bz) in plan, springing at y0.
+    const archPts = (ax, az, bx, bz, y0, rise, n = 14) => { const w = Math.hypot(bx - ax, bz - az), out = [];
+      for (let i = 0; i <= n; i++) { const t = i / n; out.push(new THREE.Vector3(ax + (bx - ax) * t, y0 + pointed(t * w, w, rise), az + (bz - az) * t)); } return out; };
+    // A moulding swept along points: a tube, its radius r (a number or r(t)), with uvs in metres for the 'uv' surfaces.
+    function sweep(pts, r, radial = 6, segs = 0, closed = false) {
+      const curve = new THREE.CatmullRomCurve3(pts, closed, 'centripetal'), n = segs || Math.max(4, Math.ceil(curve.getLength() / (rich() ? .65 : 1)));
+      const frames = curve.computeFrenetFrames(n, closed), pos = [], uv = [], idx = [], len = curve.getLength(), P = new THREE.Vector3();
+      for (let i = 0; i <= n; i++) {
+        const t = i / n; curve.getPointAt(t, P); const rr = typeof r === 'function' ? r(t) : r, N0 = frames.normals[i], B0 = frames.binormals[i];
+        for (let j = 0; j <= radial; j++) { const a = j / radial * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+          pos.push(P.x + rr * (c * N0.x + s * B0.x), P.y + rr * (c * N0.y + s * B0.y), P.z + rr * (c * N0.z + s * B0.z)); uv.push(j / radial * rr * 6.3 / 1.6, t * len / 1.6); }
+      }
+      for (let i = 0; i < n; i++) for (let j = 0; j < radial; j++) { const a = i * (radial + 1) + j, b = a + radial + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx); geo.computeVertexNormals(); return geo;
+    }
+    // A beam of timber along x, its grain along its length (uvs in metres: v runs along the beam).
+    function beam(len, w, h) {
+      const geo = new THREE.BoxGeometry(len, h, w), p = geo.attributes.position, u = geo.attributes.uv, n = geo.attributes.normal;
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), across = Math.abs(n.getY(i)) > .5 ? z : Math.abs(n.getZ(i)) > .5 ? y : z;
+        u.setXY(i, across / 1.4 + .37 * Math.abs(n.getX(i)), x / 1.4); }
+      return geo;
+    }
+    // A groin vault over a bay: four webs, each the barrel that springs from one edge, meeting along the diagonals; its
+    // height at (x, z) is the higher of the two pointed barrels. uvs in metres. Ribs (diagonals, transverse and wall
+    // arches) go to the trim.
+    function vault(region, x0, z0, x1, z1, y0, rise, ribs = 'xz', n = rich() ? 10 : 6) {
+      const wx = x1 - x0, wz = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      const hAt = (x, z) => y0 + Math.max(pointed(Math.min(wx, Math.max(0, x - x0)), wx, rise), pointed(Math.min(wz, Math.max(0, z - z0)), wz, rise));
+      const pos = [], uv = [], idx = [];
+      const edges = [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]];
+      for (const [ax, az, bx, bz] of edges) {
+        const o = pos.length / 3, el = Math.hypot(bx - ax, bz - az);
+        for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+          const a = i / n, s = j / n, ex = ax + (bx - ax) * a, ez = az + (bz - az) * a, x = ex + (cx - ex) * s, z = ez + (cz - ez) * s;
+          pos.push(x, hAt(x, z), z); uv.push(a * el / 3.2, s * Math.hypot(cx - ex, cz - ez) * 1.3 / 3.2);
+        }
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = o + i * (n + 1) + j, b = a + n + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx); geo.computeVertexNormals();
+      if (geo.attributes.normal.getY(Math.floor(n / 2) * (n + 1) + 1) > 0) { const ix = geo.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } geo.computeVertexNormals(); }
+      put(region, 'web', geo);
+      const rr = rich() ? 5 : 4, rib = pts => put(region, 'trim', sweep(pts, .17, rr), IDENT, [.92, .86, .8]);
+      const line = (ax, az, bx, bz, k = 16) => { const out = []; for (let i = 0; i <= k; i++) { const t = i / k, x = ax + (bx - ax) * t, z = az + (bz - az) * t; out.push(new THREE.Vector3(x, hAt(x, z) - .1, z)); } return out; };
+      rib(line(x0, z0, x1, z1)); rib(line(x1, z0, x0, z1));                       // diagonals
+      if (ribs.includes('x')) { rib(line(x0 + .05, z0 + .2, x1 - .05, z0 + .2)); rib(line(x0 + .05, z1 - .2, x1 - .05, z1 - .2)); }   // transverse arches
+      if (ribs.includes('z')) { rib(line(x0 + .2, z0 + .05, x0 + .2, z1 - .05)); rib(line(x1 - .2, z0 + .05, x1 - .2, z1 - .05)); }   // wall arches
+      // a boss where the ribs cross
+      put(region, 'trim', new THREE.SphereGeometry(.42, 8, 6), M(cx, y0 + rise - .2, cz, 0, 0, 0, 1, .6, 1), [.85, .78, .7]);
+      return hAt;
+    }
+    // A pointed barrel vault along a corridor (axis 'x' or 'z'), with a transverse rib every `every` metres.
+    function barrel(region, x0, z0, x1, z1, y0, rise, axis, every = 3, n = rich() ? 14 : 8) {
+      const along = axis === 'x' ? x1 - x0 : z1 - z0, span = axis === 'x' ? z1 - z0 : x1 - x0, pos = [], uv = [], idx = [], m = Math.max(1, Math.ceil(along / 3));
+      for (let i = 0; i <= m; i++) for (let j = 0; j <= n; j++) {
+        const a = i / m * along, u = j / n * span, y = y0 + pointed(u, span, rise);
+        if (axis === 'x') pos.push(x0 + a, y, z0 + u); else pos.push(x0 + u, y, z0 + a);
+        uv.push(a / 3.2, j / n * span * 1.5 / 3.2);
+      }
+      for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j, b = a + n + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx); geo.computeVertexNormals();
+      if (geo.attributes.normal.getY(Math.floor(n / 2)) > 0) { const ix = geo.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } geo.computeVertexNormals(); }
+      put(region, 'web', geo);
+      for (let a = every / 2; a < along; a += every) {
+        const pts = axis === 'x' ? archPts(x0 + a, z0 + .15, x0 + a, z1 - .15, y0 - .05, rise - .12) : archPts(x0 + .15, z0 + a, x1 - .15, z0 + a, y0 - .05, rise - .12);
+        put(region, 'trim', sweep(pts, .2, rich() ? 5 : 4), IDENT, [.9, .84, .78]);
+      }
+    }
+    // An engaged shaft against a wall, with base and capital: where the ribs come down.
+    function shaft(region, x, z, h, r = .22) {
+      put(region, 'trim', new THREE.CylinderGeometry(r, r, h, rich() ? 8 : 6, 1, true), M(x, h / 2, z), [.86, .8, .74]);
+      put(region, 'trim', new THREE.CylinderGeometry(r * 1.9, r * 1.1, .45, 8), M(x, h + .1, z), [.9, .84, .78]);
+      put(region, 'trim', new THREE.CylinderGeometry(r * 1.6, r * 1.8, .4, 8), M(x, .2, z), [.75, .7, .65]);
+    }
+
     /* ---------- the cathedral, built once ---------- */
     const arch = new THREE.Group(); arch.name = 'heart-architecture'; group.add(arch);
     const live = new THREE.Group(); live.name = 'heart-live'; group.add(live);
     const emitters = [];                 // light sources the few real lights are handed to: {x, y, z, color, level()}
     let heartMesh = null, heartInner = null, dais = null, plaque = null, gateMesh = null, waterMesh = null, sluiceWheel = null, flames = null;
     const arteries = [], windows = [], altarFx = [], ventFx = [], winchFx = [], chimeFx = [], bells = [], beacons = [], slabs = [], sconces = [];
-    let chainBell = null, chainLinks = [];
+    let chainBell = null, chainLinks = [], veinMat = null;
     let doorLeaves = [], doorOpen = 0, doorTarget = 0, keyMesh = null, lockGlow = null;
     const ROTUNDA_TOP = 14, DOME = 15;
     const isRotunda = (cx, cz) => cx >= 9 && cx <= 25 && cz >= 9 && cz <= 25 && Math.hypot(at(cx) - CENTRE.x, at(cz) - CENTRE.z) < R + .6 && !(cz === 9);
     const inStairZone = (cx, cz) => cx >= 9 && cx <= 25 && cz <= 8;
-    const wallLight = (cx, cz, dx, dz, y = 3) => { if (solidCell(MAP, cx + dx, cz + dz)) sconces.push({ x: at(cx) + dx * (CELL / 2 - .25), y, z: at(cz) + dz * (CELL / 2 - .25) }); };
+    const isCell = (list, cx, cz) => list.some(([a, b]) => a === cx && b === cz);
+    const regionOf = (cx, cz) => inStairZone(cx, cz) ? 'cav' : cz >= 32 && cx >= 13 && cx <= 21 ? 'nar' : isRotunda(cx, cz) || cz === 9 && cx >= 16 && cx <= 18 ? 'rot'
+      : cz >= 25 && cx >= 13 && cx <= 21 ? 'nar' : cz <= 8 ? (cx <= 12 ? 'ash' : 'chn') : cz >= 26 ? (cx <= 12 ? 'wsp' : 'drw') : cx <= 12 ? 'wcl' : cx >= 22 ? 'ecl' : 'rot';
+    // A torch in an iron bracket on the wall, its flame at y, facing (nx, nz) (into the room).
+    function torch(region, x, y, z, nx, nz, extra = {}) {
+      const a = Math.atan2(nx, nz), iron = [.75, .66, .6];
+      put(region, 'iron', new THREE.BoxGeometry(.2, .46, .05), M(x - nx * .22, y - .62, z - nz * .22, 0, a, 0), iron);
+      put(region, 'iron', new THREE.CylinderGeometry(.022, .022, .38, 5), M(x - nx * .11, y - .46, z - nz * .11, .62, a, 0), iron);
+      put(region, 'iron', new THREE.CylinderGeometry(.085, .045, .16, 7, 1, true), M(x, y - .25, z), iron);
+      put(region, 'timber', new THREE.CylinderGeometry(.04, .03, .46, 5), M(x, y - .28, z), [.32, .25, .2]);
+      const s = Object.assign({ x, y, z }, extra); sconces.push(s);
+      flame(x, y - .1, z, .46, .2, s);
+      if (s.slab === undefined) fire(x, y, z, 1.05, 9.5);
+      return s;
+    }
+    const wallLight = (cx, cz, dx, dz, y = 3) => { if (solidCell(MAP, cx + dx, cz + dz)) torch(regionOf(cx, cz), at(cx) + dx * (CELL / 2 - .3), y, at(cz) + dz * (CELL / 2 - .3), -dx, -dz); };
+    // Candles: a cluster of three (model), lit; flames on its wicks. A single melted stub.
+    const WICKS = [[-.003, .42, -.02], [-.073, .218, .022], [.069, .282, .028]];
+    function candles(region, x, y, z, ry = rand(0, 6.3), s = rand(.8, 1.15), light = .5) {
+      prop('candles', region, x, y, z, ry, s);
+      const c = Math.cos(ry), sn = Math.sin(ry);
+      for (const [wx, wy, wz] of WICKS) flame(x + (wx * c + wz * sn) * s, y + wy * s, z + (-wx * sn + wz * c) * s, .075 * s, .03 * s);
+      if (light) fire(x, y + .4, z, light, 6);
+    }
+    function candle(region, x, y, z, light = .22) {
+      prop('candle', region, x, y, z, rand(0, 6.3), rand(.8, 1.2));
+      flame(x - .01, y + .115, z - .02, .07, .028);
+      if (light) fire(x, y + .2, z, light, 4.5);
+    }
+
     function heightOf(cx, cz) {
       const x = at(cx), z = at(cz);
       if (inStairZone(cx, cz)) return 0;
       if (isRotunda(cx, cz)) return -1;
       for (const k of ['ash', 'chains', 'whispers', 'drowned']) if (inArea(k, x, z)) return 22;
-      if (inArea('narthex', x, z)) return 11;
-      if (BACK_CELLS.some(([a, b]) => a === cx && b === cz)) return 6;
-      if (TOWERS.some(t => t.door[0] === cx && t.door[1] === cz)) return 6;
-      if ((cx <= 3 || cx >= 31) && cz >= 10 && cz <= 24) return 7;      // the side chapels
-      return 9;
+      if (inArea('narthex', x, z)) return 16;
+      if (isCell(BACK_CELLS, cx, cz)) return 6;
+      if (TOWERS.some(t => t.door[0] === cx && t.door[1] === cz)) return 7;
+      if ((cx <= 3 || cx >= 31) && cz >= 10 && cz <= 24) return 9.5;    // the side chapels
+      if (inArea('processional', x, z) || isCell(DOOR_CELLS, cx, cz)) return 13;
+      return 11;                                                        // cloisters, the side doors, the gate's passage
     }
-    function architecture() {
-      const m = materials(), T = 4;
-      const walls = [], towerWalls = [], floors = [], ceils = [];
-      const open = (cx, cz) => !solidCell(MAP, cx, cz) || GATE_CELLS.some(([a, b]) => a === cx && b === cz) || DOOR_CELLS.some(([a, b]) => a === cx && b === cz);
+    // Walls, floors and (towers, the stair back) flat ceilings of every open cell; the rest is vaulted.
+    function cells() {
+      const open = (cx, cz) => !solidCell(MAP, cx, cz) || isCell(GATE_CELLS, cx, cz) || isCell(DOOR_CELLS, cx, cz);
+      const lists = new Map(), L = k => { let l = lists.get(k); if (!l) lists.set(k, l = []); return l; };
+      const T = 4, plinth = rich();
       for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-        if (!open(cx, cz) || inStairZone(cx, cz) && !GATE_CELLS.some(([a, b]) => a === cx && b === cz)) continue;
-        const h = GATE_CELLS.some(([a, b]) => a === cx && b === cz) ? 9 : heightOf(cx, cz);
+        if (!open(cx, cz) || inStairZone(cx, cz) && !isCell(GATE_CELLS, cx, cz)) continue;
+        const h = isCell(GATE_CELLS, cx, cz) ? 11 : heightOf(cx, cz), reg = regionOf(cx, cz), tower = h > 15 && h < 23 && !inArea('narthex', at(cx), at(cz));
         const x0 = cx * CELL, x1 = x0 + CELL, z0 = cz * CELL, z1 = z0 + CELL;
         const inside = [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].every(([x, z]) => Math.hypot(x - CENTRE.x, z - CENTRE.z) < R);
-        if (!inside && !inWater(at(cx), at(cz), 1)) quad(floors, [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], x0 / T, x1 / T, z1 / T, z0 / T);
+        if (!inside && !inWater(at(cx), at(cz), 1)) quad(L(reg + '|floor'), [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], x0 / T, x1 / T, z1 / T, z0 / T);
         if (h < 0) continue;
-        quad(ceils, [x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1], x0 / T, x1 / T, z0 / T, z1 / T);
-        const list = h > 15 ? towerWalls : walls;
-        const face = (nx, nz, a, b, c, d, u0, u1) => {
+        if (tower || h === 6) quad(L(reg + (tower ? '|rock' : '|wall')), [x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1], x0 / T, x1 / T, z0 / T, z1 / T);
+        const list = L(reg + (tower ? '|tower' : '|wall'));
+        const face = (nx, nz, a, b, u0, u1, ix, iz) => {
           let lo = 0;
           if (cx === 17 && cz === 33 && nz === 34) return;              // the stair back up runs on into the dark
           if (open(nx, nz)) {
             if (inStairZone(nx, nz)) return;                            // the cavern has no walls of cells
-            const h2 = GATE_CELLS.some(([p, q]) => p === nx && q === nz) ? 9 : heightOf(nx, nz);
+            const h2 = isCell(GATE_CELLS, nx, nz) ? 11 : heightOf(nx, nz);
             if (h2 < 0 || h2 >= h) return;
             lo = h2;
           }
           // the jagged cell edges behind the round wall are never seen
           const mx = (a[0] + b[0]) / 2 - CENTRE.x, mz = (a[2] + b[2]) / 2 - CENTRE.z, md = Math.hypot(mx, mz);
           if (md > R - .6 && md < R + 4.6 && !(Math.abs(mx) < DOOR + .1 || Math.abs(mz) < DOOR + .1)) return;
-          quad(list, [a[0], lo, a[2]], [b[0], lo, b[2]], [b[0], h, b[2]], [a[0], h, a[2]], u0, u1, lo / T, h / T);
+          quad(list, [b[0], lo, b[2]], [a[0], lo, a[2]], [a[0], h, a[2]], [b[0], h, b[2]], u1, u0, lo / T, h / T);   // facing into the cell
+          // a chamfered plinth along the foot of the wall
+          if (plinth && lo === 0 && !inWater(at(cx), at(cz), 1)) put(reg, 'trim', new THREE.BoxGeometry(CELL, .42, .16), M((a[0] + b[0]) / 2 + ix * .06, .21, (a[2] + b[2]) / 2 + iz * .06, 0, ix ? Math.PI / 2 : 0, 0), [.62, .57, .52]);
         };
-        face(cx, cz - 1, [x1, 0, z0], [x0, 0, z0], null, null, x1 / T, x0 / T);
-        face(cx, cz + 1, [x0, 0, z1], [x1, 0, z1], null, null, x0 / T, x1 / T);
-        face(cx - 1, cz, [x0, 0, z0], [x0, 0, z1], null, null, z0 / T, z1 / T);
-        face(cx + 1, cz, [x1, 0, z1], [x1, 0, z0], null, null, z1 / T, z0 / T);
+        face(cx, cz - 1, [x1, 0, z0], [x0, 0, z0], x1 / T, x0 / T, 0, 1);
+        face(cx, cz + 1, [x0, 0, z1], [x1, 0, z1], x0 / T, x1 / T, 0, -1);
+        face(cx - 1, cz, [x0, 0, z0], [x0, 0, z1], z0 / T, z1 / T, 1, 0);
+        face(cx + 1, cz, [x1, 0, z1], [x1, 0, z0], z1 / T, z0 / T, -1, 0);
       }
-      const add = (geo, mat, parent = arch) => { const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; parent.add(mesh); return mesh; };
-      add(quads(walls), m.wall); add(quads(towerWalls), m.tower); add(quads(floors), m.floor); add(quads(ceils), m.vault);
-      rotunda(m, add); heart(m, add); altars(m, add); cloisters(m, add);
-      ash(m, add); chains(m, add); drowned(m, add); whispers(m, add);
-      stair(m, add); backStair(m, add); station(m, add); cathedralDoor(m, add); bones(m, add);
-      // Every flame in the level, one merged cloud of sprites... drawn as small additive cones that flicker as one.
-      const flameGeo = new THREE.ConeGeometry(.11, .42, 6, 1, true).translate(0, .21, 0);
-      flames = new THREE.InstancedMesh(flameGeo, m.flame, Math.max(1, sconces.length));
-      const mm = new THREE.Matrix4();
-      sconces.forEach((s, i) => { mm.compose(new THREE.Vector3(s.x, s.y, s.z), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)); flames.setMatrixAt(i, mm); });
-      flames.count = sconces.length; arch.add(flames);
-      for (const s of sconces) if (s.slab === undefined) { const sp = new THREE.Sprite(m.sprite); sp.scale.setScalar(.9); sp.position.set(s.x, s.y + .22, s.z); arch.add(sp); }
-      const iron = [];
-      for (const s of sconces) if (s.slab === undefined) iron.push({ geo: new THREE.CylinderGeometry(.13, .06, .3, 6), m: M(s.x, s.y - .12, s.z) }, { geo: new THREE.BoxGeometry(.08, .55, .08), m: M(s.x, s.y - .45, s.z) });
-      add(merge(iron), m.iron);
-      sconces.forEach((s, i) => { s.index = i; s.flicker = rand(0, 9); emitters.push({ x: s.x, y: s.y + .3, z: s.z, color: 0xff9a48, sconce: s, level: () => s.out ? 0 : .8 }); });
+      const tint = { ash: [.5, .46, .44], drw: [.78, .84, .8], cav: [.8, .76, .72] };
+      for (const [key, l] of lists) { const [reg] = key.split('|'); put(reg, key.split('|')[1], quads(l), IDENT, tint[reg] || [1, 1, 1]); }
     }
-    // The round hall: its floor of rings, its wall in four arcs between the doors, the arched doors, the dome and the
-    // lancet windows that turn gold as the towers ring.
-    function rotunda(m, add) {
-      const floor = new THREE.CircleGeometry(R + .4, 72); floor.rotateX(-Math.PI / 2); uvScale(floor, (R + .4) * 2 / 4);
-      { const p = floor.attributes.position, u = floor.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 4, p.getZ(i) / 4); }
-      const disc = add(floor, m.floor); disc.position.set(CENTRE.x, .012, CENTRE.z);
-      // Rings of darker inlay and a great rune circle, glowing faintly.
-      for (const [r0, r1] of [[6.2, 6.5], [12.4, 12.7], [R - 1.4, R - 1.1]]) {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 72).rotateX(-Math.PI / 2), m.rune); ring.position.set(CENTRE.x, .03, CENTRE.z); arch.add(ring);
-      }
-      const gap = Math.asin((DOOR + .05) / R);
-      const wallMat = m.wall.clone(); wallMat.side = THREE.BackSide;
+
+    // The round hall: flagstones round the dais, the wall with its blind arcade, lancets and string courses, eight
+    // clustered piers carrying pointed arches and the ribs of a dome hewn from raw rock, the red eye at its crown.
+    function rotunda() {
+      const C = CENTRE, segs = rich() ? 96 : 56, gap = Math.asin((DOOR + .05) / R), at2 = (a, r, y) => new THREE.Vector3(C.x + Math.sin(a) * r, y, C.z + Math.cos(a) * r);
+      const floor = new THREE.CircleGeometry(R + .4, segs); floor.rotateX(-Math.PI / 2);
+      put('rot', 'floor', floor, M(C.x, .012, C.z));
+      // inlaid bands of darker stone, the old rune circle between them
+      for (const [r0, r1, c] of [[6.0, 6.5, .45], [12.3, 12.8, .5], [R - 1.6, R - 1.0, .42]]) put('rot', 'trim', new THREE.RingGeometry(r0, r1, segs).rotateX(-Math.PI / 2), M(C.x, .02, C.z), [c, c * .9, c * .85]);
+      const rune = new THREE.Mesh(new THREE.RingGeometry(R - 2.25, R - 2.05, segs).rotateX(-Math.PI / 2), materials().rune); rune.position.set(C.x, .03, C.z); arch.add(rune);
+      // The wall, in four arcs between the doors: stone with uvs in metres (seen from within).
+      const wall = (r, y0, y1, a0, a1) => {
+        const n = Math.max(4, Math.ceil((a1 - a0) * r / 1.2)), pos = [], uv = [], idx = [];
+        for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; for (const y of [y0, y1]) { const p = at2(a, r, y); pos.push(p.x, p.y, p.z); uv.push(a * r / 2.6, y / 2.6); } }
+        for (let i = 0; i < n; i++) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+        if (geo.attributes.normal.getX(0) * Math.sin(a0) + geo.attributes.normal.getZ(0) * Math.cos(a0) > 0) { const ix = geo.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } geo.computeVertexNormals(); }
+        return geo;
+      };
+      const windowsAt = TOWERS.map(t => Math.atan2(t.bell.x - C.x, t.bell.z - C.z));
+      const near = (a, list, d) => list.some(b => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < d);
+      const rr = rich() ? 5 : 4;
       for (let k = 0; k < 4; k++) {
-        const geo = new THREE.CylinderGeometry(R, R, ROTUNDA_TOP, 40, 1, true, k * Math.PI / 2 + gap, Math.PI / 2 - gap * 2);
-        uvScale(geo, R * (Math.PI / 2 - gap * 2) / 4, ROTUNDA_TOP / 4);
-        add(geo, wallMat).position.set(CENTRE.x, ROTUNDA_TOP / 2, CENTRE.z);    // seen from within
-      }
-      // Each doorway: a wall panel with a round arch cut in it, and pilasters each side.
-      const W = DOOR + .7, archR = DOOR - .05;
-      const shape = new THREE.Shape();
-      shape.moveTo(-W, 0); shape.lineTo(-archR, 0); shape.lineTo(-archR, 4.2); shape.absarc(0, 4.2, archR, Math.PI, 0, true); shape.lineTo(archR, 0); shape.lineTo(W, 0); shape.lineTo(W, ROTUNDA_TOP); shape.lineTo(-W, ROTUNDA_TOP); shape.closePath();
-      const panel = new THREE.ExtrudeGeometry(shape, { depth: 1.6, bevelEnabled: false, curveSegments: 18 }); uvScale(panel, 1 / 4);
-      const trims = [];
-      for (let k = 0; k < 4; k++) {
-        const a = k * Math.PI / 2, sx = Math.sin(a), sz = Math.cos(a);
-        const mesh = add(panel, m.wall); mesh.position.set(CENTRE.x + sx * (R - .02), 0, CENTRE.z + sz * (R - .02)); mesh.rotation.y = a;
-        // the arch's moulding
-        trims.push({ geo: new THREE.TorusGeometry(archR + .12, .22, 6, 24, Math.PI), m: M(CENTRE.x + sx * (R - .1), 4.2, CENTRE.z + sz * (R - .1), 0, a, 0), c: [.85, .8, .74] });
-        for (const s of [-1, 1]) {
-          const px = CENTRE.x + sx * (R - .3) + sz * s * (W - .2), pz = CENTRE.z + sz * (R - .3) - sx * s * (W - .2);
-          trims.push({ geo: new THREE.BoxGeometry(1.1, ROTUNDA_TOP, 1.1), m: M(px, ROTUNDA_TOP / 2, pz, 0, a, 0), c: [.78, .72, .66] });
-          sconces.push({ x: CENTRE.x + sx * (R - .35) + sz * s * (W + .9), y: 3.1, z: CENTRE.z + sz * (R - .35) - sx * s * (W + .9) });
+        const a0 = k * Math.PI / 2 + gap, a1 = (k + 1) * Math.PI / 2 - gap;
+        put('rot', 'wallUV', wall(R, 0, ROTUNDA_TOP + .3, a0, a1));
+        // plinth, string course and cornice
+        const ring = (r, y, t, c) => { const pts = []; for (let i = 0; i <= 24; i++) pts.push(at2(a0 + (a1 - a0) * i / 24, r, y)); put('rot', 'trim', sweep(pts, t, rr), IDENT, c); };
+        ring(R - .05, .3, .34, [.6, .55, .5]); ring(R - .08, 7.1, .2, [.85, .79, .72]); ring(R - .15, ROTUNDA_TOP - .15, .42, [.8, .74, .66]);
+        // the blind arcade: engaged shafts every 3.6 m with pointed arches between; lancets above
+        const n = Math.max(2, Math.round((a1 - a0) * R / 3.6)), step = (a1 - a0) / n;
+        for (let i = 0; i <= n; i++) {
+          const a = a0 + i * step, p = at2(a, R - .18, 0);
+          shaft('rot', p.x, p.z, 4.3, .17);
+          if (i < n) { const b = at2(a + step, R - .18, 0); put('rot', 'trim', sweep(archPts(p.x, p.z, b.x, b.z, 4.55, 2.3, 12), .13, rr), IDENT, [.86, .8, .74]); }
+          // upper zone: a window toward a tower where there is one, else a blind lancet every other bay
+          if (i < n && i % 2 === 1 && rich()) {
+            const am = a + step / 2;
+            if (near(am, windowsAt, step * .9)) continue;
+            const l = at2(am - .045, R - .14, 0), r2 = at2(am + .045, R - .14, 0);
+            for (const q of [l, r2]) put('rot', 'trim', new THREE.CylinderGeometry(.09, .09, 3.6, 6), M(q.x, 9.4, q.z), [.84, .78, .72]);
+            put('rot', 'trim', sweep(archPts(l.x, l.z, r2.x, r2.z, 11.2, 1.7, 10), .1, 5), IDENT, [.84, .78, .72]);
+          }
         }
       }
-      // A cornice round the top of the wall and a plinth round the foot.
-      trims.push({ geo: new THREE.TorusGeometry(R - .25, .45, 5, 96), m: M(CENTRE.x, ROTUNDA_TOP - .2, CENTRE.z, Math.PI / 2), c: [.8, .74, .66] });
-      trims.push({ geo: new THREE.TorusGeometry(R - .15, .3, 4, 96), m: M(CENTRE.x, .25, CENTRE.z, Math.PI / 2), c: [.55, .5, .46] });
-      // The columns.
-      for (const p of PILLARS) {
-        const shaft = new THREE.CylinderGeometry(p.r * .82, p.r * .9, ROTUNDA_TOP - 1.6, 14); uvScale(shaft, 2, 3);
-        add(shaft, m.wall).position.set(p.x, ROTUNDA_TOP / 2, p.z);
-        trims.push({ geo: new THREE.BoxGeometry(p.r * 2.2, .8, p.r * 2.2), m: M(p.x, .4, p.z), c: [.7, .65, .6] });
-        trims.push({ geo: new THREE.CylinderGeometry(p.r * 1.25, p.r * .85, 1, 14), m: M(p.x, ROTUNDA_TOP - .5, p.z), c: [.8, .74, .66] });
-        const a = Math.atan2(CENTRE.x - p.x, CENTRE.z - p.z);
-        sconces.push({ x: p.x + Math.sin(a) * (p.r + .25), y: 3.4, z: p.z + Math.cos(a) * (p.r + .25) });
+      // Each doorway: a wall panel round a pointed arch, three orders of moulding, shafts in the jambs, a torch each side.
+      const W = DOOR + 1.3, span = DOOR * 2, spring = 4.3, rise = 6.1, d0 = Math.sqrt(R * R - (DOOR + .05) ** 2) - .05;
+      const shape = new THREE.Shape(); shape.moveTo(-W, 0); shape.lineTo(-DOOR, 0); shape.lineTo(-DOOR, spring);
+      for (let i = 1; i <= 16; i++) { const u = i / 16 * span; shape.lineTo(-DOOR + u, spring + pointed(u, span, rise)); }
+      shape.lineTo(DOOR, 0); shape.lineTo(W, 0); shape.lineTo(W, ROTUNDA_TOP + .3); shape.lineTo(-W, ROTUNDA_TOP + .3); shape.closePath();
+      const panel = new THREE.ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: false, curveSegments: 4 });
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2, sx = Math.sin(a), sz = Math.cos(a), px = (u, dd = 0) => [C.x + sx * (d0 + dd) + sz * u, C.z + sz * (d0 + dd) - sx * u];
+        const [x0, z0] = px(0); put('rot', 'wall', panel, M(x0, 0, z0, 0, a, 0));
+        for (let o = 0; o < (rich() ? 3 : 2); o++) {
+          const w2 = DOOR + .2 + o * .32, [ax, az] = px(-w2, -.1 - o * .06), [bx, bz] = px(w2, -.1 - o * .06);
+          put('rot', 'trim', sweep(archPts(ax, az, bx, bz, spring, rise + o * .32, 18), .16, rr), IDENT, [.9 - o * .05, .84 - o * .05, .76 - o * .05]);
+          for (const s of [-1, 1]) { const [qx, qz] = px(s * w2, -.1 - o * .06); shaft('rot', qx, qz, spring, .15); }
+        }
+        for (const s of [-1, 1]) { const [qx, qz] = px(s * (DOOR + 1.15), -.3); torch('rot', qx, 3.2, qz, -sx, -sz); }
       }
-      // The dome, with ribs from the columns to a ring round the oculus.
-      const dome = new THREE.SphereGeometry(R, 48, 18, 0, Math.PI * 2, 0, Math.PI / 2); uvScale(dome, 14, 5);
-      const vaultIn = m.vault.clone(); vaultIn.side = THREE.BackSide;
-      const dm = add(dome, vaultIn); dm.position.set(CENTRE.x, ROTUNDA_TOP, CENTRE.z); dm.scale.set(1, DOME / R, 1);
-      for (let i = 0; i < 8; i++) {
-        const a = (i + .5) / 8 * Math.PI * 2, pts = [];
-        for (let k = 0; k <= 12; k++) { const t = k / 12 * Math.PI / 2 * .93, r = (R - .5) * Math.cos(t); pts.push(new THREE.Vector3(CENTRE.x + Math.sin(a) * r, ROTUNDA_TOP + Math.sin(t) * (DOME - .4), CENTRE.z + Math.cos(a) * r)); }
-        trims.push({ geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, .32, 5), m: new THREE.Matrix4(), c: [.7, .64, .58] });
-      }
-      trims.push({ geo: new THREE.TorusGeometry(3.4, .4, 6, 32), m: M(CENTRE.x, ROTUNDA_TOP + DOME * .985, CENTRE.z, Math.PI / 2), c: [.7, .64, .58] });
-      add(merge(trims), m.trim);
-      // The oculus: a red eye of light at the top of the dome.
-      const eye = new THREE.Mesh(new THREE.CircleGeometry(3.1, 32).rotateX(Math.PI / 2), m.window); eye.position.set(CENTRE.x, ROTUNDA_TOP + DOME - .25, CENTRE.z); arch.add(eye); windows.push({ mesh: eye, tower: -1 });
-      // ...and in it the same eclipse that hung over the town: a black moon with the red ring burning round it.
+      // The piers: a drum ringed with eight shafts, a moulded base, a capital; pointed arches from pier to pier and out
+      // to the wall, and a rib up the dome to the eye.
+      const crown = ROTUNDA_TOP + DOME, cap = 12.2, domeY = r => ROTUNDA_TOP + DOME * Math.sqrt(Math.max(0, 1 - (r / R) ** 2));
+      PILLARS.forEach((p, i) => {
+        const pierH = cap - .5;
+        put('rot', 'trim!', new THREE.CylinderGeometry(.74, .74, pierH, rich() ? 16 : 10), M(p.x, pierH / 2, p.z), [.82, .76, .7]);
+        for (let j = 0; j < 8; j++) { const a = j / 8 * Math.PI * 2 + Math.PI / 8; put('rot', 'trim!', new THREE.CylinderGeometry(.19, .19, pierH, 6), M(p.x + Math.sin(a) * .78, pierH / 2, p.z + Math.cos(a) * .78), [.88, .82, .76]); }
+        put('rot', 'trim', new THREE.CylinderGeometry(1.12, 1.22, .55, 8), M(p.x, .275, p.z, 0, Math.PI / 8, 0), [.6, .55, .5]);
+        put('rot', 'trim', new THREE.CylinderGeometry(1.0, 1.1, .3, 16), M(p.x, .7, p.z), [.7, .64, .58]);
+        put('rot', 'trim', new THREE.CylinderGeometry(1.25, .95, .75, 16), M(p.x, cap - .3, p.z), [.86, .8, .72]);
+        put('rot', 'trim', new THREE.BoxGeometry(2.3, .28, 2.3), M(p.x, cap + .1, p.z, 0, Math.atan2(p.x - C.x, p.z - C.z), 0), [.8, .74, .66]);
+        const a = Math.atan2(p.x - C.x, p.z - C.z), q = PILLARS[(i + 1) % 8];
+        // to the next pier
+        put('rot', 'trim', sweep(archPts(p.x, p.z, q.x, q.z, cap + .2, 6.9, 20), .34, rr), IDENT, [.86, .8, .72]);
+        // out to the wall, onto a corbel
+        const w = at2(a, R - .35, 0);
+        put('rot', 'trim', sweep(archPts(p.x, p.z, w.x, w.z, cap + .2, 3, 12), .28, rr), IDENT, [.84, .78, .7]);
+        put('rot', 'trim', new THREE.BoxGeometry(.9, .6, .6), M(w.x, cap, w.z, 0, a, 0), [.8, .74, .66]);
+        // up the dome
+        const pts = []; for (let s = 0; s <= 14; s++) { const t = s / 14, r = 17.2 * (1 - t) + 3.6 * t; pts.push(at2(a, r, Math.max(cap + .4, domeY(r) - .45))); }
+        pts[0].y = cap + .3; put('rot', 'trim', sweep(pts, .36, rr), IDENT, [.8, .74, .66]);
+        // a torch on the pier's face toward the heart
+        const f = Math.atan2(C.x - p.x, C.z - p.z); torch('rot', p.x + Math.sin(f) * 1.05, 3.4, p.z + Math.cos(f) * 1.05, Math.sin(f), Math.cos(f));
+      });
+      // The dome: raw rock, wet, a ring of masonry round the eye.
+      const hole = Math.asin(3.3 / R), dome = new THREE.SphereGeometry(R + .2, rich() ? 72 : 40, rich() ? 22 : 12, 0, Math.PI * 2, hole, Math.PI / 2 - hole);
+      { const p = dome.attributes.position, u = dome.attributes.uv, v = new THREE.Vector3();
+        for (let i = 0; i < p.count; i++) { v.set(p.getX(i), p.getY(i), p.getZ(i)); const up = v.y / R, n = v.clone().normalize();
+          const k = 1 + (noise3(n.x * 6, n.y * 6, n.z * 6) * .035 + noise3(n.x * 17, n.y * 15, n.z * 16) * .012) * Math.min(1, up * 4) * Math.min(1, (1 - up) * 6);
+          p.setXYZ(i, v.x * k, v.y * k * DOME / R, v.z * k); u.setXY(i, u.getX(i) * Math.PI * 2 * R / 5, u.getY(i) * R * 1.6 / 5); }
+        const ix = dome.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } dome.computeVertexNormals(); }
+      put('rot', 'rockUV', dome, M(C.x, ROTUNDA_TOP, C.z));
+      { const pts = []; for (let i = 0; i <= 32; i++) pts.push(at2(i / 32 * Math.PI * 2, 3.35, crown - .5)); put('rot', 'trim', sweep(pts, .5, rr, 32, true), IDENT, [.7, .64, .58]); }
+      // The oculus: a red eye of light at the top of the dome, and in it the black moon with its burning ring.
+      const eye = new THREE.Mesh(new THREE.CircleGeometry(3.4, 32).rotateX(Math.PI / 2), materials().window); eye.position.set(C.x, crown + .3, C.z); arch.add(eye); windows.push({ mesh: eye, tower: -1 });
       const moon = new THREE.Mesh(new THREE.CircleGeometry(2.35, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x040102, fog: false }));
-      moon.position.set(CENTRE.x + .25, ROTUNDA_TOP + DOME - .4, CENTRE.z - .15); arch.add(moon);
-      const corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.glow, color: 0xff2a10, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-      corona.scale.setScalar(9); corona.position.set(CENTRE.x, ROTUNDA_TOP + DOME - .1, CENTRE.z); arch.add(corona);
-      // Four tall lancet windows, one toward each tower, dark red until its bell rings.
+      moon.position.set(C.x + .25, crown + .2, C.z - .15); arch.add(moon);
+      const corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: materials().glow, color: 0xff2a10, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      corona.scale.setScalar(9); corona.position.set(C.x, crown + .4, C.z); arch.add(corona);
+      // Four tall lancets, one toward each tower, dark blood until its bell rings: two lights under a pointed head, a
+      // mullion and Y tracery.
       for (const t of TOWERS) {
-        const dx = t.bell.x - CENTRE.x, dz = t.bell.z - CENTRE.z, a = Math.atan2(dx, dz);
-        const s = new THREE.Shape(); s.moveTo(-.9, 0); s.lineTo(.9, 0); s.lineTo(.9, 3.4); s.quadraticCurveTo(.9, 4.9, 0, 5.8); s.quadraticCurveTo(-.9, 4.9, -.9, 3.4); s.closePath();
-        const mat = m.window.clone(); mat.color.setHex(0x30090a);
-        const w = new THREE.Mesh(new THREE.ShapeGeometry(s, 8), mat); w.position.set(CENTRE.x + Math.sin(a) * (R - .08), 7.4, CENTRE.z + Math.cos(a) * (R - .08)); w.rotation.y = a + Math.PI; arch.add(w);
+        const a = Math.atan2(t.bell.x - C.x, t.bell.z - C.z), s = new THREE.Shape();
+        s.moveTo(-1.05, 0); s.lineTo(1.05, 0); s.lineTo(1.05, 4.2); for (let i = 1; i <= 12; i++) { const u = i / 12 * 2.1; s.lineTo(1.05 - u, 4.2 + pointed(u, 2.1, 1.9)); } s.closePath();
+        const mat = materials().window.clone(); mat.color.setHex(0x30090a);
+        const w = new THREE.Mesh(new THREE.ShapeGeometry(s, 8), mat), p = at2(a, R - .1, 7.6); w.position.copy(p); w.rotation.y = a + Math.PI; arch.add(w);
         windows.push({ mesh: w, tower: t.id });
-        // its tracery: a cross of stone over the glass
-        const bar = new THREE.Mesh(merge([{ geo: new THREE.BoxGeometry(.14, 5.8, .14), m: M(0, 2.9, 0) }, { geo: new THREE.BoxGeometry(1.8, .14, .14), m: M(0, 3.4, 0) }]), m.iron);
-        bar.position.copy(w.position); bar.rotation.y = w.rotation.y; bar.translateZ(.05); arch.add(bar);
+        const l = at2(a + .052, R - .2, 0), r2 = at2(a - .052, R - .2, 0), m2 = at2(a, R - .2, 0);
+        put('rot', 'trim', sweep([new THREE.Vector3(l.x, 7.6, l.z), new THREE.Vector3(l.x, 11.8, l.z), ...archPts(l.x, l.z, r2.x, r2.z, 11.8, 1.9, 12).slice(1, -1), new THREE.Vector3(r2.x, 11.8, r2.z), new THREE.Vector3(r2.x, 7.6, r2.z)], .16, 5), IDENT, [.86, .8, .74]);
+        put('rot', 'trim', new THREE.CylinderGeometry(.07, .07, 5, 5), M(m2.x, 10.1, m2.z), [.8, .74, .68]);
+        put('rot', 'trim', sweep(archPts(at2(a + .05, R - .2, 0).x, at2(a + .05, R - .2, 0).z, m2.x, m2.z, 11.1, 1.1, 8), .06, 4), IDENT, [.8, .74, .68]);
+        put('rot', 'trim', sweep(archPts(m2.x, m2.z, at2(a - .05, R - .2, 0).x, at2(a - .05, R - .2, 0).z, 11.1, 1.1, 8), .06, 4), IDENT, [.8, .74, .68]);
+        put('rot', 'trim', new THREE.BoxGeometry(2.6, .25, .5), M(p.x - Math.sin(a) * .1, 7.45, p.z - Math.cos(a) * .1, 0, a, 0), [.78, .72, .66]);
       }
+      // Chandeliers on chains over the altars.
+      ALTARS.forEach(al => chandelier('rot', al.x + (C.x - al.x) * .12, 9.6, al.z + (C.z - al.z) * .12, crown - 1));
     }
-    // The heart on its dais, and the four arteries that climb from it into the dome toward the towers.
-    function heart(m, add) {
+    // A chandelier hung at y on a chain from ytop: model, candle flames on its two rings, its light baked and real.
+    function chandelier(region, x, y, z, ytop) {
+      prop('chandelier', region, x, y, z, rand(0, 6.3), 1);
+      const chain = ytop - y; if (chain > .2) put(region, 'iron', new THREE.CylinderGeometry(.035, .035, chain, 4), M(x, y + chain / 2, z), [.5, .45, .42]);
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; flame(x + Math.sin(a) * .97, y - 1.74, z + Math.cos(a) * .97, .09, .035); }
+      for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2; flame(x + Math.sin(a) * .55, y - 1.38, z + Math.cos(a) * .55, .085, .033); }
+      fire(x, y - 1.6, z, 1.6, 11);
+      emitters.push({ x, y: y - 1.6, z, color: 0xffa860, level: () => .9 });
+    }
+
+    // The heart on its dais, wet and veined, the four arteries that climb from it into the dome toward the towers, and
+    // the veins it has sent out across the floor and up the piers.
+    function fleshLook(o = {}) {
+      if (!TX) return null;
+      const T = TX, p = T.positionLocal.mul(o.scale || 1.1), full = rich();
+      // meat: dark and wet, marbled with fat; vessels: the thin winding zero lines of a warped noise (a main tree) and of
+      // a finer one (branches), dark and proud of the surface, the blood in them showing red as the heart beats
+      const n = T.mx_fractal_noise_float(p.mul(.8), full ? 3 : 2, 2, .5), m01 = n.mul(.5).add(.5);
+      const q = p.mul(.72), warp = T.mx_noise_float(q.mul(1.9).add(3.3)).mul(.45), a1 = T.abs(T.mx_noise_float(q.add(warp)));
+      const v1 = T.smoothstep(.026, .006, a1), crease = T.smoothstep(.16, .02, a1);
+      const v2 = full ? T.smoothstep(.02, .004, T.abs(T.mx_noise_float(p.mul(2.5).add(warp.mul(2)).add(4.1)))).mul(.85) : T.float(0);
+      const fat = T.smoothstep(.45, .8, T.mx_noise_float(p.mul(.42).add(7.3)));
+      const bruise = T.smoothstep(.1, .6, T.mx_noise_float(p.mul(.3).add(1.7)));
+      const meat = T.mix(T.mix(T.vec3(.045, .011, .011), T.vec3(.17, .038, .032), m01.pow(1.3)), T.vec3(.055, .016, .03), bruise.mul(.6)).mul(T.float(1).sub(crease.mul(.45)));
+      const col = T.mix(T.mix(meat, T.vec3(.34, .25, .15), fat.mul(.4)), T.vec3(.04, .012, .035), T.max(v1, v2));
+      const Mat = full && o.wet ? THREE.MeshPhysicalNodeMaterial : THREE.MeshStandardNodeMaterial;
+      const mat = new Mat({ emissive: o.emissive ?? 0xff2a12, emissiveIntensity: o.intensity ?? 1.4, roughness: .3, metalness: 0, side: o.side || THREE.FrontSide });
+      if (mat.isMeshPhysicalMaterial) { mat.clearcoat = .3; mat.clearcoatRoughness = .28; }
+      mat.colorNode = T.materialColor.rgb.mul(col);
+      mat.roughnessNode = T.float(.24).add(m01.mul(.26)).add(fat.mul(.25));
+      mat.emissiveNode = T.materialEmissive.mul(v1.mul(.26).add(v2.mul(.07)).add(crease.mul(.045)).add(.004));
+      const h = v1.mul(.8).add(v2.mul(.4)).sub(crease.mul(.25)).add(n.mul(.3)), dpx = T.positionView.dFdx(), dpy = T.positionView.dFdy(), nv = T.normalView;
+      const r1 = dpy.cross(nv), r2 = nv.cross(dpx), det = dpx.dot(r1), k = o.bump ?? .05;
+      const grad = r1.mul(h.dFdx().mul(k)).add(r2.mul(h.dFdy().mul(k))).mul(T.sign(det));
+      mat.normalNode = T.normalize(T.abs(det).mul(nv).sub(grad));
+      return mat;
+    }
+    // A vessel: a tube along points whose radius runs from r0 to r1.
+    const vessel = (pts, r0, r1, radial = 7) => sweep(pts, t => r0 + (r1 - r0) * Math.pow(t, .8), radial);
+    function heart() {
+      const m = materials(), C = CENTRE;
       const steps = [];
-      for (let i = 0; i < 3; i++) steps.push({ geo: new THREE.CylinderGeometry(HEART_R - i * .7, HEART_R - i * .7 + .15, .45, 40), m: M(CENTRE.x, .225 + i * .45, CENTRE.z), c: [.62 - i * .05, .56 - i * .05, .5 - i * .05] });
-      dais = add(merge(steps), m.trim);
-      // Bones and wax heaped on the steps.
-      const heap = [];
-      for (let i = 0; i < 46; i++) { const a = rand(0, 6.3), r = rand(HEART_R - 1.6, HEART_R - .2), y = r > HEART_R - .7 ? .45 : r > HEART_R - 1.4 ? .9 : 1.35;
-        heap.push(Math.random() < .5 ? { geo: new THREE.CylinderGeometry(.05, .06, rand(.2, .5), 5), m: M(CENTRE.x + Math.sin(a) * r, y + .05, CENTRE.z + Math.cos(a) * r, rand(0, 3), rand(0, 3), Math.PI / 2), c: [.9, .85, .72] }
-          : { geo: new THREE.CylinderGeometry(.06, .07, rand(.1, .35), 6), m: M(CENTRE.x + Math.sin(a) * r, y + .1, CENTRE.z + Math.cos(a) * r), c: [.95, .9, .78] }); }
-      add(merge(heap), m.trim);
-      // The heart itself: a lumpy, lopsided mass, ridged with veins.
-      const geo = new THREE.SphereGeometry(3.3, 64, 40), p = geo.attributes.position, v = new THREE.Vector3();
-      for (let i = 0; i < p.count; i++) {
-        v.set(p.getX(i), p.getY(i), p.getZ(i)); const n = v.clone().normalize();
-        let k = 1 + .14 * noise3(n.x * 3, n.y * 3, n.z * 3) + .05 * noise3(n.x * 9, n.y * 7, n.z * 8);
-        k *= 1 + .18 * Math.max(0, -n.y) - .08 * Math.max(0, n.y) + .12 * Math.max(0, n.x * .7 + n.z * .3);
-        v.multiplyScalar(k); v.y *= 1.18; p.setXYZ(i, v.x, v.y, v.z);
+      for (let i = 0; i < 3; i++) steps.push({ geo: new THREE.CylinderGeometry(HEART_R - i * .7, HEART_R - i * .7 + .12, .45, 48), m: M(C.x, .225 + i * .45, C.z), c: [.6 - i * .04, .55 - i * .04, .5 - i * .04] });
+      for (const s of steps) put('rot', 'trim', s.geo, s.m, s.c);
+      dais = { position: new THREE.Vector3(C.x, 0, C.z) };
+      // Candles and skulls heaped on the steps.
+      const ring = (r, y, n, fn) => { for (let i = 0; i < n; i++) { const a = (i + rand(-.3, .3)) / n * Math.PI * 2; fn(C.x + Math.sin(a) * r, y, C.z + Math.cos(a) * r, a); } };
+      const full = rich();
+      ring(HEART_R - .3, .45, full ? 16 : 8, (x, y, z) => candles('rot', x, y, z, undefined, undefined, 0));
+      ring(HEART_R - 1.0, .9, full ? 10 : 5, (x, y, z) => candles('rot', x, y, z, undefined, rand(1, 1.3), 0));
+      ring(HEART_R - .55, .45, 9, (x, y, z, a) => prop('skulls', 'rot', x, y - .02, z, a + Math.PI / 2, rand(.55, .8)));
+      for (let i = 0; i < 4; i++) { const a = (i + .5) / 4 * Math.PI * 2; fire(C.x + Math.sin(a) * 4, .8, C.z + Math.cos(a) * 4, 1.2, 8); emitters.push({ x: C.x + Math.sin(a) * 4, y: 1.2, z: C.z + Math.cos(a) * 4, color: 0xffa050, level: () => .6 }); }
+      // The heart itself: a lopsided mass, two lobes and a blunt apex, a groove between them.
+      const geo = new THREE.SphereGeometry(3.3, rich() ? 80 : 48, rich() ? 52 : 32), p = geo.attributes.position, v = new THREE.Vector3(), groove = new THREE.Vector3(.8, .1, .55).normalize();
+      const shapeK = n => { let k = 1 + .12 * noise3(n.x * 3, n.y * 3, n.z * 3) + .045 * noise3(n.x * 9, n.y * 7, n.z * 8);
+        k *= 1 + .26 * Math.pow(Math.max(0, -n.y), 2) - .1 * Math.max(0, n.y) + .12 * Math.max(0, n.x * .7 + n.z * .3);
+        k -= .07 * Math.exp(-Math.pow(n.dot(groove), 2) * 40) * (1 - Math.max(0, n.y)); return k; };
+      for (let i = 0; i < p.count; i++) { v.set(p.getX(i), p.getY(i), p.getZ(i)); const n = v.clone().normalize(), k = shapeK(n); v.multiplyScalar(k); v.y *= 1.18; p.setXYZ(i, v.x, v.y, v.z); }
+      geo.computeVertexNormals();
+      const flesh = fleshLook({ wet: true }) || m.flesh;
+      heartMesh = new THREE.Group(); heartMesh.position.set(C.x, 5.4, C.z); arch.add(heartMesh);
+      heartInner = new THREE.Mesh(geo, flesh); heartInner.rotation.z = .25; heartInner.rotation.x = -.12; heartInner.castShadow = true; heartMesh.add(heartInner);
+      // vessels over its surface, and the great vessels on top that turn up into the arteries
+      const surf = (n, lift) => { const d = n.clone().normalize(); const k = shapeK(d) * 3.3 + lift; return new THREE.Vector3(d.x * k, d.y * k * 1.18, d.z * k); };
+      const coats = [];
+      for (let i = 0; i < (rich() ? 11 : 6); i++) {
+        let d = new THREE.Vector3(rand(-1, 1), rand(.4, 1), rand(-1, 1)).normalize(); const pts = [], drift = new THREE.Vector3(rand(-.3, .3), -1, rand(-.3, .3));
+        for (let s = 0; s < 9; s++) { pts.push(surf(d, .05)); d.add(drift.clone().multiplyScalar(.18)).add(new THREE.Vector3(rand(-.12, .12), 0, rand(-.12, .12))).normalize(); }
+        coats.push({ geo: vessel(pts, .16, .04, 6), m: IDENT });
       }
-      geo.computeVertexNormals(); uvScale(geo, 3, 2);
-      heartMesh = new THREE.Group(); heartMesh.position.set(CENTRE.x, 5.4, CENTRE.z); arch.add(heartMesh);
-      heartInner = new THREE.Mesh(geo, m.flesh); heartInner.rotation.z = .25; heartInner.rotation.x = -.12; heartMesh.add(heartInner);
-      // The great vessels on top: stubs that turn up into the arteries.
-      const tops = [];
-      for (let i = 0; i < 3; i++) tops.push({ geo: new THREE.CylinderGeometry(.55 - i * .08, .7, 2.4, 14), m: M(-1 + i * 1, 3.6, i - 1, rand(-.3, .3), 0, rand(-.3, .3)) });
-      heartMesh.add(new THREE.Mesh(merge(tops), m.artery));
+      for (let i = 0; i < 3; i++) coats.push({ geo: vessel([new THREE.Vector3(-1 + i, 3.0, i - 1), new THREE.Vector3(-1.1 + i * 1.05, 3.9, i - 1.2), new THREE.Vector3(-1.3 + i * 1.2, 4.6, i - 1.5)], .75 - i * .1, .55 - i * .08, 12), m: IDENT });
+      heartInner.add(new THREE.Mesh(merge(coats), flesh));
       // The arteries: from the heart's crown up the dome toward each tower's window, then into the wall.
       for (const t of TOWERS) {
-        const dx = t.bell.x - CENTRE.x, dz = t.bell.z - CENTRE.z, a = Math.atan2(dx, dz), sx = Math.sin(a), sz = Math.cos(a);
-        const pts = [new THREE.Vector3(CENTRE.x + sx * .8, 8.6, CENTRE.z + sz * .8), new THREE.Vector3(CENTRE.x + sx * 4, 13.5, CENTRE.z + sz * 4),
-          new THREE.Vector3(CENTRE.x + sx * 10, ROTUNDA_TOP + DOME * .82, CENTRE.z + sz * 10), new THREE.Vector3(CENTRE.x + sx * 17, ROTUNDA_TOP + DOME * .5, CENTRE.z + sz * 17),
-          new THREE.Vector3(CENTRE.x + sx * (R - .3), 13.2, CENTRE.z + sz * (R - .3))];
-        const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, .62, 10); uvScale(tube, 6, 1);
-        const mat = m.artery.clone();
-        const mesh = new THREE.Mesh(tube, mat); arch.add(mesh);
+        const dx = t.bell.x - C.x, dz = t.bell.z - C.z, a = Math.atan2(dx, dz), sx = Math.sin(a), sz = Math.cos(a);
+        const pts = [new THREE.Vector3(C.x + sx * .8, 8.6, C.z + sz * .8), new THREE.Vector3(C.x + sx * 4, 13.5, C.z + sz * 4),
+          new THREE.Vector3(C.x + sx * 10, ROTUNDA_TOP + DOME * .82, C.z + sz * 10), new THREE.Vector3(C.x + sx * 17, ROTUNDA_TOP + DOME * .5, C.z + sz * 17),
+          new THREE.Vector3(C.x + sx * (R - .3), 13.2, C.z + sz * (R - .3))];
+        const mat = (fleshLook({ intensity: 1.2 }) || m.artery.clone());
+        const mesh = new THREE.Mesh(sweep(pts, t => .7 - .25 * t + .06 * Math.sin(t * 40), 10, 60), mat); arch.add(mesh);
         // smaller vessels branching off it, hanging from the dome
-        const sub = [];
-        for (let i = 0; i < 4; i++) { const k = .3 + i * .17, c = new THREE.CatmullRomCurve3(pts).getPoint(k), off = new THREE.Vector3(rand(-3, 3), rand(-3.5, -1.5), rand(-3, 3));
-          sub.push({ geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3([c, c.clone().add(off.clone().multiplyScalar(.5)).add(new THREE.Vector3(0, 1, 0)), c.clone().add(off)]), 12, .16, 6), m: new THREE.Matrix4() }); }
+        const sub = [], curve = new THREE.CatmullRomCurve3(pts);
+        for (let i = 0; i < 5; i++) { const k = .25 + i * .15, c = curve.getPoint(k), off = new THREE.Vector3(rand(-3, 3), rand(-3.5, -1.5), rand(-3, 3));
+          sub.push({ geo: vessel([c, c.clone().add(off.clone().multiplyScalar(.5)).add(new THREE.Vector3(0, 1, 0)), c.clone().add(off)], .2, .05, 6), m: IDENT }); }
         const twigs = new THREE.Mesh(merge(sub), mat); arch.add(twigs);
         arteries.push({ mesh, twigs, mat, tower: t.id, dead: 0 });
       }
+      // Veins over the floor from the dais, a few climbing the piers.
+      veinMat = fleshLook({ intensity: .9, bump: .03 }) || m.artery;
+      const veins = [], count = rich() ? 18 : 10, P = (a, r, y) => new THREE.Vector3(C.x + Math.sin(a) * r, y, C.z + Math.cos(a) * r);
+      for (let i = 0; i < count; i++) {
+        const a0 = i / count * Math.PI * 2 + rand(-.1, .1), pier = i % 3 === 0 ? PILLARS.reduce((b, q) => Math.abs(Math.atan2(q.x - C.x, q.z - C.z) - a0) < Math.abs(Math.atan2(b.x - C.x, b.z - C.z) - a0) ? q : b) : null;
+        // out from under the heart and down the three steps, hugging each tread and riser, then over the flags
+        const pts = [[2.1, 1.45], [3.2, 1.41], [3.38, .96], [3.9, .96], [4.08, .51], [4.6, .51], [4.78, .09]].map(([r, y], k) => P(a0 + k * rand(-.012, .012), r, y));
+        let a = a0, r = 5.6;
+        const end = pier ? Math.hypot(pier.x - C.x, pier.z - C.z) - 1.1 : rand(9, 19);
+        while (r < end) { a += rand(-.05, .05); pts.push(P(a, r, .07)); r += 1.0; }
+        if (pier) { const f = Math.atan2(pier.x - C.x, pier.z - C.z); for (let h = .3; h < rand(3, 6); h += .8) pts.push(new THREE.Vector3(pier.x - Math.sin(f) * 1.02 + rand(-.1, .1), h, pier.z - Math.cos(f) * 1.02 + rand(-.1, .1))); }
+        if (pts.length > 2) veins.push({ geo: vessel(pts, .15, .04, 6), m: IDENT });
+        // a branch forking off over the floor
+        if (rich() && pts.length > 10) { const k = 8 + Math.floor(rand(0, pts.length - 10)), o = pts[k], side = rand(0, 1) < .5 ? -1 : 1, br = [o.clone()];
+          let ba = Math.atan2(o.x - C.x, o.z - C.z), rr = Math.hypot(o.x - C.x, o.z - C.z);
+          for (let j = 0; j < 4; j++) { ba += side * rand(.03, .07); rr += rand(.7, 1.1); br.push(P(ba, rr, .05)); }
+          veins.push({ geo: vessel(br, .06, .02, 5), m: IDENT }); }
+      }
+      const vm = new THREE.Mesh(merge(veins), veinMat); vm.receiveShadow = true; arch.add(vm);
     }
-    // The four altars on the diagonals, each with a brazier, a ring that fills as it kindles and a rune circle.
-    function altars(m, add) {
+    // The four altars on the diagonals: a moulded stone table, a brazier that lights as it kindles, a ring that fills
+    // and a rune circle on the floor.
+    function altars() {
+      const m = materials();
       for (const a of ALTARS) {
-        const parts = [{ geo: new THREE.BoxGeometry(1.5, .9, 1.1), m: M(0, .45, 0), c: [.62, .56, .5] }, { geo: new THREE.BoxGeometry(1.7, .14, 1.3), m: M(0, .97, 0), c: [.72, .66, .6] },
-          { geo: new THREE.CylinderGeometry(.45, .25, .32, 14, 1, true), m: M(0, 1.2, 0), c: [.3, .26, .22] }];
-        for (const s of [-1, 1]) parts.push({ geo: new THREE.CylinderGeometry(.07, .08, 1.5, 8), m: M(s * .62, 1.7, -.42), c: [.9, .84, .7] });
-        const gr = new THREE.Group(); gr.position.set(a.x, 0, a.z); gr.rotation.y = Math.atan2(CENTRE.x - a.x, CENTRE.z - a.z); arch.add(gr);
-        gr.add(new THREE.Mesh(merge(parts), m.trim));
-        for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, .3, 8), m.wax); c.position.set(s * .62, 2.6, -.42); gr.add(c); }
-        const fire = new THREE.Mesh(new THREE.ConeGeometry(.36, 1.1, 8, 1, true).translate(0, .55, 0), m.flame.clone()); fire.position.y = 1.25; fire.visible = false; gr.add(fire);
-        const glow = new THREE.Sprite(m.sprite.clone()); glow.scale.setScalar(3); glow.position.y = 1.7; glow.visible = false; gr.add(glow);
+        const ry = Math.atan2(CENTRE.x - a.x, CENTRE.z - a.z), c = Math.cos(ry), s = Math.sin(ry), P = (lx, y, lz) => M(a.x + lx * c + lz * s, y, a.z - lx * s + lz * c, 0, ry, 0);
+        put('rot', 'trim', new THREE.BoxGeometry(1.9, .22, 1.5), P(0, .11, 0), [.55, .5, .46]);
+        put('rot', 'trim', new THREE.BoxGeometry(1.6, .72, 1.2), P(0, .58, 0), [.72, .66, .6]);
+        for (const sx of [-1, 1]) put('rot', 'trim', new THREE.CylinderGeometry(.09, .09, .72, 6), P(sx * .78, .58, .58), [.86, .8, .72]);
+        put('rot', 'trim', new THREE.BoxGeometry(1.84, .16, 1.42), P(0, 1.02, 0), [.8, .74, .66]);
+        prop('brazier', 'rot', a.x, 1.08, a.z, ry, .5);
+        for (const sx of rich() ? [-1, 1] : [1]) candles('rot', a.x + (sx * .7) * c + (-.45) * s, 1.1, a.z - (sx * .7) * s + (-.45) * c, rand(0, 6), .9, .25);
+        const gr = new THREE.Group(); gr.position.set(a.x, 0, a.z); gr.rotation.y = ry; arch.add(gr);
+        const fire2 = altarFire(); fire2.position.y = 1.36; fire2.visible = false; gr.add(fire2);
+        const glow = new THREE.Sprite(m.sprite.clone()); glow.scale.setScalar(3); glow.position.y = 1.8; glow.visible = false; gr.add(glow);
         const runeMat = m.rune.clone();
         const circle = new THREE.Mesh(new THREE.RingGeometry(ALTAR_REACH - .25, ALTAR_REACH, 48).rotateX(-Math.PI / 2), runeMat); circle.position.set(a.x, .04, a.z); arch.add(circle);
         const ringMat = m.ring.clone();
         const progress = new THREE.Mesh(new THREE.RingGeometry(ALTAR_REACH + .05, ALTAR_REACH + .32, 48, 1, 0, Math.PI * 2).rotateX(-Math.PI / 2), ringMat); progress.position.set(a.x, .05, a.z); progress.visible = false; arch.add(progress);
-        const fx = { fire, glow, circle, runeMat, progress, ringMat, lit: 0, kindle: 0 };
+        const fx = { fire: fire2, glow, circle, runeMat, progress, ringMat, lit: 0, kindle: 0 };
         altarFx.push(fx);
         emitters.push({ x: a.x, y: 2, z: a.z, color: 0xffa050, level: () => fx.lit > 0 ? 1.4 : 0 });
       }
     }
-    // Cloisters, the narthex and the processional: vault ribs, columns and wall sconces.
-    function cloisters(m, add) {
-      const ribs = [];
-      const rib = (x, z, span, along, h) => { const r = span / 2, spring = h - r; ribs.push({ geo: new THREE.TorusGeometry(r - .1, .16, 5, 18, Math.PI), m: M(x, spring, z, 0, along === 'x' ? 0 : Math.PI / 2, 0), c: [.75, .7, .62] });
-        for (const s of [-1, 1]) ribs.push({ geo: new THREE.BoxGeometry(.5, spring, .5), m: along === 'x' ? M(x + s * (r - .25), spring / 2, z) : M(x, spring / 2, z + s * (r - .25)), c: [.7, .65, .58] }); };
-      for (let cz = 9; cz <= 25; cz += 2) { rib(at(5), at(cz), 9, 'x', 9); rib(at(29), at(cz), 9, 'x', 9); }
-      for (const cx of [13, 15, 19, 21]) rib(at(cx), at(29) + 1.5, 12, 'z', 11);   // none down the middle: the door and the stair up stay clear
-      rib(at(17), at(26), 9, 'x', 9);
-      for (const cx of [8, 26]) rib(at(cx), at(17), 9, 'z', 9);
-      add(merge(ribs), m.trim);
-      // Wall sconces along the cloisters and the narthex.
+    // A brazier's fire: three crossed planes of the flame shader (the old cone without node materials).
+    function altarFire(gain = 2.6) {
+      const m = materials();
+      if (!TX) return new THREE.Mesh(new THREE.ConeGeometry(.36, 1.1, 8, 1, true).translate(0, .55, 0), m.flame.clone());
+      const T = TX, u = T.uv(), t = T.time.mul(1.3);
+      const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      const qy = u.y, n = T.mx_noise_float(T.vec3(u.x.mul(4), qy.mul(3).sub(t.mul(2.2)), t.mul(.7))), qx = T.abs(u.x.sub(.5).mul(2)).add(n.mul(.25).mul(qy));
+      const shape = T.smoothstep(1, .3, qx.div(T.float(1).sub(qy).max(.02).pow(.8))).mul(T.smoothstep(0, .12, qy)).mul(T.smoothstep(1, .55, qy.add(n.mul(.25))));
+      const core = shape.mul(T.smoothstep(.55, 0, qy));
+      mat.colorNode = T.vec4(T.mix(T.vec3(1, .26, .05), T.vec3(1, .74, .4), core).mul(shape.mul(gain)), 1);
+      const planes = []; for (let i = 0; i < 3; i++) planes.push({ geo: new THREE.PlaneGeometry(.9, 1.3).translate(0, .65, 0), m: M(0, 0, 0, 0, i * Math.PI / 3, 0) });
+      return new THREE.Mesh(merge(planes), mat);
+    }
+    // Cloisters: bays of quadripartite rib vaults on wall shafts, ossuary shelves of skulls between them, chandeliers in
+    // the square bays before the chapels and the side doors; the chapels vaulted too, each with its tomb.
+    const BAYS = [[9, 11], [11, 14], [14, 16], [16, 19], [19, 21], [21, 24], [24, 26]];   // cloister bays: cell rows [from, to)
+    function cloisters() {
+      const full = rich();
+      for (const [reg, cx0] of [['wcl', 4], ['ecl', 28]]) {
+        const x0 = cx0 * CELL, x1 = x0 + 3 * CELL, out = cx0 === 4 ? x0 : x1, inn = cx0 === 4 ? x1 : x0, sOut = cx0 === 4 ? 1 : -1;
+        for (const [a, b] of BAYS) {
+          const z0 = a * CELL, z1 = b * CELL, deep = b - a === 3;
+          vault(reg, x0, z0, x1, z1, 5.2, 5.4, 'xz');
+          for (const x of [x0 + .24, x1 - .24]) for (const z of [z0 + .24, z1 - .24]) shaft(reg, x, z, 5.1, .2);
+          // ossuary shelves on solid walls of the narrow bays
+          if (!deep) for (const [wx, s] of [[out, sOut], [inn, -sOut]]) {
+            if (!solidCell(MAP, Math.floor((wx - s * 1.5) / CELL), a)) continue;
+            const rows = full ? [.5, 1.32] : [.5];
+            for (const y of rows) {
+              put(reg, 'trim', new THREE.BoxGeometry(.5, .12, z1 - z0 - 1.1), M(wx + s * .25, y - .06, (z0 + z1) / 2), [.62, .57, .52]);
+              for (let z = z0 + 1.25; z < z1 - .9; z += 1.4) prop('skulls', reg, wx + s * .24, y, z, s > 0 ? Math.PI / 2 : -Math.PI / 2, 1.45, 0, 0, rand(1.2, 1.45), .52);
+            }
+            put(reg, 'trim', sweep(archPts(wx + s * .12, z0 + .55, wx + s * .12, z1 - .55, 2.3, 2.75, 12), .12, 5), IDENT, [.8, .74, .68]);
+            for (let i = 0; i < 2; i++) candle(reg, wx + s * .45, 0, z0 + 1.2 + i * (z1 - z0 - 2.4), i ? .22 : 0);
+          }
+          if (deep) chandelier(reg, (x0 + x1) / 2, 7.2, (z0 + z1) / 2, 10.4);
+        }
+        // chapels: one bay each, its tomb by the outer wall, candles about it, a skull heap in a corner
+        for (const cz of [11, 21]) {
+          const cxa = cx0 === 4 ? 1 : 31, X0 = cxa * CELL, X1 = X0 + 3 * CELL, Z0 = cz * CELL, Z1 = Z0 + 3 * CELL;
+          vault(reg, X0, Z0, X1, Z1, 4.2, 4.8, 'xz');
+          for (const x of [X0 + .24, X1 - .24]) for (const z of [Z0 + .24, Z1 - .24]) shaft(reg, x, z, 4.1, .2);
+          const tx = cx0 === 4 ? X0 + 1.5 : X1 - 1.5, tz = (Z0 + Z1) / 2;
+          prop('sarcophagus', reg, tx, 0, tz, 0, 1);
+          for (const dz of [-1.6, 1.6]) candles(reg, tx + (cx0 === 4 ? .9 : -.9), 0, tz + dz, undefined, rand(1, 1.3), .4);
+          prop('skulls', reg, cx0 === 4 ? X0 + .8 : X1 - .8, 0, Z0 + .8, rand(0, 6), .8);
+          prop('skulls', reg, cx0 === 4 ? X0 + .9 : X1 - .9, 0, Z1 - .9, rand(0, 6), .7);
+          if (full) prop('statue', reg, cx0 === 4 ? X0 + .55 : X1 - .55, 0, Z0 + 1.6, cx0 === 4 ? Math.PI / 2 : -Math.PI / 2, .9);
+        }
+        // the side door to the rotunda: a pointed barrel across it
+        const dx0 = cx0 === 4 ? 7 * CELL : 25 * CELL; barrel(reg, dx0, 16 * CELL, dx0 + 3 * CELL, 19 * CELL, 5, 5.5, 'x', 3);
+        // the doors into the towers at each end
+        for (const cz of [8, 26]) { const tx = (cx0 + 1) * CELL; barrel(cz === 8 ? (cx0 === 4 ? 'ash' : 'chn') : (cx0 === 4 ? 'wsp' : 'drw'), tx, cz * CELL, tx + CELL, cz * CELL + CELL, 3.6, 2.2, 'z', 1.5); }
+      }
+      // Wall torches along the cloisters and the narthex; the chapels.
       for (let cz = 10; cz <= 24; cz += 3) { wallLight(4, cz, -1, 0); wallLight(6, cz + 1, 1, 0); wallLight(28, cz + 1, -1, 0); wallLight(30, cz, 1, 0); }
       for (const cx of [14, 20]) wallLight(cx, 28, 0, -1, 3.2);
       for (const cz of [12, 22]) { wallLight(1, cz, -1, 0, 2.8); wallLight(33, cz, 1, 0, 2.8); }
-      // Pews in the side chapels, toppled; banners in the narthex.
-      const wood = [];
-      for (const [x0, z0] of [[1, 11], [1, 21], [31, 11], [31, 21]]) for (let i = 0; i < 3; i++) {
-        const x = at(x0 + 1) + rand(-.4, .4), z = at(z0) + i * 2.6 + .3;
-        wood.push({ geo: new THREE.BoxGeometry(5.4, .12, .6), m: M(x, .5 + (i === 1 ? -.2 : 0), z, i === 1 ? .9 : 0, rand(-.2, .2), i === 2 ? .2 : 0) }, { geo: new THREE.BoxGeometry(5.4, .7, .08), m: M(x, .85, z + .3, 0, 0, 0) });
+    }
+    // The narthex, the processional and the gate's passage: tall rib vaults, a portal of four orders round the cathedral
+    // door with a tympanum over it, saints either side, braziers, chandeliers, banners.
+    function narthex() {
+      const X0 = 13 * CELL, X1 = 22 * CELL, Z0 = 28 * CELL, Z1 = 32 * CELL;
+      for (let i = 0; i < 3; i++) {
+        const x0 = X0 + i * 9, x1 = x0 + 9;
+        vault('nar', x0, Z0, x1, Z1, 7.6, 7.4, 'xz');
+        for (const x of [x0 + .26, x1 - .26]) for (const z of [Z0 + .26, Z1 - .26]) if (!(Math.abs(z - Z0) < 1 && x > 47 && x < 58)) shaft('nar', x, z, 7.5, .24);
+        chandelier('nar', x0 + 4.5, 10.2, (Z0 + Z1) / 2, 15);
       }
-      add(merge(wood), m.wood);
+      // the processional: a pointed barrel springing above the door's height, ribs on shafts
+      barrel('nar', 16 * CELL, 25 * CELL, 19 * CELL, 28 * CELL - .3, 8.5, 4.8, 'z', 3);
+      for (let z = 25 * CELL + 1.5; z < 28 * CELL; z += 3) for (const x of [16 * CELL + .2, 19 * CELL - .2]) shaft('nar', x, z, 8.4, .18);
+      barrel('rot', 16 * CELL, 9 * CELL, 19 * CELL, 10 * CELL, 5, 5.5, 'z', 1.5);
+      // The portal on the narthex side: four orders of moulding on shafts, a tympanum in the arch over the leaves.
+      const dz = Z0 + .02, spring = 8.5, rise = 4.8;
+      for (let o = 0; o < 4; o++) {
+        const w = 4.5 + .15 + o * .34, z = dz + .14 + o * .03;
+        put('nar', 'trim', sweep(archPts(at(17) - w, z, at(17) + w, z, spring, rise + o * .34, 20), .17, rich() ? 6 : 4), IDENT, [.9 - o * .04, .84 - o * .04, .76 - o * .04]);
+        for (const s of [-1, 1]) shaft('nar', at(17) + s * w, z, spring - .1, .16);
+      }
+      const ty = new THREE.Shape(); ty.moveTo(-4.5, 8.45); for (let i = 0; i <= 16; i++) { const u = i / 16 * 9; ty.lineTo(-4.5 + u, spring + pointed(u, 9, rise)); } ty.lineTo(4.5, 8.45); ty.closePath();
+      put('nar', 'wall', new THREE.ExtrudeGeometry(ty, { depth: .6, bevelEnabled: false }), M(at(17), 0, dz - .62));
+      put('nar', 'trim', new THREE.BoxGeometry(9.4, .36, .7), M(at(17), 8.55, dz - .2), [.82, .76, .7]);                        // lintel
+      put('nar', 'trim', sweep(Array.from({ length: 25 }, (_, i) => { const a = i / 24 * Math.PI * 2; return new THREE.Vector3(at(17) + Math.sin(a) * 1.25, 10.9 + Math.cos(a) * 1.25, dz + .02); }), .12, 5, 24, true), IDENT, [.86, .8, .72]);
+      put('nar', 'trim', new THREE.SphereGeometry(.42, 10, 8), M(at(17), 10.9, dz - .1), [.9, .84, .76]);
+      // saints on their pedestals either side, braziers burning before them
+      for (const s of [-1, 1]) {
+        prop('statue', 'nar', at(17) + s * 7.4, 0, Z0 + .55, 0, 1.05);
+        const bx = at(17) + s * 7.4, bz = Z0 + 2.6;
+        prop('brazier', 'nar', bx, 0, bz, rand(0, 6), .95);
+        flame(bx, .82, bz, .7, .55); flame(bx + .15, .8, bz - .1, .5, .3);
+        fire(bx, 1.4, bz, 2.2, 13); emitters.push({ x: bx, y: 1.6, z: bz, color: 0xff9040, level: () => 1.1 });
+        candles('nar', at(17) + s * 7.4 + .55, 0, Z0 + .7, undefined, 1.2, .3);
+      }
+      // banners hung on the end walls
       const cloth = [];
-      for (const [i, x] of [40.5, 44.5, 60.5, 64.5].entries()) { const w = new THREE.PlaneGeometry(1.6, 5, 2, 8), p = w.attributes.position;
-        for (let k = 0; k < p.count; k++) { const y = p.getY(k); p.setZ(k, Math.sin(y * 1.3 + i) * .12); if (y < -1.6 && Math.abs(p.getX(k)) > .3) p.setY(k, y + rand(0, .9)); }
-        w.computeVertexNormals(); cloth.push({ geo: w, m: M(x, 7.4, 28 * CELL + .15) }); }
-      add(merge(cloth), m.cloth);
+      for (const [i, x, z, a] of [[0, X0 + .12, 90, Math.PI / 2], [1, X1 - .12, 90, -Math.PI / 2], [2, 44, Z1 - .12, Math.PI], [3, 61, Z1 - .12, Math.PI]]) { const w = new THREE.PlaneGeometry(1.7, 5.4, 2, 8), p = w.attributes.position;
+        for (let k = 0; k < p.count; k++) { const y = p.getY(k); p.setZ(k, Math.sin(y * 1.3 + i) * .1); if (y < -1.8 && Math.abs(p.getX(k)) > .3) p.setY(k, y + rand(0, .9)); }
+        w.computeVertexNormals(); cloth.push({ geo: w, m: M(x, 8.4, z, 0, a, 0) }); }
+      const banners = new THREE.Mesh(merge(cloth), materials().cloth); arch.add(banners);
+      for (const [x, z] of [[X0 + .8, Z1 - .8], [X1 - .8, Z1 - .8]]) prop('skulls', 'nar', x, 0, z, rand(0, 6), .8);
     }
-    // A big bell in a timber frame, hung at height y over (x, z), with a rope down to whoever rings it.
-    function bigBell(m, x, z, y, size, rope, frameW) {
-      const gr = new THREE.Group(); gr.position.set(x, y, z); arch.add(gr);
-      const swing = new THREE.Group(); gr.add(swing);
-      const bellMesh = new THREE.Mesh(bellGeometry(size), m.bronze); bellMesh.position.y = -size * 1.15; bellMesh.castShadow = true; swing.add(bellMesh);
-      const clapper = new THREE.Mesh(new THREE.SphereGeometry(size * .12, 10, 8), m.iron); clapper.position.y = -size * 1.05; swing.add(clapper);
-      if (frameW) {
-        const beams = [{ geo: new THREE.BoxGeometry(frameW, .4, .4), m: M(0, .2, 0) }];
-        for (const s of [-1, 1]) beams.push({ geo: new THREE.BoxGeometry(.4, y + .4, .4), m: M(s * frameW / 2, -y / 2 + .2, 0) }, { geo: new THREE.BoxGeometry(.3, 2.4, .3), m: M(s * (frameW / 2 - .9), -.8, 0, 0, 0, s * .7) });
-        gr.add(new THREE.Mesh(merge(beams), m.wood));
-      }
-      let ropeMesh = null;
-      if (rope) { ropeMesh = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, y - size * 1.2, 5).translate(0, -(y - size * 1.2) / 2 - size * 1.2, 0), m.wood); swing.add(ropeMesh); }
-      const b = { gr, swing, bell: bellMesh, rope: ropeMesh, ring: 0, y };
-      bells.push(b); return b;
-    }
-    // A column of gold light that stands in a tower once its bell has rung.
-    function beacon(m, x, z, h, id) {
-      const mat = m.beacon.clone(), mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.2, h, 20, 1, true).translate(0, h / 2, 0), mat);
-      mesh.position.set(x, 0, z); arch.add(mesh);
-      const b = { mesh, mat, k: 0, id, x, z };
-      beacons.push(b);
-      emitters.push({ x, y: 3, z, color: 0xffd08a, level: () => b.k * 1.6 });
-      return b;
-    }
-    // The Belfry of Ash: soot-black walls, a floor of iron vents that breathe fire in a sweeping wave.
-    function ash(m, add) {
-      const grates = [], under = [];
-      for (const v of VENTS) {
-        grates.push({ geo: new THREE.BoxGeometry(2.5, .06, .12), m: M(v.x, .03, v.z - .9) }, { geo: new THREE.BoxGeometry(2.5, .06, .12), m: M(v.x, .03, v.z + .9) });
-        for (let i = -2; i <= 2; i++) grates.push({ geo: new THREE.BoxGeometry(.1, .07, 1.9), m: M(v.x + i * .5, .035, v.z) });
-        under.push({ geo: new THREE.PlaneGeometry(2.5, 2.0).rotateX(-Math.PI / 2), m: M(v.x, .02, v.z) });
-      }
-      add(merge(grates), m.iron);
-      const pit = new THREE.Mesh(merge(under), m.grate); arch.add(pit);
-      const glowMat = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
-      const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.4, 1.9).rotateX(-Math.PI / 2), glowMat, VENTS.length);
-      const fire = new THREE.InstancedMesh(new THREE.ConeGeometry(1.05, 4.2, 9, 3, true).translate(0, 2.1, 0), m.flame, VENTS.length);
-      glow.frustumCulled = fire.frustumCulled = false; arch.add(glow); arch.add(fire);
-      ventFx.push({ glow, fire });
-      // Soot streaks and charred bones about the floor.
-      const bones = [];
-      for (let i = 0; i < 26; i++) bones.push({ geo: new THREE.CylinderGeometry(.04, .05, rand(.25, .5), 5), m: M(rand(4, 26), .05, rand(3.5, 8.6), Math.PI / 2, rand(0, 6), 0), c: [.2, .18, .15] });
-      add(merge(bones), m.trim);
-      const t = TOWERS[0];
-      bigBell(m, t.bell.x, t.bell.z - .4, 9.5, 1.55, true, 6);
-      beacon(m, t.bell.x, t.bell.z - .4, 22, 0);
-      wallLight(3, 7, 0, 1); wallLight(7, 7, 0, 1); wallLight(1, 2, -1, 0, 3.4); wallLight(8, 2, 1, 0, 3.4);
-    }
-    // The Belfry of Chains: the bell hangs high on three chains; a winch at the foot of each lowers it.
-    function chains(m, add) {
-      const t = TOWERS[1], parts = [];
-      for (const w of WINCHES) {
-        const face = w.x > at(30) ? -1 : 1;
-        parts.push({ geo: new THREE.BoxGeometry(.3, 1.3, 1.5), m: M(w.x - face * .6, .65, w.z) }, { geo: new THREE.BoxGeometry(.3, 1.3, 1.5), m: M(w.x + face * .6, .65, w.z) });
-        // the chain from the drum up to its pulley under the roof
-        parts.push({ geo: new THREE.CylinderGeometry(.06, .06, 20, 5), m: M(w.x, 11.2, w.z) });
-        parts.push({ geo: new THREE.TorusGeometry(.55, .12, 6, 14), m: M(w.x, 21.2, w.z, 0, Math.PI / 2, 0) });
-        const drum = new THREE.Group(); drum.position.set(w.x, 1.05, w.z); arch.add(drum);
-        const spin = new THREE.Group(); drum.add(spin);
-        spin.add(new THREE.Mesh(merge([{ geo: new THREE.CylinderGeometry(.42, .42, 1.0, 14).rotateZ(Math.PI / 2), m: M() }, { geo: new THREE.TorusGeometry(.48, .07, 5, 14), m: M(.5, 0, 0, 0, Math.PI / 2, 0) }, { geo: new THREE.TorusGeometry(.48, .07, 5, 14), m: M(-.5, 0, 0, 0, Math.PI / 2, 0) }]), m.iron));
-        for (let i = 0; i < 4; i++) { const spoke = new THREE.Mesh(new THREE.BoxGeometry(.08, 1.6, .08), m.wood); spoke.position.x = face * .75; spoke.rotation.x = i * Math.PI / 4; spin.add(spoke); }
-        const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a0a06 });
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(.14, 10, 8), lampMat); lamp.position.set(w.x - face * .6, 1.45, w.z); arch.add(lamp);
-        winchFx.push({ spin, lampMat, turn: 0 });
-      }
-      add(merge(parts), m.iron);
-      chainBell = bigBell(m, t.bell.x, t.bell.z, 17.5, 1.75, false, 0);
-      // the three chains from the bell's crown to the pulleys (re-aimed every frame as it comes down)
-      chainLinks = WINCHES.map(() => { const c = new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, 1, 5).translate(0, .5, 0), m.iron); arch.add(c); return c; });
-      // broken links and a fallen bell-wheel on the floor
-      const junk = [];
-      for (let i = 0; i < 14; i++) junk.push({ geo: new THREE.TorusGeometry(.12, .035, 4, 8), m: M(rand(80, 100), .04, rand(4, 22), Math.PI / 2, 0, rand(0, 3)) });
-      junk.push({ geo: new THREE.TorusGeometry(1.4, .12, 6, 20), m: M(84, .5, 18, 1.2, .4, 0) });
-      add(merge(junk), m.iron);
-      beacon(m, t.bell.x, t.bell.z, 22, 1);
-      wallLight(27, 7, 0, 1); wallLight(31, 7, 0, 1); wallLight(33, 4, 1, 0); wallLight(26, 4, -1, 0);
-    }
-    // The Drowned Belfry: black water to the waist over a sunken floor, the bell lying under it; a sluice by the door.
-    function drowned(m, add) {
-      const x0 = WATER[0] * CELL, x1 = (WATER[2] + 1) * CELL, z0 = WATER[1] * CELL, z1 = (WATER[3] + 1) * CELL;
-      const bed = new THREE.Mesh(uvScale(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), (x1 - x0) / 4, (z1 - z0) / 4), m.floor); bed.position.set((x0 + x1) / 2, -.02, (z0 + z1) / 2); arch.add(bed);
-      const silt = [];
-      for (let i = 0; i < 40; i++) silt.push({ geo: boulder(rand(.15, .5), i), m: M(rand(x0 + 1, x1 - 1), 0, rand(z0 + 1, z1 - 1)), c: [.4, .42, .36] });
-      add(merge(silt), m.trim);
-      const water = new THREE.PlaneGeometry(x1 - x0, z1 - z0, 24, 20).rotateX(-Math.PI / 2);
-      waterMesh = new THREE.Mesh(water, m.water); waterMesh.position.set((x0 + x1) / 2, 1.2, (z0 + z1) / 2); arch.add(waterMesh);
-      // The bell lies on its side in the deepest corner, green with age.
-      const t = TOWERS[2];
-      const bronze = m.bronze.clone(); bronze.color.setHex(0x3f5a44); bronze.roughness = .7; bronze.metalness = .5;
-      const sunk = new THREE.Mesh(bellGeometry(1.4), bronze); sunk.position.set(t.bell.x + .6, 1.1, t.bell.z + .3); sunk.rotation.set(0, .6, 1.25); arch.add(sunk);
-      bells.push({ gr: sunk, swing: sunk, bell: sunk, ring: 0, y: 0, lying: true });
-      // The sluice: an iron gate in the wall and its wheel.
-      const s = SLUICE;
-      add(merge([{ geo: new THREE.BoxGeometry(.3, 3.4, 3.2), m: M(78.2, 1.7, s.z) }, { geo: new THREE.BoxGeometry(.5, .4, 3.6), m: M(78.3, 3.4, s.z) }]), m.iron);
-      sluiceWheel = new THREE.Group(); sluiceWheel.position.set(s.x - .7, 1.5, s.z - 1.9); arch.add(sluiceWheel);
-      const wheel = [{ geo: new THREE.TorusGeometry(.6, .06, 6, 20), m: M() }];
-      for (let i = 0; i < 3; i++) wheel.push({ geo: new THREE.BoxGeometry(1.2, .06, .06), m: M(0, 0, 0, 0, 0, i * Math.PI / 3) });
-      sluiceWheel.add(new THREE.Mesh(merge(wheel), m.iron));
-      add(new THREE.BoxGeometry(.2, 1.5, .2), m.iron).position.set(s.x - .7, .75, s.z - 1.9);
-      beacon(m, t.bell.x, t.bell.z, 22, 2);
-      wallLight(27, 27, 0, -1, 3.2); wallLight(32, 27, 0, -1, 3.2); wallLight(33, 31, 1, 0, 3.2); wallLight(26, 31, -1, 0, 3.2);
-    }
-    // The Belfry of Whispers: four small bells on stands, each with a sign; the order is painted on the far wall.
-    function whispers(m, add) {
-      const t = TOWERS[3], stands = [];
-      CHIMES.forEach((c, i) => {
-        stands.push({ geo: new THREE.CylinderGeometry(.35, .45, 1.0, 10), m: M(c.x, .5, c.z), c: [.6, .55, .5] });
-        for (const s of [-1, 1]) stands.push({ geo: new THREE.BoxGeometry(.08, 1.3, .08), m: M(c.x + s * .4, 1.6, c.z), c: [.25, .22, .2] });
-        stands.push({ geo: new THREE.BoxGeometry(.9, .08, .08), m: M(c.x, 2.25, c.z), c: [.25, .22, .2] });
-        const gr = new THREE.Group(); gr.position.set(c.x, 2.2, c.z); arch.add(gr);
-        const small = new THREE.Mesh(bellGeometry(.36), m.bronze); small.position.y = -.42; gr.add(small);
-        const plateMat = new THREE.MeshBasicMaterial({ map: signTexture(SIGNS[i]) });
-        const plate = new THREE.Mesh(new THREE.PlaneGeometry(.6, .6), plateMat); plate.position.set(c.x, .62, c.z); arch.add(plate);
-        plate.rotation.y = Math.atan2(at(4) + 1.5 - c.x, at(30) - c.z); plate.position.x += Math.sin(plate.rotation.y) * .46; plate.position.z += Math.cos(plate.rotation.y) * .46;
-        chimeFx.push({ gr, glow: 0, plateMat });
-      });
-      add(merge(stands), m.trim);
-      plaque = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.2), new THREE.MeshBasicMaterial({ map: plaqueTexture([0, 1, 2, 3].map(i => i)) }));
-      plaque.position.set(at(4) + 1.5, 2.6, 34 * CELL - .08); plaque.rotation.y = Math.PI; arch.add(plaque);
-      // Hanging bodies of old bell-ringers, high up in the dark.
-      const hung = [];
-      for (let i = 0; i < 5; i++) { const x = rand(6, 24), z = rand(84, 100), y = rand(9, 14);
-        hung.push({ geo: new THREE.CylinderGeometry(.02, .02, 22 - y, 4), m: M(x, y + (22 - y) / 2, z) }, { geo: new THREE.CapsuleGeometry(.2, 1.1, 4, 8), m: M(x, y - .7, z, .05, 0, .05) }); }
-      add(merge(hung), m.cloth);
-      bigBell(m, t.bell.x, t.bell.z, 8, 1.5, false, 6);
-      beacon(m, t.bell.x, t.bell.z, 22, 3);
-      wallLight(1, 30, -1, 0); wallLight(8, 30, 1, 0); wallLight(3, 33, 0, 1); wallLight(6, 33, 0, 1);
-    }
-    // The way out: slabs of a stair over the drop, cut into the rock of a great cavern, glowing red far below.
-    const STAIR_SET = new Set(STAIR.map(([x, z]) => x + ',' + z));
-    function stair(m, add) {
-      const X0 = 9 * CELL, X1 = 26 * CELL, Z0 = 0, Z1 = 9 * CELL, TOP = 26, DEEP = -46;
-      const face = (w, h, sw, sh, amp, pos, rot) => { const mesh = add(rockPlane(w, h, sw, sh, amp), m.rock); mesh.position.copy(pos); mesh.rotation.copy(rot); return mesh; };
-      const E = THREE.Euler, V = THREE.Vector3;
-      face(Z1 - Z0, TOP - DEEP, 12, 24, 1.4, new V(X0 + .7, (TOP + DEEP) / 2, (Z0 + Z1) / 2), new E(0, Math.PI / 2, 0));
-      face(Z1 - Z0, TOP - DEEP, 12, 24, 1.4, new V(X1 - .7, (TOP + DEEP) / 2, (Z0 + Z1) / 2), new E(0, -Math.PI / 2, 0));
-      face(X1 - X0, TOP - DEEP, 24, 24, 1.4, new V((X0 + X1) / 2, (TOP + DEEP) / 2, Z0 + .7), new E(0, 0, 0));
-      // the south face, round the gate's passage
-      const gx0 = 16 * CELL, gx1 = 19 * CELL;
-      face(gx0 - X0, TOP - DEEP, 10, 24, 1.2, new V((X0 + gx0) / 2, (TOP + DEEP) / 2, Z1 - .5), new E(0, Math.PI, 0));
-      face(X1 - gx1, TOP - DEEP, 10, 24, 1.2, new V((gx1 + X1) / 2, (TOP + DEEP) / 2, Z1 - .5), new E(0, Math.PI, 0));
-      face(gx1 - gx0, TOP - 9, 4, 6, .6, new V((gx0 + gx1) / 2, (TOP + 9) / 2, Z1 - .5), new E(0, Math.PI, 0));
-      face(gx1 - gx0, -1 - DEEP, 4, 10, .8, new V((gx0 + gx1) / 2, (DEEP - 1) / 2, Z1 - .5), new E(0, Math.PI, 0));
-      face(X1 - X0, Z1 - Z0, 20, 10, 2.5, new V((X0 + X1) / 2, TOP, (Z0 + Z1) / 2), new E(Math.PI / 2, 0, 0));
-      const abyss = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0).rotateX(-Math.PI / 2), m.abyss); abyss.position.set((X0 + X1) / 2, DEEP + 2, (Z0 + Z1) / 2); arch.add(abyss);
-      // stalactites
-      const spikes = [];
-      for (let i = 0; i < 40; i++) spikes.push({ geo: new THREE.ConeGeometry(rand(.4, 1.3), rand(3, 9), 6), m: M(rand(X0 + 2, X1 - 2), TOP - 2, rand(Z0 + 2, Z1 - 2), Math.PI), c: [.7, .64, .58] });
-      for (let i = 0; i < 18; i++) spikes.push({ geo: boulder(rand(1, 3), i + 7), m: M(rand(X0 + 3, X1 - 3), rand(-30, -10), rand(Z0 + 3, Z1 - 3)), c: [.55, .5, .46] });
-      add(merge(spikes), m.rock);
-      // The slabs, one to a cell, each on its own so it can fall.
-      const ss = (x, z) => STAIR_SET.has(x + ',' + z) || GATE_CELLS.some(([a, b]) => a === x && b === z);
-      STAIR.forEach(([cx, cz], i) => {
-        const parts = [{ geo: new THREE.BoxGeometry(3.02, 1.1, 3.02), m: M(0, -.55, 0), c: [.8, .76, .7] }];
-        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          if (ss(cx + dx, cz + dz) || cz + dz < 1) continue;
-          for (const [a, b] of [[-1.5, -.45], [.15, 1.5]]) {
-            if (Math.random() < .25) continue;
-            const len = b - a, mid = (a + b) / 2, h = rand(.35, .6);
-            parts.push(dx ? { geo: new THREE.BoxGeometry(.28, h, len), m: M(dx * 1.36, h / 2, mid), c: [.72, .68, .62] } : { geo: new THREE.BoxGeometry(len, h, .28), m: M(mid, h / 2, dz * 1.36), c: [.72, .68, .62] });
-          }
-        }
-        if (i % 3 === 1) parts.push({ geo: new THREE.CylinderGeometry(.9, 1.6, 40, 8), m: M(0, -21, 0), c: [.6, .55, .5] });
-        if (i % 4 === 2) { parts.push({ geo: new THREE.CylinderGeometry(.05, .07, .9, 5), m: M(1.15, .45, 1.15), c: [.2, .18, .16] }, { geo: new THREE.CylinderGeometry(.22, .1, .2, 8), m: M(1.15, .95, 1.15), c: [.2, .18, .16] });
-          sconces.push({ x: at(cx) + 1.15, y: 1.05, z: at(cz) + 1.15, slab: i }); }
-        const mesh = new THREE.Mesh(merge(parts), m.rock); mesh.receiveShadow = true;
-        mesh.position.set(at(cx), 0, at(cz)); arch.add(mesh);
-        slabs.push({ mesh, i, fall: 0, vy: 0, spin: new THREE.Vector3(rand(-1, 1), rand(-.4, .4), rand(-1, 1)), gone: false });
-      });
-      // The gate: a wall of grown flesh across the north door, until the heart is dead.
-      const g0 = new THREE.PlaneGeometry(9.2, 9.2, 16, 16), p = g0.attributes.position;
-      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), edge = Math.min(4.6 - Math.abs(x), 4.6 - Math.abs(y)) / 4.6; p.setZ(i, edge * (1.1 + noise3(x * .7, y * .7, 1) * .5)); }
-      g0.computeVertexNormals(); uvScale(g0, 2, 2);
-      const gm = m.flesh.clone(); gm.side = THREE.DoubleSide;
-      gateMesh = new THREE.Mesh(g0, gm); gateMesh.position.set(at(17), 4.6, 9 * CELL + 1.6); arch.add(gateMesh);
-      // The flight up out of it, north, to the cold air.
-      const flight = [];
-      for (let i = 0; i < 12; i++) flight.push({ geo: new THREE.BoxGeometry(3, .3, .6), m: M(at(17), .15 + i * .3, 3 - i * .55), c: [.75, .72, .68] });
-      flight.push({ geo: new THREE.BoxGeometry(.6, 9, 8), m: M(at(17) - 1.8, 4, -1), c: [.6, .56, .52] }, { geo: new THREE.BoxGeometry(.6, 9, 8), m: M(at(17) + 1.8, 4, -1), c: [.6, .56, .52] }, { geo: new THREE.BoxGeometry(4.2, .6, 8), m: M(at(17), 7, -1.5), c: [.6, .56, .52] });
-      add(merge(flight), m.rock);
-      const sky = new THREE.Mesh(new THREE.PlaneGeometry(3, 6), new THREE.MeshBasicMaterial({ color: 0x9ab4d0, fog: false })); sky.position.set(at(17), 5, -4.6); arch.add(sky);
-      emitters.push({ x: at(17), y: 4, z: 1, color: 0xa8c4ff, level: () => 1.2 });
-    }
-    // The stair back up to the level before: steps into the dark.
-    function backStair(m, add) {
-      const steps = [];
-      for (let i = 0; i < 14; i++) steps.push({ geo: new THREE.BoxGeometry(3, .25, .55), m: M(at(17), .12 + i * .25, 100.6 + i * .5), c: [.7, .66, .6] });
-      steps.push({ geo: new THREE.BoxGeometry(.5, 8, 8), m: M(at(17) - 1.75, 4, 104), c: [.6, .56, .52] }, { geo: new THREE.BoxGeometry(.5, 8, 8), m: M(at(17) + 1.75, 4, 104), c: [.6, .56, .52] }, { geo: new THREE.BoxGeometry(4, .5, 8), m: M(at(17), 6.2, 104), c: [.6, .56, .52] });
-      add(merge(steps), m.wall);
-    }
-
-    // The last stop: the platform at the top of the south stair, where the train stands with its doors open.
-    function station(m, add) {
-      const x = at(17), y = 3.6, stone = [], car = [], glass = [];
-      stone.push({ geo: new THREE.BoxGeometry(6, .6, 20), m: M(x - .6, y - .3, 117), c: [.62, .6, .58] });                 // the platform
-      stone.push({ geo: new THREE.BoxGeometry(.35, .12, 20), m: M(x + 2.25, y + .02, 117), c: [.9, .82, .3] });             // its yellow edge
-      stone.push({ geo: new THREE.BoxGeometry(.5, 10, 22), m: M(x - 3.9, 5, 117), c: [.5, .48, .46] });                      // back wall
-      stone.push({ geo: new THREE.BoxGeometry(14, .5, 22), m: M(x + 2, 10, 117), c: [.45, .43, .42] });                     // roof
-      stone.push({ geo: new THREE.BoxGeometry(14, 10, .5), m: M(x + 2, 5, 128), c: [.45, .43, .42] });                       // the far end
-      for (const z of [110, 116, 122]) stone.push({ geo: new THREE.BoxGeometry(.5, 6.4, .5), m: M(x - 1.8, y + 3.2, z), c: [.4, .38, .36] });
-      add(merge(stone), m.rock);
-      // The rails, and the carriage on them: long, dark, every window lit.
-      const rails = [];
-      for (const o of [3.4, 5.0]) rails.push({ geo: new THREE.BoxGeometry(.12, .16, 22), m: M(x + o, .9, 117) });
-      for (let z = 107; z < 128; z += 1.2) rails.push({ geo: new THREE.BoxGeometry(2.6, .14, .3), m: M(x + 4.2, .78, z) });
-      add(merge(rails), m.iron);
-      car.push({ geo: new THREE.BoxGeometry(3.1, 3.4, 15), m: M(x + 4.2, 3.2, 117.5), c: [.16, .22, .2] });
-      car.push({ geo: new THREE.CylinderGeometry(1.7, 1.7, 15, 14, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), m: M(x + 4.2, 4.9, 117.5), c: [.13, .17, .16] });
-      for (const z of [111.5, 123.5]) car.push({ geo: new THREE.CylinderGeometry(.5, .5, .4, 10).rotateZ(Math.PI / 2), m: M(x + 2.75, 1.2, z), c: [.1, .1, .1] });
-      add(merge(car), m.trim);
-      const lit = new THREE.MeshBasicMaterial({ color: 0xffd890, fog: false });
-      for (let i = 0; i < 6; i++) glass.push({ geo: new THREE.PlaneGeometry(1.4, 1.1), m: M(x + 2.63, 3.9, 111.5 + i * 2.3, 0, -Math.PI / 2, 0) });
-      glass.push({ geo: new THREE.PlaneGeometry(1.2, 2.4), m: M(x + 2.63, 3.2, 118.3 + .6, 0, -Math.PI / 2, 0) });         // the open door
-      const win = new THREE.Mesh(merge(glass), lit); arch.add(win);
-      // The sign: the name of the stop nobody gets off at.
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), new THREE.MeshBasicMaterial({ map: boardTexture(['HOLLOW HEART', 'LAST STOP · ALL CHANGE'], '#14261e', '#e8dcb8'), fog: false }));
-      sign.position.set(x - 3.6, 7.2, 113); sign.rotation.y = Math.PI / 2; arch.add(sign);
-      emitters.push({ x: x + 1, y: 7, z: 112, color: 0xffd890, level: () => .9 });
-    }
-    // The cathedral door: two iron-bound leaves across the processional, a lock that wants the conductor's key, and
-    // the conductor himself, fallen against the narthex wall with his lamp still burning.
-    function cathedralDoor(m, add) {
-      const z = 28 * CELL - .2, h = 8.4, w = 4.5;
+    // The cathedral door: two iron-bound leaves of old planks across the processional, a lock that wants the conductor's
+    // key, and the conductor himself, fallen against the narthex wall with his lamp still burning.
+    function cathedralDoor() {
+      const m = materials(), z = 28 * CELL - .2, h = 8.4, w = 4.5;
       doorLeaves = [];
       for (const side of [-1, 1]) {
         const pivot = new THREE.Group(); pivot.position.set(side < 0 ? 16 * CELL : 19 * CELL, 0, z); arch.add(pivot);
-        const parts = [{ geo: new THREE.BoxGeometry(w - .05, h, .28), m: M(-side * w / 2, h / 2, 0), c: [.55, .4, .3] }];
-        for (const y of [1.2, 4.2, 7.2]) parts.push({ geo: new THREE.BoxGeometry(w - .1, .22, .36), m: M(-side * w / 2, y, 0), c: [.25, .23, .22] });
-        for (let i = 0; i < 6; i++) parts.push({ geo: new THREE.SphereGeometry(.07, 5, 4), m: M(-side * (i % 3 + 1) * w / 4, i < 3 ? 1.2 : 7.2, .2), c: [.3, .28, .26] });
-        pivot.add(new THREE.Mesh(merge(parts), m.trim));
+        const planks = [], straps = [];
+        for (let i = 0; i < 6; i++) { const x = -side * (w / 12 + i * w / 6); planks.push({ geo: beam(h, .27, w / 6 - .02), m: M(x, h / 2, 0, 0, 0, Math.PI / 2), c: [.7 + rand(-.08, .08), .62, .55] }); }
+        for (const y of [1.0, 3.2, 5.4, 7.6]) { straps.push({ geo: new THREE.BoxGeometry(w - .2, .2, .06), m: M(-side * w / 2, y, .17) }, { geo: new THREE.BoxGeometry(w - .2, .2, .06), m: M(-side * w / 2, y, -.17) });
+          for (let i = 0; i < 7; i++) straps.push({ geo: new THREE.SphereGeometry(.05, 5, 4), m: M(-side * (.3 + i * (w - .6) / 6), y, .21) }); }
+        straps.push({ geo: new THREE.CylinderGeometry(.09, .09, h, 6), m: M(-side * .05, h / 2, 0) });                       // the hinge post
+        if (side > 0) straps.push({ geo: new THREE.TorusGeometry(.22, .04, 5, 12), m: M(-.5, 4.2, .26) }, { geo: new THREE.BoxGeometry(.32, .5, .08), m: M(-.35, 1.4, .2) });
+        const wood = new THREE.Mesh(merge(planks), m.timber || m.wood), iron = new THREE.Mesh(merge(straps), m.iron);
+        wood.castShadow = iron.castShadow = true; wood.receiveShadow = true; pivot.add(wood, iron);
         doorLeaves.push({ pivot, side });
       }
       // The lock, glowing once someone holds its key.
       lockGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.glow, color: 0xffc860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
       lockGlow.scale.setScalar(.9); lockGlow.position.set(at(17), 1.4, z + .25); arch.add(lockGlow);
       // A notice nailed to the right-hand leaf, so it swings away with it.
-      const note = new THREE.Mesh(new THREE.PlaneGeometry(1.6, .8), new THREE.MeshBasicMaterial({ map: boardTexture(['LOCKED', 'by order of the line'], '#d8cbb0', '#2a1a10', 256, 128) }));
-      const right = doorLeaves[1].pivot; note.position.set(at(17) + 1.1 - right.position.x, 2.6, .2); right.add(note);
+      const note = new THREE.Mesh(new THREE.PlaneGeometry(1.6, .8), new THREE.MeshBasicMaterial({ map: boardTexture(['LOCKED', 'by order of the line'], '#d8cbb0', '#2a1a10', 256, 128), color: 0x8a8070 }));
+      const right = doorLeaves[1].pivot; note.position.set(at(17) + 1.1 - right.position.x, 2.6, .22); right.add(note);
       // The conductor: coat, cap, lamp; his key on the flags beside his hand.
       const k = KEY_SPOT, body = [];
       body.push({ geo: new THREE.CapsuleGeometry(.24, 1.2, 4, 8), m: M(k.x + .55, .55, k.z + .5, 0, 0, Math.PI / 2 - .5), c: [.1, .13, .2] });
@@ -1109,23 +1489,300 @@
       body.push({ geo: new THREE.CylinderGeometry(.2, .2, .14, 10), m: M(k.x + 1.32, 1.2, k.z + .55, 0, 0, -.4), c: [.08, .1, .16] });
       body.push({ geo: new THREE.CapsuleGeometry(.12, .8, 3, 6), m: M(k.x - .1, .15, k.z + .4, Math.PI / 2, 0, .3), c: [.1, .13, .2] });
       body.push({ geo: new THREE.CylinderGeometry(.12, .16, .36, 8), m: M(k.x + .1, .18, k.z + 1.1), c: [.3, .26, .2] });
-      add(merge(body), m.trim);
-      sconces.push({ x: k.x + .1, y: .42, z: k.z + 1.1 });
+      for (const b of body) put('nar', 'wax', b.geo, b.m, b.c);
+      const s = { x: k.x + .1, y: .34, z: k.z + 1.1 }; sconces.push(s); flame(s.x, s.y, s.z, .16, .07, s);
+      fire(k.x + .1, .6, k.z + 1.1, .8, 6);
       keyMesh = new THREE.Group(); keyMesh.position.set(k.x, .06, k.z);
       keyMesh.add(new THREE.Mesh(new THREE.TorusGeometry(.09, .025, 5, 12).rotateX(Math.PI / 2), m.bronze));
-      const shaft = new THREE.Mesh(new THREE.BoxGeometry(.05, .03, .3), m.bronze); shaft.position.z = .2; keyMesh.add(shaft);
+      const shaft2 = new THREE.Mesh(new THREE.BoxGeometry(.05, .03, .3), m.bronze); shaft2.position.z = .2; keyMesh.add(shaft2);
       const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.glow, color: 0xffd070, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }));
       glint.scale.setScalar(.6); glint.position.y = .12; keyMesh.add(glint); arch.add(keyMesh);
       emitters.push({ x: k.x + .1, y: 1, z: k.z + 1.1, color: 0xffb060, level: () => .8 });
     }
-    // Bones carried down from the ossuary: stacked in the narthex niches and along the cloisters.
-    function bones(m, add) {
-      const heap = [], spots = [[at(13) + .3, at(29)], [at(13) + .3, at(31) - .5], [at(21) - .3, at(29)], [at(3) + .3, at(9) + .5], [at(31) - .3, at(9) + .5], [at(3) + .3, at(25)], [at(31) - .3, at(25)]];
-      for (const [x, z] of spots) {
-        for (let i = 0; i < 14; i++) heap.push({ geo: new THREE.CylinderGeometry(.04, .05, rand(.35, .6), 5), m: M(x + rand(-.5, .5), rand(.05, .45), z + rand(-.7, .7), rand(-.3, .3), rand(0, 3), Math.PI / 2), c: [.86, .8, .66] });
-        for (let i = 0; i < 6; i++) { const sk = new THREE.SphereGeometry(.13, 8, 6); sk.scale(1, .9, 1.15); heap.push({ geo: sk, m: M(x + rand(-.45, .45), .14 + (i > 3 ? .26 : 0), z + rand(-.6, .6), 0, rand(0, 6), 0), c: [.92, .86, .72] }); }
+    // Fallen masonry against the walls: a broken shaft lying in a heap of stones.
+    function rubble(reg, x, z, a = rand(0, 6.3), big = 1) {
+      prop('pillar', reg, x, .35 * big, z, a, .8 * big, Math.PI / 2 - .25, 0);
+      for (let i = 0; i < 9; i++) put(reg, 'trim', boulder(rand(.12, .38) * big, i + x), M(x + rand(-1.3, 1.3) * big, .05, z + rand(-1.3, 1.3) * big, 0, rand(0, 6), 0), [.62, .58, .54]);
+    }
+    // Bones carried down from the ossuary, heaped in the narthex corners and at the cloisters' ends.
+    function bones() {
+      const spots = [[at(13) + .6, at(29), 'nar'], [at(21) - .6, at(29), 'nar'], [at(4) + .8, at(9) + .6, 'wcl'], [at(30) - .8, at(9) + .6, 'ecl'], [at(4) + .8, at(25), 'wcl'], [at(30) - .8, at(25), 'ecl']];
+      for (const [x, z, reg] of spots) {
+        prop('skulls', reg, x, 0, z, rand(0, 6), rand(.8, 1));
+        for (let i = 0; i < 10; i++) put(reg, 'wax', new THREE.CylinderGeometry(.035, .045, rand(.3, .55), 5), M(x + rand(-.7, .7), .04, z + rand(-.7, .7), Math.PI / 2, rand(0, 6), 0), [.62, .56, .46]);
       }
-      add(merge(heap), m.trim);
+      // where the vaults have shed their stones
+      for (const a of [.4, 3.6, 5.2]) rubble('rot', CENTRE.x + Math.sin(a) * (R - 1.6), CENTRE.z + Math.cos(a) * (R - 1.6), a + 1.4);
+      rubble('wcl', 13.6, 46, 1.2, .8); rubble('ecl', 91.4, 60.5, 2.2, .8); rubble('nar', 41, 94.6, .3, .9); rubble('ash', 22.6, 4.8, 2, 1); rubble('chn', 82.4, 4.8, .8, 1);
+    }
+    // A big bell in a frame of old timber, hung at height y over (x, z), with a rope down to whoever rings it. The bell
+    // itself (the model, in bronze gone green) arrives when it loads; until then a turned stand-in hangs there.
+    function bigBell(region, x, z, y, size, rope, frameW) {
+      const m = materials(), gr = new THREE.Group(); gr.position.set(x, y, z); arch.add(gr);
+      const swing = new THREE.Group(); gr.add(swing);
+      const bellMesh = new THREE.Group(); swing.add(bellMesh);
+      const stand = new THREE.Mesh(bellGeometry(size), m.bronze); stand.position.y = -size * 1.15; stand.castShadow = true; bellMesh.add(stand);
+      whenProp('bell', meshes => { bellMesh.remove(stand); for (const o of meshes) { const b = new THREE.Mesh(o.geometry, m.bronze); b.applyMatrix4(o.matrixWorld); b.scale.multiplyScalar(size * 1.7); b.position.multiplyScalar(size * 1.7); b.position.y += size * .25; b.castShadow = true; bellMesh.add(b); } });
+      const clapper = new THREE.Mesh(new THREE.SphereGeometry(size * .12, 10, 8), m.iron); clapper.position.y = -size * 1.05; swing.add(clapper);
+      if (frameW) {
+        const beams = [{ geo: beam(frameW + .6, .42, .42), m: M(0, .25, 0) }];
+        for (const s of [-1, 1]) beams.push({ geo: beam(y + .5, .4, .4), m: M(s * frameW / 2, -y / 2 + .25, 0, 0, 0, Math.PI / 2) },
+          { geo: beam(3.2, .3, .3), m: M(s * (frameW / 2 - 1.1), -1, 0, 0, 0, s * .78) }, { geo: beam(2.4, .3, .3), m: M(s * frameW / 2, -y + .2, 0, 0, Math.PI / 2, 0) });
+        const fm = new THREE.Mesh(merge(beams), m.timber || m.wood); fm.castShadow = true; fm.receiveShadow = true; gr.add(fm);
+        const straps = []; for (const s of [-1, 1]) straps.push({ geo: new THREE.BoxGeometry(.5, .5, .5), m: M(s * frameW / 2, .25, 0, 0, 0, 0, 1.05, 1.05, 1.05) });
+        gr.add(new THREE.Mesh(merge(straps), m.iron));
+      }
+      let ropeMesh = null;
+      if (rope) { ropeMesh = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, y - size * 1.2, 5).translate(0, -(y - size * 1.2) / 2 - size * 1.2, 0), m.timber || m.wood); swing.add(ropeMesh); }
+      const b = { gr, swing, bell: bellMesh, rope: ropeMesh, ring: 0, y };
+      bells.push(b); return b;
+    }
+    // A column of gold light that stands in a tower once its bell has rung.
+    function beacon(x, z, h, id) {
+      const mat = materials().beacon.clone(), mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.2, h, 20, 1, true).translate(0, h / 2, 0), mat);
+      mesh.position.set(x, 0, z); arch.add(mesh);
+      const b = { mesh, mat, k: 0, id, x, z };
+      beacons.push(b);
+      emitters.push({ x, y: 3, z, color: 0xffd08a, level: () => b.k * 1.6 });
+      return b;
+    }
+    // Every tower: beams of old timber across it high in the dark, a gallery of corbels, chains hanging from the walls.
+    function towerFrame(reg, x0, z0, x1, z1) {
+      for (let x = x0 + 4; x < x1 - 2; x += 5) put(reg, 'timber', beam(z1 - z0 - .2, .5, .6), M(x, 15.5, (z0 + z1) / 2, 0, Math.PI / 2, 0), [.8, .7, .62]);
+      put(reg, 'timber', beam(x1 - x0 - .2, .5, .6), M((x0 + x1) / 2, 15.9, (z0 + z1) / 2), [.8, .7, .62]);
+      for (const z of [z0 + .3, z1 - .3]) for (let x = x0 + 4; x < x1 - 2; x += 5) put(reg, 'trim', new THREE.BoxGeometry(.7, .6, .6), M(x, 15, z), [.7, .64, .58]);
+      for (const [x, z, a] of [[x0 + .25, (z0 + z1) / 2 - 4, Math.PI / 2], [x1 - .25, (z0 + z1) / 2 + 3, -Math.PI / 2]]) prop('chains', reg, x, 7.5, z, a, 1.2);
+      put(reg, 'trim', new THREE.BoxGeometry(x1 - x0, .5, .4), M((x0 + x1) / 2, 6.2, z0 + .2), [.66, .6, .55]);
+      put(reg, 'trim', new THREE.BoxGeometry(x1 - x0, .5, .4), M((x0 + x1) / 2, 6.2, z1 - .2), [.66, .6, .55]);
+    }
+    // The Belfry of Ash: soot-black walls, a floor of iron vents that breathe fire in a sweeping wave.
+    function ash() {
+      const m = materials(), under = [];
+      for (const v of VENTS) {
+        put('ash', 'iron', new THREE.BoxGeometry(2.5, .07, .14), M(v.x, .035, v.z - .92), [.6, .52, .48]); put('ash', 'iron', new THREE.BoxGeometry(2.5, .07, .14), M(v.x, .035, v.z + .92), [.6, .52, .48]);
+        for (let i = -2; i <= 2; i++) put('ash', 'iron', new THREE.BoxGeometry(.1, .08, 1.9), M(v.x + i * .5, .04, v.z), [.55, .48, .44]);
+        under.push({ geo: new THREE.PlaneGeometry(2.5, 2.0).rotateX(-Math.PI / 2), m: M(v.x, .02, v.z) });
+      }
+      const pit = new THREE.Mesh(merge(under), m.grate); arch.add(pit);
+      const glowMat = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+      const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.4, 1.9).rotateX(-Math.PI / 2), glowMat, VENTS.length);
+      const sheet = altarFire(1.15), fireGeo = sheet.geometry.clone().scale(1.5, 3.1, 1.5);
+      const fire2 = new THREE.InstancedMesh(fireGeo, sheet.material, VENTS.length);
+      glow.frustumCulled = fire2.frustumCulled = false; arch.add(glow); arch.add(fire2);
+      ventFx.push({ glow, fire: fire2 });
+      // Charred bones and ash about the floor.
+      for (let i = 0; i < 26; i++) put('ash', 'wax', new THREE.CylinderGeometry(.04, .05, rand(.25, .5), 5), M(rand(4, 26), .05, rand(3.5, 8.6), Math.PI / 2, rand(0, 6), 0), [.16, .14, .12]);
+      prop('skulls', 'ash', 4.5, 0, 4.5, 1, .9); prop('skulls', 'ash', 25.2, 0, 22.2, 2, .8);
+      towerFrame('ash', 3, 3, 27, 24);
+      const t = TOWERS[0];
+      bigBell('ash', t.bell.x, t.bell.z - .4, 9.5, 1.55, true, 6);
+      beacon(t.bell.x, t.bell.z - .4, 22, 0);
+      wallLight(3, 7, 0, 1); wallLight(7, 7, 0, 1); wallLight(1, 2, -1, 0, 3.4); wallLight(8, 2, 1, 0, 3.4);
+    }
+    // The Belfry of Chains: the bell hangs high on three chains; a winch at the foot of each lowers it.
+    function chains() {
+      const m = materials(), t = TOWERS[1];
+      for (const w of WINCHES) {
+        const face = w.x > at(30) ? -1 : 1;
+        for (const s of [-1, 1]) put('chn', 'timber', beam(1.5, .3, 1.3), M(w.x + s * face * .6, .65, w.z, 0, Math.PI / 2, 0), [.85, .75, .65]);
+        put('chn', 'iron', new THREE.CylinderGeometry(.06, .06, 20, 5), M(w.x, 11.2, w.z), [.6, .55, .5]);
+        put('chn', 'iron', new THREE.TorusGeometry(.55, .12, 6, 14), M(w.x, 21.2, w.z, 0, Math.PI / 2, 0), [.7, .62, .56]);
+        const drum = new THREE.Group(); drum.position.set(w.x, 1.05, w.z); arch.add(drum);
+        const spin = new THREE.Group(); drum.add(spin);
+        spin.add(new THREE.Mesh(merge([{ geo: new THREE.CylinderGeometry(.42, .42, 1.0, 14).rotateZ(Math.PI / 2), m: M() }, { geo: new THREE.TorusGeometry(.48, .07, 5, 14), m: M(.5, 0, 0, 0, Math.PI / 2, 0) }, { geo: new THREE.TorusGeometry(.48, .07, 5, 14), m: M(-.5, 0, 0, 0, Math.PI / 2, 0) }]), m.iron));
+        for (let i = 0; i < 4; i++) { const spoke = new THREE.Mesh(beam(1.6, .08, .08), m.timber || m.wood); spoke.rotation.z = Math.PI / 2; spoke.position.x = face * .75; const sp = new THREE.Group(); sp.rotation.x = i * Math.PI / 4; sp.add(spoke); spin.add(sp); }
+        const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a0a06 });
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(.14, 10, 8), lampMat); lamp.position.set(w.x - face * .6, 1.45, w.z); arch.add(lamp);
+        winchFx.push({ spin, lampMat, turn: 0 });
+      }
+      chainBell = bigBell('chn', t.bell.x, t.bell.z, 17.5, 1.75, false, 0);
+      // the three chains from the bell's crown to the pulleys (re-aimed every frame as it comes down)
+      chainLinks = WINCHES.map(() => { const c = new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, 1, 5).translate(0, .5, 0), m.iron); c.userData.region = 'chn'; arch.add(c); return c; });
+      // broken links and a fallen bell-wheel on the floor
+      for (let i = 0; i < 14; i++) put('chn', 'iron', new THREE.TorusGeometry(.12, .035, 4, 8), M(rand(80, 100), .04, rand(4, 22), Math.PI / 2, 0, rand(0, 3)), [.6, .54, .5]);
+      put('chn', 'iron', new THREE.TorusGeometry(1.4, .12, 6, 20), M(84, .5, 18, 1.2, .4, 0), [.6, .54, .5]);
+      for (const [x, z] of [[80, 22.4], [98.2, 3.9]]) candles('chn', x, 0, z, undefined, 1.2, .4);
+      brazier('chn', 79.4, 13.5); brazier('chn', 100.6, 13.5);
+      towerFrame('chn', 78, 3, 102, 24);
+      beacon(t.bell.x, t.bell.z, 22, 1);
+      wallLight(27, 7, 0, 1); wallLight(31, 7, 0, 1); wallLight(33, 4, 1, 0); wallLight(26, 4, -1, 0);
+    }
+    // A standing iron brazier, burning: the light of a tower floor.
+    function brazier(region, x, z, s = .9) {
+      prop('brazier', region, x, 0, z, rand(0, 6), s);
+      flame(x, .86 * s, z, .66 * s, .5 * s); flame(x + .14 * s, .84 * s, z - .1 * s, .46 * s, .28 * s);
+      fire(x, 1.4, z, 2, 12); emitters.push({ x, y: 1.5, z, color: 0xff9040, level: () => 1 });
+    }
+    // The Drowned Belfry: black water to the waist over a sunken floor, the bell lying under it; a sluice by the door.
+    function drowned() {
+      const m = materials(), x0 = WATER[0] * CELL, x1 = (WATER[2] + 1) * CELL, z0 = WATER[1] * CELL, z1 = (WATER[3] + 1) * CELL;
+      put('drw', 'floor', new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), M((x0 + x1) / 2, -.02, (z0 + z1) / 2), [.55, .6, .55]);
+      for (let i = 0; i < 40; i++) put('drw', 'rock', boulder(rand(.15, .5), i), M(rand(x0 + 1, x1 - 1), 0, rand(z0 + 1, z1 - 1)), [.5, .55, .48]);
+      waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0, 1, 1).rotateX(-Math.PI / 2), waterLook() || m.water);
+      waterMesh.position.set((x0 + x1) / 2, 1.2, (z0 + z1) / 2); waterMesh.renderOrder = 2; arch.add(waterMesh);
+      // The bell lies on its side in the deepest corner, green with age.
+      const t = TOWERS[2], sunk = new THREE.Group(); sunk.position.set(t.bell.x + .6, 1.1, t.bell.z + .3); sunk.rotation.set(0, .6, 1.25); arch.add(sunk);
+      const stand = new THREE.Mesh(bellGeometry(1.4), m.bronze); stand.position.y = -1.6; sunk.add(stand);
+      whenProp('bell', meshes => { sunk.remove(stand); for (const o of meshes) { const b = new THREE.Mesh(o.geometry, m.bronze); b.applyMatrix4(o.matrixWorld); b.scale.multiplyScalar(2.4); b.position.multiplyScalar(2.4); b.position.y += .35; sunk.add(b); } });
+      bells.push({ gr: sunk, swing: sunk, bell: sunk, ring: 0, y: 0, lying: true });
+      // The sluice: an iron gate in the wall and its wheel.
+      const s = SLUICE;
+      put('drw', 'iron', new THREE.BoxGeometry(.3, 3.4, 3.2), M(78.2, 1.7, s.z), [.7, .62, .56]); put('drw', 'iron', new THREE.BoxGeometry(.5, .4, 3.6), M(78.3, 3.4, s.z), [.7, .62, .56]);
+      for (let i = -3; i <= 3; i++) put('drw', 'iron', new THREE.BoxGeometry(.12, 3.3, .1), M(78.42, 1.7, s.z + i * .42), [.6, .54, .5]);
+      sluiceWheel = new THREE.Group(); sluiceWheel.position.set(s.x - .7, 1.5, s.z - 1.9); arch.add(sluiceWheel);
+      const wheel = [{ geo: new THREE.TorusGeometry(.6, .06, 6, 20), m: M() }];
+      for (let i = 0; i < 3; i++) wheel.push({ geo: new THREE.BoxGeometry(1.2, .06, .06), m: M(0, 0, 0, 0, 0, i * Math.PI / 3) });
+      sluiceWheel.add(new THREE.Mesh(merge(wheel), m.iron));
+      put('drw', 'iron', new THREE.BoxGeometry(.2, 1.5, .2), M(s.x - .7, .75, s.z - 1.9), [.7, .62, .56]);
+      towerFrame('drw', 78, 81, 102, 102);
+      chandelier('drw', 85.5, 7.5, 88.5, 15.5);
+      beacon(t.bell.x, t.bell.z, 22, 2);
+      wallLight(27, 27, 0, -1, 3.2); wallLight(32, 27, 0, -1, 3.2); wallLight(33, 31, 1, 0, 3.2); wallLight(26, 31, -1, 0, 3.2);
+    }
+    // Black water: a dark mirror stirred by slow ripples.
+    function waterLook() {
+      if (!TX) return null;
+      const T = TX, p = T.positionWorld, t = T.time.mul(.35);
+      const mat = new THREE.MeshStandardNodeMaterial({ color: 0x060a0a, roughness: .04, metalness: .6, transparent: true, opacity: .9 });
+      const h = T.mx_noise_float(T.vec3(p.x.mul(.9), p.z.mul(.9), t)).add(T.mx_noise_float(T.vec3(p.x.mul(2.7).add(t), p.z.mul(2.3), t.mul(1.7))).mul(.4));
+      const dpx = T.positionView.dFdx(), dpy = T.positionView.dFdy(), nv = T.normalView, r1 = dpy.cross(nv), r2 = nv.cross(dpx), det = dpx.dot(r1);
+      mat.normalNode = T.normalize(T.abs(det).mul(nv).sub(r1.mul(h.dFdx().mul(.08)).add(r2.mul(h.dFdy().mul(.08))).mul(T.sign(det))));
+      return lit(mat);
+    }
+    // The Belfry of Whispers: four small bells on stands, each with a sign; the order is painted on the far wall.
+    function whispers() {
+      const m = materials(), t = TOWERS[3];
+      CHIMES.forEach((c, i) => {
+        put('wsp', 'trim', new THREE.CylinderGeometry(.35, .45, 1.0, 10), M(c.x, .5, c.z), [.6, .55, .5]);
+        for (const s of [-1, 1]) put('wsp', 'timber', beam(1.3, .08, .08), M(c.x + s * .4, 1.6, c.z, 0, 0, Math.PI / 2), [.5, .42, .36]);
+        put('wsp', 'timber', beam(.9, .08, .08), M(c.x, 2.25, c.z), [.5, .42, .36]);
+        const gr = new THREE.Group(); gr.position.set(c.x, 2.2, c.z); arch.add(gr);
+        const small = new THREE.Group(); gr.add(small);
+        const stand = new THREE.Mesh(bellGeometry(.36), m.bronze); stand.position.y = -.42; small.add(stand);
+        whenProp('bell', meshes => { small.remove(stand); for (const o of meshes) { const b = new THREE.Mesh(o.geometry, m.bronze); b.applyMatrix4(o.matrixWorld); b.scale.multiplyScalar(.62); b.position.multiplyScalar(.62); b.position.y += .05; small.add(b); } });
+        const plateMat = new THREE.MeshBasicMaterial({ map: signTexture(SIGNS[i]) });
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(.6, .6), plateMat); plate.position.set(c.x, .62, c.z); arch.add(plate);
+        plate.rotation.y = Math.atan2(at(4) + 1.5 - c.x, at(30) - c.z); plate.position.x += Math.sin(plate.rotation.y) * .46; plate.position.z += Math.cos(plate.rotation.y) * .46;
+        chimeFx.push({ gr, glow: 0, plateMat });
+        candle('wsp', c.x + .5, 1.0, c.z + .2, .3);
+      });
+      plaque = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.2), new THREE.MeshBasicMaterial({ map: plaqueTexture([0, 1, 2, 3].map(i => i)) }));
+      plaque.position.set(at(4) + 1.5, 2.6, 34 * CELL - .08); plaque.rotation.y = Math.PI; arch.add(plaque);
+      put('wsp', 'trim', new THREE.BoxGeometry(4.9, 2.7, .12), M(at(4) + 1.5, 2.6, 34 * CELL - .03), [.4, .36, .33]);
+      for (const s of [-1, 1]) candles('wsp', at(4) + 1.5 + s * 2.6, 0, 34 * CELL - .5, undefined, 1.3, .5);
+      brazier('wsp', 4.7, 91.5); brazier('wsp', 25.3, 91.5);
+      // Shrouded bodies of old bell-ringers hanging high up in the dark.
+      const hung = [];
+      for (let i = 0; i < 5; i++) { const x = rand(6, 24), z = rand(84, 100), y = rand(9, 14);
+        hung.push({ geo: new THREE.CylinderGeometry(.02, .02, 22 - y, 4), m: M(x, y + (22 - y) / 2, z) }, { geo: new THREE.CapsuleGeometry(.22, 1.2, 4, 8), m: M(x, y - .75, z, .05, 0, .05, 1, 1, .8) }); }
+      const hm = new THREE.Mesh(merge(hung), m.cloth); arch.add(hm);
+      towerFrame('wsp', 3, 81, 27, 102);
+      bigBell('wsp', t.bell.x, t.bell.z, 8, 1.5, false, 6);
+      beacon(t.bell.x, t.bell.z, 22, 3);
+      wallLight(1, 30, -1, 0); wallLight(8, 30, 1, 0); wallLight(3, 33, 0, 1); wallLight(6, 33, 0, 1);
+    }
+    // The way out: slabs of a stair over the drop, cut into the rock of a great cavern, glowing red far below.
+    const STAIR_SET = new Set(STAIR.map(([x, z]) => x + ',' + z));
+    function stair() {
+      const m = materials(), X0 = 9 * CELL, X1 = 26 * CELL, Z0 = 0, Z1 = 9 * CELL, TOP = 26, DEEP = -46, full = rich();
+      const face = (w, h, sw, sh, amp, x, y, z, ry) => put('cav', 'rockUV', rockPlane(w, h, full ? sw : Math.ceil(sw / 2), full ? sh : Math.ceil(sh / 2), amp), M(x, y, z, 0, ry, 0), [.85, .8, .76]);
+      face(Z1 - Z0, TOP - DEEP, 14, 30, 1.6, X0 + .7, (TOP + DEEP) / 2, (Z0 + Z1) / 2, Math.PI / 2);
+      face(Z1 - Z0, TOP - DEEP, 14, 30, 1.6, X1 - .7, (TOP + DEEP) / 2, (Z0 + Z1) / 2, -Math.PI / 2);
+      face(X1 - X0, TOP - DEEP, 30, 30, 1.6, (X0 + X1) / 2, (TOP + DEEP) / 2, Z0 + .7, 0);
+      // the south face, round the gate's passage
+      const gx0 = 16 * CELL, gx1 = 19 * CELL;
+      face(gx0 - X0, TOP - DEEP, 12, 30, 1.3, (X0 + gx0) / 2, (TOP + DEEP) / 2, Z1 - .5, Math.PI);
+      face(X1 - gx1, TOP - DEEP, 12, 30, 1.3, (gx1 + X1) / 2, (TOP + DEEP) / 2, Z1 - .5, Math.PI);
+      face(gx1 - gx0, TOP - 11, 5, 7, .6, (gx0 + gx1) / 2, (TOP + 11) / 2, Z1 - .5, Math.PI);
+      face(gx1 - gx0, -1 - DEEP, 5, 12, .8, (gx0 + gx1) / 2, (DEEP - 1) / 2, Z1 - .5, Math.PI);
+      { const roof = rockPlane(X1 - X0, Z1 - Z0, full ? 24 : 12, full ? 12 : 6, 2.5); put('cav', 'rockUV', roof, M((X0 + X1) / 2, TOP, (Z0 + Z1) / 2, Math.PI / 2, 0, 0), [.8, .75, .7]); }
+      const abyss = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0).rotateX(-Math.PI / 2), m.abyss); abyss.position.set((X0 + X1) / 2, DEEP + 2, (Z0 + Z1) / 2); arch.add(abyss);
+      // stalactites, wet and dripping; boulders lodged in the drop; ruined masonry
+      for (let i = 0; i < (full ? 46 : 24); i++) { const h = rand(3, 10), cone = new THREE.ConeGeometry(rand(.4, 1.4), h, 7, 3); const p = cone.attributes.position;
+        for (let k = 0; k < p.count; k++) { const y = p.getY(k); p.setX(k, p.getX(k) * (1 + noise3(k, y, i) * .25)); p.setZ(k, p.getZ(k) * (1 + noise3(y, k, i) * .25)); } cone.computeVertexNormals();
+        put('cav', 'rock', cone, M(rand(X0 + 2, X1 - 2), TOP - h / 2 + 1, rand(Z0 + 2, Z1 - 2), Math.PI), [.75, .7, .66]); }
+      for (let i = 0; i < 18; i++) put('cav', 'rock', boulder(rand(1, 3), i + 7), M(rand(X0 + 3, X1 - 3), rand(-30, -10), rand(Z0 + 3, Z1 - 3)), [.55, .5, .46]);
+      for (let i = 0; i < (full ? 6 : 3); i++) prop('pillar', 'cav', rand(X0 + 3, X1 - 3), rand(-26, -8), rand(Z0 + 3, Z1 - 3), rand(0, 6), rand(1.4, 2.4), rand(-.4, .4), rand(-.4, .4));
+      // the red of the drop, baked into the rock low down; the cold of the way out
+      for (const [x, z] of [[36, 10], [52, 6], [68, 12], [44, 20], [62, 22]]) glowAt(x, -16, z, 2.2, 24);
+      glowAt(at(17), 4, 1.5, 1.6, 14, true); glowAt(at(17), 4, -3, 1.2, 9, true);
+      // The slabs, one to a cell, each on its own so it can fall: a block of worked stone, its edge stones, a pier
+      // under some, a torch on others.
+      const ss = (x, z) => STAIR_SET.has(x + ',' + z) || isCell(GATE_CELLS, x, z), slabMat = m.slab || m.rock;
+      STAIR.forEach(([cx, cz], i) => {
+        const parts = [{ geo: new THREE.BoxGeometry(3.02, 1.1, 3.02), m: M(0, -.55, 0), c: [.82, .78, .72] }];
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (ss(cx + dx, cz + dz) || cz + dz < 1) continue;
+          for (const [a, b] of [[-1.5, -.45], [.15, 1.5]]) {
+            if (Math.random() < .25) continue;
+            const len = b - a, mid = (a + b) / 2, h = rand(.35, .6);
+            parts.push(dx ? { geo: new THREE.BoxGeometry(.28, h, len), m: M(dx * 1.36, h / 2, mid, 0, 0, rand(-.06, .06)), c: [.72, .68, .62] } : { geo: new THREE.BoxGeometry(len, h, .28), m: M(mid, h / 2, dz * 1.36, rand(-.06, .06), 0, 0), c: [.72, .68, .62] });
+          }
+        }
+        if (i % 3 === 1) parts.push({ geo: new THREE.CylinderGeometry(.9, 1.6, 40, 8), m: M(0, -21, 0), c: [.6, .55, .5] });
+        if (i % 4 === 2) { parts.push({ geo: new THREE.CylinderGeometry(.05, .07, .9, 5), m: M(1.15, .45, 1.15), c: [.2, .18, .16] }, { geo: new THREE.CylinderGeometry(.22, .1, .2, 8), m: M(1.15, .95, 1.15), c: [.2, .18, .16] }); }
+        const mesh = new THREE.Mesh(merge(parts), slabMat); mesh.receiveShadow = true; mesh.castShadow = true;
+        mesh.position.set(at(cx), 0, at(cz)); arch.add(mesh);
+        slabs.push({ mesh, i, fall: 0, vy: 0, spin: new THREE.Vector3(rand(-1, 1), rand(-.4, .4), rand(-1, 1)), gone: false });
+        if (i % 4 === 2) { const s = { x: at(cx) + 1.15, y: 1.05, z: at(cz) + 1.15, slab: i }; sconces.push(s); flame(s.x, s.y, s.z, .42, .2, s); fire(s.x, s.y + .2, s.z, .9, 8); }
+      });
+      // The gate: a wall of grown flesh across the north door, until the heart is dead.
+      const g0 = new THREE.PlaneGeometry(9.2, 10.6, 20, 22), p = g0.attributes.position;
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), edge = Math.min(4.6 - Math.abs(x), 5.3 - Math.abs(y)) / 4.6; p.setZ(i, edge * (1.1 + noise3(x * .7, y * .7, 1) * .5)); }
+      g0.translate(0, .7, 0); g0.computeVertexNormals();
+      const gm = fleshLook({ side: THREE.DoubleSide, scale: .9, intensity: 1.2 }) || (() => { const c = m.flesh.clone(); c.side = THREE.DoubleSide; return c; })();
+      gateMesh = new THREE.Mesh(g0, gm); gateMesh.position.set(at(17), 4.6, 9 * CELL + 1.6); arch.add(gateMesh);
+      // The flight up out of it, north, to the cold air.
+      for (let i = 0; i < 12; i++) put('cav', 'trim', new THREE.BoxGeometry(3, .3, .6), M(at(17), .15 + i * .3, 3 - i * .55), [.7, .68, .64]);
+      for (const s of [-1, 1]) put('cav', 'rock', new THREE.BoxGeometry(.6, 9, 8), M(at(17) + s * 1.8, 4, -1), [.6, .56, .52]);
+      put('cav', 'rock', new THREE.BoxGeometry(4.2, .6, 8), M(at(17), 7, -1.5), [.6, .56, .52]);
+      const sky = new THREE.Mesh(new THREE.PlaneGeometry(3, 6), new THREE.MeshBasicMaterial({ color: 0x9ab4d0, fog: false })); sky.position.set(at(17), 5, -4.6); arch.add(sky);
+      emitters.push({ x: at(17), y: 4, z: 1, color: 0xa8c4ff, level: () => 1.2 });
+    }
+    // The stair back up to the level before: steps into the dark.
+    function backStair() {
+      for (let i = 0; i < 14; i++) put('nar', 'trim', new THREE.BoxGeometry(3, .25, .55), M(at(17), .12 + i * .25, 100.6 + i * .5), [.7, .66, .6]);
+      for (const s of [-1, 1]) put('nar', 'wall', new THREE.BoxGeometry(.5, 8, 8), M(at(17) + s * 1.75, 4, 104));
+      put('nar', 'wall', new THREE.BoxGeometry(4, .5, 8), M(at(17), 6.2, 104));
+    }
+
+    // The last stop: the platform at the top of the south stair, where the train stands with its doors open.
+    function station() {
+      const x = at(17), y = 3.6;
+      put('sta', 'floor', new THREE.BoxGeometry(6, .6, 20), M(x - .6, y - .3, 117));                                   // the platform
+      put('sta', 'trim', new THREE.BoxGeometry(.35, .12, 20), M(x + 2.25, y + .02, 117), [1.2, 1.05, .35]);              // its yellow edge
+      put('sta', 'rock', new THREE.BoxGeometry(.5, 10, 22), M(x - 3.9, 5, 117));                                          // back wall
+      put('sta', 'rock', new THREE.BoxGeometry(14, .5, 22), M(x + 2, 10, 117));                                           // roof
+      put('sta', 'rock', new THREE.BoxGeometry(14, 10, .5), M(x + 2, 5, 128));                                            // the far end
+      for (const z of [110, 116, 122]) put('sta', 'iron', new THREE.BoxGeometry(.4, 6.4, .4), M(x - 1.8, y + 3.2, z), [.6, .55, .5]);
+      // The rails, and the carriage on them: long, dark, every window lit.
+      for (const o of [3.4, 5.0]) put('sta', 'iron', new THREE.BoxGeometry(.12, .16, 22), M(x + o, .9, 117));
+      for (let z = 107; z < 128; z += 1.2) put('sta', 'timber', beam(2.6, .3, .14), M(x + 4.2, .78, z), [.6, .5, .45]);
+      put('sta', 'iron', new THREE.BoxGeometry(3.1, 3.4, 15), M(x + 4.2, 3.2, 117.5), [.3, .42, .38]);
+      put('sta', 'iron', new THREE.CylinderGeometry(1.7, 1.7, 15, 14, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), M(x + 4.2, 4.9, 117.5), [.26, .34, .32]);
+      for (const z of [111.5, 123.5]) put('sta', 'iron', new THREE.CylinderGeometry(.5, .5, .4, 10).rotateZ(Math.PI / 2), M(x + 2.75, 1.2, z), [.3, .3, .3]);
+      const lit2 = new THREE.MeshBasicMaterial({ color: 0xffd890, fog: false }), glass = [];
+      for (let i = 0; i < 6; i++) glass.push({ geo: new THREE.PlaneGeometry(1.4, 1.1), m: M(x + 2.63, 3.9, 111.5 + i * 2.3, 0, -Math.PI / 2, 0) });
+      glass.push({ geo: new THREE.PlaneGeometry(1.2, 2.4), m: M(x + 2.63, 3.2, 118.3 + .6, 0, -Math.PI / 2, 0) });         // the open door
+      const win = new THREE.Mesh(merge(glass), lit2); arch.add(win);
+      // The sign: the name of the stop nobody gets off at.
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), new THREE.MeshBasicMaterial({ map: boardTexture(['HOLLOW HEART', 'LAST STOP · ALL CHANGE'], '#14261e', '#e8dcb8'), fog: false }));
+      sign.position.set(x - 3.6, 7.2, 113); sign.rotation.y = Math.PI / 2; arch.add(sign);
+      glowAt(x + 1, 6, 112, 1.6, 12); glowAt(x + 2.6, 4, 117, 1.2, 9);
+      emitters.push({ x: x + 1, y: 7, z: 112, color: 0xffd890, level: () => .9 });
+    }
+
+    function architecture() {
+      const m = materials();
+      cells(); rotunda(); heart(); altars(); cloisters(); narthex();
+      ash(); chains(); drowned(); whispers();
+      stair(); backStair(); station(); cathedralDoor(); bones();
+      flush(m);
+      makeFlames(); flames = flameSprite;
+      sconces.forEach((s, i) => { s.index = i; s.flicker = rand(0, 9); emitters.push({ x: s.x, y: s.y + .3, z: s.z, color: 0xff9a48, sconce: s, level: () => s.out ? 0 : .8 }); });
+      bake();
+      zoneAll();
+      loadProps();
     }
 
     /* ---------- light: a handful of real lights handed to the nearest flames, and the heart's own ---------- */
@@ -1671,7 +2328,11 @@
         heartMesh.scale.setScalar((1 + beat * .07) * swell); heartInner.rotation.y += dt * .05;
         const fm = heartInner.material; if (fm.emissiveIntensity !== undefined) fm.emissiveIntensity = .8 + beat * 1.8 + (st.stage === 'rupture' ? 1.5 : 0);
       }
-      if (heartLight) light(heartLight, burstShown ? 1.2 + Math.sin(vis * 3) * .3 : (2 + beat * 5) * (st.stage === 'rupture' ? 1.6 : 1));
+      if (heartLight) light(heartLight, (burstShown ? 1.2 + Math.sin(vis * 3) * .3 : (2 + beat * 5) * (st.stage === 'rupture' ? 1.6 : 1)) * heartSeen);
+      // ...and its glow on the stone of the rotunda (the bake's red term), the veins on the floor pulsing with it.
+      if (heartU) heartU.value = heartMesh && heartMesh.visible ? (.35 + beat * 1.1) * (st.stage === 'rupture' ? 1.8 : 1) : burstShown ? .12 : 0;
+      if (veinMat && veinMat.emissiveIntensity !== undefined) veinMat.emissiveIntensity = burstShown ? .1 : .45 + beat * 1.3;
+      cull(ctx.viewer || me, dt);
       // The arteries wither as their bells ring; the tower windows turn from blood to gold.
       for (const a of arteries) {
         const want = st.towers[a.tower] || burstShown ? 1 : 0; a.dead += (want - a.dead) * Math.min(1, dt * 1.5);
@@ -1746,17 +2407,8 @@
         else { s.mesh.rotation.x += s.spin.x * dt; s.mesh.rotation.z += s.spin.z * dt; }
         if (s.mesh.position.y < -60) { s.gone = true; s.mesh.visible = false; }
       }
-      // Torch flames flicker; those on fallen stone go out.
-      if (flames && frameN % 2 === 0) {
-        sconces.forEach((s, i) => {
-          if (s.flicker === undefined) s.flicker = rand(0, 10);
-          s.flicker += dt * 2 * rand(6, 11);
-          const sl = s.slab !== undefined ? slabs[s.slab] : null, y = sl ? sl.mesh.position.y : 0;
-          const k = s.out && (!sl || sl.mesh.position.y < -3) ? 0 : .85 + .15 * Math.sin(s.flicker);
-          _m.compose(_v.set(s.x, s.y + y, s.z), _q.identity(), _s.set(k, k * (1 + .15 * Math.sin(s.flicker * 1.7)), k)); flames.setMatrixAt(i, _m);
-        });
-        flames.instanceMatrix.needsUpdate = true;
-      }
+      // Torch flames flicker (in their shader); those on fallen stone go out.
+      flicker(dt);
       // Embers drift up out of the drop and off the heart.
       if (embers) {
         const p = embers.geometry.attributes.position, wind = st.stage === 'escape' ? 2.2 : 1;
