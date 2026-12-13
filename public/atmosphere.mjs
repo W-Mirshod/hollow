@@ -664,14 +664,15 @@ function create(options) {
     if (disposed) return;
     o = o || NO_INPUT;
     x = finite(x, 0); y = finite(y, 1); z = finite(z, 0);
-    const has = readDir(o.dir), puffs = Math.max(3, Math.round(6 * Math.sqrt(Q.particles))), chips = budget(12);
+    // o.scale: a bullet strike is about half the size of a blast's (smaller, shorter-lived puffs; the same chips).
+    const has = readDir(o.dir), puffs = Math.max(3, Math.round(6 * Math.sqrt(Q.particles))), chips = budget(12), k = clamp(finite(o.scale, 1), 0.2, 2);
     tmpColor.set(o.color ?? 0x9d9384);
-    const cr = tmpColor.r, cg = tmpColor.g, cb = tmpColor.b;
+    const cr = tmpColor.r, cg = tmpColor.g, cb = tmpColor.b, lk = 0.5 + 0.5 * k, ak = 0.7 + 0.3 * Math.min(1, k);
     for (let i = 0; i < puffs; i++) {
       // a fast jet along the normal plus a slower cloud that billows and settles
       const jet = i < 2; scatter(vtmp, has, jet ? 0.25 : 0.6, 0.05); const s = jet ? rnd(1.6, 2.6) : rnd(0.3, 1.1), shade = rnd(0.8, 1.1);
-      emitMatter(PUFF, x, y, z, vtmp[0] * s, vtmp[1] * s, vtmp[2] * s, rnd(1.0, 1.9), jet ? rnd(0.07, 0.11) : rnd(0.04, 0.08), jet ? rnd(0.3, 0.45) : rnd(0.4, 0.75),
-        cr * shade, cg * shade, cb * shade, jet ? 0.62 : rnd(0.5, 0.75), jet ? 4.5 : 2.6, -0.1, 0);
+      emitMatter(PUFF, x, y, z, vtmp[0] * s, vtmp[1] * s, vtmp[2] * s, rnd(1.0, 1.9) * lk, (jet ? rnd(0.07, 0.11) : rnd(0.04, 0.08)) * k, (jet ? rnd(0.3, 0.45) : rnd(0.4, 0.75)) * k,
+        cr * shade, cg * shade, cb * shade, (jet ? 0.62 : rnd(0.5, 0.75)) * ak, jet ? 4.5 : 2.6, -0.1, 0);
     }
     for (let i = 0; i < chips; i++) {
       scatter(vtmp, has, 0.85, 0.3); const s = rnd(1.4, 4.5), shade = rnd(0.3, 0.8);
@@ -682,6 +683,20 @@ function create(options) {
       tmpColor.set(0xffd9a0);
       for (let i = 0; i < flecks; i++) { scatter(vtmp, has, 0.6, 0.2); const s = rnd(2, 5); emitSpark(x, y, z, vtmp[0] * s, vtmp[1] * s, vtmp[2] * s, rnd(0.12, 0.3), 0.006, rnd(3, 6)); }
       sparkMesh.visible = true;
+    }
+    matterMesh.visible = true;
+  }
+  // Gun smoke at a muzzle: a few slow grey puffs blown out along the bore (o.dir) that swell, hang and rise.
+  // o.amount 0.2-4 (a pistol round about 0.5, a shotgun blast 1.5, an anti-materiel round 2).
+  function smoke(x, y, z, o) {
+    if (disposed) return;
+    o = o || NO_INPUT;
+    x = finite(x, 0); y = finite(y, 1); z = finite(z, 0);
+    const has = readDir(o.dir), amount = clamp(finite(o.amount, 1), 0.2, 4), n = Math.max(1, Math.round((1 + amount) * Math.sqrt(Q.particles)));
+    for (let i = 0; i < n; i++) {
+      scatter(vtmp, has, 0.45, 0.12); const s = rnd(0.2, 0.8) * (i === 0 ? 1.8 : 1), shade = rnd(0.82, 1.08);
+      emitMatter(PUFF, x, y, z, vtmp[0] * s, vtmp[1] * s, vtmp[2] * s, rnd(1.1, 2.0) * Math.sqrt(amount), rnd(0.02, 0.04), rnd(0.2, 0.34) * amount ** 0.35,
+        0.5 * shade, 0.5 * shade, 0.53 * shade, rnd(0.14, 0.24), 3.2, -0.32, 0);
     }
     matterMesh.visible = true;
   }
@@ -967,7 +982,7 @@ function create(options) {
   setGains(options.gains);
   prewarm();
 
-  return Object.freeze({ addLightCone, torchBeam, addBeacon, sparks, blood, debris, tracer, update, prewarm, setQuality, setPreferences, setGains, clear, dispose, snapshot });
+  return Object.freeze({ addLightCone, torchBeam, addBeacon, sparks, blood, debris, smoke, tracer, update, prewarm, setQuality, setPreferences, setGains, clear, dispose, snapshot });
 }
 
 globalThis.HollowAtmosphere = Object.freeze({ create, QUALITY });

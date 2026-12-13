@@ -330,6 +330,9 @@ body.touch-mode .boss-bar { bottom: auto; top: calc(var(--safe-top) + 8px); widt
 #cross.aiming .arm-top { bottom: 5px; }
 #cross.aiming .arm-bottom { top: 5px; }
 #cross.aiming .reticle-arm { opacity: .55; }
+/* Looking down a real sight (gunrig.js): the sight is the reticle; only the hit marker stays. */
+#cross.sighted { background: transparent; box-shadow: none; }
+#cross.sighted .reticle-arm { opacity: 0; }
 
 
 /* End screens (dead, escaped, co-op report): the result on the left, the scoreboard on the right, one column on

@@ -9,5 +9,15 @@ Needs (outside this repo): `npm i @gltf-transform/core@4 @gltf-transform/functio
   simplifies (`ratio`), re-encodes textures as WebP (base colour 1024, other maps 512) and compresses with meshopt.
   `"dump":"<regex>"` prints matching parts' bounds instead, to find the boxes.
 - `pistol.mjs <service_pistol_2k.gltf> public/models/guns/pistol.glb`: Poly Haven's Service Pistol into the sidearm's frame.
+- `viewmodels.sh`: every first-person rig (arms and gun, animated) in `public/models/guns/fp/`.
+  `RAW=<folder of raw rigs> scripts/models/viewmodels.sh`. Per kind it runs
+  `viewmodel.mjs <raw.glb> <out.glb> <kind>`, which reads the kind's entry in `public/gunrig.js` RIGS: wraps the scene in
+  a `vm` node that puts the camera at the rig's `eye` (metres, looking down -Z), cuts the one "allanims" timeline into
+  the named clips (draw, fire, reload, empty, pump, bolt, insert, idle, melee), drops the arms' own textures (the shared
+  `arms.glb`, built with `--arms`, carries them), re-encodes textures as WebP (base colour and normal 1024, others 512)
+  and compresses with meshopt. A rig file is 0.6 to 1.6 MB.
+- `donor.mjs <raw folder> <kind|all>`: a gun with no animated rig of its own (AA-12, flare gun, RPG-7, crossbow, nail
+  gun) hung on a donor rig's animated gun body, in its arms, written as `<kind>_donor.glb` for `viewmodel.mjs`
+  (placement, parts and fixes per kind in its `DONORS` table). `viewmodels.sh` runs it first.
 
 Sources and licences: public/models/eclipse/CREDITS.html.
