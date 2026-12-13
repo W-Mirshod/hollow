@@ -70,7 +70,9 @@ function untone(hex){
   v.set(fit(v.x),fit(v.y),fit(v.z)).applyMatrix3(ACES_IN).multiplyScalar(0.6/renderer.toneMappingExposure);
   return hex?c.setRGB(Math.max(v.x,0),Math.max(v.y,0),Math.max(v.z,0),THREE.LinearSRGBColorSpace):c;
 }
-function setLight(light,level){light.userData.level=level;light.intensity=level*light.userData.scale;}
+// A light made outside physical() (a level's own lanterns) has no scale: it takes its level as the raw intensity (a
+// missing scale used to give NaN, and one NaN light turns every lit surface near it black on WebGPU).
+function setLight(light,level){light.userData.level=level;light.intensity=level*(light.userData.scale??1);}
 function physical(light,scale,decay){
   light.color.setHex(light.color.getHex(),THREE.LinearSRGBColorSpace);
   if(light.groundColor)light.groundColor.setHex(light.groundColor.getHex(),THREE.LinearSRGBColorSpace);
@@ -86,6 +88,12 @@ camera.rotation.order='YXZ';
 scene.add(camera);
 
 const hemi=physical(new THREE.HemisphereLight(0xbfe3ff,0x5a7a3a,0.75),Math.PI);scene.add(hemi);
+// The hand torch is gone (clarity.js): the levels are lit to read in every direction, and the dark comes as blackouts.
+// `?torch=1` brings the old torch back. torchOn stays as the creatures' "a beam is on you" flag (off for everyone in
+// play; HollowTest.torch still sets it, so the AI's beam reactions stay testable).
+const CLARITY=window.HollowClarity||null;
+const TORCH=!CLARITY||new URLSearchParams(location.search).get('torch')==='1';
+document.body.classList.toggle('no-torch',!TORCH);
 
 // torch: a gentle decay keeps the old long, even beam (lit corridor ~10-20 m) instead of a blown-out hotspot
 const spot=physical(new THREE.SpotLight(0xfff1d6,0,24,0.42,0.55),5,0.5);
@@ -156,6 +164,25 @@ function applyEnv(e){
 const ENV_MODS=[];
 // First modifier: the art direction's fog tint for the level (looks.js), so weather and Blood Moon bend the graded fog.
 ENV_MODS.push({apply(look){if(!window.HollowLooks)return;const L=filmLook();look.exposure*=L.exposure;if(look.fog){const f=L.fog;look.fog.color.r*=f[0];look.fog.color.g*=f[1];look.fog.color.b*=f[2];}}});
+// Last of all (envModsApply runs it after the others): clarity (clarity.js). Every level lifted to an even, readable light in all directions: the ambient light
+// raised to a floor and its dark ground colour pulled up, thick or black fog thinned and greyed so far ends fade to
+// grey, and a flat exposure lift. Blood Moon and weather bend the look first; clarity then only
+// enforces the floors, so a red moon stays red and a storm's flash still flashes, but nothing sinks into black.
+const _clFog=new THREE.Color(),_clGrey=new THREE.Color(),_clWarm=new THREE.Color(1,.94,.86);
+const CLARITY_MOD=CLARITY&&!TORCH?({
+  apply(look){
+    const f=look.fog,L=CLARITY.lift({hemi:look.hemi.userData.level,fog:f&&'density' in f?f.density:0});
+    // The sky light's colour at full strength (a dim night blue or a blood red counts as much as daylight), half way
+    // to a warm white, so walls read in their own colours; the ground colour pulled up to it.
+    const hc=look.hemi.color,hm=Math.max(hc.r,hc.g,hc.b,.02);if(hm<1)hc.multiplyScalar(1/hm);hc.lerp(_clWarm,L.neutral);
+    look.hemi.groundColor.lerp(hc,L.ground);look.setLight(look.hemi,L.hemi);
+    if(f){if('density' in f)f.density=L.fogDensity;
+      const lum=f.color.r*.2126+f.color.g*.7152+f.color.b*.0722,fl=CLARITY.LIFT.fogFloor;
+      if(lum<fl){_clFog.copy(f.color).multiplyScalar(fl/Math.max(.004,lum));_clGrey.setRGB(fl,fl,fl*1.04);_clFog.lerp(_clGrey,.5);f.color.lerp(_clFog,L.fogLift);}}
+    look.exposure*=L.exposure;
+  },
+  post(u,t){u.vignette.value*=CLARITY.LIFT.vignette;if(t&&t.toe)t.toe.value*=CLARITY.LIFT.toe;if(t)t.contrast.value*=CLARITY.LIFT.contrast;}
+}):null;
 const envSaved={on:false,fog:new THREE.Color(),fd:0,sky:new THREE.Color(),gnd:new THREE.Color(),hl:0,moonC:new THREE.Color(),ml:0,top:new THREE.Color(),hor:new THREE.Color(),disc:new THREE.Color()};
 const envLook={fog:null,hemi:null,moon:null,sky:null,setLight,exposure:1,state:''};
 function envModsRestore(){
@@ -166,7 +193,7 @@ function envModsRestore(){
   skyU.top.value.copy(v.top);skyU.hor.value.copy(v.hor);skyU.moon.value.copy(v.disc);
 }
 function envModsApply(dt){
-  envLook.exposure=1;if(!ENV_MODS.length)return;
+  envLook.exposure=1;if(!ENV_MODS.length&&!CLARITY_MOD)return;
   const v=envSaved,f=scene.fog;v.on=true;
   if(f){v.fog.copy(f.color);v.fd='density' in f?f.density:0;}
   v.sky.copy(hemi.color);v.gnd.copy(hemi.groundColor);v.hl=hemi.userData.level;
@@ -174,11 +201,13 @@ function envModsApply(dt){
   v.top.copy(skyU.top.value);v.hor.copy(skyU.hor.value);v.disc.copy(skyU.moon.value);
   envLook.fog=f;envLook.hemi=hemi;envLook.moon=moon;envLook.sky=skyU;envLook.state=state;
   for(const mod of ENV_MODS){try{mod.apply(envLook,dt);}catch(e){console.warn('[The Hollow] look modifier dropped:',e);ENV_MODS.splice(ENV_MODS.indexOf(mod),1);break;}}
+  if(CLARITY_MOD)CLARITY_MOD.apply(envLook,dt);
 }
 // After updatePostFX: the film pipeline's per-frame values (it resets them every frame, so nothing to restore).
 function envModsPost(){
   if(!fx)return;fx.uniforms.exposure.value=envLook.exposure;
   for(const mod of ENV_MODS)if(mod.post)mod.post(fx.uniforms,fx.tuning||null);
+  if(CLARITY_MOD)CLARITY_MOD.post(fx.uniforms,fx.tuning||null);
 }
 // Weather (weather.mjs): drizzle, rain and storms on a seeded schedule; lightning that lights the clouds, throws the fog
 // back for a moment and thunders as late as its distance. Optional like the atmosphere. Its look goes through ENV_MODS.
@@ -835,7 +864,7 @@ function buildEclipse(){
 // takes every blow first. Once broken it is gone for the run; nothing refills it.
 function takeEclipseKit(){
   const alive=state!=='dead'&&state!=='spect'&&state!=='coopEnd';if(!alive)return;
-  P.health=100;damageT=0;grace=Math.max(grace,HollowEclipse.RITUAL+2);torchOn=true;aiming=false;mouseDown=false;fireQueued=false;
+  P.health=100;damageT=0;grace=Math.max(grace,HollowEclipse.RITUAL+2);torchOn=TORCH;aiming=false;mouseDown=false;fireQueued=false;
   if(!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;}
   weapons[weaponIndex]={mag,reserve};
   weaponDefs.forEach((w,i)=>{if(owned[i]){weapons[i].mag=w.capacity;weapons[i].reserve=Math.max(weapons[i].reserve,w.capacity*3);}});
@@ -870,7 +899,7 @@ function eclipseStep(dt){
   const world=eclipseLevel(),mine=localInDanger();
   // One survivor's E arms everyone. Whoever could not take it at that moment (down, spectating, a missed message) gets
   // the helmet as soon as they are standing; a broken one (armorUsed) still does not come back.
-  if(mine&&world.phase!=='day'&&!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;torchOn=true;showMsg('+100',2);}
+  if(mine&&world.phase!=='day'&&!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;torchOn=TORCH;showMsg('+100',2);}
   const targets=[];
   // Inside a smoke cloud the dead lose the survivor.
   if(mine&&!P.hidden&&!(ordnance&&ordnance.smokeAt(P.pos.x,P.pos.z)))targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
@@ -1099,7 +1128,7 @@ function onOssuaryHits(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='hos
 function dreadHooks(){return{
   creepy:()=>preferences.effects===true,
   caption:text=>{if(captionT<=0){captionText=text;captionT=4;}},
-  glitch:()=>{if(torchOn&&torchGlitch<=0){torchGlitch=.5;sClick();}},
+  glitch:()=>{if(torchOn&&torchGlitch<=0){torchGlitch=.5;sClick();}else if(!TORCH&&torchGlitch<=0&&blackoutScare())torchGlitch=.3;},
   torchOut:()=>torchGlitch>0,
   scareAuto:()=>scareAuto
 };}
@@ -2198,7 +2227,8 @@ function setHell(){
   weatherArrive();
   if(ownWorld()){levelWarmUntil=performance.now()+4000;setTimeout(warmLevel,0);}
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
-  torchOn=!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
+  if(blackout)blackout.reset();
+  torchOn=TORCH&&!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
 }
 // count: creatures awake on arrival (slots [0,count)); sleepers: bodies on the floor in the slots after them.
 // from: the cell creatures keep their distance from (the lobby, or just inside the exit for a survivor coming back).
@@ -2717,7 +2747,7 @@ function inputAction(action,pressed){
   if(action==='crouch'){if(pressed&&P.onGround&&LOCO.slide()){slideT=LOCO.state.slideT;P.crouching=true;P.stamina=LOCO.state.stamina;}crouchHeld=pressed;}
   if(!pressed)return;
   if(action==='jump')P.jumpBuffer=.16;
-  if(action==='torch'&&state==='play'){if(battery>.01){torchOn=!torchOn;sClick();}else showMsg('0%',1.5);}
+  if(action==='torch'&&state==='play'&&TORCH){if(battery>.01){torchOn=!torchOn;sClick();}else showMsg('0%',1.5);}
   if(action==='reload'&&state==='play')startReload();
   if(action==='weapon'&&state==='play')selectWeapon(weaponIndex+1,1);
   if(action==='interact')interact();
@@ -2844,7 +2874,7 @@ for(const [id,key] of [['settingsQuality','quality'],['settingsSensitivity','sen
     if((key==='effects'||key==='motion')&&fx)fx.setOptions({effects:preferences.effects,motion:preferences.motion});
     if(key==='effects'&&atm)atm.setPreferences({effects:preferences.effects});
     if(key==='effects'&&weather)weather.setEffects(preferences.effects);
-        if(key==='effects'){renderRequested=true;$('grain').style.opacity=preferences.effects?.027:0;if(!preferences.effects){if(creatureAudio)creatureAudio.stop();$('flash').style.opacity=0;setLight(spot,torchOn?3.6:0);weaponModels.forEach(g=>g.userData.muzzleFlash.visible=false);setLight(muzzleLight,0);setLight(fpFlash,0);RIGS.forEach(o=>setLight(o.flash,0));}refreshRoomLights();}
+        if(key==='effects'){renderRequested=true;$('grain').style.opacity=preferences.effects?.027:0;if(!preferences.effects){if(creatureAudio)creatureAudio.stop();$('flash').style.opacity=0;setLight(spot,torchOn&&TORCH?3.6:0);weaponModels.forEach(g=>g.userData.muzzleFlash.visible=false);setLight(muzzleLight,0);setLight(fpFlash,0);RIGS.forEach(o=>setLight(o.flash,0));}refreshRoomLights();}
   });
 }
 function showMsg(text,dur){const m=$('msg');m.textContent=text;m.style.opacity=1;msgTimer=dur||3.2;}
@@ -3235,6 +3265,7 @@ function updateLurk(m,dt){
   if(d<CAI.SCARE.close){m.state='chase';m.lastSeen.set(tg.x,0,tg.z);m.lost=0;m.repath=0;chargeCue(m,tg.local);}
   else if(m.lurkSeen>=CAI.SCARE.hold){
     if(tg.local&&torchOn){torchGlitch=.5;sClick();m.vanishT=.2;}
+    else if(tg.local&&!TORCH&&blackoutScare()){torchGlitch=.3;m.vanishT=.12;}
     else{m.state='stalk';m.stalkT=0;m.watchT=0;m.recoils=1;m.recoilT=rnd(1,1.4);m.path=[];m.stillT=0;}
   }else if(m.lurkT>CAI.SCARE.wait){m.state='stalk';m.stalkT=0;m.watchT=0;m.recoils=0;m.recoilT=0;m.path=[];m.repath=0;m.stillT=0;m.lastSeen.set(tg.x,0,tg.z);}
   m.g.position.copy(m.pos);m.g.rotation.y=m.yaw;
@@ -4657,6 +4688,17 @@ function updateHealthPacks(){
   healthBody.instanceMatrix.needsUpdate=healthCross.instanceMatrix.needsUpdate=true;
 }
 
+/* ---------- blackouts ---------- */
+// Now and then, and on a scare director's cue, the whole view drops to black for a breath (clarity.js decides when
+// and how long; the overlay sits under the HUD). Off with the screen effects setting, and while not in control.
+const blackout=CLARITY&&!TORCH?CLARITY.blackouts():null,blackoutEl=$('blackout');let blackoutK=0;
+function blackoutScare(){return !!(blackout&&preferences.effects!==false&&state==='play'&&blackout.scare());}
+function updateBlackout(dt){
+  if(!blackout||!blackoutEl)return;
+  const live=state==='play'&&preferences.effects!==false&&!kill.on;
+  const k=live||blackout.active?blackout.step(dt,live):0;
+  if(Math.abs(k-blackoutK)>.004){blackoutK=k;blackoutEl.style.opacity=k.toFixed(3);}
+}
 /* ---------- torch ---------- */
 function updateTorch(dt){
   if(torchOn){battery-=dt/420;if(battery<=0){battery=0;torchOn=false;sClick();showMsg('0%',1.5);}}
@@ -4667,7 +4709,7 @@ function updateTorch(dt){
   if(isOssuary()&&ossuaryWorld)f*=ossuaryWorld.torch;
   // The bulb dies for a moment (the scare director's vanish): a stutter, near-dark, a stutter back.
   if(torchGlitch>0){torchGlitch=Math.max(0,torchGlitch-dt);f*=torchGlitch>.12&&torchGlitch<.42?.02:Math.sin(torchGlitch*140)>0?1:.2;}
-  setLight(spot,torchOn?base*f:0);setLight(bounce,torchOn?.32*f:0);setLight(fpTorchLight,torchOn?.8*f:0);
+  const lit=torchOn&&TORCH;setLight(spot,lit?base*f:0);setLight(bounce,lit?.32*f:0);setLight(fpTorchLight,lit?.8*f:0);
   const l=torchOn?f:0.08;lensMat.color.setRGB(l,l*0.92,l*0.8);
 }
 
@@ -4683,7 +4725,7 @@ const KILL_JOINTS=HollowKillCam.JOINTS;
 function caught(m){
   if(!localInDanger())return;if(NET.inGame&&tryGoDown(m&&m.kind))return;if(!NET.inGame)settleQuality();
   if(state==='pause'){showScreen(null);}
-  state='caught';caughtT=0;caughtBy=m;torchOn=true;mouseDown=false;
+  state='caught';caughtT=0;caughtBy=m;torchOn=TORCH;mouseDown=false;
   stopAudio();$('hud').hidden=true;$('msg').style.opacity=0;msgTimer=0;
   audioOnCaught(m);
   startKill(m,killKind||m.kind);
@@ -5045,7 +5087,7 @@ function updateHUD(){
   put($('batBar'),'width',(battery*100).toFixed(1)+'%');put($('batBar'),'background',battery<.2?'var(--hp-bad)':'');
   put($('stamBar'),'width',(P.stamina*100).toFixed(1)+'%');put($('stamBar'),'background',P.exhausted?'var(--hp-bad)':'');
   // Contextual vitals: stamina while it is being spent or refilled, the torch once it runs low, noise while there is any.
-  vital($('stamRow'),P.stamina>.985&&!P.exhausted);vital($('batRow'),battery>.35);vital($('noiseRow'),P.noise<.06&&!P.crouching);
+  vital($('stamRow'),P.stamina>.985&&!P.exhausted);vital($('batRow'),!TORCH||battery>.35);vital($('noiseRow'),P.noise<.06&&!P.crouching);
   vital($('healthRow'),P.health>=100&&P.armor<=0);
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
   {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';put($('healthBar'),'width',P.health+'%');put($('healthBar'),'background',hp);put($('healthText'),'text',Math.ceil(P.health)+'%');put($('healthText'),'color',hp);const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}
@@ -5134,7 +5176,7 @@ function nemesisEnter(arrive){
 // The survivors as it senses them, with their ids: the local one is 'local', partners go by peer id.
 function nemTargets(){
   const out=[];
-  if(localInDanger())out.push({id:'local',x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn&&torchGlitch<=0&&battery>.01,running:P.running,crouching:P.crouching,hidden:P.hidden,vx:P.vel.x,vz:P.vel.z});
+  if(localInDanger())out.push({id:'local',x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:TORCH?torchOn&&torchGlitch<=0&&battery>.01:aiming&&!reloadT&&blackoutK<.5,running:P.running,crouching:P.crouching,hidden:P.hidden,vx:P.vel.x,vz:P.vel.z});
   if(NET.inGame&&NET.role==='host')for(const R of REMOTES.values())if(liveRemote(R))out.push({id:R.peer,x:R.raw.x,z:R.raw.z,yaw:R.raw.yaw,torch:!!R.raw.torch,running:!!R.raw.run,crouching:!!R.raw.crouch,hidden:!!R.raw.hidden,vx:R.vx||0,vz:R.vz||0});
   return out;
 }
@@ -5289,7 +5331,7 @@ function nemesisStep(dt){
 }
 function stepSurvival(dt){
   simulationTime+=dt;updatePlayer(dt);updateRooms(dt);updateHorror(dt);updateThreats(dt);hitsStep(dt);
-  updateTorch(dt);updatePickups();markVisited();laserStep(dt);
+  updateTorch(dt);updateBlackout(dt);updatePickups();markVisited();laserStep(dt);
   if(!ownWorld())chaosStep(dt);
   nemesisStep(dt);
 }
@@ -5472,7 +5514,7 @@ function coopRevived(r){
   if(NET.myAl!==false)return;
   NET.myAl=true;NET.spect=null;NET.watched=null;NET.rvSeen='';
   P.health=REVIVE_HEALTH;P.vel.set(0,0,0);P.velY=0;P.crouching=false;P.hidden=false;P.stamina=1;P.exhausted=false;damageT=0;grace=3;
-  torchOn=battery>.01;gunOut=true;gun.visible=true;camFX.reset();releaseInput();
+  torchOn=TORCH&&battery>.01;gunOut=true;gun.visible=true;camFX.reset();releaseInput();
   if(state==='pause')prevState='play';else{state='play';showScreen(null);if(document.pointerLockElement!==canvas)lock();}
   if(droneGain)fadeTo(droneGain,0.07,1);
   sendNet(true);showMsg(`${REVIVE_HEALTH}%`,2);
@@ -6145,7 +6187,7 @@ function netTick(dt){
     if(show){setAvatarWeapon(o,R.raw.weapon||0);
       const still=R.dn&&(R.cb||R.iv);o.avatar.userData.animate({vx:still?0:R.vx,vz:still?0:R.vz,yaw:R.yaw,pitch:R.pitch,crouch:seated||R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload},dt);
       if(!R.dn)o.label.position.y=2.12-o.avatar.userData.state.crouch*.32;}
-    setLight(o.spot,R.al&&!R.out&&R.raw.torch?2.4:0);
+    setLight(o.spot,TORCH&&R.al&&!R.out&&R.raw.torch?2.4:0);
     R.stepD+=moved;if(R.stepD>(R.raw.run?1.1:0.75)){R.stepD=0;if(R.al&&!R.out)sStepAt(R.pos.x,R.pos.z,R.raw.run?0.3:0.13);}
     if(R.sh>R.lastSh){const n=Math.min(3,R.sh-R.lastSh),wid=R.raw.weapon;R.lastSh=R.sh;for(let q=0;q<n;q++)setTimeout(()=>sShotAt(R.pos.x,R.pos.z,wid),q*90);setLight(o.flash,preferences.effects?2.5:0);if(preferences.effects)o.avatar.userData.fire();
       if(NET.role==='host'){const noise=weaponDefs[R.raw.weapon]?.noise||30;alertMonsters(noise,R.raw.x,R.raw.z,0);rouseByShot(R.raw.x,R.raw.z,noise);}}
@@ -6887,6 +6929,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // Feed the auto-quality governor `count` frames of `ms` each, starting a fresh window with no settle time.
     autoQualityFrames:(ms,count)=>{const n=finiteNumber(count,0,0,2000),dt=finiteNumber(ms,16,1,1000)/1000;autoMs=autoFrames=autoSettle=0;for(let i=0;i<n;i++)autoQuality(dt);return {quality:qualityLevel,renderScale,wardDetail:wardDetail.value,autoBest};},
     health:value=>{P.health=finiteNumber(value,100,0,100);damageT=0;},torch:value=>{torchOn=value;},
+    // Clarity: force a scare blackout now (len seconds) and/or read the blackout state; torchless is the default.
+    blackout:len=>{if(blackout&&len!==undefined)blackout.force(len);return {torch:TORCH,k:blackoutK,hemi:hemi.userData.level,exposure:envLook.exposure,fog:scene.fog&&scene.fog.density,...(blackout?blackout.snapshot():{})};},
     // Co-op downed state: down(cause) takes a fatal blow now (down if a partner stands); bleed(s) sets the clock left.
     down:cause=>{if(state!=='play')return state;if(!tryGoDown(cause||'hurt')){P.health=0;coopLocalDone('dead');}return downRec&&downRec.down?'down':state;},
     bleed:seconds=>{if(downRec&&downRec.down)downRec.bleed=finiteNumber(seconds,downRec.bleed,0,600);return downRec?downRec.bleed:0;},
