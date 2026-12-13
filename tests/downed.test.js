@@ -114,7 +114,7 @@ test('game.js: co-op deaths go through the downed state first', () => {
 
 test('game.js: carrying and being down take the right things out of the survivor\'s hands', () => {
   const g = read('game.js');
-  assert.match(g, /DOWN_BUSY=\['grenade','gkind','decoy','laser','melee','weapon','jump','sprint'\]/);
+  assert.match(g, /DOWN_BUSY=\['grenade','gkind','decoy','laser','melee','weapon','drop','jump','sprint'\]/);
   assert.match(g, /CARRY_BUSY=\[[^\]]*'fire'[^\]]*\]/, 'no shooting with a partner on the shoulder');
   assert.match(g, /!\(downRec&&downRec\.down&&weaponDefs\[weaponIndex\]\.id!=='pistol'\)/, 'sidearm only while down');
   assert.match(g, /laden\?DWN\.RULES\.carrySpeed/, 'a carrier is slowed');

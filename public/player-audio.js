@@ -1,4 +1,4 @@
-/* The survivor's own body and score: heartbeat, grunts, a chase bed and stingers.
+/* The survivor's own body and score: heartbeat, grunts, a chase bed, a dread drone and stingers.
    The caller owns the context, its master gain and the frame clock; update() is cheap per frame. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -8,10 +8,13 @@
   'use strict';
 
   const MAX_VOICES = 12, LOOKAHEAD = .12, CONTROL = 1 / 30, FADE = .025, BPM = 130;
-  const HEART = .16, BED = .16;
+  const HEART = .16, BED = .16, DREAD = .14;
   const PRIORITY = { heart: 1, pickup: 1, land: 2, surge: 2, hurt: 3, kill: 3, headshot: 3,
-    fuse: 3, chase: 4, streak: 4, scare: 5 };
-  const STINGERS = ['chase', 'kill', 'headshot', 'streak', 'fuse', 'pickup', 'scare'];
+    fuse: 3, chase: 4, streak: 4, wave: 4, nearmiss: 4, scare: 5, reveal: 5, adrenaline: 5, climax: 5, down: 5 };
+  // The last six are drama.js's moments: a hunter seen close, a claw that missed, the blow under a quarter health,
+  // a boss falling, a wave beaten, going down.
+  const STINGERS = ['chase', 'kill', 'headshot', 'streak', 'fuse', 'pickup', 'scare',
+    'reveal', 'nearmiss', 'adrenaline', 'climax', 'wave', 'down'];
   const FLAGS = ['exhausted', 'running', 'moving', 'chase', 'hidden'];
   const LADDER = [0, 2, 4, 7, 9, 12], EMPTY = Object.freeze({});
   // [centre Hz, Q, weight]. A winded exhale is broad turbulence; voiced grunts ring through narrow vocal-tract bands.
@@ -66,11 +69,12 @@
 
     const voices = new Map(), retiring = new Set();
     const input = { active: false, stamina: 1, exhausted: false, running: false, moving: false,
-      danger: 0, chase: false, health: 100, effects: true, hidden: false };
-    const heart = { effort: 0, strain: 0, bpm: 60, level: 0, nextAt: 0 };
+      danger: 0, chase: false, health: 100, effects: true, hidden: false, dread: 0 };
+    const heart = { effort: 0, strain: 0, bpm: 60, level: 0, nextAt: 0, lastAt: 0, prevAt: 0 };
     const music = { intensity: 0, target: 0, level: 0 };
+    const dreadMix = { level: 0 };
     const combo = { step: 0, at: -Infinity };
-    let nextId = 1, bus = null, bed = null, glottis = null, pulse = null, live = false;
+    let nextId = 1, bus = null, bed = null, dread = null, glottis = null, pulse = null, live = false;
 
     /* ---------- graph bookkeeping ---------- */
     const add = (group, node) => { group.nodes.add(node); return node; };
@@ -99,6 +103,7 @@
       if (voices.get(group.id) === group) voices.delete(group.id);
       retiring.delete(group);
       if (bed === group) bed = null;
+      if (dread === group) dread = null;
     }
     function watch(group, source) {
       group.sources.add(source);
@@ -121,6 +126,7 @@
       const now = context.currentTime, end = now + FADE;
       if (voices.get(group.id) === group) voices.delete(group.id);
       if (bed === group) bed = null;
+      if (dread === group) dread = null;
       if (fade && group.out) {
         group.out.gain.setValueAtTime(group.out.gain.value, now);
         group.out.gain.linearRampToValueAtTime(0, end);
@@ -136,7 +142,7 @@
       const now = context.currentTime;
       for (const voice of voices.values()) if (voice.endsAt <= now) release(voice, false);
       for (const group of retiring) if (group.endsAt <= now) release(group, false);
-      if (bus && !live && !voices.size && !bed && !retiring.size) {
+      if (bus && !live && !voices.size && !bed && !dread && !retiring.size) {
         for (const node of bus.nodes) node.disconnect();
         bus = null;
       }
@@ -337,7 +343,14 @@
       if (heart.nextAt > now + LOOKAHEAD) return;
       const at = Math.max(heart.nextAt, now + .006);
       heart.nextAt = at + 60 / heart.bpm * rand(.975, 1.025);
+      heart.prevAt = heart.lastAt; heart.lastAt = at;
       beat(at);
+    }
+    // Seconds since the last heartbeat that has sounded (on the audio clock), or -1: drama.js pulses the picture on it.
+    function sinceBeat() {
+      if (!live || heart.level < .004 || !heart.lastAt) return -1;
+      const now = context.currentTime, at = heart.lastAt <= now ? heart.lastAt : heart.prevAt;
+      return at > 0 && at <= now ? now - at : -1;
     }
 
     /* ---------- chase bed: built once, then only automated ---------- */
@@ -435,6 +448,63 @@
       }
     }
 
+    /* ---------- dread: unseen hunters closing in ----------
+       A sub drone two sines a hair apart under a tremolo that quickens, the place's air through a low breathing band,
+       and near the top a thin high pair beating together. drama.js sets the level (0..1) and cuts it to silence for a
+       beat before a reveal; it is built when first needed and let go after a few quiet seconds. */
+    function buildDread() {
+      const now = context.currentTime, start = now + .02;
+      const group = { id: 0, kind: 'dread', sources: new Set(), nodes: new Set(), closed: false, endsAt: Infinity,
+        startedAt: start, idle: 0, controlAt: -Infinity, last: {}, out: null };
+      dread = group;
+      try {
+        const out = group.out = amp(group, connectBus().mix, 0);
+        const tremolo = amp(group, out, .8);
+        for (const [frequency, detune] of [[36.71, 0], [36.71, 7], [55, -4]]) {
+          const source = add(group, context.createOscillator());
+          source.type = 'sine'; source.frequency.value = frequency; source.detune.value = detune;
+          source.connect(tremolo); play(group, source, start, Infinity);
+        }
+        const lfo = add(group, context.createOscillator());
+        lfo.type = 'sine'; lfo.frequency.value = .25;
+        const depth = amp(group, tremolo.gain, .2);
+        lfo.connect(depth); play(group, lfo, start, Infinity);
+        const air = amp(group, out, .5), band = filter(group, air, 'lowpass', 160, 1.2);
+        const hiss = add(group, context.createBufferSource());
+        hiss.buffer = noiseBuffer; hiss.loop = true; hiss.connect(band);
+        play(group, hiss, start, Infinity, rand(0, noiseBuffer.duration * .5));
+        const thin = amp(group, out, 0);
+        for (const frequency of [1760, 1771]) {
+          const source = add(group, context.createOscillator());
+          source.type = 'sine'; source.frequency.value = frequency;
+          source.connect(thin); play(group, source, start, Infinity);
+        }
+        Object.assign(group, { lfo, depth, band, thin });
+      } catch (error) {
+        release(group, true);
+        dread = null;
+      }
+    }
+    function steerDread(now) {
+      const group = dread, d = input.active ? input.dread : 0, soft = !input.effects;
+      dreadMix.level = DREAD * Math.pow(d, 1.3) * (soft ? .6 : 1);
+      write(group, 'out', group.out.gain, dreadMix.level, 1e-4, now);
+      write(group, 'lfo', group.lfo.frequency, .22 + 1.1 * d, .01, now);
+      write(group, 'depth', group.depth.gain, .15 + .45 * d, .005, now);
+      write(group, 'band', group.band.frequency, 140 + 380 * d, 3, now);
+      write(group, 'thin', group.thin.gain, soft ? 0 : .02 * ease(.55, 1, d), 1e-4, now);
+    }
+    function dreadScore(step, now) {
+      if (!dread && live && input.dread > .02) buildDread();
+      const group = dread;
+      if (!group) return;
+      if ((!input.active || input.dread < .005) && dreadMix.level < 1e-3) {
+        group.idle += step;
+        if (group.idle > 3) { retire(group, true); dreadMix.level = 0; return; }
+      } else group.idle = 0;
+      if (now - group.controlAt >= CONTROL) { group.controlAt = now; steerDread(now); }
+    }
+
     /* ---------- public API ---------- */
     function read(state) {
       const source = state && typeof state === 'object' ? state : EMPTY;
@@ -443,6 +513,7 @@
       input.danger = unit(source.danger, 0);
       input.health = Number.isFinite(source.health) ? clamp(source.health, 0, 100) : 100;
       input.effects = source.effects !== false;
+      input.dread = unit(source.dread, 0);
       for (const key of FLAGS) input[key] = !!source[key];
     }
     function update(dt, state) {
@@ -463,6 +534,7 @@
           heartbeat(now);
         }
         score(step, now);
+        dreadScore(step, now);
       } catch (error) { /* The audio graph is optional; a failing context must not stall the frame. */ }
     }
     function hurt(amount) {
@@ -616,10 +688,82 @@
         noise(voice, filter(voice, voice.out, 'bandpass', 2200, .7), start, 0, .4, strike(.002, .5), 1);
         tone(voice, filter(voice, voice.out, 'bandpass', 2500, 3), 'sawtooth', start + .02, .8, .15, SHAPES.grunt,
           [[0, 1800], [.2, 1500], [.45, 1650], [.8, 600]]);
+      },
+      // A hunter seen close for the first time: a hiss sucked in, a low tritone slam, metal scraped down a scale.
+      reveal(voice, start, soft) {
+        const pre = .09, at = start + pre;
+        const suck = filter(voice, voice.out, 'bandpass', 800, 1.2);
+        glide(suck.frequency, start, [[0, 800], [pre, 4200]]);
+        noise(voice, suck, start, pre + .01, .45, SHAPES.rise, 1);
+        const top = soft ? 900 : 2600, low = filter(voice, voice.out, 'lowpass', top, 1.4);
+        glide(low.frequency, at, [[0, top], [1.4, 260]]);
+        for (const frequency of [65.41, 92.5, 130.81, 185]) {
+          tone(voice, low, 'sawtooth', at, 0, .12, strike(.004, 1.6), [[0, frequency * 1.02], [1.6, frequency * .97]]);
+        }
+        tone(voice, voice.out, 'sine', at, 0, .6, strike(.003, 1.1), [[0, 58], [1, 27]]);
+        noise(voice, filter(voice, voice.out, 'lowpass', 1400, .7), at, 0, .4, strike(.002, .35), .7);
+        if (soft) return;
+        const scrape = filter(voice, voice.out, 'bandpass', 3400, 7);
+        glide(scrape.frequency, at, [[0, 3400], [.7, 1100]]);
+        noise(voice, scrape, at, .75, .5, SHAPES.swell, 1.4);
+        tone(voice, filter(voice, voice.out, 'bandpass', 2200, 4), 'sawtooth', at + .02, .9, .06, SHAPES.grunt,
+          [[0, 1480], [.9, 1210]]);
+      },
+      // A claw that only just missed: air torn past the ear, the thump of it, a thin whistle after.
+      nearmiss(voice, start, soft) {
+        const length = .42, sweep = filter(voice, voice.out, 'bandpass', 500, 2.2);
+        glide(sweep.frequency, start, [[0, 500], [length * .45, 3800], [length, 700]]);
+        noise(voice, sweep, start, length, .7, [[.35, .7], [.5, 1], [.7, .35], [1, 0]], 1.2);
+        tone(voice, filter(voice, voice.out, 'lowpass', 300, .7), 'sine', start + length * .4, 0, .35, strike(.004, .16),
+          [[0, 110], [.16, 48]]);
+        if (!soft) tone(voice, filter(voice, voice.out, 'bandpass', 2600, 6), 'sine', start + .05, length, .05,
+          [[.4, 1], [1, 0]], [[0, 2400], [length, 1600]]);
+      },
+      // The blow under a quarter health: the air sucked thin, one huge double heartbeat, a ringing high above it.
+      adrenaline(voice, start, soft) {
+        const suck = filter(voice, voice.out, 'lowpass', 2400, 1.5);
+        glide(suck.frequency, start, [[0, 2400], [.35, 180]]);
+        noise(voice, suck, start, .4, .5, [[.2, .6], [.75, 1], [1, 0]], .8);
+        const thump = start + .3;
+        for (const [delay, level] of [[0, .75], [.26, .5]]) {
+          tone(voice, voice.out, 'sine', thump + delay, 0, level, strike(.006, .32), [[0, 64], [.3, 30]]);
+        }
+        tone(voice, filter(voice, voice.out, 'lowpass', 220, .8), 'triangle', thump, 0, .3, strike(.01, 1.4), [[0, 41], [1.4, 30]]);
+        if (!soft) tone(voice, voice.out, 'sine', thump + .05, 1.5, .035, [[.1, 1], [.5, .6], [1, 0]], [[0, 3950], [1.5, 3900]]);
+      },
+      // A boss falls: a boom that rolls on, a dark open fifth swelling under it, the air ringing.
+      climax(voice, start, soft) {
+        tone(voice, voice.out, 'sine', start, 0, .7, strike(.004, 2.2), [[0, 62], [2.2, 24]]);
+        noise(voice, filter(voice, voice.out, 'lowpass', 240, .8), start, 0, .55, strike(.01, 2), .5);
+        noise(voice, filter(voice, voice.out, 'highpass', 2500, .7), start, 0, soft ? .1 : .25, strike(.002, .5), 1);
+        const swell = filter(voice, voice.out, 'lowpass', 500, .9);
+        glide(swell.frequency, start, [[0, 500], [1.2, 1600], [2.3, 400]]);
+        for (const frequency of [55, 82.41, 110, 130.81]) {
+          tone(voice, swell, 'sawtooth', start + .05, 2.3, .07, [[.3, 1], [.6, .8], [1, 0]], [[0, frequency]]);
+        }
+      },
+      // A wave beaten: a heavy hit, then a slow fifth rising that does not quite resolve.
+      wave(voice, start, soft) {
+        tone(voice, voice.out, 'sine', start, 0, .55, strike(.004, .9), [[0, 80], [.9, 36]]);
+        noise(voice, filter(voice, voice.out, 'lowpass', 900, .7), start, 0, .3, strike(.003, .4), .7);
+        const pad = filter(voice, voice.out, 'lowpass', 1800, .8);
+        for (const [frequency, level] of [[110, .08], [164.81, .07], [220, .05]]) {
+          tone(voice, pad, 'sawtooth', start + .1, 1.8, level, [[.35, 1], [.7, .7], [1, 0]], [[0, frequency * .99], [1.8, frequency]]);
+        }
+        if (!soft) for (const frequency of [880, 1318.5]) tone(voice, voice.out, 'sine', start + .25, 0, .04, strike(.01, 1.2), [[0, frequency]]);
+      },
+      // Going down: the floor comes up hard, the breath is knocked out, a long dull ring in the ears.
+      down(voice, start, soft) {
+        tone(voice, filter(voice, voice.out, 'lowpass', 300, .8), 'sine', start, 0, .7, strike(.003, .5), [[0, 90], [.45, 34]]);
+        noise(voice, filter(voice, voice.out, 'lowpass', 700, .7), start, 0, .45, strike(.002, .25), .6);
+        const winded = tract(voice, FORMANTS.exhale, start + .08, .6, .85);
+        noise(voice, winded, start + .08, .55, .4, SHAPES.exhale);
+        if (!soft) tone(voice, voice.out, 'sine', start + .1, 2.2, .04, [[.05, 1], [.4, .7], [1, 0]], [[0, 1046.5], [2.2, 1040]]);
       }
     };
     const LEVELS = { chase: [.36, .55], kill: [.3, .8], headshot: [.34, .8], streak: [.36, .8], fuse: [.34, .8],
-      pickup: [.24, 1], scare: [.5, .35] };
+      pickup: [.24, 1], scare: [.5, .35], reveal: [.5, .4], nearmiss: [.42, .5], adrenaline: [.5, .5], climax: [.55, .5],
+      wave: [.4, .6], down: [.45, .5] };
     function stinger(kind) {
       if (typeof kind !== 'string' || !STINGERS.includes(kind)) return null;
       const soft = !input.effects, [level, softened] = LEVELS[kind], now = context.currentTime;
@@ -636,13 +780,15 @@
       live = false;
       heart.nextAt = 0;
       music.intensity = music.target = music.level = 0;
+      dreadMix.level = 0; heart.lastAt = heart.prevAt = 0;
       combo.step = 0; combo.at = -Infinity;
-      if (!bus && !voices.size && !bed) return;
+      if (!bus && !voices.size && !bed && !dread) return;
       // A closed or suspended context renders nothing, so its graph can be dropped at once.
       const now = context.currentTime, closed = inactive();
       const groups = [...voices.values(), ...Array.from(retiring).filter(old => closed || old.kind !== 'stop')];
       if (bed) groups.push(bed);
-      voices.clear(); bed = null;
+      if (dread) groups.push(dread);
+      voices.clear(); bed = null; dread = null;
       for (const old of groups) retiring.delete(old);
       const fading = bus, group = { id: 0, kind: 'stop', sources: new Set(), nodes: new Set(fading ? fading.nodes : []),
         endsAt: now + FADE, closed: false };
@@ -678,10 +824,11 @@
         music: { level: bed ? music.level : 0, intensity: music.intensity },
         activeVoices: voices.size, maxVoices: MAX_VOICES,
         voices: Array.from(voices.values(), voice => ({ id: voice.id, kind: voice.kind, priority: voice.priority,
-          level: voice.level, startedAt: voice.startedAt, endsAt: voice.endsAt }))
+          level: voice.level, startedAt: voice.startedAt, endsAt: voice.endsAt })),
+        dread: { level: dread ? dreadMix.level : 0, input: input.dread }
       };
     }
-    return Object.freeze({ update, hurt, stinger, surge, land, stop, snapshot });
+    return Object.freeze({ update, hurt, stinger, surge, land, stop, snapshot, sinceBeat });
   }
   return Object.freeze({ create });
 });

@@ -967,3 +967,24 @@ body.touch-mode #horrorCaption { font-size: 13px; }
   #pause .pause-panel > .btns { flex-direction: row; }
   #pause .pause-panel > .note { margin-top: -2px; }
 }
+
+/* Drama (drama.js): the level's title card over its establishing shot, and the heartbeat-dark edge of a survivor
+   who is down or nearly dead. game.js toggles #dramaTitle.on and sets #dramaPulse's opacity only when the post
+   pipeline is off (phones on the lowest tier); with it on, the same pulse is drawn in postfx.mjs's vignette. */
+#dramaPulse { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; display: none; contain: strict;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(24, 0, 3, .5) 74%, rgba(8, 0, 1, .94) 100%); }
+#dramaPulse.on { display: block; will-change: opacity; }
+#dramaTitle { position: fixed; left: 6vw; right: 6vw; top: 57%; z-index: 5; pointer-events: none; opacity: 0;
+  display: flex; flex-direction: column; align-items: center; gap: .5em; text-align: center; color: #ece5d8;
+  font-family: "Cormorant", Georgia, "Times New Roman", serif; text-shadow: 0 2px 16px rgba(0, 0, 0, .9), 0 0 3px rgba(0, 0, 0, .95);
+  transform: translateY(-50%); transition: opacity .8s ease; }
+#dramaTitle small { font-size: clamp(12px, 1.6vw, 19px); font-weight: 700; letter-spacing: .6em; padding-left: .6em; color: #e4574a;
+  text-shadow: 0 0 14px rgba(208, 59, 48, .6), 0 2px 10px rgba(0, 0, 0, .95); }
+#dramaTitle b { font-size: clamp(30px, 6vw, 82px); font-weight: 500; line-height: 1; letter-spacing: .12em; padding-left: .12em;
+  text-transform: uppercase; transition: letter-spacing 4.5s cubic-bezier(.2, .6, .2, 1), padding-left 4.5s cubic-bezier(.2, .6, .2, 1); }
+#dramaTitle em { max-width: 34em; font-size: clamp(14px, 1.8vw, 22px); font-style: italic; color: #b9b0a3; letter-spacing: .02em; }
+#dramaTitle em:empty, #dramaTitle small:empty { display: none; }
+#dramaTitle.on { opacity: 1; }
+#dramaTitle.on b { letter-spacing: .2em; padding-left: .2em; }
+body.touch-mode #dramaTitle b { font-size: clamp(24px, 7vw, 48px); }
+@media (prefers-reduced-motion: reduce) { #dramaTitle.on b { letter-spacing: .12em; padding-left: .12em; } }

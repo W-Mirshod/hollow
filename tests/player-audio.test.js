@@ -6,8 +6,9 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const playerAudio = require('../public/player-audio');
 const script = readFileSync(require.resolve('../public/player-audio'), 'utf8');
-const STINGERS = ['chase', 'kill', 'headshot', 'streak', 'fuse', 'pickup', 'scare'];
-const METHODS = ['update', 'hurt', 'stinger', 'surge', 'land', 'stop', 'snapshot'];
+const STINGERS = ['chase', 'kill', 'headshot', 'streak', 'fuse', 'pickup', 'scare',
+  'reveal', 'nearmiss', 'adrenaline', 'climax', 'wave', 'down'];
+const METHODS = ['update', 'hurt', 'stinger', 'surge', 'land', 'stop', 'snapshot', 'sinceBeat'];
 const FPS = 60, DT = 1 / FPS;
 
 // Fakes follow tests/audio.test.js, extended with AudioParam inputs, setTargetAtTime, detune and looping
@@ -765,4 +766,43 @@ test('stop() on a suspended context drops the graph at once, and resuming starts
   const state = setup.run(2, body({ danger: 1, chase: true }));
   assert.ok(state.music.level > 0 && setup.of('heart', context.currentTime - 2).length > 0);
   settle(setup);
+});
+
+test('the dread drone is silent at rest, rises with unseen hunters, only automates, and is let go when quiet', () => {
+  const setup = fixture(), { context } = setup;
+  const continuous = () => context.sources.filter(source => source.starts.length && !source.stops.length);
+  let state = setup.run(4, body());
+  assert.equal(state.dread.level, 0);
+  assert.equal(continuous().length, 0, 'Nothing drones at rest');
+  state = setup.run(3, body({ dread: .9 }));
+  near(state.dread.level, .14 * Math.pow(.9, 1.3), 1e-9);
+  const layers = continuous();
+  assert.equal(layers.length, 7, 'Three sub sines, a tremolo LFO, looped air and a thin high pair, built once');
+  assert.equal(layers.find(source => source.kind === 'buffer').buffer, setup.noiseBuffer, 'Reuse the supplied noise');
+  state = setup.run(2, body({ dread: .3 }));
+  assert.deepEqual(continuous(), layers, 'A falling dread only automates the existing layers');
+  near(state.dread.level, .14 * Math.pow(.3, 1.3), 1e-9);
+  state = setup.run(5, body({ dread: 0 }));
+  assert.equal(state.dread.level, 0);
+  assert.equal(continuous().length, 0, 'The drone is let go after a few quiet seconds');
+  settle(setup);
+
+  const soft = fixture();
+  state = soft.run(3, body({ dread: .9, effects: false }));
+  near(state.dread.level, .14 * Math.pow(.9, 1.3) * .6, 1e-9);
+  settle(soft);
+});
+
+test('sinceBeat reports the time since the last heartbeat that sounded, and -1 when the heart is quiet', () => {
+  const setup = fixture();
+  setup.run(2, body());
+  assert.equal(setup.instance.sinceBeat(), -1, 'A calm heart has no beat to pulse on');
+  const seen = [];
+  setup.run(6, body({ danger: .9 }), () => seen.push(setup.instance.sinceBeat()));
+  const late = seen.slice(-120);
+  const bpm = setup.instance.snapshot().heart.bpm;
+  assert.ok(late.every(value => value >= 0 && value <= 60 / bpm * 1.06 + DT), JSON.stringify(late.slice(0, 8)));
+  assert.ok(late.some((value, index) => index && value < late[index - 1]), 'It wraps on each new beat');
+  settle(setup);
+  assert.equal(setup.instance.sinceBeat(), -1);
 });
