@@ -219,3 +219,13 @@ test('no halt is set inside a tunnel', () => {
     for (let d = -160; d <= 160; d += 20) assert.ok(!T.tunnelAt(h + d), `halt at ${h} meets a tunnel at ${h + d}`);
   }
 });
+
+test('every model the cars are dressed with ships with the game, under 1 MB, and is credited', () => {
+  const dir = path.join(__dirname, '..', 'public', 'models', 'train');
+  const credits = fs.readFileSync(path.join(dir, 'CREDITS.html'), 'utf8');
+  assert.ok(Object.keys(T.PROPS).length > 0);
+  for (const file of Object.values(T.PROPS)) {
+    assert.ok(fs.statSync(path.join(dir, file + '.glb')).size < 1024 * 1024, file);
+    assert.ok(credits.includes(file + '.glb:'), file + ' has no credit');
+  }
+});
