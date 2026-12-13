@@ -227,30 +227,21 @@
     return { every: plan.every / crowd, ground: Math.min(24, Math.round(plan.ground * scale)), air: Math.min(8, Math.round(plan.air * scale)) };
   }
 
-  // The creatures. size: metres tall in the world; src: metres tall in the model file. voice: the existing creature
-  // voice it borrows. Kinds are sent by index between co-op players, so only append.
+  // The creatures (creatures.js, models/creatures): size: metres tall in the world; model: the creature it is drawn as.
+  // voice: the existing creature voice it borrows. Kinds are sent by index between co-op players, so only append.
   const KINDS = Object.freeze({
-    zombie: { name: 'Risen dead', model: 'zombie', size: 1.85, src: 2.6, r: .4, hp: 4.5, speed: 1.4, dmg: 15, voice: 'stalker', rise: 3.4 },
-    ghoul: { name: 'Grave ghoul', model: 'ghoul', size: 2.15, src: 3.15, r: .45, hp: 7, speed: 2.5, dmg: 22, voice: 'warden', rise: 2.8 },
-    crawler: { name: 'Crawling corpse', model: 'crawler', size: .95, src: 1.5, r: .55, hp: 3.5, speed: 2.2, dmg: 12, voice: 'crawler', rise: 2.2 },
-    burnt: { name: 'The Burnt', model: 'burnt', size: 1.8, src: 2.3, r: .4, hp: 4, speed: 5.1, dmg: 20, voice: 'shrieker', rise: 1.6 },
-    colossus: { name: 'The Colossus', model: 'hell', node: 'demon', size: 8.5, src: 11, r: 1.6, hp: 100, speed: 2.4, dmg: 45, voice: 'warden', rise: 6, boss: true, turn: Math.PI },
-    wraith: { name: 'Reaper wraith', model: 'lich', node: 'wraith', size: 2.5, src: 2.4, r: .75, hp: 3.5, speed: 10, dmg: 16, voice: 'shrieker', fly: true },
-    fiend: { name: 'Winged fiend', model: 'wingdemon', node: 'wingdemon', size: 1.9, src: 2.4, r: .95, hp: 4, speed: 11, dmg: 15, voice: 'stalker', fly: true, turn: Math.PI, flap: .42, shoulder: .22 },
-    skull: { name: 'Winged skull', model: 'wingskull', node: 'wingskull', size: .9, src: 1.1, r: .6, hp: 1.6, speed: 13, dmg: 8, voice: 'crawler', fly: true, flap: .3 },
-    maw: { name: 'Flint maw', model: 'flint', size: 2.8, src: 1.6, r: 1.3, hp: 10, speed: 9, dmg: 26, voice: 'warden', fly: true, skinned: true },
-    stonewing: { name: 'Waking gargoyle', model: 'gargoyle', node: 'gargoyle', size: 1.7, src: 1.7, r: .7, hp: 6, speed: 8, dmg: 18, voice: 'stalker', fly: true }
+    zombie: { name: 'The Hollowed', model: 'hollowed', size: 1.85, r: .4, hp: 4.5, speed: 1.4, dmg: 15, voice: 'stalker', rise: 3.4 },
+    ghoul: { name: 'The Sow', model: 'sow', size: 2.3, r: .5, hp: 7, speed: 2.5, dmg: 22, voice: 'warden', rise: 2.8 },
+    crawler: { name: 'Hell hound', model: 'hound', size: 1.9, r: .65, hp: 3.5, speed: 2.2, dmg: 12, voice: 'crawler', rise: 2.2, climb: 'scream' },
+    burnt: { name: 'The Grinner', model: 'grinner', size: 2, r: .4, hp: 4, speed: 5.1, dmg: 20, voice: 'shrieker', rise: 1.6 },
+    colossus: { name: 'The Colossus', model: 'beast', size: 8.5, r: 1.6, hp: 100, speed: 2.4, dmg: 45, voice: 'warden', rise: 6, boss: true },
+    wraith: { name: 'Pale wraith', model: 'pale', size: 2.5, r: .75, hp: 3.5, speed: 10, dmg: 16, voice: 'shrieker', fly: true, pose: 'idle2' },
+    fiend: { name: 'Carrion wasp', model: 'flier', size: 1.9, r: .95, hp: 4, speed: 11, dmg: 15, voice: 'stalker', fly: true },
+    skull: { name: 'Wasp drone', model: 'flier', size: .9, r: .6, hp: 1.6, speed: 13, dmg: 8, voice: 'crawler', fly: true },
+    maw: { name: 'Carrion queen', model: 'flier', size: 2.8, r: 1.3, hp: 10, speed: 9, dmg: 26, voice: 'warden', fly: true },
+    stonewing: { name: 'Ash wasp', model: 'flier', size: 1.7, r: .7, hp: 6, speed: 8, dmg: 18, voice: 'stalker', fly: true }
   });
   const KIND_IDS = Object.freeze(Object.keys(KINDS));
-
-  // Clips cut out of each model's one long take, in seconds.
-  const CLIPS = Object.freeze({
-    zombie: { idle: [.4, 4.2], walk: [4.55, 7.0] },
-    ghoul: { idle: [.7, 4.6], walk: [29.46, 30.24], attack: [9.8, 10.85], attack2: [11.0, 12.0], hit: [7.0, 7.65], death: [8.85, 9.62] },
-    burnt: { walk: [0, 1] },
-    crawler: { walk: [0, 5.1] },
-    flint: { walk: [0, 8.4] }
-  });
 
   const STATES = Object.freeze(['rise', 'walk', 'attack', 'dead', 'circle', 'warn', 'dive', 'retreat']);
 
@@ -498,13 +489,13 @@
     function mound(x, z, s) { const m = mounds[moundNext++ % mounds.length]; m.position.set(x, -.04, z); m.scale.set(s, s * .22, s * 1.5); m.visible = true; }
 
     /* ---------- assets ---------- */
-    const MODELS = ['tombs', 'stones', 'stones2', 'laurenz', 'headstone', 'crypt', 'fence', 'gate', 'tree', 'tree2', 'angel', 'angels', 'ruin',
-      'gargoyle', 'hell', 'lich', 'scythe', 'wingdemon', 'wingskull', 'zombie', 'ghoul', 'burnt', 'crawler', 'flint'];
+    const MODELS = ['tombs', 'stones', 'stones2', 'laurenz', 'headstone', 'crypt', 'fence', 'gate', 'tree', 'tree2', 'angel', 'angels', 'ruin', 'gargoyle'];
     // No crosses anywhere on the field: the crypt keeps its spire, cut just below the cross on top (5.6 m model).
     const CROSS_CUT = Object.freeze({ 'crypt/crypt': 4.9 });
-    const SKINNED = new Set(['zombie', 'ghoul', 'burnt', 'crawler', 'flint']);
+    // The creatures come from the shared bestiary (creatures.js): rigged, skinned, animated; phones get the light files.
+    const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
     const statics = new Map(), rigs = new Map();
-    let loading = null, loaded = false, loadedCount = 0, cloneSkinned = null;
+    let loading = null, loaded = false, loadedCount = 0;
 
     // cutAbove: drop every triangle that reaches above this height (the crypt's ringed cross on its spire).
     function bakeParts(node, cutAbove = Infinity) {
@@ -532,46 +523,11 @@
       return parts;
     }
 
-    // One take, cut into a clip: sampled at 30 a second, with the walk's travel taken out of the hips (the game moves
-    // the body itself). `travel` keeps it, for the death fall.
-    function cut(rig, clip, name, from, to, travel) {
-      const tracks = [], up = new THREE.Vector3(), q = new THREE.Quaternion(), v = new THREE.Vector3(), base = new THREE.Vector3(), scale = new THREE.Vector3();
-      let speed = 0;                     // how fast the take walks, in the file's metres a second (0: on the spot)
-      for (const track of clip.tracks) {
-        const size = track.getValueSize(), interpolant = track.createInterpolant();
-        const count = Math.max(2, Math.round((to - from) * 30) + 1), times = new Float32Array(count), values = new Float32Array(count * size);
-        for (let i = 0; i < count; i++) {
-          times[i] = (to - from) * i / (count - 1);
-          const s = interpolant.evaluate(from + times[i]);
-          for (let k = 0; k < size; k++) values[i * size + k] = s[k];
-        }
-        const parsed = THREE.PropertyBinding.parseTrackName(track.name);
-        if (!travel && parsed.propertyName === 'position' && /hips|pelvis|root/i.test(parsed.nodeName)) {
-          const node = rig.getObjectByName(parsed.nodeName);
-          if (node && node.parent) {
-            node.parent.getWorldQuaternion(q); up.set(0, 1, 0).applyQuaternion(q.invert()).normalize(); base.copy(node.position);
-            v.fromArray(values, (count - 1) * 3).sub(base.fromArray(values, 0)); v.addScaledVector(up, -v.dot(up));
-            speed = v.length() * node.parent.getWorldScale(scale).x / (to - from);
-            base.copy(node.position);
-            for (let i = 0; i < count; i++) {
-              v.fromArray(values, i * 3).sub(base);
-              const lift = v.dot(up); v.copy(up).multiplyScalar(lift).add(base).toArray(values, i * 3);
-            }
-          }
-        }
-        tracks.push(new track.constructor(track.name, times, values));
-      }
-      const out = new THREE.AnimationClip(name, to - from, tracks);
-      out.userData = { speed };
-      return out;
-    }
-
     function load() {
       if (loading) return loading;
       loading = (async () => {
-        const [{ GLTFLoader }, { MeshoptDecoder }, skeleton] = await Promise.all([
-          import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('three/addons/utils/SkeletonUtils.js')]);
-        cloneSkinned = skeleton.clone;
+        const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+          import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
         const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
         const base = new URL('models/eclipse/', SCRIPT || location.href);
         // The files download together, but the work on each one (baking its parts, cutting its clips) waits for a
@@ -579,22 +535,23 @@
         let gate = Promise.resolve();
         const quiet = () => new Promise(resolve => typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: 250 }) : setTimeout(resolve, 16));
         const turn = () => (gate = gate.then(quiet));
-        await Promise.all(MODELS.map(async name => {
+        // Creatures: the phone files on the low tier (one light mesh, small textures), else the full ones.
+        const quality = env.quality() === 'low' ? 'low' : 'high', cast = [...new Set(KIND_IDS.map(k => KINDS[k].model))];
+        await Promise.all([...MODELS.map(async name => {
           try {
             const gltf = await loader.loadAsync(stamped(new URL(name + '.glb', base).href));
             await turn();
             gltf.scene.updateMatrixWorld(true);
-            if (SKINNED.has(name)) {
-              const clips = {};
-              for (const [clipName, [a, b]] of Object.entries(CLIPS[name])) clips[clipName] = cut(gltf.scene, gltf.animations[0], clipName, a, b, clipName === 'death');
-              // Dead skin, wet and dark, lit at the edges by the red sky (clones share these materials).
-              const kind = KIND_IDS.find(k => KINDS[k].model === name);
-              gltf.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.material = skin(o.material, kind); } });
-              rigs.set(name, { scene: gltf.scene, clips });
-            } else for (const child of gltf.scene.children) statics.set(name + '/' + child.name, bakeParts(child, CROSS_CUT[name + '/' + child.name]));
+            for (const child of gltf.scene.children) statics.set(name + '/' + child.name, bakeParts(child, CROSS_CUT[name + '/' + child.name]));
             loadedCount++;
           } catch (error) { console.warn('[The Hollow] eclipse model skipped:', name, error); }
-        }));
+        }), ...(CR ? cast : []).map(async name => {
+          try {
+            const rig = await CR.load(name, quality);
+            await turn();
+            rigs.set(name, rig); loadedCount++;
+          } catch (error) { console.warn('[The Hollow] eclipse creature skipped:', name, error); }
+        })]);
         loaded = true; dirty = true;
         furnish();
       })().catch(error => { console.warn('[The Hollow] eclipse models unavailable:', error); loaded = true; loading = null; });
@@ -769,23 +726,23 @@
     }
 
     /* ---------- creatures ---------- */
-    // How each kind is dressed. tint: multiplies the texture; grey: how much colour is drained; wet: roughness kept;
-    // rim: share of the backlight; glow: embers in the cracks (the burnt).
+    // How each kind is dressed over its own textures. tint: multiplies the texture; grey: how much colour is drained;
+    // wet: roughness kept; rim: share of the backlight; glow: embers in the cracks; emit: keeps the model's own glow
+    // (the hound's tendrils); ghost: a cold sheen, a little see-through.
     const LOOK = {
-      zombie: { tint: [.48, .46, .4], grey: .6, wet: .62, rim: 1 },
-      ghoul: { tint: [.7, .66, .62], grey: .3, wet: .55, rim: 1 },
-      crawler: { tint: [.6, .56, .52], grey: .45, wet: .6, rim: 1 },
-      burnt: { tint: [.32, .28, .26], grey: .5, wet: .8, rim: .8, glow: 1 },
-      colossus: { tint: [.62, .55, .52], grey: .25, wet: .55, rim: 1.4 },
-      wraith: { tint: [.2, .2, .22], grey: .85, wet: .9, rim: 1.6, ghost: 1 },
-      fiend: { tint: [.6, .55, .55], grey: .3, wet: .6, rim: 1.2 },
-      skull: { tint: [.75, .7, .62], grey: .35, wet: .7, rim: 1.2 },
-      maw: { tint: [.6, .56, .55], grey: .2, wet: .55, rim: 1.2 },
-      stonewing: { tint: [.62, .62, .64], grey: .5, wet: .95, rim: 1.2 }
+      zombie: { tint: [.86, .84, .78], grey: .3, wet: .6, rim: 1 },
+      ghoul: { tint: [.82, .74, .72], grey: .2, wet: .5, rim: 1 },
+      crawler: { tint: [1.25, 1.18, 1.15], grey: .1, wet: .55, rim: 1.2, emit: 1 },
+      burnt: { tint: [.62, .56, .52], grey: .35, wet: .7, rim: .9, glow: 1 },
+      colossus: { tint: [.8, .74, .72], grey: .2, wet: .5, rim: 1.4 },
+      wraith: { tint: [.7, .72, .76], grey: .75, wet: .8, rim: 1.6, ghost: 1 },
+      fiend: { tint: [.78, .68, .62], grey: .3, wet: .55, rim: 1.2 },
+      skull: { tint: [.56, .5, .46], grey: .45, wet: .6, rim: 1.2 },
+      maw: { tint: [.86, .5, .44], grey: .1, wet: .5, rim: 1.3 },
+      stonewing: { tint: [.5, .5, .52], grey: .85, wet: .9, rim: 1.2 }
     };
-    // The red sky and the fire behind each silhouette; it is black at noon. One per object: how far the wings are raised.
+    // The red sky and the fire behind each silhouette; it is black at noon.
     const RIM = uniform(new THREE.Color(0, 0, 0));
-    const WING = uniform(0).onObjectUpdate(({ object }) => object.userData.wing || 0);
     const skins = new Map();
     function skin(src, kind) {
       const key = src.uuid + kind;
@@ -794,6 +751,8 @@
       const K = KINDS[kind], L = LOOK[kind] || LOOK.zombie;
       m = new THREE.MeshStandardNodeMaterial({ map: src.map || null, normalMap: src.normalMap || null, roughnessMap: src.roughnessMap || null,
         aoMap: src.aoMap || null, color: src.color, roughness: .7, metalness: 0, side: K.fly ? THREE.DoubleSide : src.side });
+      // Membranes (the wasps' wings) stay see-through.
+      if (src.transparent) { m.transparent = true; m.depthWrite = false; m.opacityNode = src.map ? texture(src.map).a.mul(src.opacity) : float(src.opacity); }
       if (src.normalMap) m.normalScale.copy(src.normalScale);
       const raw = src.map ? texture(src.map).rgb.mul(vec3(src.color.r, src.color.g, src.color.b)) : vec3(src.color.r, src.color.g, src.color.b);
       const grey = dot(raw, vec3(.2126, .7152, .0722));
@@ -808,19 +767,12 @@
         const hot = smoothstep(.32, .7, raw.r.sub(raw.g.mul(.7)));
         glow = glow.add(vec3(1.6, .38, .06).mul(hot).mul(sin(time.mul(2.7).add(positionLocal.y.mul(9))).mul(.35).add(.65)));
       }
-      if (L.ghost) glow = glow.add(vec3(.16, .2, .22).mul(pow(float(1).sub(facing), 2)));
-      m.emissiveNode = glow;
-      const p = positionLocal;
-      if (K.flap) {
-        // Wings hinge at the shoulders and bend toward the tips; the angle comes from the creature's own flight.
-        const sh = float(K.shoulder || .16), reach = abs(p.x).sub(sh).max(0), a = WING.mul(float(1).add(reach.mul(.6)));
-        m.positionNode = vec3(p.x.add(sign(p.x).mul(reach.mul(cos(a).sub(1)))), p.y.add(reach.mul(sin(a))), p.z.sub(reach.mul(reach).mul(.12)));
-      } else if (kind === 'wraith') {
-        // The ragged hem streams behind it.
-        const hem = float(1.3).sub(p.y).max(0);
-        m.positionNode = p.add(vec3(sin(time.mul(3.1).add(p.y.mul(5))).mul(hem).mul(.17), 0, sin(time.mul(2.3).add(p.y.mul(4))).mul(hem).mul(.2).sub(hem.mul(hem).mul(.22))));
-        m.transparent = true; m.opacity = .9; m.depthWrite = true;
+      if (L.emit && src.emissiveMap) glow = glow.add(texture(src.emissiveMap).rgb.mul(vec3(src.emissive.r, src.emissive.g, src.emissive.b)).mul(1.4));
+      if (L.ghost) {
+        glow = glow.add(vec3(.16, .2, .22).mul(pow(float(1).sub(facing), 2)));
+        m.transparent = true; m.opacity = .88; m.depthWrite = true;
       }
+      m.emissiveNode = glow;
       skins.set(key, m);
       return m;
     }
@@ -828,29 +780,13 @@
     function makeBody(kind) {
       const K = KINDS[kind], g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
       const body = { kind, g, inner, mixer: null, actions: {}, current: null, ready: false };
-      if (K.skinned || SKINNED.has(K.model)) {
-        const rig = rigs.get(K.model); if (!rig) return body;
-        const model = cloneSkinned(rig.scene); inner.add(model); inner.scale.setScalar(K.size / K.src);
-        body.mixer = new THREE.AnimationMixer(model);
-        model.traverse(o => { if (!body.headBone && o.isBone && /head/i.test(o.name)) body.headBone = o; });
-        for (const [name, clip] of Object.entries(rig.clips)) body.actions[name] = body.mixer.clipAction(clip);
-        if (kind === 'maw') model.position.y = .6;
-      } else {
-        const parts = statics.get(K.model + '/' + K.node); if (!parts) return body;
-        body.wings = [];
-        for (const p of parts) {
-          const m = new THREE.Mesh(p.geometry, skin(p.material, kind));
-          m.frustumCulled = false; inner.add(m);
-          if (K.flap) body.wings.push(m);
-        }
-        inner.scale.setScalar(K.size / K.src);
-        inner.rotation.y = K.turn || 0;
-        if (K.fly) inner.position.y = -K.size / 2;
-        if (kind === 'wraith') {
-          const blade = statics.get('scythe/scythe');
-          if (blade) { const s = new THREE.Group(); for (const p of blade) s.add(new THREE.Mesh(p.geometry, p.material)); s.position.set(.78, .35, .35); s.rotation.set(.5, 0, -.25); s.scale.setScalar(.82); inner.add(s); }
-        }
-      }
+      const rig = rigs.get(K.model); if (!rig || !CR) return body;
+      // Its own skeleton and mixer over the shared mesh and clips; dressed for its kind (one model serves several).
+      const cr = CR.body(rig);
+      cr.model.traverse(o => { if (o.isMesh) o.material = skin(o.material, kind); });
+      inner.add(cr.model); inner.scale.setScalar(K.size / rig.src);
+      if (K.fly) inner.position.y = -K.size / 2;
+      Object.assign(body, { cr, rig, mixer: cr.mixer, actions: cr.actions, headBone: cr.headBone });
       body.sheet = null;
       body.ready = true;
       // Where the face is: the death camera puts it in front of the survivor.
@@ -859,10 +795,10 @@
       return body;
     }
 
-    function play(body, name, fade = .18, once = false, speed = 1) {
+    function play(body, name, fade = .18, once = false, speed = 1, again = false) {
       const next = body.actions[name] || body.actions.walk; if (!next) return;
       next.timeScale = speed;
-      if (body.current === next) return;
+      if (body.current === next) { if (again) next.reset().play(); return; }
       next.reset(); next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); next.clampWhenFinished = once; next.enabled = true;
       next.play();
       if (body.current) next.crossFadeFrom(body.current, fade, false);
@@ -875,6 +811,7 @@
       if (!body || !body.ready) body = makeBody(kind);
       body.g.visible = true; body.g.rotation.set(0, 0, 0); body.g.rotation.order = 'XYZ'; body.current = null;
       body.mixer?.stopAllAction();
+      if (body.cr) { CR.cull(body.cr, true); CR.setFar(body.cr, false); }
       group.add(body.g);
       return body;
     }
@@ -902,10 +839,12 @@
         mound(x, z, K.boss ? 3.4 : 1);
         e.sheeted = type === 'zombie' && hash(id, 3, 51, seed) < .3;
         if (e.sheeted) { const s = new THREE.Mesh(sheetGeo, sheetMat); s.position.set(x, -1.8, z); group.add(s); body.sheet = s; }
-        play(body, body.actions.idle ? 'idle' : 'walk', 0, false, K.boss ? .5 : 1);
-      } else { e.g.position.copy(e.pos); play(body, 'walk', 0, false, 1.5); }
-      // No two in step.
-      if (body.current) body.current.time = rand(0, body.current.getClip().duration);
+        if (body.actions.rise) play(body, 'rise', 0, true, body.actions.rise.getClip().duration / K.rise);
+        else play(body, K.climb || (body.actions.idle ? 'idle' : 'walk'), 0, false, K.boss ? .5 : 1);
+      } else { e.g.position.copy(e.pos); play(body, K.pose || 'walk', 0, false, 1); }
+      // Variety in the horde: some walk the second gait, and no two in step.
+      e.alt = hash(id, 7, 53, seed) < .5;
+      if (body.current && body.current !== body.actions.rise) body.current.time = rand(0, body.current.getClip().duration);
       return e;
     }
 
@@ -921,8 +860,6 @@
       if (e === boss) { boss = null; bossDone = true; }
     }
 
-    // Walk clips' own pace at the size each kind is drawn, for creatures whose take walks on the spot (m/s).
-    const PACE = { zombie: 1.4, ghoul: 1.85, burnt: 3.4, crawler: 1.38 };
     const _hq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _wq = new THREE.Quaternion(), _ax = new THREE.Vector3(), _hp = new THREE.Vector3();
     let watcher = null;                  // the local survivor: who creatures without a host's target turn their heads to
 
@@ -963,8 +900,8 @@
           e.vel.y -= 14 * dt; e.pos.addScaledVector(e.vel, dt);
           if (e.pos.y < .25) { e.pos.y = .25; e.vel.set(0, 0, 0); } else { g.rotation.z += dt * 5; g.rotation.x += dt * 3; }
           g.position.copy(e.pos); g.scale.setScalar(Math.max(.01, 1 - ramp(1.6, 3, e.t)));
-          if (b.wings) for (const m of b.wings) m.userData.wing = -.4;
-          if (b.mixer) b.mixer.update(dt * .2);
+          if (b.mixer) b.mixer.update(b.actions.death ? dt : dt * .2);
+          if (b.cr) { CR.flap(b.cr, -.45); CR.curl(b.cr, .9 * ramp(0, .6, e.t)); }
           return e.t < 3;
         }
         g.scale.setScalar(1);
@@ -980,15 +917,23 @@
           // A beat comes down hard and goes up slower.
           e.wingA += (.15 + (beat > 0 ? beat : beat * .75) * (e.state === 'warn' ? .9 : .65) - e.wingA) * (1 - Math.exp(-dt * 30));
         }
-        if (b.wings) for (const m of b.wings) m.userData.wing = e.wingA;
         // Bank into turns, nose down when falling on its prey, up when climbing.
         const bankTo = Math.max(-.75, Math.min(.75, -turned * .32)), tiltTo = Math.max(-.6, Math.min(.85, Math.atan2(-climb, Math.max(2, moved))));
         e.bank += (bankTo - e.bank) * (1 - Math.exp(-dt * 3)); e.tilt += (tiltTo - e.tilt) * (1 - Math.exp(-dt * 4));
         // Each wingbeat lifts the body a little.
-        const lift = K.flap && e.state !== 'dive' && !glide ? -Math.sin(e.wing) * .09 * K.size : Math.sin(clockAll * 2.2 + e.id) * .14;
+        const winged = b.cr && b.cr.wings.length > 0;
+        const lift = winged && e.state !== 'dive' && !glide ? -Math.sin(e.wing) * .05 * K.size : Math.sin(clockAll * 2.2 + e.id) * .14;
         g.position.copy(e.pos); g.position.y += lift;
         g.rotation.set(e.tilt + e.kp, e.yaw, e.bank + e.kr, 'YXZ');
-        if (b.mixer) { if (b.current) b.current.timeScale = e.state === 'dive' ? 1.9 : 1.3; b.mixer.update(dt); }
+        // The wraith reaches out of its hover to dive, clawing; a wasp curls its sting under it to strike.
+        if (b.actions.attack) play(b, e.state === 'dive' ? 'attack' : e.state === 'warn' ? 'attack2' : K.pose || 'idle', .3, false, e.state === 'dive' ? 1.3 : 1);
+        if (b.mixer) b.mixer.update(dt);
+        if (b.cr) {
+          CR.flap(b.cr, e.state === 'dive' ? .85 : e.wingA * 1.15 - .25);
+          const sting = e.state === 'dive' ? 1 : e.state === 'warn' ? .7 : .12 + Math.sin(clockAll * 1.7 + e.id) * .08;
+          e.sting = (e.sting || 0) + (sting - (e.sting || 0)) * (1 - Math.exp(-dt * 5));
+          CR.curl(b.cr, e.sting);
+        }
         return true;
       }
       let y = 0, pitch = 0, roll = 0, look = 0;
@@ -1011,39 +956,51 @@
         return e.t < 7.5;
       }
       if (e.state === 'rise') {
-        // It drags itself up in heaves, bent over the grave's edge, then straightens with a shudder.
-        const k = clamp01(e.t / K.rise), heave = k + Math.sin(k * Math.PI * 5) * .045 * (1 - k), s = heave * heave * (3 - 2 * heave);
-        y = -K.size * (1 - s) * (e.type === 'crawler' ? 1.1 : .96);
-        pitch = (1 - s) * (e.type === 'crawler' ? .3 : .95) - Math.sin(ramp(.75, 1, k) * Math.PI) * .12;
-        roll = Math.sin(e.t * 11) * .06 * (1 - k) + Math.sin(e.t * 2.3) * .08 * (1 - s);
-        if (k < .95 && Math.random() < dt * (phase === 'dawn' ? .5 : 9)) env.debris(e.pos.x + rand(-.6, .6), .12, e.pos.z + rand(-.6, .6));
-        play(b, b.actions.idle ? 'idle' : 'walk', .1, false, .45);
-        look = ramp(.6, 1, k) * .8;
+        const k = clamp01(e.t / K.rise);
+        if (b.actions.rise) {
+          // It lies half sunk in the grave dirt, sits up out of it and gets to its feet.
+          y = -K.size * .16 * (1 - ramp(0, .55, k));
+          play(b, 'rise', 0, true, b.actions.rise.getClip().duration / K.rise);
+          if (k < .6 && Math.random() < dt * (phase === 'dawn' ? .5 : 7)) env.debris(e.pos.x + rand(-.6, .6), .12, e.pos.z + rand(-.6, .6));
+          look = ramp(.8, 1, k) * .8;
+        } else {
+          // It drags itself up in heaves, bent over the grave's edge, then straightens with a shudder.
+          const heave = k + Math.sin(k * Math.PI * 5) * .045 * (1 - k), s = heave * heave * (3 - 2 * heave);
+          y = -K.size * (1 - s) * (e.type === 'crawler' ? 1.1 : .96);
+          pitch = (1 - s) * (e.type === 'crawler' ? .3 : .95) - Math.sin(ramp(.75, 1, k) * Math.PI) * .12;
+          roll = Math.sin(e.t * 11) * .06 * (1 - k) + Math.sin(e.t * 2.3) * .08 * (1 - s);
+          if (k < .95 && Math.random() < dt * (phase === 'dawn' ? .5 : 9)) env.debris(e.pos.x + rand(-.6, .6), .12, e.pos.z + rand(-.6, .6));
+          const climb = K.climb && b.actions[K.climb];
+          play(b, climb ? K.climb : b.actions.idle ? 'idle' : 'walk', .1, false, climb ? climb.getClip().duration / K.rise : .45);
+          look = ramp(.6, 1, k) * .8;
+        }
       } else if (e.state === 'attack') {
-        if (b.actions.attack) play(b, e.id % 2 ? 'attack' : 'attack2', .12, true, 1.15);
+        if (b.actions.attack) play(b, e.id % 2 ? 'attack' : 'attack2', .12, true, K.boss ? .85 : 1.15);
         else {
           // Lunge: rears back, then throws its weight forward.
           const a = clamp01(e.t / .9);
           pitch = a < .4 ? -ramp(0, .4, a) * .18 : -.18 + ramp(.4, .6, a) * .78 - ramp(.7, 1, a) * .6;
           play(b, 'walk', .1, false, 1.9);
         }
-        if (K.boss) pitch = e.t < .8 ? -ramp(0, .8, e.t) * .3 : .42 * (1 - ramp(1, 1.7, e.t));
+        if (K.boss) pitch = (e.t < .8 ? -ramp(0, .8, e.t) * .3 : .42 * (1 - ramp(1, 1.7, e.t))) * .5;
         look = .5;
       } else {
-        // The feet keep pace with the ground: the clip runs as fast as the body moves.
-        const clip = b.actions.walk && b.actions.walk.getClip(), own = clip && clip.userData && clip.userData.speed * (K.size / K.src);
-        const pace = own > .2 ? own : PACE[e.type] || K.speed;
-        if (phase === 'dawn' && dawn < HORDE.charge && b.actions.idle) play(b, 'idle', .3, false, e.gait);
-        else play(b, 'walk', .25, false, Math.max(phase === 'dawn' && dawn < HORDE.charge ? .12 : .3, Math.min(2.4, (e.spd + .15) / pace)) * e.gait);
-        // Leaning into the walk, more the faster it goes.
-        pitch = Math.min(.18, e.spd / K.speed * .08) * (e.type === 'crawler' ? 0 : 1);
-        roll = -Math.max(-.12, Math.min(.12, turned * .05));
+        // The feet keep pace with the ground: it walks, runs or sprints, the clip as fast as the body moves (the clips
+        // carry their own ground speed; half the horde walks the second gait).
+        const step = HC ? HC.gait(b.rig, K.size, e.spd, e.alt ? 'walk2' : 'walk', e.gaitClip, K.boss ? .2 : .3) : { clip: 'walk', rate: 1 };
+        e.gaitClip = step.clip;
+        if (e.hitT > 0) {
+          // Struck: it reels from the round, then picks its stride up again.
+          e.hitT -= dt; play(b, 'hit', .06, true, 1.3, e.hitNew); e.hitNew = false;
+        } else if (phase === 'dawn' && dawn < HORDE.charge && b.actions.idle) play(b, e.alt && b.actions.idle2 ? 'idle2' : 'idle', .3, false, e.gait);
+        else play(b, step.clip, .25, false, step.rate * e.gait);
+        // The gait leans on its own; a slight lean into turns.
+        roll = -Math.max(-.06, Math.min(.06, turned * .03));
         look = .75;
       }
       if (K.boss && e.state === 'walk') {
-        // The Colossus: every footfall shakes the ground under the survivor.
-        const stride = Math.sin(e.t * 3.1);
-        roll = stride * .07; y = Math.abs(stride) * .22; pitch += .06;
+        // The Colossus: every footfall shakes the ground under the survivor (four a stride, from the clip's own time).
+        const a = b.current, stride = a ? Math.sin(a.time / a.getClip().duration * Math.PI * 4) : Math.sin(e.t * 3.1);
         if (Math.sign(stride) !== e.step) {
           e.step = Math.sign(stride);
           const d = watcher ? Math.hypot(watcher.x - e.pos.x, watcher.z - e.pos.z) : 99;
@@ -1248,7 +1205,9 @@
       if (!loaded) return;
       if (staged) {
         if (--staged.frames > 0) return;
-        group.remove(staged.body.g); pools.get(staged.body.kind).push(staged.body); staged = null;
+        const done = staged.body; staged = null;
+        group.remove(done.g); pools.get(done.kind).push(done);
+        if (done.cr) { done.cr.isFar = true; CR.setFar(done.cr, false); }
       }
       const kind = KIND_IDS.find(k => (stocked.get(k) || 0) < STOCK[k]);
       if (!kind) return;
@@ -1256,9 +1215,20 @@
       if (!pools.has(kind)) pools.set(kind, []);
       const body = makeBody(kind);
       if (!body.ready) return;
-      body.g.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+      body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
       body.g.position.set(me.x, -40, me.z); group.add(body.g);
       staged = { body, frames: 2 };
+    }
+
+    // Who wears the full mesh: the nearest few within reach (the boss first); the rest, and all on phones, the light one.
+    const lodList = [];
+    function lodPass(me) {
+      if (!CR) return;
+      const q = env.quality(), reach = HC.farAt(q), max = HC.nearMax(q);
+      lodList.length = 0;
+      for (const e of enemies.values()) if (e.body.cr) { e.lodD = Math.hypot(e.pos.x - me.x, e.pos.z - me.z) - (e.K.boss ? 1e3 : 0); lodList.push(e); }
+      lodList.sort((a, b) => a.lodD - b.lodD);
+      for (let i = 0; i < lodList.length; i++) CR.setFar(lodList[i].body.cr, !(i < max && lodList[i].lodD < reach));
     }
 
     /* ---------- per frame ---------- */
@@ -1310,6 +1280,7 @@
       }
 
       frameN++;
+      if (frameN % 6 === 0) lodPass(me);
       for (const e of enemies.values()) {
         if (authoritative) think(e, dt, ctx.targets);
         else if (!e.dead) {
@@ -1537,6 +1508,9 @@
         const along = dir.x * Math.sin(e.yaw) + dir.z * Math.cos(e.yaw), across = dir.x * Math.cos(e.yaw) - dir.z * Math.sin(e.yaw);
         e.kv += along * push; e.kvr -= across * push * .6; e.lastDir = { x: dir.x, z: dir.z };
       } else e.kv -= push * .7;
+      // The body takes the round: a hit reaction (not mid-strike, nor the boss, which only shudders).
+      const reel = e.body.actions.hit;
+      if (reel && !e.K.boss && !e.K.fly && e.state === 'walk') { e.hitT = reel.getClip().duration / 1.3 * .8; e.hitNew = true; }
       const y = e.K.fly ? e.pos.y : e.K.size * .62;
       env.blood(e.pos.x, y, e.pos.z, dir, Math.min(2, damage * .5));
       if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; }
@@ -1699,5 +1673,5 @@
     };
   }
 
-  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, AVENUE, LANE, LANE_HALF, DENSITY, onRoad, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, CLIPS, layout: create_layout, absorb, waveAt, caps, hash, create };
+  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, AVENUE, LANE, LANE_HALF, DENSITY, onRoad, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, layout: create_layout, absorb, waveAt, caps, hash, create };
 });

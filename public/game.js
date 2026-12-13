@@ -5161,6 +5161,9 @@ function nemesisBody(){
     dead:false,dormant:false,hang:0,stagger:0,lungeT:0,lungeBoost:0,watched:false,listenT:0,spawned:true,
     stutAcc:0,stutHold:0,stutHeld:false,stutPos:new THREE.Vector3(),stutQ:new THREE.Quaternion(),glint:undefined,moveYaw:0,speedNow:0};
   faceFor(nem,77);
+  // Its body: a Pale out of the bestiary (creatures.js), bone-pale and taller than its kin, two cold points in the sockets
+  // of its skull. The figure above stands in until it comes, and stays if it never does.
+  if(window.HollowCreatures){const CR=HollowCreatures.create(THREE);CR.load('pale',qualityLevel==='low'?'low':'high').then(rig=>{if(nem&&!nem.skin)nem.skin=CR.wear(nem,rig,{size:2.6,look:{tint:[.96,.94,.9],rough:.55},key:'follower',eyeColor:u.eyeColor,eyeSize:.016,glint:GLINT_AT.stalker});}).catch(e=>console.warn('[The Hollow] the Follower keeps its old body:',e));}
   return nem;
 }
 function nemesisInit(){
@@ -5315,8 +5318,8 @@ function nemesisFollow(dt){
 // Every frame of a round, on every machine.
 function nemesisStep(dt){
   if(!NEM_ON||!nemBrain)return;
-  if(state==='caught'){if(caughtBy===nem)animateMonster(nem,dt);return;}
-  if(aiFrozen){if(nem.g.visible)animateMonster(nem,dt);return;}
+  if(state==='caught'){if(caughtBy===nem){animateMonster(nem,dt);nem.skin?.step(dt,true);}return;}
+  if(aiFrozen){if(nem.g.visible){animateMonster(nem,dt);nem.skin?.step(dt);}return;}
   const host=!NET.inGame||NET.role==='host';
   // It keeps away while The Eclipse's camera has the survivors.
   if(isEclipse()&&eclipseWorld?.cinematic&&nemBrain.state.visible)nemBrain.banish(20);
@@ -5331,7 +5334,7 @@ function nemesisStep(dt){
   nem.g.userData.speed=nem.speedNow;
   const near=Math.hypot(nem.pos.x-camera.position.x,nem.pos.z-camera.position.z)<70;
   nem.g.visible=visible&&near;
-  if(nem.g.visible){animateMonster(nem,dt);if(nem.voiceId!=null&&creatureAudio)creatureAudio.move(nem.voiceId,nem.pos.x,nem.stats.head,nem.pos.z);}
+  if(nem.g.visible){animateMonster(nem,dt);nem.skin?.step(dt);if(nem.voiceId!=null&&creatureAudio)creatureAudio.move(nem.voiceId,nem.pos.x,nem.stats.head,nem.pos.z);}
   if(NET.inGame)nemesisNet();
 }
 function stepSurvival(dt){
@@ -6948,7 +6951,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     kill:(index,o={})=>{const m=monsters[index];if(state!=='play'||!m)return state;if(Number.isFinite(o.x))window.HollowTest.enemy(index,{x:o.x,z:o.z,state:'chase',yaw:o.yaw||0});
       kill.hold=false;killKind=o.kind||null;P.health=0;damageT=0;grace=0;caught(m);killKind=null;kill.hold=!!o.hold;return state;},
     killHold:value=>{kill.hold=!!value;},killSkip,
-    advanceCaught:seconds=>{let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='caught'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;updateCaught(dt,true);if(caughtBy){if(!caughtBy.eclipse)animateMonster(caughtBy,dt);else if(kill.on){levelWorld()?.frameHead(caughtBy);killPlace(caughtBy);}}}return killSnapshot();},
+    advanceCaught:seconds=>{let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='caught'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;updateCaught(dt,true);if(caughtBy){if(!caughtBy.eclipse){animateMonster(caughtBy,dt);caughtBy.skin?.step(dt,true);}else if(kill.on){levelWorld()?.frameHead(caughtBy);killPlace(caughtBy);}}}return killSnapshot();},
     // Cars, helicopters and grenades on The Eclipse: vehicles() lists them; ride(id) gets in at the wheel, unride() out;
     // grenades({frag:2}) sets what is carried and returns it; throwGrenade(kind) throws one now.
     vehicleModels:()=>vehicles&&vehicles.dressed?vehicles.dressed():[],
