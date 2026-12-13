@@ -5334,6 +5334,7 @@ function loop(){
     if(state!=='play'&&state!=='caught'&&state!=='coopEnd'){elapsed+=rawDt;simulationTime+=dt;updateRooms(dt);updateThreats(dt);}
     netTick(dt);
   }
+  if(qaSurvivors.size)survivorQATick(dt);
   if(state==='caught'||(NET.inGame&&state!=='play'&&state!=='coopEnd'&&state!=='menu'))nemesisStep(sdt);
   bloodMoonStep(rawDt);
   if(state==='play'||state==='caught'||(NET.inGame&&state!=='coopEnd'))monsters.forEach(m=>animateMonster(m,sdt));
@@ -5585,18 +5586,20 @@ let safeRing=null;
 function downRing(){const m=new THREE.Mesh(new THREE.RingGeometry(.7,.82,32),DOWN_RING);m.rotation.x=-Math.PI/2;m.visible=false;scene.add(m);return m;}
 // A downed partner's body: on the floor where they crawl, across their carrier's shoulders, or laid in a back seat.
 function placeDownBody(o,R){
-  const a=o.avatar;
+  const a=o.avatar,rigged=rigDressed(o);
   if(!R.dn||R.out||!R.al){if(a.rotation.x!==0){a.rotation.x=0;o.label.position.set(0,2.12,0);}if(o.downRing)o.downRing.visible=false;return;}
   a.rotation.order='YXZ';
   let x=R.pos.x,y=(R.py||0)+.1,z=R.pos.z,yaw=R.yaw,ground=true;
   const cr=R.cb?(R.cb===NET.myPeer?{x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}:(q=>q&&q.seen?{x:q.pos.x,y:q.py||0,z:q.pos.z,yaw:q.yaw}:null)(REMOTES.get(R.cb))):null;
   const v=!cr&&R.iv&&vehicles?vehicles.get(R.iv):null;
-  if(cr){const s=DWN.shoulder(cr);yaw=s.yaw;x=s.x+Math.sin(yaw)*.95;z=s.z+Math.cos(yaw)*.95;y=s.y;ground=false;}
-  else if(v){const K=VEH.KINDS[v.kind],st=vehicles.seat(v.id,Math.max(0,DWN.stretcherSeat(K.seats)));yaw=v.yaw+Math.PI;x=st.x+Math.sin(yaw)*.9;z=st.z+Math.cos(yaw)*.9;y=st.y-.3;ground=false;}
-  a.position.set(x,y,z);a.rotation.set(-Math.PI/2+.06,yaw,0);
-  o.label.position.set(0,.9,.95);
+  // The procedural body tips over from its feet; a rigged one lies in its own pose with its middle on the spot.
+  const off=rigged?0:1;
+  if(cr){const s=DWN.shoulder(cr);yaw=s.yaw;x=s.x+Math.sin(yaw)*.95*off;z=s.z+Math.cos(yaw)*.95*off;y=s.y;ground=false;}
+  else if(v){const K=VEH.KINDS[v.kind],st=vehicles.seat(v.id,Math.max(0,DWN.stretcherSeat(K.seats)));yaw=v.yaw+Math.PI;x=st.x+Math.sin(yaw)*.9*off;z=st.z+Math.cos(yaw)*.9*off;y=st.y-.3*off;ground=false;}
+  a.position.set(x,y,z);a.rotation.set(rigged?0:-Math.PI/2+.06,yaw,0);
+  o.label.position.set(0,.9,.95*off);
   if(!o.downRing)o.downRing=downRing();
-  o.downRing.visible=ground;if(ground){const hx=-Math.sin(yaw)*.85,hz=-Math.cos(yaw)*.85;o.downRing.position.set(x+hx,(R.py||0)+.03,z+hz);}
+  o.downRing.visible=ground;if(ground){const hx=-Math.sin(yaw)*.85*off,hz=-Math.cos(yaw)*.85*off;o.downRing.position.set(x+hx,(R.py||0)+.03,z+hz);}
 }
 function downTick(dt){
   if(!DWN||!downRec)return;
@@ -5662,6 +5665,14 @@ function downHud(){
   if(el.className!==cls)el.className=cls;
 }
 const RIGS=[];
+// Partners in rigged bodies (survivors.js): the files load the first time a partner shows up (or QA asks for one),
+// and a body takes over from the procedural one only once its pipelines are built. ?survivors=0 keeps the old bodies.
+const SURV=window.HollowSurvivors&&new URLSearchParams(location.search).get('survivors')!=='0'?HollowSurvivors.create(THREE,{lite:qualityLevel==='low',
+  compile:o=>typeof renderer.compileAsync==='function'&&!graphicsDown?renderer.compileAsync(o,camera,scene):null}):null;
+function dressRig(o){if(SURV)SURV.dress(o.avatar,RIGS.indexOf(o));}
+const rigDressed=o=>!!(o&&o.avatar.userData.dressed&&o.avatar.userData.dressed.ready);
+// A partner's pose in seat i of vehicle v: the driver drives, a rider whose eyes ride high (a pickup bed) kneels up.
+function seatPose(v,i){if(i===0)return 'drive';const K=VEH&&VEH.KINDS[v.kind],e=K&&K.eyes?K.eyes[i]:0;return e>1?'kneel':'sit';}
 function makeRig(){
   const avatar=HollowVisuals.makeSurvivor(THREE);avatar.visible=false;scene.add(avatar);const rig=avatar.userData;
   // A partner's torch and muzzle lights hang in the scene, not in the avatar: three.js leaves out the lights under a
@@ -5689,10 +5700,33 @@ function placeRigLights(o){
 }
 function setAvatarName(o,n){const x=o.labelCv.getContext('2d');x.clearRect(0,0,256,64);x.font='30px "Special Elite",monospace';x.textAlign='center';x.textBaseline='middle';
   x.fillStyle='rgba(0,0,0,.55)';const w=Math.min(250,x.measureText(n).width+24);x.fillRect(128-w/2,12,w,40);x.fillStyle='#9fc1ff';x.fillText(n,128,33);o.labelTex.needsUpdate=true;}
-function claimRig(r){if(r.rig)return r.rig;const o=RIGS.find(o=>!o.owner)||makeRig();o.owner=r.peer;r.rig=o;r.lastNm='';r.dnLabel='';return o;}
+function claimRig(r){if(r.rig)return r.rig;const o=RIGS.find(o=>!o.owner)||makeRig();o.owner=r.peer;r.rig=o;r.lastNm='';r.dnLabel='';dressRig(o);return o;}
 function releaseRig(r){if(!r.rig)return;r.rig.owner=null;r.rig.avatar.visible=false;r.rig.avatar.rotation.x=0;if(r.rig.downRing)r.rig.downRing.visible=false;r.rig.grave.visible=false;setLight(r.rig.spot,0);setLight(r.rig.flash,0);r.rig=null;}
 function rigLights(on){for(const o of RIGS){o.spot.visible=on;o.flash.visible=on&&qualityLevel!=='low';if(!on){o.avatar.visible=false;o.grave.visible=false;}}if(!on)myGrave.visible=false;}
 const avatar=makeRig().avatar;
+// QA stand-ins for screenshots and checks: partner rigs in their rigged bodies, posed and driven from here each frame.
+// survivor({rig, x, y, z, yaw, pitch, turn, vx, vz, crouch, run, aim, reload, down, carried, seat, revive, carrying,
+// dead, weapon}) shows rig `rig` (0 by default) and merges the input; survivor({rig, hide: true}) or survivor(false)
+// hides it (or all); survivor() reports the body (HollowSurvivors.describe) and the files.
+const qaSurvivors=new Map();
+function survivorQA(cmd){
+  if(cmd===false){for(const i of qaSurvivors.keys())if(!RIGS[i].owner)RIGS[i].avatar.visible=false;qaSurvivors.clear();return null;}
+  const i=cmd&&Number.isInteger(cmd.rig)?Math.max(0,Math.min(3,cmd.rig)):0;
+  while(RIGS.length<=i)makeRig();
+  const o=RIGS[i];
+  if(cmd&&cmd.hide){qaSurvivors.delete(i);if(!o.owner)o.avatar.visible=false;return null;}
+  if(cmd&&typeof cmd==='object'){dressRig(o);qaSurvivors.set(i,{...(qaSurvivors.get(i)||{}),...cmd});}
+  // bench: n steps of this body's animation timed here (ms per step: its CPU cost per partner per frame).
+  let bench=null;if(cmd&&cmd.bench>0){const q=qaSurvivors.get(i)||{},n=Math.min(2000,cmd.bench|0),t0=performance.now();for(let k=0;k<n;k++)o.avatar.userData.animate(q,1/60);bench=(performance.now()-t0)/n;}
+  return {...(window.HollowSurvivors?HollowSurvivors.describe(o.avatar):{ready:false}),visible:o.avatar.visible,files:SURV?SURV.snapshot():null,bench};
+}
+function survivorQATick(dt){
+  for(const [i,q] of qaSurvivors){const o=RIGS[i];if(o.owner)continue;
+    o.avatar.visible=true;o.avatar.position.set(q.x||0,q.y||0,q.z||0);o.avatar.rotation.set(0,q.yaw||0,0);
+    if(Number.isInteger(q.weapon))setAvatarWeapon(o,q.weapon);
+    o.avatar.userData.animate(q,dt);}
+}
+const survivorSnapshot=()=>SURV?{...SURV.snapshot(),partners:RIGS.filter(o=>o.owner).map(o=>HollowSurvivors.describe(o.avatar))}:null;
 // The local survivor's own grave, seen from a partner's eyes while waiting to be brought back.
 const myGraveLabel={labelCv:cv(256,64)[0]};myGraveLabel.labelTex=new THREE.CanvasTexture(myGraveLabel.labelCv);
 const myGrave=makeGrave(myGraveLabel.labelTex);let myGraveName='';
@@ -6139,13 +6173,20 @@ function netTick(dt){
     const rv=R.rd&&vehicles&&isEclipse()?vehicles.get(R.rd[0]):null,seated=!!rv&&!rv.wreck;
     if(seated){const st=vehicles.seat(rv.id,R.rd[1]);R.pos.x=st.x;R.pos.z=st.z;R.py=st.y-SEAT_DROP;R.vx=R.vz=0;}
     const moved=far||seated?0:Math.hypot(R.pos.x-ox,R.pos.z-oz);
+    // A rigged partner drops where they die (once seen alive) before the grave takes their place.
+    if(R.al)R.dieT=0;else if(R.dieT!==undefined&&R.dieT<9)R.dieT+=dt;
+    const dying=!R.al&&!R.out&&R.dieT!==undefined&&R.dieT<2.6&&rigDressed(o)&&state!=='coopEnd';
     // A spectator looks out through the watched partner's eyes, so that body is hidden; the others stay in view.
-    const show=R.al&&!R.out&&R!==seen;
+    const show=(R.al&&!R.out||dying)&&R!==seen;
     o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py,R.pos.z);o.avatar.rotation.y=R.yaw;placeDownBody(o,R);
-    const down=!R.al&&!R.out&&state!=='coopEnd';o.grave.visible=down;if(down){o.grave.position.set(R.pos.x,R.py,R.pos.z);o.grave.rotation.y=R.yaw;}
+    const down=!R.al&&!R.out&&state!=='coopEnd'&&!dying;o.grave.visible=down;if(down){o.grave.position.set(R.pos.x,R.py,R.pos.z);o.grave.rotation.y=R.yaw;}
     if(dt>0&&!far&&!seated){const kv=Math.min(1,dt*8);R.vx+=((R.pos.x-ox)/dt-R.vx)*kv;R.vz+=((R.pos.z-oz)/dt-R.vz)*kv;}
     if(show){setAvatarWeapon(o,R.raw.weapon||0);
-      const still=R.dn&&(R.cb||R.iv);o.avatar.userData.animate({vx:still?0:R.vx,vz:still?0:R.vz,yaw:R.yaw,pitch:R.pitch,crouch:seated||R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload},dt);
+      // A rigged body sits facing the way the vehicle points (the look turns its chest and head); bed riders turn whole.
+      const still=R.dn&&(R.cb||R.iv),seat=seated&&!R.dn?seatPose(rv,R.rd[1]):'',body=seat&&seat!=='kneel'&&rigDressed(o)?rv.yaw:R.yaw;
+      if(body!==R.yaw&&!R.dn)o.avatar.rotation.y=body;
+      o.avatar.userData.animate({vx:still?0:R.vx,vz:still?0:R.vz,yaw:body,pitch:R.pitch,turn:angLerp(0,R.yaw-body,1),crouch:seated||R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload,
+        down:!!R.dn&&!dying,carried:!!R.cb,seat,revive:!!R.rg,carrying:!!R.cr&&!R.cv,dead:dying},dt);
       if(!R.dn)o.label.position.y=2.12-o.avatar.userData.state.crouch*.32;}
     setLight(o.spot,R.al&&!R.out&&R.raw.torch?2.4:0);
     R.stepD+=moved;if(R.stepD>(R.raw.run?1.1:0.75)){R.stepD=0;if(R.al&&!R.out)sStepAt(R.pos.x,R.pos.z,R.raw.run?0.3:0.13);}
@@ -7021,6 +7062,7 @@ function snapshot(){return {
   input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y},
   bloodMoon:bloodMoonSnapshot(),
   drama:dramaSnapshot(),
+  survivors:survivorSnapshot(),
   // Co-op downed state (downed.js): this survivor's fall, whom they ride with, whom they carry.
   downed:downRec?{down:downRec.down,bleed:downRec.bleed,downs:downRec.downs,safe:downRec.safe,carrier:downRec.carrier,vehicle:downRec.vehicle,carrying:carryPeer,loading:carryVeh,me:NET.myPeer,hud:!$('downHud').hidden,title:$('downTitle').textContent}:null
 };}
@@ -7038,6 +7080,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     scare:()=>ownWorld()?!!levelWorld()?.creep?.():tryLurk(true),scareAuto:value=>{scareAuto=!!value;},
     // Drama (drama.js): drama(cmd, value), see dramaQA.
     drama:dramaQA,
+    // Partner bodies (survivors.js): survivor(cmd), see survivorQA.
+    survivor:survivorQA,
     colliders:()=>roomProps.map(p=>({...p})),
     pose:({x,z,y=0,yaw=0,pitch=0})=>{P.pos.set(x,y,z);P.vel.set(0,0,0);P.velY=0;P.yaw=yaw;P.pitch=pitch;P.onGround=y===0;},
     silence:()=>{hideMonsters();grace=100000;},
