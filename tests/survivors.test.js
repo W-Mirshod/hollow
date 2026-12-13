@@ -158,3 +158,15 @@ test('game.js dresses partners lazily, lighter on the low tier, compiled before 
   assert.match(g, /survivor:survivorQA,/);
   assert.match(g, /survivors:survivorSnapshot\(\),/);
 });
+
+test('a body nobody can see steps a few times a second, carrying the time over; QA benches full steps', () => {
+  assert.ok(S.UNSEEN_STEP > 0 && S.UNSEEN_STEP <= 0.25, 'off screen, at least four steps a second');
+  const src = fs.readFileSync(path.join(ROOT, 'public/survivors.js'), 'utf8');
+  assert.match(src, /mesh\.onBeforeRender = \(\) => \{ ctl\.drawn = true; \};/, 'drawn in the view or a shadow pass');
+  assert.match(src, /if \(!drawn && !ctl\.always && ctl\.owed < UNSEEN_STEP\) return ctl;/);
+  assert.match(src, /const d = ctl\.owed; ctl\.owed = 0;\s*return step\(ctl, ctl\.last, d\);/, 'the skipped time is carried into the next step');
+  assert.match(src, /dt = clamp\(dt, 0, UNSEEN_STEP \+ 0\.05\)/, 'a carried step is not cut short');
+  assert.doesNotMatch(src.match(/function step\(ctl, input, dt\) \{[\s\S]*?\n    \}\n/)[0], /\.updateMatrixWorld\(true\)/, 'no whole-tree matrix pass in a step');
+  const g = fs.readFileSync(path.join(ROOT, 'public/game.js'), 'utf8');
+  assert.match(g, /c=o\.avatar\.userData\.dressed;if\(c\)c\.always=true;/);
+});

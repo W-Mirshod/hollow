@@ -41,6 +41,8 @@
   const MOVES = Object.freeze({ fall: Object.freeze(['knockback', 1]), rise: Object.freeze(['getUp', 1.15]), die: Object.freeze(['death', 1.1]) });
   // The held kneel: the part of the kneeling clip between kneeling down and getting up (frames at 30 fps), ping-ponged.
   const KNEEL_HOLD = Object.freeze([27, 120]);
+  // Seconds between steps for a body nobody can see (not drawn last frame, in the view or a shadow pass).
+  const UNSEEN_STEP = 0.2;
   // Where the weapon rides, in the chest's aim frame (x right, y up, -z ahead), resting and aimed: [x, y, z, ax, ay, az].
   const HANDGUNS = Object.freeze(['pistol', 'magnum', 'flare']);
   const MOUNT = Object.freeze({ long: Object.freeze([0.11, -0.12, -0.2, 0.07, -0.03, -0.17]), hand: Object.freeze([0.05, -0.1, -0.34, 0.02, -0.03, -0.38]),
@@ -139,11 +141,21 @@
       const ud = avatar && avatar.userData;
       if (!ud || ud.kind !== 'survivor') return null;
       if (ud.dressed) return ud.dressed;
-      const ctl = { ready: false, building: false, avatar, variant: Math.abs(variant | 0), frames: 0 };
+      const ctl = { ready: false, building: false, avatar, variant: Math.abs(variant | 0), frames: 0, drawn: false, owed: 0, always: false };
       ud.dressed = ctl; dressed.add(ctl);
       const proc = { animate: ud.animate, fire: ud.fire, flinch: ud.flinch };
       ctl.proc = proc;
-      ud.animate = (input, dt) => { ctl.last = input || {}; return ctl.ready ? step(ctl, ctl.last, dt || 0) : proc.animate(ctl.last, dt || 0); };
+      // A body that was not drawn last frame (off screen, and no shadow in view) steps a few times a second, carrying
+      // the time over, so it is never far behind when it comes back into view; `always` (QA) steps every frame.
+      ud.animate = (input, dt) => {
+        ctl.last = input || {};
+        if (!ctl.ready) return proc.animate(ctl.last, dt || 0);
+        ctl.owed += dt || 0;
+        const drawn = ctl.drawn; ctl.drawn = false;
+        if (!drawn && !ctl.always && ctl.owed < UNSEEN_STEP) return ctl;
+        const d = ctl.owed; ctl.owed = 0;
+        return step(ctl, ctl.last, d);
+      };
       ud.flinch = dirX => { proc.flinch(dirX); if (ctl.ready) ctl.hit = Math.min(1, ctl.hit + 0.8); };
       const attach = () => { try { build(ctl); } catch (error) { console.warn('[The Hollow] survivor body skipped:', error); } };
       if (assets) attach(); else if (!failed) { waiting.push(attach); load(); }
@@ -159,6 +171,7 @@
       const need = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand',
         'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'];
       for (const n of need) if (!bones[n]) throw new Error('survivor body has no ' + n);
+      if (!mesh) throw new Error('survivor body has no skinned mesh');
       // Bind-pose facts, read in the model's own frame (no parent yet: its world is its own space).
       body.updateMatrixWorld(true);
       const axis = b => { const c = b.children.find(k => k.isBone); return c ? c.position.clone().normalize() : new THREE.Vector3(0, 1, 0); };
@@ -203,6 +216,8 @@
       const headTop = bones.HeadTop_End ? bones.HeadTop_End.position.length() : 0.2;
       strobe(bones.Head, 0, headTop * 0.92, -0.07); strobe(bones.Spine2, 0, 0.16, -0.17);
       avatar.add(holder);
+      // Drawn this frame (the view or a shadow pass): the next step is a full one.
+      mesh.onBeforeRender = () => { ctl.drawn = true; };
       Object.assign(ctl, { holder, body, bones, list, clean: list.map(b => b.quaternion.clone()), mesh, mixer, act, hands, hipsAt, headAt,
         phase: 0, w: Object.fromEntries(Object.keys(POSES).map(k => [k, 0])), pose: '', move: '', moveT: 0, moveW: 0, moveA: null, dir: 1,
         legWorld: null, turning: false, hit: 0, gait: {}, head: {}, grip: 0, slide: 0, crouchW: 0, t: 0, place: new THREE.Vector3(), placeQ: new THREE.Quaternion() });
@@ -312,7 +327,7 @@
 
     function step(ctl, input, dt) {
       const ud = ctl.avatar.userData, st = ud.state, B = ctl.bones, w = ctl.w, A = ctl.act;
-      dt = clamp(dt, 0, 0.1); ctl.t += dt; ctl.frames++;
+      dt = clamp(dt, 0, UNSEEN_STEP + 0.05); ctl.t += dt; ctl.frames++;
       // Back to the clips' own pose: the layers below write on top of it every frame, never on last frame's result.
       for (let i = 0; i < ctl.list.length; i++) ctl.list[i].quaternion.copy(ctl.clean[i]);
       const yaw = Number(input.yaw) || 0, vx = Number(input.vx) || 0, vz = Number(input.vz) || 0;
@@ -448,7 +463,8 @@
           aimBone(B[side + 'ForeArm'], B[side + 'Hand'].position, DOWN, 0.9 * c);
         }
       }
-      ctl.avatar.updateMatrixWorld(true);
+      // (No whole-tree matrix update here: every world read below refreshes just its own chain of parents, and the
+      // renderer updates the rest. A full pass over the avatar, its holstered guns included, was most of a step.)
 
       // The weapon rides at the chest, along the look.
       const aim = ud.aim, mount = ud.mount, m = mountOf(kind), a = st.aim;
@@ -464,7 +480,6 @@
       if (gun) gun.visible = show;
       ctl.grip += ((show ? 1 : 0) - ctl.grip) * k(10);
       if (gun && ctl.grip > 0.01) {
-        aim.updateMatrixWorld(true);
         gun.getWorldQuaternion(_gq);
         const grips = gun.userData.grips;
         // Firing hand on the grip.
@@ -480,6 +495,7 @@
         handQuat(hl, _f.copy(frame[0]).applyQuaternion(_gq), _p.copy(frame[1]).applyQuaternion(_gq), _hq2);
         gun.localToWorld(_grip.copy(grips.left || grips.right));
         if (st.reload > 0.01 && gun.userData.magazine) {
+          gun.userData.magazine.updateWorldMatrix(true, false);
           gun.userData.magazine.localToWorld(_v3.set(0, -0.08 + Math.sin(st.t * 7) * 0.025, 0));
           _grip.lerp(_v3, st.reload);
         }
@@ -515,5 +531,5 @@
       head: at('Head'), hips: at('Hips'), hands: { Left: at('LeftHand'), Right: at('RightHand') }, feet: { Left: at('LeftFoot'), Right: at('RightFoot') }, variant: c.variant };
   }
 
-  return Object.freeze({ FILES, GAIT, POSES, MOVES, MOUNT, gait, heading, poseFor, moveFor, handgun, create, describe });
+  return Object.freeze({ FILES, GAIT, POSES, MOVES, MOUNT, UNSEEN_STEP, gait, heading, poseFor, moveFor, handgun, create, describe });
 });

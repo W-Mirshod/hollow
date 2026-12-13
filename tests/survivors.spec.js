@@ -53,6 +53,16 @@ test('a partner wears the rigged operator: walks, backpedals, is thrown down, ge
   await expect.poll(async()=>(await body(page)).dir,{timeout:60000}).toBe(-1);
   await stand(page,{vx:0,vz:0});
 
+  // Out of sight (behind the camera, no shadows on low), the body steps a few times a second, not every frame.
+  const rate=()=>page.evaluate(async()=>{const f0=HollowGame.snapshot().performance.frames,b0=HollowTest.survivor({rig:0}).frames;
+    await new Promise(r=>{const tick=()=>HollowGame.snapshot().performance.frames-f0>=12?r():setTimeout(tick,50);tick();});
+    return (HollowTest.survivor({rig:0}).frames-b0)/(HollowGame.snapshot().performance.frames-f0);});
+  expect(await rate(),'in view: a step every frame').toBeGreaterThan(.8);
+  await page.evaluate(()=>{const s=HollowTest.me();HollowTest.pose({x:s.x,z:s.z,yaw:s.yaw+Math.PI});});
+  expect(await rate(),'unseen: a step every few frames').toBeLessThan(.5);
+  await page.evaluate(()=>{const s=HollowTest.me();HollowTest.pose({x:s.x,z:s.z,yaw:s.yaw+Math.PI});});
+  expect(await rate(),'back in view').toBeGreaterThan(.8);
+
   // Down: thrown off the feet, then lying.
   await stand(page,{down:true});
   await expect.poll(async()=>(await body(page)).move,{timeout:60000}).toBe('fall');

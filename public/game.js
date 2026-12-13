@@ -5717,8 +5717,9 @@ function survivorQA(cmd){
   const o=RIGS[i];
   if(cmd&&cmd.hide){qaSurvivors.delete(i);if(!o.owner)o.avatar.visible=false;return null;}
   if(cmd&&typeof cmd==='object'){dressRig(o);qaSurvivors.set(i,{...(qaSurvivors.get(i)||{}),...cmd});}
-  // bench: n steps of this body's animation timed here (ms per step: its CPU cost per partner per frame).
-  let bench=null;if(cmd&&cmd.bench>0){const q=qaSurvivors.get(i)||{},n=Math.min(2000,cmd.bench|0),t0=performance.now();for(let k=0;k<n;k++)o.avatar.userData.animate(q,1/60);bench=(performance.now()-t0)/n;}
+  // bench: n full steps of this body's animation timed here (ms per step: its CPU cost per partner per frame in view).
+  let bench=null;if(cmd&&cmd.bench>0){const q=qaSurvivors.get(i)||{},n=Math.min(2000,cmd.bench|0),c=o.avatar.userData.dressed;if(c)c.always=true;
+    const t0=performance.now();for(let k=0;k<n;k++)o.avatar.userData.animate(q,1/60);bench=(performance.now()-t0)/n;if(c)c.always=false;}
   return {...(window.HollowSurvivors?HollowSurvivors.describe(o.avatar):{ready:false}),visible:o.avatar.visible,files:SURV?SURV.snapshot():null,bench};
 }
 function survivorQATick(dt){
