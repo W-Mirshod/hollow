@@ -7,7 +7,7 @@ window.HollowBooting = true;
 
 // Classic scripts share globals and run in this order; `.mjs` entries are imported as ES modules in place.
 // game.js stays last: it requires every global above it.
-const BOOT_ORDER = ['systems.js', 'locomotion.js', 'camerafx.js', 'looks.js', 'clarity.js', 'monster-anim.js', 'creature-ai.js', 'horror.js', 'audio.js', 'player-audio.js', 'weapon-audio.js', 'navigation.js', 'visuals.js', 'gunrig.js', 'gunfx.js', 'heads.js', 'controls.js', 'aimassist.js', 'chaos.js', 'hudfx.js', 'killcam.js', 'killfx.js', 'kill-audio.js', 'hitzones.js', 'gore.js', 'hurtfx.js', 'drama.js', 'laser.js', 'arsenal.js', 'ordnance.js', 'vehicles.js', 'downed.js', 'survivors.js', 'netsmooth.js', 'levels.js', 'nemesis.js', 'manor.js', 'creatures.js', 'eclipse.js', 'bloodeclipse.js', 'heart.js', 'bloodmoon.js', 'voice.js', 'game.js'];
+const BOOT_ORDER = ['systems.js', 'locomotion.js', 'camerafx.js', 'looks.js', 'clarity.js', 'monster-anim.js', 'creature-ai.js', 'horror.js', 'audio.js', 'player-audio.js', 'weapon-audio.js', 'navigation.js', 'visuals.js', 'gunrig.js', 'gunfx.js', 'heads.js', 'controls.js', 'aimassist.js', 'chaos.js', 'hudfx.js', 'killcam.js', 'killfx.js', 'kill-audio.js', 'hitzones.js', 'gore.js', 'hurtfx.js', 'drama.js', 'laser.js', 'arsenal.js', 'ordnance.js', 'vehicles.js', 'downed.js', 'survivors.js', 'netsmooth.js', 'levels.js', 'nemesis.js', 'manor.js', 'creatures.js', 'eclipse.js', 'bloodeclipse.js', 'heart.js', 'city.js', 'bloodmoon.js', 'voice.js', 'game.js'];
 
 const query = new URLSearchParams(location.search);
 const IS_TOUCH = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 1;

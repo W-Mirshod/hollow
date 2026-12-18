@@ -151,7 +151,9 @@ const ENV={
   // L3 Blood Eclipse: a red sky going black; bloodeclipse.js drives the light and fog from the eclipse each frame.
   bloodeclipse:{sky:lin(0x8a3a2a),gnd:lin(0x1a0503),hi:0.34,fog:untone(0x2a0503),fd:0.018},
   // L5 under the hill: a red-black cathedral lit by its heart, its flames and the bells' beacons.
-  heart:{sky:lin(0x9a6a5c),gnd:lin(0x1a0c08),hi:0.16,fog:untone(0x0e0403),fd:0.02}
+  heart:{sky:lin(0x9a6a5c),gnd:lin(0x1a0c08),hi:0.16,fog:untone(0x0e0403),fd:0.02},
+  // "Who is alive?": a blue night over the town, sodium lamps doing the rest (city.js).
+  city:{sky:lin(0x3c4c7a),gnd:lin(0x120f0d),hi:0.75,fog:untone(0x0a111d),fd:0.03}
 };
 function applyEnv(e){
   hemi.color.copy(e.sky);hemi.groundColor.copy(e.gnd);setLight(hemi,e.hi);
@@ -426,7 +428,10 @@ const OSSUARY_ON=!!HollowOssuary&&new URLSearchParams(location.search).get('bloo
 const HEART_ON=!!window.HollowHeart&&new URLSearchParams(location.search).get('heart')!=='0';
 const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'crumbling stair',active:0,sleepers:0,ammo:10,lasers:3,release:25,heart:true,weapons:Object.freeze({})});
 const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f.id==='graveyard'&&HEART_ON?HEART_FLOOR:f)
-  .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:8,lasers:3,release:50,ossuary:true,weapons:Object.freeze({})})]:[]);
+  .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:8,lasers:3,release:50,ossuary:true,weapons:Object.freeze({})})]:[])
+  // "Who is alive?" (city.js): the co-op town, off the campaign route. The menu's own button starts it.
+  .concat(window.HollowCity?[Object.freeze({id:'city',code:'WA',name:'Who is alive?',item:'fuse',items:'fuses',exit:'helicopter',active:0,sleepers:0,ammo:10,lasers:2,release:0,city:true,weapons:Object.freeze({})})]:[]);
+const CITY_INDEX=FLOOR_LIST.findIndex(f=>f.city);
 // The way through the run, in play order, as FLOOR_LIST indexes: B2, L3 Blood Eclipse, L5 The Hollow Heart. Levels are linked both
 // ways along it (levels.js): nextFloor is where a level's way on leads, prevFloor where its way in leads back to.
 const OSSUARY_INDEX=FLOOR_LIST.findIndex(f=>f.ossuary);
@@ -434,7 +439,7 @@ const OSSUARY_INDEX=FLOOR_LIST.findIndex(f=>f.ossuary);
 // B1 · Blackwater Ward is off the route: a run starts on B2 · The Eclipse. Its index, world and code stay (saves, co-op,
 // QA), and ?b1=1 puts it back at the head of the route. Without The Eclipse (?eclipse=0) the underground B2 is the start.
 const B1_ON=new URLSearchParams(location.search).get('b1')==='1';
-const ROUTE=Object.freeze(FLOOR_LIST.map((f,i)=>i).filter(i=>i!==OSSUARY_INDEX&&(B1_ON||FLOOR_LIST[i].id!=='b1'))
+const ROUTE=Object.freeze(FLOOR_LIST.map((f,i)=>i).filter(i=>i!==OSSUARY_INDEX&&i!==CITY_INDEX&&(B1_ON||FLOOR_LIST[i].id!=='b1'))
   .map(i=>FLOOR_LIST[i].id==='garden'&&OSSUARY_INDEX>=0?OSSUARY_INDEX:i));
 // Where a new run starts: the first level on the route.
 const START_FLOOR=ROUTE[0];
@@ -450,10 +455,11 @@ const resumable=c=>!!c&&(c.floor>0||c.arrive==='back');
 const isEclipse=()=>!!FLOOR().eclipse;
 const isOssuary=()=>!!FLOOR().ossuary;
 // The floor with a world of its own (eclipse.js, bloodeclipse.js or heart.js) that guns and lasers answer to, if this is one.
-const levelWorld=()=>isEclipse()?eclipseWorld:isOssuary()?ossuaryWorld:isHeart()?heartWorld:null;
+const levelWorld=()=>isEclipse()?eclipseWorld:isOssuary()?ossuaryWorld:isHeart()?heartWorld:isCity()?cityWorld:null;
 const isHeart=()=>!!FLOOR().heart;
+const isCity=()=>!!FLOOR().city;
 // A level that is a world of its own: no ward rooms, fuses or chaos.
-const ownWorld=()=>isEclipse()||isOssuary()||isHeart();
+const ownWorld=()=>isEclipse()||isOssuary()||isHeart()||isCity();
 // Each floor's objective wording. B1's lines are the ward's original ones.
 const FLOOR_TEXT={
   b1:{tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',need:n=>`Exit needs ${n} more power ${n===1?'fuse':'fuses'}`,label:'POWER FUSE',sign:'POWER OFFLINE / 3 FUSES',take:'Recover power fuse',start:'Start emergency release',locked:'Power is offline.',
@@ -501,7 +507,10 @@ const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRROR
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
   areas:['THE NARTHEX','THE CLOISTERS','THE HEART'],
   intro:'L5 · THE HOLLOW HEART · Open the cathedral door, ring the four tower bells, burn the heart at its altars, then run.'});
-const TEXT=()=>isHeart()?HEART_TEXT:isOssuary()?OSSUARY_TEXT:isEclipse()?ECLIPSE_TEXT:FLOOR().boss&&NET.inGame?COOP_GATE_TEXT:FLOOR_TEXT[FLOOR().id]||FLOOR_TEXT.b1;
+const CITY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',wing:'WHO IS ALIVE?',
+  areas:['THE STREETS','THE HOUSES','THE TUNNELS'],
+  intro:'WHO IS ALIVE? · Find four fuses in the houses and the tunnels, power the radio mast, and get on the helicopter. When the siren sounds, get inside a lit house.'});
+const TEXT=()=>isCity()?CITY_TEXT:isHeart()?HEART_TEXT:isOssuary()?OSSUARY_TEXT:isEclipse()?ECLIPSE_TEXT:FLOOR().boss&&NET.inGame?COOP_GATE_TEXT:FLOOR_TEXT[FLOOR().id]||FLOOR_TEXT.b1;
 const more=n=>`${n} more ${n===1?TEXT().one:TEXT().many}`;
 const dynamicWorld=new THREE.Group();scene.add(dynamicWorld);
 dynamicWorld.matrixAutoUpdate=false;
@@ -524,6 +533,7 @@ function resolve(p,r){
   if(isEclipse()){eclipseLevel().resolve(p,r);return;}
   if(isOssuary()){ossuaryLevel().resolve(p,r);return;}
   if(isHeart()){heartLevel().resolve(p,r);return;}
+  if(isCity()){cityLevel().resolve(p,r);return;}
   const circ=o=>{const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz),limit=o.r+r;if(d<limit&&d>1e-6){p.x=o.x+dx/d*limit;p.z=o.z+dz/d*limit;}};
   // Recheck world solids after furniture/door corrections. Living actors are
   // handled as movement constraints, never as forces on the player's position.
@@ -546,7 +556,7 @@ function movePlayer(dx,dz){
   // rollback point world-valid even when a creature blocks that correction.
   resolve(P.pos,PR);
   const from={x:P.pos.x,z:P.pos.z};
-  const blocked=()=>state==='play'&&(isEclipse()?eclipseLevel().bodyBlocks(from,P.pos,PR):isOssuary()?ossuaryLevel().bodyBlocks(from,P.pos,PR):isHeart()?heartLevel().bodyBlocks(from,P.pos,PR):monsters.some(m=>!m.dead&&!m.dormant&&!m.hang&&P.pos.y<m.stats.height&&
+  const blocked=()=>state==='play'&&(isEclipse()?eclipseLevel().bodyBlocks(from,P.pos,PR):isOssuary()?ossuaryLevel().bodyBlocks(from,P.pos,PR):isHeart()?heartLevel().bodyBlocks(from,P.pos,PR):isCity()?cityLevel().bodyBlocks(from,P.pos,PR):monsters.some(m=>!m.dead&&!m.dormant&&!m.hang&&P.pos.y<m.stats.height&&
     RULES.blocksCircleMove(from,P.pos,PR,{x:m.pos.x,z:m.pos.z,r:m.stats.radius})));
   P.pos.x=from.x+dx;P.pos.z=from.z+dz;resolve(P.pos,PR);
   if(!blocked())return;
@@ -563,6 +573,7 @@ function blocksRay(x,y,z,props=roomProps){
   if(isEclipse())return eclipseLevel().blocks(x,y,z);
   if(isOssuary())return ossuaryLevel().blocks(x,y,z);
   if(isHeart())return heartLevel().blocks(x,y,z);
+  if(isCity())return cityLevel().blocks(x,y,z);
   if(outdoorNow){if(y<0||y<H+.4&&wallAt(x,z))return true;}
   else if(y<0||y>H||wallAt(x,z))return true;
     if(!exitOpen&&Math.abs(x-((W-1)*S-.02))<.12&&Math.abs(z-((W-2)*S+S/2))<S/2)return true;
@@ -732,6 +743,8 @@ function buildMaze(){
   scene.remove(maze);maze.clear();scene.add(maze);
   hall.visible=!ownWorld();
   if(!isHeart())heartWorld?.hide();
+  if(!isCity())cityWorld?.hide();
+  if(isCity()){eclipseWorld?.hide();ossuaryWorld?.hide();buildCity();return;}
   if(isEclipse()){ossuaryWorld?.hide();buildEclipse();return;}
   eclipseWorld?.hide();
   if(isOssuary()){heartWorld?.hide();buildOssuary();return;}
@@ -1250,6 +1263,122 @@ function onHeartUse(d,peer){const r=heartPeer(d,peer),id=Array.isArray(d)?d[1]:n
   if(r&&NET.role==='host'&&typeof id==='string'&&id.length<12&&heartWorld.usable({x:r.raw.x,z:r.raw.z},3)===id)heartWorld.use(id);}
 function onHeartHits(d,peer){const r=heartPeer(d,peer);if(r&&NET.role==='host')heartWorld.applyHits(peer,d[1]);}
 
+/* ---------- Who is alive? · the co-op town ---------- */
+// The level itself is city.js: the town, its houses and tunnels, the fuses, the mast, the roll call, the Mimic and
+// the creatures. Here: what it needs from the game (lights, sound, damage, the partner bodies the Mimic wears) and the
+// pieces the game keeps (guns, HUD, map, co-op).
+let cityWorld=null,aliveMode=false;
+const mimicRigs=new Set();
+function cityLevel(){
+  if(cityWorld)return cityWorld;
+  const from=new THREE.Vector3();
+  cityWorld=HollowCity.create({...dreadHooks(),
+    THREE,scene,setLight,physical,quality:()=>qualityLevel,
+    audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
+    voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
+    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
+    myId:()=>!NET.inGame||NET.role==='host'?'me':NET.myPeer,
+    // The Mimic wears one of you: a partner's name, or alone, your own.
+    names:()=>{const list=NET.inGame?partners().map(r=>r.nm).filter(Boolean):[];list.push(playerName||'Guest');return list;},
+    mimicBody:name=>{
+      const o=RIGS.find(r=>!r.owner)||makeRig();o.owner='mimic';mimicRigs.add(o);dressRig(o);setAvatarName(o,name||'Guest');setAvatarWeapon(o,0);
+      return {rig:o,pose(q,dt){o.avatar.visible=!!q.visible;if(!q.visible)return;o.avatar.position.set(q.x,0,q.z);o.avatar.rotation.set(0,q.yaw,0);o.avatar.userData.animate({vx:q.vx,vz:q.vz,yaw:q.yaw,aim:false},dt);}};
+    },
+    releaseMimic:b=>{const o=b&&b.rig;if(!o)return;o.owner=null;o.avatar.visible=false;mimicRigs.delete(o);},
+    banner:(title,options)=>hud.banner(title,options),
+    msg:showMsg,
+    shake:k=>{if(preferences.motion&&state==='play'&&k>0)camFX.addTrauma(Math.min(1,k)*.6);},
+    blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
+    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
+    hurt:cityHurt
+  });
+  return cityWorld;
+}
+function cityNav(){mazeNavigator=HollowNavigation.create({grid,cellSize:S,props:[],circles:[],doors:()=>[]});}
+function buildCity(){
+  const world=cityLevel();
+  outdoorNow=false;specialRooms=[];ammoBoxes=[];
+  clearRooms();dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
+  world.guest(NET.inGame&&NET.role==='guest');
+  grid=world.build(worldSeed);cityNav();
+  // Ammunition in some of the houses and the chambers under them; laser charges by the mast and in the tunnels.
+  const L=world.layout(),r=HollowCity.stream(worldSeed*3+1);
+  const box=(x,z)=>{const g=new THREE.Group();
+    const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;g.add(b);
+    const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
+    g.position.set(x,0,z);g.rotation.y=r()*6.28;maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
+  const spots=L.spots.filter(s=>!world.fuseList().some(f=>Math.hypot(f.x-s.x,f.z-s.z)<1));
+  for(const s of spots.slice().sort(()=>r()-.5).slice(0,FLOOR().ammo))box(s.x+.4,s.z+.4);
+  for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
+  laserPickups=[[L.MAST.x+3,L.MAST.z+4],[L.chambers[0]?((L.chambers[0].x0+L.chambers[0].x1)/2+.5)*HollowCity.CELL:L.MAST.x,L.chambers[0]?((L.chambers[0].z0+L.chambers[0].z1)/2+.5)*HollowCity.CELL:L.MAST.z]].slice(0,FLOOR().lasers).map(([x,z],i)=>{
+    const g=laserFX.pickup();g.position.set(x,0,z);
+    const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
+    laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
+  maze.updateMatrix();maze.matrixAutoUpdate=false;
+  maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
+}
+function cityHurt(m,damage){
+  if(!localInDanger()||damageT>0||grace>0||!damage)return;
+  takeDamage(damage);damageT=1.05;
+  if(P.health>0)hurtHit(m);
+  else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
+  sThud(P.pos.x,1,P.pos.z,.16,90);dopaHurt(m);
+  if(P.health<=0){killKind=m.kind||'stalker';caught(m);killKind=null;return;}
+  playerAudio?.hurt(damage);
+}
+function cityWin(){
+  state='win';
+  const own=runScore();clearCampaign();
+  $('winText').textContent=`The helicopter lifted you over the roofs of the dead town in ${fmtTime(elapsed)}. Below, the lamps went out one by one.`;
+  $('winRank').textContent='';
+  showScreen('win');recordRun({mode:'solo',escaped:true,time:elapsed,kills:own.kills,score:own.points},'winRank');try{document.exitPointerLock();}catch(e){}
+  stopAudio();if(droneGain)fadeTo(droneGain,0,2);mouseDown=false;
+}
+function cityStep(dt){
+  const world=cityLevel(),mine=localInDanger(),list=targets();
+  const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
+  for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
+  world.update(dt,{viewer:camera.position,camera,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw}:null,
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
+  let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
+  nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
+}
+// E: a door, a fuse, the mast, or a hatch. Hatches move only you; the rest a guest asks the host for.
+function cityUse(id){
+  const kind=String(id).split(':')[0];
+  if(kind==='down'||kind==='up'){const to=cityWorld.use(id);if(to){P.pos.set(to.x,0,to.z);P.vel.set(0,0,0);resolve(P.pos,PR);$('flash').style.opacity=.0;camFX.addTrauma(.15);showMsg(kind==='down'?'The tunnels':'Back up',1.6);}return;}
+  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('cu',[NET.gen,id]);return;}
+  cityWorld.use(id);
+}
+const CITY_AREAS={street:'THE STREETS',house:'A HOUSE',square:'THE SQUARE',yard:'THE YARDS',tunnels:'THE TUNNELS'};
+function cityHUD(){
+  const s=cityWorld.status(),area=cityWorld.area(P.pos),lit=cityWorld.inLight(P.pos);
+  put($('locationText'),'text',String((CITY_AREAS[area]||'THE TOWN')+(area==='house'?lit?' · LIT':' · DARK':'')));
+  put($('objectivePips'),'hidden',true);
+  if($('legendObj').textContent!=='fuse')$('legendObj').textContent='fuse';
+  put($('objectiveText'),'text',String(s.stage==='search'?(s.fuses<s.need?`FUSES ${s.fuses} / ${s.need}`:'POWER THE MAST'):s.stage==='call'?`CALLING · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'?`HELICOPTER · ${s.evacLeft}s`:'IT LEFT'));
+  put($('escapeStatus'),'text',String(s.roll>0?`WHO IS ALIVE? ${s.roll}s · ${lit?'YOU ARE IN THE LIGHT':'GET TO A LIT HOUSE'}`:s.marked.includes(NET.inGame&&NET.role==='guest'?NET.myPeer:'me')?'THEY KNOW WHERE YOU ARE':''));
+  const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
+}
+function drawCityMarks(c,k){
+  const s=cityWorld.status(),L=cityWorld.layout(),dot=(x,z,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(x/S*k,z/S*k,r,0,7);c.fill();};
+  for(const f of cityWorld.fuseList())if(!f.taken&&!f.under)dot(f.x,f.z,3.5,'#f3cf7a');
+  dot(L.MAST.x,L.MAST.z,s.stage==='search'&&s.fuses>=s.need?5:3.5,'#df6f4d');
+  if(s.stage==='evac'){c.fillStyle='#96eac5';dot(L.PAD.x,L.PAD.z,5,'#96eac5');}
+}
+let citySentAt=0;
+function cityNet(){
+  if(!NET.g||!NET.inGame||NET.over||!isCity()||!cityWorld)return;
+  const now=performance.now();if(now-citySentAt<100)return;citySentAt=now;
+  if(NET.role==='host')NET.g.emit('cf',[NET.gen,cityWorld.frame(),Math.round(now)]);
+  else{const list=cityWorld.report();if(list)NET.g.emit('cx',[NET.gen,list]);}
+}
+const cityPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isCity()&&cityWorld?REMOTES.get(peer):null;
+function onCityFrame(d,peer){const r=cityPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'cTs',d);if(ts!==null)cityWorld.apply(d[1],ts);}
+function onCityUse(d,peer){const r=cityPeer(d,peer),id=Array.isArray(d)?d[1]:null;
+  if(r&&NET.role==='host'&&typeof id==='string'&&id.length<12&&cityWorld.usable({x:r.raw.x,z:r.raw.z},1.5)===id)cityWorld.use(id);}
+function onCityHits(d,peer){const r=cityPeer(d,peer);if(r&&NET.role==='host')cityWorld.applyHits(peer,d[1]);}
+
 /* ---------- rooms, supplies, powered exit and real lockable doors ---------- */
 function worldLabel(text,color,width){
   const [c,x]=cv(512,128);x.fillStyle='#111b21';x.fillRect(0,0,512,128);
@@ -1484,11 +1613,12 @@ function findInteraction(){
   for(const l of roomLoot){const distance=Math.hypot(P.pos.x-l.x,P.pos.z-l.z);if(!l.taken&&!automaticLoot(l.type)&&distance<2.2&&distance<best&&los(P.pos.x,P.pos.z,l.x,l.z)){best=distance;found={type:'loot',item:l};}}
   for(const note of caseNotes){const distance=Math.hypot(P.pos.x-note.x,P.pos.z-note.z);if(distance<2.1&&distance<best&&los(P.pos.x,P.pos.z,note.x,note.z)){best=distance;found={type:'record',item:note};}}
     if(isEclipse()){if(eclipseWorld.canTake(P.pos))found={type:'kit'};else if(!found&&vehicles){const v=vehicles.nearest(P.pos,VEH.ENTER);if(v)found={type:'vehicle',item:v};}}
+    else if(isCity()){const id=cityWorld.usable(P.pos);if(id)found={type:'cityuse',item:id};}
     else if(isHeart()){const w=heartWorld,id=w.usable(P.pos);if(id)found={type:'heartuse',item:id};else{const why=w.locked(P.pos);if(why)found={type:'heartlocked',item:why};}}
     else if(isOssuary()){const w=ossuaryWorld,i=w.relicAt(P.pos);if(i>=0)found={type:'relic',item:i};else if(w.atGate(P.pos)&&!w.gateOpen&&w.status().gate===0)found={type:'bonegate'};}
     else if(Math.hypot(P.pos.x-(W-1)*S,P.pos.z-((W-2)*S+S/2))<3&&!exitPowered)found={type:'exit'};
   // The way back: the double doors the survivor came in by, or the stair-head behind The Eclipse's start.
-  if(!found&&prevFloor(floor)>=0&&!isOssuary()&&!isHeart()&&(isEclipse()?eclipseLevel().atBack(P.pos):P.pos.x<2.6&&P.pos.z>DZ0+.2&&P.pos.z<DZ1-.2))found={type:'back'};
+  if(!found&&prevFloor(floor)>=0&&!isOssuary()&&!isHeart()&&!isCity()&&(isEclipse()?eclipseLevel().atBack(P.pos):P.pos.x<2.6&&P.pos.z>DZ0+.2&&P.pos.z<DZ1-.2))found={type:'back'};
   const fallen=graveNear();if(fallen)found={type:'revive',item:fallen};
   return found;
 }
@@ -1540,6 +1670,7 @@ function interact(){
   if(interaction.type==='back'){goBack();return;}
   if(interaction.type==='relic'){takeRelic(interaction.item);return;}
   if(interaction.type==='heartuse'){heartUse(interaction.item);return;}
+  if(interaction.type==='cityuse'){cityUse(interaction.item);return;}
   if(interaction.type==='heartlocked'){showMsg(HEART_LOCKED[interaction.item]||'');return;}
   if(interaction.type==='bonegate'){if(ossuaryWorld.canStart(P.pos))startBoneGate();return;}
   if(interaction.type==='door'){
@@ -1787,6 +1918,7 @@ function aimScan(){
   if(isEclipse()){for(const e of eclipseWorld.enemies())if(!e.dead&&e.state!=='rise'&&e.stats)aimAdd(e.pos,e.stats,!!(e.K&&e.K.fly));}
   else if(isOssuary()){for(const e of ossuaryLevel().enemies())if(e.hp!==undefined&&e.stats&&e.state!=='down')aimAdd(e.pos,e.stats,false);}
   else if(isHeart()){for(const e of heartLevel().enemies())if(e.hp!==undefined&&e.stats)aimAdd(e.pos,e.stats,false);}
+  else if(isCity()){for(const e of cityLevel().enemies())if(e.hp!==undefined&&e.stats&&e.state!=='down')aimAdd(e.pos,e.stats,false);}
   for(const m of monsters)if(!m.dead&&!m.dormant&&m.hang<=.3&&m.g&&m.g.visible&&m.stats)aimAdd(m.pos,m.stats,false);
 }
 // The creature under the help this frame, or null. The scan runs ten times a second; sight lines only for the pick.
@@ -2096,6 +2228,7 @@ function setHell(){
   if(isEclipse()){eclipseLevel().show();eclipseWorld.keepSky();}else eclipseWorld?.hide();
   if(isOssuary()){ossuaryLevel().show();ossuaryWorld.keepSky();}else ossuaryWorld?.hide();
   if(isHeart())heartLevel().show();else heartWorld?.hide();
+  if(isCity())cityLevel().show();else cityWorld?.hide();
   weatherArrive();
   if(ownWorld()){levelWarmUntil=performance.now()+4000;setTimeout(warmLevel,0);}
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
@@ -2262,7 +2395,7 @@ function fillFloorPickers(){
 fillFloorPickers();
 // Play: the first level, or straight onto the picked floor with the guns found above it.
 function newGameAt(index){
-  if(index===START_FLOOR||!ROUTE.includes(index)){newGame();return;}
+  if(index===START_FLOOR||!ROUTE.includes(index)&&index!==CITY_INDEX){newGame();return;}
   if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;prebuiltSeed=0;
   scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();dramaSeen.clear();
   enterFloor(index,startKit(index));
@@ -2280,6 +2413,7 @@ function startFloor(kit,arrive='start'){
   if(isEclipse()){const at=back?arrivalPoint():HollowEclipse.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
   else if(isOssuary()){const at=back?arrivalPoint():HollowOssuary.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
   else if(isHeart()){const at=HollowHeart.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
+  else if(isCity()){const at=cityWorld.layout().START;P.pos.set(at.x,0,at.z);P.yaw=0;hideMonsters();monCount=0;}
   else{if(back){const at=arrivalPoint();P.pos.set(at.x,0,at.z);P.yaw=at.yaw;}spawnMonsters(counts.active,counts.sleepers,back?arrivalCell():[3,2]);}
   ossuaryArrive='start';
   // The graveyard's and the catacomb's models are fetched while the level before them is played.
@@ -2337,7 +2471,7 @@ function restoreLevel(rec,back){
   }
   // The Ossuary keeps its ammunition and laser charges taken; its gate was built open already if it had been opened
   // (ossuaryMode), and its relics and creatures are its own.
-  if(isOssuary()||isHeart())return true;
+  if(isOssuary()||isHeart()||isCity())return true;
   const ex=rec?HollowLevels.exitOnReturn(rec,FLOOR()):{open:false};
   if(back||ex.open){
     for(const l of roomLoot)if(l.type==='fuse'){l.taken=true;l.g.visible=false;}
@@ -3275,6 +3409,7 @@ function updateThreats(dt){
   if(isEclipse()){eclipseStep(dt);return;}
   if(isOssuary()){ossuaryStep(dt);return;}
   if(isHeart()){heartStep(dt);return;}
+  if(isCity()){cityStep(dt);return;}
   if(!NET.inGame||NET.role==='host')updateMonsters(dt);else guestMonsters(dt);
 }
 function updateMonsters(dt){
@@ -4487,6 +4622,7 @@ function drawMap(){
   drawGunIcons(c,css,size);
   if(isOssuary()&&ossuaryWorld)drawOssuaryMarks(c,k);
   if(isHeart()&&heartWorld)drawHeartMarks(c,k);
+  else if(isCity()&&cityWorld)drawCityMarks(c,k);
   else{c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
   if(visited[(W-2)*W+(W-1)]){c.fillStyle='#ff3322';c.fillRect((W-1)*k,(W-2)*k,k,k);}}
   const px=P.pos.x/S*k,pz=P.pos.z/S*k,fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
@@ -4680,7 +4816,7 @@ function updateCaught(dt,force){
   $('flash').style.opacity=0;danger=1;
   if(!p.done)return;
   if(NET.inGame){killEnd();coopLocalDone('dead');return;}
-  state='dead';hideMonsters();eclipseWorld?.clearEnemies();ossuaryWorld?.clearEnemies();heartWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
+  state='dead';hideMonsters();eclipseWorld?.clearEnemies();ossuaryWorld?.clearEnemies();heartWorld?.clearEnemies();cityWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
   const lasted=Math.round(elapsed*10)/10,m=Math.floor(lasted/60),s=Math.floor(lasted%60),own=runScore();
   $('deadText').textContent=`${caughtBy?.deathLine?caughtBy.deathLine:caughtBy?.heart?`${caughtBy.stats.name} took you under the heart of the cathedral.`:caughtBy?.ossuary?`${caughtBy.stats.name} took you in the dark among the bones.`:caughtBy?.eclipse?`${caughtBy.stats.name} dragged you down among the graves.`:p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
   $('retryDark').textContent=resumable(checkpoint)?`Retry ${FLOOR().code}`:'Retry';
@@ -4933,7 +5069,7 @@ function updatePostFX(dt){
 const LOOKS=window.HollowLooks||null,lookNow=LOOKS?LOOKS.blank():null;
 function lookId(){
   if(state==='menu')return 'menu';
-  if(isEclipse())return 'eclipse';if(isOssuary())return 'bloodeclipse';if(isHeart())return 'heart';
+  if(isEclipse())return 'eclipse';if(isOssuary())return 'bloodeclipse';if(isHeart())return 'heart';if(isCity())return 'city';
   const id=FLOOR().id;return id==='b1'?(window.HollowManor?'manor':'hell'):id;
 }
 function lookDepth(id){
@@ -4968,7 +5104,7 @@ function updateHUD(){
   put($('hud').querySelector('.vitals-panel'),'hidden',!active);
     const room=active&&specialRooms.find(r=>RULES.insideRoom(r,P.pos.x,P.pos.z));
     const T=TEXT();
-    if(!(active&&(isEclipse()||isOssuary()||isHeart())))put($('locationText'),'text',String(active?(room?room.name:T.areas[P.pos.z<36?0:P.pos.z<72?1:2]):''));
+    if(!(active&&(isEclipse()||isOssuary()||isHeart()||isCity())))put($('locationText'),'text',String(active?(room?room.name:T.areas[P.pos.z<36?0:P.pos.z<72?1:2]):''));
     put($('horrorCaption'),'text',String(active?captionText:''));
     put($('escapeStatus'),'text',String(active&&exitPowered&&!exitOpen&&!bossHolds()?Math.ceil(exitRelease)+'s':''));
     document.body.classList.toggle('reading-record',active&&captionT>0&&captionText[0]!=='[');
@@ -4978,6 +5114,7 @@ function updateHUD(){
   if(isEclipse())eclipseHUD();
   else if(isOssuary())ossuaryHUD();
   else if(isHeart())heartHUD();
+  else if(isCity())cityHUD();
   put($('armorRow'),'hidden',!(P.armor>0));if(P.armor>0){$('armorBar').style.width=P.armor+'%';put($('armorText'),'text',String(Math.ceil(P.armor)));}
   put($('batBar'),'width',(battery*100).toFixed(1)+'%');put($('batBar'),'background',battery<.2?'var(--hp-bad)':'');
   put($('stamBar'),'width',(P.stamina*100).toFixed(1)+'%');put($('stamBar'),'background',P.exhausted?'var(--hp-bad)':'');
@@ -5019,6 +5156,7 @@ function updateHUD(){
     else if(t==='exit')prompt=fuses===3?key:`${fuses} / 3`;
     else if(t==='vehicle'){const K=VEH.KINDS[it.kind],held=seatsTaken(it),free=K.seats.length-held.size;prompt=`${key} · ${K.name.toUpperCase()}${free<=0?' · FULL':held.has(0)?` · ${free} SEAT${free===1?'':'S'} FREE`:''}`;}
     else if(t==='leave')prompt=`${key} · OUT`;
+    else if(t==='cityuse')prompt=`${key} · ${cityWorld.label(it)}`;
     else prompt=key;
   }
   put($('interactionPrompt'),'text',String(prompt));
@@ -5246,6 +5384,7 @@ function loop(){
     else if(isOssuary()){const way=ossuaryWorld.leaving(P.pos);
       if(way==='forward'){if(NET.inGame)coopLocalDone('out');else descend();}
       else if(way==='back')goBack();}
+    else if(isCity()){if(cityWorld.leaving(P.pos)==='forward'){if(NET.inGame)coopLocalDone('out');else cityWin();}}
     else if(isHeart()){const way=heartWorld.leaving(P.pos);
       if(way==='forward'){if(NET.inGame)coopLocalDone('out');else if(lastFloor(floor))heartWin();else descend();}
       else if(way==='back')goBack();}
@@ -5263,7 +5402,8 @@ function loop(){
     if(droneGain){const target=preferences.effects?.025+fuses*.006:.014;droneGain.gain.setTargetAtTime(target,AC.currentTime,1.2);}
   }else if(state==='caught'){if(isEclipse()){eclipseStep(dt);if(kill.on&&caughtBy?.eclipse){eclipseWorld.frameHead(caughtBy);killPlace(caughtBy);}}
     else if(isOssuary()){ossuaryStep(dt);if(kill.on&&caughtBy?.ossuary){ossuaryWorld.frameHead(caughtBy);killPlace(caughtBy);}}
-    else if(isHeart()){heartStep(dt);if(kill.on&&caughtBy?.heart){heartWorld.frameHead(caughtBy);killPlace(caughtBy);}}updateCaught(Math.min(.25,rawDt));}
+    else if(isHeart()){heartStep(dt);if(kill.on&&caughtBy?.heart){heartWorld.frameHead(caughtBy);killPlace(caughtBy);}}
+    else if(isCity()){cityStep(dt);if(kill.on&&caughtBy?.city){cityWorld.frameHead(caughtBy);killPlace(caughtBy);}}updateCaught(Math.min(.25,rawDt));}
   if(NET.inGame){
     if(state!=='play'&&state!=='caught'&&state!=='coopEnd'){elapsed+=rawDt;simulationTime+=dt;updateRooms(dt);updateThreats(dt);}
     netTick(dt);
@@ -5678,7 +5818,7 @@ async function initNet(){
 }
 function coopErr(t){$('coopErr').textContent=t||'';}
 async function openCoop(){
-  state='menu';showScreen('coop');coopErr('');
+  state='menu';showScreen('coop');coopErr('');$('coop').classList.toggle('alive-mode',aliveMode);
   {const kept=NET.g?null:savedRoom(),b=$('coopRejoin');b.hidden=!kept||!kept.away;if(kept)b.textContent=`Rejoin ${kept.code}`;}
   if(NET.roomState!=='ok'){coopErr('Connecting…');await initNet();coopErr('');}
   if(NET.g){$('coopChoose').hidden=true;$('coopLobby').hidden=false;renderLobby();}
@@ -5707,6 +5847,7 @@ async function joinRoom(code,role){
   NET.unsubs.push(NET.g.on('o',onOssuaryFrame),NET.g.on('oq',onOssuaryRelic),NET.g.on('og',onOssuaryGate),NET.g.on('oh',onOssuaryHits));
   NET.unsubs.push(NET.g.on('wx',onWeatherFrame));
   NET.unsubs.push(NET.g.on('hf',onHeartFrame),NET.g.on('hu',onHeartUse),NET.g.on('hx',onHeartHits));
+  NET.unsubs.push(NET.g.on('cf',onCityFrame),NET.g.on('cu',onCityUse),NET.g.on('cx',onCityHits));
   NET.unsubs.push(NET.g.on('nm',onNemFrame),NET.g.on('nh',onNemHit));
   voiceChat?.attach(NET.g);
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
@@ -5822,11 +5963,19 @@ function renderLobby(){
   const resume=resumable(NET.retry)?FLOOR_LIST[NET.retry.floor]:null;
   $('coopStart').textContent=resume?`Resume ${resume.code}`:'Start';$('coopFloor').parentElement.hidden=!!resume;
   $('coopStart').disabled=!(list.length&&list.every(remoteReady));
+  if(aliveMode&&!resume){$('coopFloor').parentElement.hidden=true;$('coopStart').textContent=list.length?'Start · Who is alive?':'Start alone';$('coopStart').disabled=!list.every(remoteReady);}
+  document.getElementById('coop').classList.toggle('alive-mode',aliveMode);
   const host=hostRemote();
   if(NET.role==='guest'&&host&&!NET.inGame)coopErr(`Connected. Waiting for ${host.nm} to start the game.`);
 }
 function hostStart(){
-  if(NET.role!=='host'||!anyPartner())return;
+  if(NET.role!=='host')return;
+  // Who is alive?: the town, everyone in the room (or alone, while nobody has joined yet).
+  if(aliveMode&&CITY_INDEX>=0){
+    if(!anyPartner()){leaveRoom().then(()=>{aliveMode=true;newGameAt(CITY_INDEX);showScreen(null);lock();});return;}
+    const seed=1+Math.floor(Math.random()*2e9);NET.startFl=CITY_INDEX;startCoopRound(seed,NET.gen+1,CITY_INDEX,startCarry(CITY_INDEX));return;
+  }
+  if(!anyPartner())return;
   const seed=1+Math.floor(Math.random()*2e9),c=NET.retry;
   // Everyone fell: back to the start of that floor, each with what they carried onto it. Otherwise a new run from B1.
   if(resumable(c)){const f=FLOOR_LIST[c.floor],back=c.arrive==='back',again=HollowLevels.create(FLOOR_LIST.length,ROUTE);again.load(c.levels);
@@ -5885,6 +6034,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   if(isEclipse()){if(!back){const to=HollowEclipse.START;P.pos.set(to.x+at[1]*2,0,to.z-at[0]);P.yaw=to.yaw;}hideMonsters();monCount=0;}
   else if(isOssuary()){if(!back){const to=HollowOssuary.START;P.pos.set(to.x+at[1]*1.4,0,to.z+at[0]*.6);P.yaw=to.yaw;}hideMonsters();monCount=0;}
   else if(isHeart()){const to=HollowHeart.START;P.pos.set(to.x+at[1]*1.4,0,to.z+at[0]*.6);P.yaw=to.yaw;hideMonsters();monCount=0;}
+  else if(isCity()){const to=cityWorld.layout().START;P.pos.set(to.x+at[1]*1.6,0,to.z+at[0]*.8);P.yaw=0;hideMonsters();monCount=0;}
   else if(NET.role==='host')spawnMonsters(hunters,sleepers,back?arrivalCell():[3,2]);else{hideMonsters();monCount=hunters;}
   if(FLOOR_LIST[nextFloor(floor)]?.eclipse)eclipseLevel().load();
   if(FLOOR_LIST[nextFloor(floor)]?.ossuary)ossuaryLevel().load();
@@ -6152,10 +6302,11 @@ function netTick(dt){
     if(meDone&&othersDone)coopFinish();
   }
   downTick(dt);
-  sendNet(false);eclipseNet();ossuaryNet();heartNet();weatherNet();
+  sendNet(false);eclipseNet();ossuaryNet();heartNet();cityNet();weatherNet();
 }
-$('coopBtn').addEventListener('click',()=>{initAudio();openCoop();});
-$('coopBack').addEventListener('click',async()=>{await leaveRoom();openMenu();});
+$('coopBtn').addEventListener('click',()=>{initAudio();aliveMode=false;openCoop();});
+$('aliveBtn')?.addEventListener('click',()=>{initAudio();aliveMode=true;openCoop();});
+$('coopBack').addEventListener('click',async()=>{aliveMode=false;await leaveRoom();openMenu();});
 $('coopCreate').addEventListener('click',async()=>{await joinRoom(randCode(),'host');});
 $('coopRejoin').addEventListener('click',async()=>{const kept=savedRoom();if(kept)await joinRoom(kept.code,kept.role);else $('coopRejoin').hidden=true;});
 $('coopJoinForm').addEventListener('submit',async e=>{e.preventDefault();const c=$('coopCodeIn').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -6860,7 +7011,7 @@ function audioFrame(dt){
 }
 // keepTails lets the death screen hear the last laugh and the scare hit ring out.
 function stopAudio(keepTails){
-  eclipseWorld?.stopSound();ossuaryWorld?.stopSound();heartWorld?.stopSound();
+  eclipseWorld?.stopSound();ossuaryWorld?.stopSound();heartWorld?.stopSound();cityWorld?.stopSound();
   if(weaponAudio)weaponAudio.stop();
   if(keepTails)return;
   if(creatureAudio)creatureAudio.stop();if(playerAudio)playerAudio.stop();audioLater.length=0;
@@ -7060,6 +7211,9 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     eclipse:()=>eclipseWorld,
     ossuary:()=>ossuaryWorld,
     heart:()=>heartWorld,
+    // "Who is alive?": the town world (status(), cheat('fuses'|'call'|'evac'|'roll'|'calm'), qaSpawn, layout()).
+    city:()=>cityWorld,
+    cityIndex:()=>CITY_INDEX,
     // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
     route:()=>({route:ROUTE.slice(),ossuary:OSSUARY_INDEX,next:nextFloor(floor),prev:prevFloor(floor)}),
     // Things carried between levels: carry('eclipse-shard') gives one; carried() lists them.

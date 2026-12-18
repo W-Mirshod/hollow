@@ -992,3 +992,22 @@ body.touch-mode #horrorCaption { font-size: 13px; }
 #dramaTitle.on b { letter-spacing: .2em; padding-left: .2em; }
 body.touch-mode #dramaTitle b { font-size: clamp(24px, 7vw, 48px); }
 @media (prefers-reduced-motion: reduce) { #dramaTitle.on b { letter-spacing: .12em; padding-left: .12em; } }
+
+/* "Who is alive?" (city.js): its own door on the right of the main menu, a sodium lamp in the dark. */
+.alive-btn { position: fixed; z-index: 4; right: clamp(20px, 6vw, 96px); top: 50%; transform: translateY(-50%); display: grid; justify-items: start; gap: 4px;
+  min-width: 220px; padding: 20px 26px 18px 22px; border: 1px solid rgba(255, 166, 74, .45); border-left: 3px solid #ff9a3a; border-radius: 4px; cursor: pointer;
+  background: linear-gradient(135deg, rgba(40, 18, 8, .86), rgba(10, 12, 18, .9)); color: #f6e7cf; text-align: left;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 38px rgba(255, 140, 40, .18), inset 0 0 30px rgba(255, 120, 30, .08); transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
+.alive-btn .alive-kicker { font: 600 11px/1 var(--font-ui); letter-spacing: .24em; text-transform: uppercase; color: #ff9a3a; }
+.alive-btn b { font: 400 clamp(1.7rem, 2.4vw, 2.3rem)/1.05 var(--serif); letter-spacing: .01em; text-shadow: 0 0 18px rgba(255, 150, 60, .35); }
+.alive-btn small { font: 500 12px/1.2 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: rgba(246, 231, 207, .55); }
+.alive-btn:hover, .alive-btn:focus-visible { transform: translateY(-50%) translateX(-4px); border-color: rgba(255, 170, 80, .8); box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 54px rgba(255, 140, 40, .32), inset 0 0 30px rgba(255, 120, 30, .14); outline: none; }
+.alive-btn::before { content: ""; position: absolute; right: 14px; top: 14px; width: 8px; height: 8px; border-radius: 50%; background: #ff3a22; box-shadow: 0 0 10px #ff3a22; animation: alive-blink 1.6s steps(1) infinite; }
+@keyframes alive-blink { 50% { opacity: .15; } }
+#menu[hidden] .alive-btn { display: none; }
+#coop.alive-mode .coop-main::before { content: "Who is alive?"; display: block; margin-bottom: 10px; font: 400 clamp(1.8rem, 3vw, 2.6rem)/1 var(--serif); color: #ffb060; text-shadow: 0 0 18px rgba(255, 150, 60, .3); }
+@media (max-width: 720px), (max-height: 460px) {
+  .alive-btn { top: auto; bottom: max(18px, env(safe-area-inset-bottom, 0px)); right: 16px; transform: none; min-width: 0; padding: 12px 16px 11px 14px; }
+  .alive-btn:hover, .alive-btn:focus-visible { transform: none; }
+  .alive-btn b { font-size: 1.35rem; } .alive-btn small { display: none; }
+}
