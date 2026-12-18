@@ -1267,7 +1267,7 @@ function onHeartHits(d,peer){const r=heartPeer(d,peer);if(r&&NET.role==='host')h
 // The level itself is city.js: the town, its houses and tunnels, the fuses, the mast, the roll call, the Mimic and
 // the creatures. Here: what it needs from the game (lights, sound, damage, the partner bodies the Mimic wears) and the
 // pieces the game keeps (guns, HUD, map, co-op).
-let cityWorld=null,aliveMode=false;
+let cityWorld=null;
 const mimicRigs=new Set();
 function cityLevel(){
   if(cityWorld)return cityWorld;
@@ -2389,8 +2389,9 @@ const startCarry=index=>index?{kit:startKit(index),score:{points:0,kills:0},elap
 function pickedFloor(id){return Math.floor(finiteNumber(Number($(id)?.value),0,0,FLOOR_LIST.length-1));}
 function fillFloorPickers(){
   for(const id of ['startFloor','coopFloor']){const sel=$(id);if(!sel||sel.options.length)continue;
-    ROUTE.forEach((i,n)=>{const f=FLOOR_LIST[i],o=document.createElement('option');o.value=String(i);o.textContent=f.code;sel.appendChild(o);});
-    sel.addEventListener('change',()=>{for(const other of ['startFloor','coopFloor'])if($(other)&&other!==id)$(other).value=sel.value;});}
+    // Level 1, Level 2 ..: the run's own order, then the town (Who is alive?) as the last level.
+    [...ROUTE,...(CITY_INDEX>=0&&!ROUTE.includes(CITY_INDEX)?[CITY_INDEX]:[])].forEach((i,n)=>{const f=FLOOR_LIST[i],o=document.createElement('option');o.value=String(i);o.textContent=`Level ${n+1}`;o.title=f.name;o.dataset.code=f.code;sel.appendChild(o);});
+    sel.addEventListener('change',()=>{for(const other of ['startFloor','coopFloor'])if($(other)&&other!==id)$(other).value=sel.value;if(state==='menu'&&!$('coop').hidden)renderLobby();});}
 }
 fillFloorPickers();
 // Play: the first level, or straight onto the picked floor with the guns found above it.
@@ -5820,7 +5821,7 @@ async function initNet(){
 }
 function coopErr(t){$('coopErr').textContent=t||'';}
 async function openCoop(){
-  state='menu';showScreen('coop');coopErr('');$('coop').classList.toggle('alive-mode',aliveMode);
+  state='menu';showScreen('coop');coopErr('');
   {const kept=NET.g?null:savedRoom(),b=$('coopRejoin');b.hidden=!kept||!kept.away;if(kept)b.textContent=`Rejoin ${kept.code}`;}
   if(NET.roomState!=='ok'){coopErr('Connecting…');await initNet();coopErr('');}
   if(NET.g){$('coopChoose').hidden=true;$('coopLobby').hidden=false;renderLobby();}
@@ -5965,16 +5966,17 @@ function renderLobby(){
   const resume=resumable(NET.retry)?FLOOR_LIST[NET.retry.floor]:null;
   $('coopStart').textContent=resume?`Resume ${resume.code}`:'Start';$('coopFloor').parentElement.hidden=!!resume;
   $('coopStart').disabled=!(list.length&&list.every(remoteReady));
-  if(aliveMode&&!resume){$('coopFloor').parentElement.hidden=true;$('coopStart').textContent=list.length?'Start · Who is alive?':'Start alone';$('coopStart').disabled=!list.every(remoteReady);}
-  document.getElementById('coop').classList.toggle('alive-mode',aliveMode);
+  // The town (the last level) can be started alone while nobody has joined.
+  if(cityPicked()&&!resume){$('coopStart').textContent=list.length?'Start':'Start alone';$('coopStart').disabled=!list.every(remoteReady);}
   const host=hostRemote();
   if(NET.role==='guest'&&host&&!NET.inGame)coopErr(`Connected. Waiting for ${host.nm} to start the game.`);
 }
+const cityPicked=()=>CITY_INDEX>=0&&!resumable(NET.retry)&&pickedFloor('coopFloor')===CITY_INDEX;
 function hostStart(){
   if(NET.role!=='host')return;
   // Who is alive?: the town, everyone in the room (or alone, while nobody has joined yet).
-  if(aliveMode&&CITY_INDEX>=0){
-    if(!anyPartner()){leaveRoom().then(()=>{aliveMode=true;newGameAt(CITY_INDEX);showScreen(null);lock();});return;}
+  if(cityPicked()){
+    if(!anyPartner()){leaveRoom().then(()=>{newGameAt(CITY_INDEX);showScreen(null);lock();});return;}
     const seed=1+Math.floor(Math.random()*2e9);NET.startFl=CITY_INDEX;startCoopRound(seed,NET.gen+1,CITY_INDEX,startCarry(CITY_INDEX));return;
   }
   if(!anyPartner())return;
@@ -6306,9 +6308,8 @@ function netTick(dt){
   downTick(dt);
   sendNet(false);eclipseNet();ossuaryNet();heartNet();cityNet();weatherNet();
 }
-$('coopBtn').addEventListener('click',()=>{initAudio();aliveMode=false;openCoop();});
-$('aliveBtn')?.addEventListener('click',()=>{initAudio();aliveMode=true;openCoop();});
-$('coopBack').addEventListener('click',async()=>{aliveMode=false;await leaveRoom();openMenu();});
+$('coopBtn').addEventListener('click',()=>{initAudio();openCoop();});
+$('coopBack').addEventListener('click',async()=>{await leaveRoom();openMenu();});
 $('coopCreate').addEventListener('click',async()=>{await joinRoom(randCode(),'host');});
 $('coopRejoin').addEventListener('click',async()=>{const kept=savedRoom();if(kept)await joinRoom(kept.code,kept.role);else $('coopRejoin').hidden=true;});
 $('coopJoinForm').addEventListener('submit',async e=>{e.preventDefault();const c=$('coopCodeIn').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');

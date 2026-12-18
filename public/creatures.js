@@ -41,26 +41,19 @@
     // pose and the game beats its wings and curls its sting (flap, curl).
     flier: Object.freeze({ name: 'Carrion wasp', height: 1.4, turn: -.41, offset: Object.freeze([.1, 0, 1.45]),
       take: Object.freeze({}), wings: /^wingbase\d[lr]_\d+$/i, curl: /^(abdomenbase|abdomen|stinger)_\d+$/i }),
-    // The night town's own (Who is alive?): each comes with its own animation, cut into clips here.
-    // A skinless, eyeless thing that walks hunched with its arms hanging, all wet muscle: the Lurker.
-    // (Its takes walk on the spot: the speeds are measured off its stride.)
-    flayed: Object.freeze({ name: 'The Flayed', height: 2.26, lod: false,
-      take: Object.freeze({ idle: ['3199_Idle'], walk: ['3199_Walk'], run: ['3199_Run'], attack: ['3199_Attack'], hit: ['3199_Hurt'], death: ['3199_Die'] }),
-      speeds: Object.freeze({ walk: .93, run: 3.05 }), eyes: null }),
-    // A starved, grey-skinned dead man in torn trousers: shambles, then runs flat out. The Grinner.
-    walker: Object.freeze({ name: 'The Walker', height: 2, lod: false, root: /Pelvis/,
-      take: Object.freeze({ idle: ['Idle'], walk: ['Walk'], walk2: ['Walk1'], run: ['Run'], attack: ['Attack'], death: ['FallingBack'], death2: ['FallingForward'] }),
-      eyes: Object.freeze([.032, .07, .1]) }),
-    // A long, red, eyeless crawler all jaw and teeth, low on its long arms: the tunnels' hound.
+    // The night town's own (Who is alive?). Sculpts rigged here (scripts/creatures/autorig: a fitted biped, automatic
+    // weights, the sculpt's detail baked into the normal map), then given the same 100STYLE and UAL motion as above.
+    // A pale, long-skulled thing on stilt legs, belly hanging: the Lurker. (Its run is a slow mocap take: it sprints.)
+    skinny: Object.freeze({ name: 'The Skinny', height: 2.3, lod: true, head: /^Head$/, eyes: Object.freeze([.03, .037, .113]) }),
+    // An eyeless, hooded skull of a face, all teeth, on a starved body: the Grinner.
+    demon: Object.freeze({ name: 'The Grinner', height: 2.05, lod: true, head: /^Head_M/, eyes: null }),
+    // A big bald man in butcher's overalls soaked red, a stitched smile: the Butcher.
+    butcher: Object.freeze({ name: 'The Butcher', height: 2.9, lod: true, head: /^Head$/, eyes: Object.freeze([.048, .14, .173]) }),
+    // A long, red, eyeless crawler all jaw and teeth, low on its long arms: the tunnels' hound (its own animation).
     crawler: Object.freeze({ name: 'The Crawler', height: 1.7, lod: false,
       take: Object.freeze({ idle: ['939_Rig|939_Idle'], walk: ['939_Rig|939_Walking'], run: ['939_Rig|939_Running'], attack: ['939_Rig|939_Attack1'],
         attack2: ['939_Rig|939_Attack2'], death: ['939_Rig|939_Die'] }),
-      speeds: Object.freeze({ walk: .96, run: 5 }), eyes: null }),
-    // A grey giant with a stone club, heavy-footed: the Butcher. Its takes share one timeline ([take, from, to]).
-    brute: Object.freeze({ name: 'The Brute', height: 173, lod: false, head: /^cave_troll_Hub003Bone001_068$/,
-      take: Object.freeze({ idle: ['idle', 3.5, 6.467], idle2: ['idle_break', .033, 3.5], walk: ['walk', 6.567, 10.533], run: ['run', 10.6, 13.233],
-        attack: ['attack1', 13.333, 15], attack2: ['attack2', 15.1, 17.267], hit: ['take_damage', 17.333, 18.267], death: ['death', 18.267, 20.2] }),
-      speeds: Object.freeze({ walk: 25, run: 51 }), eyes: null })
+      speeds: Object.freeze({ walk: .96, run: 5 }), eyes: null })
   });
   const NAMES = Object.freeze(Object.keys(ROSTER));
 

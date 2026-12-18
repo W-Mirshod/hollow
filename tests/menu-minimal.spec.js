@@ -56,7 +56,9 @@ test('menu keeps actions in view, the scoreboard off the main screen across view
   // The level picker has no label text: its options are the floor codes alone.
   // B1 is off the route, so the picker starts at B2 · The Eclipse.
   await expect(page.locator('#startFloor')).toHaveAccessibleName('Level');
-  await expect(page.locator('#startFloor option').first()).toHaveText('B2');
+  await expect(page.locator('#startFloor option').first()).toHaveText('Level 1');
+  await expect(page.locator('#startFloor option').last()).toHaveAttribute('title', 'Who is alive?');
+  await expect(page.locator('#aliveBtn')).toHaveCount(0);
   for(const viewport of viewports){
     await expectMenuLayout(page,viewport);
     await expect(page.locator('#howToBtn, #howTo')).toHaveCount(0);
