@@ -1356,13 +1356,18 @@ function cityHUD(){
   put($('locationText'),'text',String((CITY_AREAS[area]||'THE TOWN')+(area==='house'?lit?' · LIT':' · DARK':'')));
   put($('objectivePips'),'hidden',true);
   if($('legendObj').textContent!=='fuse')$('legendObj').textContent='fuse';
-  put($('objectiveText'),'text',String(s.stage==='search'?(s.fuses<s.need?`FUSES ${s.fuses} / ${s.need}`:'POWER THE MAST'):s.stage==='call'?`CALLING · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'?`HELICOPTER · ${s.evacLeft}s`:'IT LEFT'));
+  // The night's errands, one at a time: what to do now, and how far along the night is.
+  const o=s.objective,what=s.stage==='call'?`HOLD OUT · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'?`${o.text.toUpperCase()} · ${s.evacLeft}s`:s.stage==='gone'?'IT LEFT':o.text.toUpperCase();
+  put($('objectiveText'),'text',String(`${o.n}/${o.of} · ${what}`));
   put($('escapeStatus'),'text',String(s.roll>0?`WHO IS ALIVE? ${s.roll}s · ${lit?'YOU ARE IN THE LIGHT':'GET TO A LIT HOUSE'}`:s.marked.includes(NET.inGame&&NET.role==='guest'?NET.myPeer:'me')?'THEY KNOW WHERE YOU ARE':''));
   const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
 }
 function drawCityMarks(c,k){
   const s=cityWorld.status(),L=cityWorld.layout(),dot=(x,z,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(x/S*k,z/S*k,r,0,7);c.fill();};
-  for(const f of cityWorld.fuseList())if(!f.taken&&!f.under)dot(f.x,f.z,3.5,'#f3cf7a');
+  // The map from the bus marks the fuses (above ground) and the next errand; without it, only the mast.
+  if(s.map)for(const f of cityWorld.fuseList())if(!f.taken&&!f.under)dot(f.x,f.z,3.5,'#f3cf7a');
+  const t=s.objective&&s.objective.target;
+  if(t&&(s.map||s.objective.n===1)&&!t.under){const pulse=2.5+Math.sin(performance.now()/180)*1.2;c.strokeStyle='#ffffff';c.lineWidth=1.5;c.beginPath();c.arc(t.x/S*k,t.z/S*k,4+pulse,0,7);c.stroke();}
   dot(L.MAST.x,L.MAST.z,s.stage==='search'&&s.fuses>=s.need?5:3.5,'#df6f4d');
   if(s.stage==='evac'){c.fillStyle='#96eac5';dot(L.PAD.x,L.PAD.z,5,'#96eac5');}
 }
