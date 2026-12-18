@@ -429,9 +429,11 @@ test('B1 is off the route: Play starts the run on B2 · The Eclipse, with no way
   });
   await page.goto('/?qa=1');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
-  const levels=await page.locator('#startFloor option').allTextContents();
-  expect(levels[0]).toBe('B2');
-  expect(levels).not.toContain('B1');
+  const levels=await page.locator('#startFloor option').allTextContents(),codes=await page.locator('#startFloor option').evaluateAll(o=>o.map(x=>x.dataset.code));
+  expect(levels[0]).toBe('Level 1');
+  expect(codes[0]).toBe('B2');
+  expect(codes).not.toContain('B1');
+  expect(codes[codes.length-1]).toBe('WA');
   await start(page);
   const snap=await snapshot(page),route=await page.evaluate(()=>HollowTest.route());
   expect(snap.floor).toBe(1);

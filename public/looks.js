@@ -58,6 +58,9 @@
     heart: look({ lift: [0.012, 0.004, 0.002], gamma: [1.0, 0.98, 0.98], gain: [1.04, 0.96, 0.86], shadow: [0.98, 0.86, 0.82],
       high: [1.08, 1.0, 0.86], balance: -0.04, saturation: 0.74, keepReds: 1, toe: 0.06, contrast: 0.38, bloom: 0.62, threshold: 0.95,
       vignette: 0.66, grain: 0.4, fog: [1.0, 0.92, 0.9] }),
+    // "Who is alive?": a stylised night town, teal shadows and sodium-orange lamps, more colour than the rest.
+    city: look({ lift: [0.004, 0.01, 0.018], gamma: [1.0, 1.0, 1.0], gain: [1.04, 0.99, 0.92], shadow: [0.78, 0.92, 1.08], high: [1.12, 1.0, 0.8],
+      balance: 0.02, saturation: 0.85, keepReds: 0.8, toe: 0.05, contrast: 0.38, bloom: 0.6, threshold: 1.05, vignette: 0.6, grain: 0.3, fog: [0.9, 0.98, 1.1], exposure: 0.92 }),
     // S1 / S2 above ground at night: silver moonlight on a verdigris churchyard.
     garden: look({ lift: [0.002, 0.012, 0.014], gain: [0.98, 1.0, 0.98], shadow: [0.78, 0.94, 1.0], high: [1.04, 1.02, 0.92],
       saturation: 0.62, keepReds: 0.9, toe: 0.04, contrast: 0.32, bloom: 0.55, vignette: 0.6, grain: 0.4 }),
@@ -67,7 +70,7 @@
   // Which look plays where: level ids map onto a look and, optionally, its deep variant for k = 1.
   const ROUTES = Object.freeze({
     eclipse: ['eclipse', 'eclipseDeep'], bloodeclipse: ['bloodeclipse', 'bloodeclipseDeep'],
-    b1: ['hell'], hell: ['hell'], manor: ['manor'], hollow: ['hollow'], heart: ['heart'],
+    b1: ['hell'], hell: ['hell'], manor: ['manor'], hollow: ['hollow'], heart: ['heart'], city: ['city'],
     garden: ['garden'], graveyard: ['graveyard'], menu: ['menu']
   });
   const VEC = ['lift', 'gamma', 'gain', 'shadow', 'high', 'fog'];
