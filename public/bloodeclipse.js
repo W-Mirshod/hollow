@@ -2330,7 +2330,7 @@
     // and each partner's running hit totals are taken as already counted.
     function adopt() {
       let top = 0; for (const o of [...mourners, ...shades, ...(eclipsed ? [eclipsed] : [])]) top = Math.max(top, o.id | 0);
-      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true; guestBuild = false;
+      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true; authoritative = true; guestBuild = false;
     }
 
     /* ---------- on and off ---------- */

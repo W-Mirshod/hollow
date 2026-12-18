@@ -159,3 +159,36 @@ test('on The Eclipse: the new host runs the level, its creatures carry over, and
     await shot(jon,'eclipse-03-jon-after');
   }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(extra.map(b=>b.close().catch(()=>{})));}
 });
+
+test('in the Who is alive? town: the new host takes the town over and its creatures carry on for everyone',async({browser})=>{
+  test.setTimeout(900000);
+  const {extra,contexts}=await browsers(browser,3,SHOTS?2:1);
+  const [host,mara,jon]=await Promise.all(contexts.map(c=>c.newPage()));
+  const ids=page=>page.evaluate(()=>HollowTest.city().enemies().map(e=>e.id).sort((a,b)=>a-b));
+  try{
+    await ready(host,'Host','');await ready(mara,'Mara','');await ready(jon,'Jon','');
+    await host.locator('#coopBtn').click();await host.locator('#coopCreate').click();await expect(host.locator('#coopLobby')).toBeVisible();
+    const code=await host.locator('#coopCode').textContent();
+    await join(mara,code);await expect(host.locator('#coopPlayers')).toContainText('Mara');
+    await join(jon,code);await expect(host.locator('#coopPlayers')).toContainText('Jon');
+    await host.locator('#coopFloor').selectOption(String(await host.evaluate(()=>HollowTest.cityIndex())));
+    await expect(host.locator('#coopStart')).toBeEnabled();await host.locator('#coopStart').click();
+    for(const page of [host,mara,jon])await expect.poll(async()=>(await state(page)).state,{timeout:180000}).toBe('play');
+    for(const page of [host,mara,jon])expect((await state(page)).floorCode).toBe('WA');
+    for(const page of [host,mara,jon])await page.evaluate(()=>HollowTest.guard());
+    const at=await host.evaluate(()=>HollowGame.snapshot().position);
+    await host.evaluate(at=>{const C=HollowTest.city();C.qaSpawn('grinner',at.x+3,at.z-5);C.qaSpawn('hound',at.x-3,at.z-6);},at);
+    const before=await ids(host);expect(before.length).toBeGreaterThanOrEqual(2);
+    for(const page of [mara,jon])await expect.poll(()=>ids(page),{timeout:90000}).toEqual(before);
+    await contexts[0].close();
+    await expect.poll(async()=>(await net(mara)).role,{timeout:60000}).toBe('host');
+    await expect.poll(async()=>(await net(jon)).host,{timeout:60000}).toBe('Mara');
+    // Mara's machine runs the town now: the old creatures stay, a new one gets a fresh id and reaches Jon.
+    expect(await ids(mara)).toEqual(before);
+    await mara.evaluate(at=>HollowTest.city().qaSpawn('grinner',at.x,at.z-7),at);
+    const after=await ids(mara);expect(after.length).toBe(before.length+1);expect(Math.max(...after)).toBeGreaterThan(Math.max(...before));
+    await expect.poll(()=>ids(jon),{timeout:90000}).toEqual(after);
+    for(const page of [mara,jon]){const s=await state(page);expect(s.state).toBe('play');expect(s.floorCode).toBe('WA');}
+    await shot(jon,'town-jon-after-handoff');
+  }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(extra.map(b=>b.close().catch(()=>{})));}
+});

@@ -5943,6 +5943,8 @@ function promoteHost(){
   if(NET.role!=='guest'||!NET.g)return;
   NET.role='host';NET.ht=Math.max(NET.hostHt,1)+1;NET.hadHost=true;NET.hostlessT=0;NET.ptsKey='';
   NET.startFl=NET.hostSf||NET.startFl||0;saveCoop(NET.code,'host');rememberRoom(false);
+  // The next round starts where the last host's did (the town, or the level picked).
+  if(NET.startFl&&$('coopFloor'))$('coopFloor').value=String(NET.startFl);
   // Carry on from the last host: each guest's actions it handled, and the hits on the creatures it already counted.
   for(const r of REMOTES.values())if(r.role==='guest'){r.actionAck=Math.max(r.actionAck,Math.floor(finiteNumber(NET.hostAcks&&NET.hostAcks[r.peer],0,0)));r.grants=[];
     r.dmApplied=Array.from({length:MAX_MON},(_,i)=>Number(r.dm[i])||0);}
@@ -5950,7 +5952,7 @@ function promoteHost(){
   NET.actions=[];for(const item of [...ammoBoxes,...roomLoot,...laserPickups])item.pending=false;
   NET.monSig.fill('');NET.monSame.fill(0);NET.slowKey='';
   if(NET.inGame){
-    const w=levelWorld();if(w){w.guest?.(false);w.adopt?.();}
+    const w=levelWorld();if(w){w.guest?.(false);w.adopt?.(NET.myPeer);}
     // The Follower slips away while it changes hands, and comes back on this machine's brain.
     if(nemBrain&&nemNet){nemBrain.banish(12);nemNet=null;nem.g.visible=false;}
   }

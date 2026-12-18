@@ -547,6 +547,7 @@
     let L = null, st = null, shown = false, authoritative = true, players = 1, guestBuild = false, builtSeed = null;
     let vis = 0, frameN = 0, nextId = 1, lastTargets = [], quiet = false;
     const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [], fields = new Map();
+    let baseline = false;   // host by handoff: a partner's first hit report sets their totals (adopt)
     let quests = null, questFx = null, fuses = [], fuseFx = [], doorMesh = null, winMesh = null, lampFx = [], glowMesh = null, poolMesh = null, mastLamp = null, padRing = null, heli = null;
     let spawnT = 30, waveT = 12, rollShown = false, mimicSpawned = false, butcher = false;
 
@@ -1495,13 +1496,23 @@
     function report() { if (!dealt.size) return null; return [...dealt].slice(-8).map(([id, total]) => [id, Math.round(total * 10)]); }
     function applyHits(peer, list) {
       if (!Array.isArray(list)) return;
-      let done = applied.get(peer); if (!done) applied.set(peer, done = new Map());
+      // The first report from each partner after taking the town over (adopt) only sets where their totals stand.
+      let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
       for (const v of list.slice(0, 8)) {
         if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue;
+        if (first) { done.set(v[0], v[1] / 10); continue; }
         const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue;
         done.set(v[0], total);
         const e = bodies.find(o => o.id === v[0]); if (e && e.state !== 'dead' && e.state !== 'down') wound(e, extra);
       }
+    }
+    // This machine takes the town over from a host who left (co-op): new creatures get ids past the ones it mirrors,
+    // each partner's running hit totals count as already dealt, and a roll-call mark on this survivor (by peer id on
+    // the old host) becomes its own ('me').
+    function adopt(myPeer) {
+      let top = 0; for (const e of bodies) top = Math.max(top, e.id | 0);
+      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true; authoritative = true; guestBuild = false;
+      if (st && myPeer) for (const m of st.marked) if (m.id === myPeer) m.id = 'me';
     }
     function useNow(id) {
       if (!authoritative) return false;
@@ -1514,7 +1525,7 @@
       clearEnemies();
       const seed = worldSeed | 0 || 1;
       L = layout(seed); st = initialState(L, seed, players); fuses = fuseSpots(L, seed); quests = questOf(L, seed);
-      nextId = 1; vis = 0; dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; fields.clear();
+      nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; fields.clear();
       spawnT = 28; waveT = 10; rollShown = false; mimicSpawned = false; butcher = false; lightT = 0;
       if (builtSeed !== seed) { buildTown(); builtSeed = seed; } else { buildDynamic(); }
       for (const l of lights) l.userData.e = null;
@@ -1538,7 +1549,7 @@
       doors: L.doors.length, broken: Array.from(st.doors).filter(v => v === 2).length, enemies: alive().filter(e => e.type !== 'mimic').length, mimic: bodies.some(e => e.type === 'mimic' && e.state !== 'dead') });
 
     return {
-      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, clearEnemies, prewarm,
+      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, prewarm,
       stopSound() {}, show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
       resolve: (p, r) => resolve(L, st.doors, p, r),

@@ -1905,7 +1905,7 @@
     // and each partner's running hit totals are taken as already counted.
     function adopt() {
       let top = 0; for (const e of enemies.values()) top = Math.max(top, e.id | 0);
-      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true;
+      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true; authoritative = true;
     }
 
     /* ---------- on and off ---------- */
