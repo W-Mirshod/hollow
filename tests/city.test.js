@@ -152,8 +152,13 @@ test('fuses, the mast, the call, the helicopter and leaving', () => {
     st.lurk = 1e9; st.roll.next = 1e9;
     assert.deepEqual(C.use(L, st, 'mast'), [], 'the mast powered without fuses');
     assert.notEqual(C.usable(L, st, L.MAST.use), 'mast');
-    const fs = C.fuseSpots(L, seed);
+    const fs = C.fuseSpots(L, seed), q = C.quest(L, seed);
     for (const f of fs) {
+      if (f.under && !st.breaker) {
+        assert.equal(C.usable(L, st, f), 'sealed:' + f.id, 'a tunnel fuse open before the breaker');
+        assert.deepEqual(C.use(L, st, 'fuse:' + f.id), [], 'a sealed fuse taken');
+        assert.equal(C.usable(L, st, q.breaker), 'breaker'); assert.deepEqual(C.use(L, st, 'breaker').map(e => e.type), ['breaker']);
+      }
       assert.equal(C.usable(L, st, f), 'fuse:' + f.id);
       assert.deepEqual(C.use(L, st, 'fuse:' + f.id).map(e => e.type), ['fuse']);
       assert.deepEqual(C.use(L, st, 'fuse:' + f.id), [], 'a fuse taken twice');
@@ -170,10 +175,16 @@ test('fuses, the mast, the call, the helicopter and leaving', () => {
     const ev = run(L, st, 1);
     assert.equal(st.stage, 'evac');
     assert.deepEqual(ev.filter(e => e.type === 'evac').length, 1);
+    // It hovers until the flares burn, then lands.
+    assert.equal(C.leaving(L, st, L.PAD), null, 'aboard before the flares');
+    for (const f of q.flares) { assert.equal(C.usable(L, st, f), 'flare:' + f.id); assert.deepEqual(C.use(L, st, 'flare:' + f.id).map(e => e.type), ['flare']); }
+    assert.equal(C.leaving(L, st, L.PAD), null, 'aboard before it landed');
+    const landed = run(L, st, C.LAND);
+    assert.equal(landed.filter(e => e.type === 'landed').length, 1);
     assert.equal(C.leaving(L, st, L.PAD), 'forward');
     assert.equal(C.leaving(L, st, { x: L.PAD.x + C.PAD_R + .5, z: L.PAD.z }), null, 'left from off the pad');
     assert.equal(C.leaving(L, st, L.START), null);
-    run(L, st, C.EVAC - 1);
+    run(L, st, C.EVAC - C.LAND - 1);
     assert.equal(st.stage, 'evac');
     run(L, st, 1);
     assert.equal(st.stage, 'gone');
@@ -207,5 +218,32 @@ test('the Lurker never leaves fewer than three lit houses', () => {
     run(L, st2, 3600, [{ id: 'a', x: h.lamp.x, z: h.lamp.z }]);
     assert.equal(st2.lamps[h.id], 1, `seed ${seed}: the Lurker broke the lamp over someone`);
     assert.ok(st2.lamps.filter(Boolean).length >= 3);
+  }
+});
+
+test('the night\'s errands: map, boarded house and its key, breaker, flares; all reachable, one step at a time', () => {
+  for (const seed of SEEDS) {
+    const L = town(seed), st = C.initialState(L, seed, 1), q = C.quest(L, seed), fs = C.fuseSpots(L, seed);
+    const f = C.field(L, C.cellOf(L.START.x), C.cellOf(L.START.z)), reach = p => f[C.idx(C.cellOf(p.x), C.cellOf(p.z))] >= 0;
+    for (const [what, p] of [['map', q.map], ['key', q.key], ['breaker', q.breaker], ...q.flares.map(fl => ['flare', fl])]) assert.ok(reach(p), `seed ${seed}: the ${what} cannot be reached`);
+    assert.ok(q.house >= 0 && fs[0].house === q.house, 'the boarded house holds the first fuse');
+    assert.notEqual(C.houseAt(L, q.key), q.house, 'the key is locked in with the fuse');
+    assert.ok(C.underground(q.breaker.z), 'the breaker is in the tunnels');
+    assert.equal(C.objective(L, st).n, 1);
+    assert.equal(C.usable(L, st, q.map), 'map'); C.use(L, st, 'map');
+    assert.equal(C.objective(L, st).n, 2);
+    // The boarded house: shut, locked until the key comes.
+    const doors = L.doors.filter(d => d.house === q.house);
+    assert.ok(doors.length > 0);
+    for (const d of doors) { assert.equal(st.doors[d.id], 0); assert.ok(C.lockedDoor(L, st, d.id)); assert.deepEqual(C.use(L, st, 'door:' + d.id).map(e => e.type), ['locked']); assert.equal(st.doors[d.id], 0); }
+    assert.equal(C.usable(L, st, q.key), 'key'); C.use(L, st, 'key');
+    assert.equal(C.objective(L, st).n, 3);
+    for (const d of doors) assert.ok(!C.lockedDoor(L, st, d.id));
+    assert.deepEqual(C.use(L, st, 'door:' + doors[0].id).map(e => e.type), ['open']);
+    C.use(L, st, 'fuse:0'); C.use(L, st, 'fuse:1');
+    assert.equal(C.objective(L, st).n, 5);
+    C.use(L, st, 'breaker'); C.use(L, st, 'fuse:2'); C.use(L, st, 'fuse:3');
+    assert.equal(C.objective(L, st).n, 7);
+    assert.match(C.objective(L, st).text, /mast/);
   }
 });

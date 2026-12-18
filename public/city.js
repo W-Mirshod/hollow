@@ -45,7 +45,9 @@
   // The night's rules.
   const FUSES = 4;                                   // fuses the mast needs
   const HOLD = Object.freeze({ solo: 60, coop: 80 }); // seconds the mast must call before the helicopter comes
-  const EVAC = 70;                                   // seconds the helicopter waits
+  const EVAC = 100;                                  // seconds the helicopter waits (it lands once the flares burn)
+  const FLARES = 3;                                  // flares round the pad that bring it down
+  const LAND = 5;                                    // seconds from the last flare to the skids on the pad
   const PAD_R = 4.2;                                 // reach of the landing pad
   const ROLL = Object.freeze({ first: 70, every: 115, window: 32, marked: 24 });
   const LURK = Object.freeze({ first: 45, every: [38, 60] }); // the Lurker breaking a lamp
@@ -312,6 +314,44 @@
     return [a, b, sh[0], sh[1]].filter(Boolean).map((s, i) => Object.freeze({ id: i, x: s.x, z: s.z, under: s.under, house: s.house }));
   }
 
+  // The night's errands, by the seed: the map in the crashed bus; the house of the first fuse boarded shut, its key
+  // left in another house far off; the tunnels' breaker in a chamber the fuses are not in (the tunnel fuses sit in
+  // sealed cabinets until it is thrown); three flares round the landing pad.
+  function quest(L, seed) {
+    const r = stream(seed * 97 + 11), fs = fuseSpots(L, seed), house = fs[0] ? fs[0].house : -1;
+    const hx = fs[0] ? fs[0].x : L.START.x, hz = fs[0] ? fs[0].z : L.START.z;
+    const far = L.spots.filter(sp => !sp.under && sp.house !== house && !fs.some(f => f.house === sp.house))
+      .sort((a, b) => Math.hypot(b.x - hx, b.z - hz) - Math.hypot(a.x - hx, a.z - hz));
+    const k = far[Math.floor(r() * Math.min(5, far.length))] || L.START;
+    const b = L.spots.find(sp => sp.under && !fs.some(f => f.x === sp.x && f.z === sp.z)) || (L.hatches[0] ? L.hatches[0].under : L.START);
+    const flares = [];
+    for (let i = 0; i < FLARES; i++) { const a = i / FLARES * Math.PI * 2 + .5; flares.push(Object.freeze({ id: i, x: L.PAD.x + Math.sin(a) * (PAD_R + 1.3), z: L.PAD.z + Math.cos(a) * (PAD_R + 1.3) })); }
+    return Object.freeze({ house, map: Object.freeze({ x: L.START.x + 1.2, z: L.START.z - 2.4 }), key: Object.freeze({ x: k.x, z: k.z }),
+      breaker: Object.freeze({ x: b.x, z: b.z }), flares: Object.freeze(flares) });
+  }
+  const questOf = (L, seed) => L.quests && L.quests.seed === seed ? L.quests.q : (L.quests = { seed, q: quest(L, seed) }).q;
+  // A door kept shut by the lock: the boarded house's, until someone carries the key to it (or something breaks it in).
+  const lockedDoor = (L, st, i) => { const d = L.doors[i]; return !!d && !st.key && st.doors[i] !== 2 && d.house === questOf(L, st.seed).house; };
+  // The next thing to do (the HUD's line and the map's marker): n of every step, its words, where it is.
+  function objective(L, st) {
+    const q = questOf(L, st.seed), fs = fuseSpots(L, st.seed), lit = st.flares.filter(Boolean).length;
+    const steps = [
+      [!!st.map, 'Take the town map from the bus', q.map],
+      [!!st.key || !!st.fuses[0], 'Find the key to the boarded house', q.key],
+      [!!st.fuses[0], 'Take the fuse in the boarded house', fs[0]],
+      [!!st.fuses[1], 'Take the fuse in the other house', fs[1]],
+      [!!st.breaker, 'Throw the breaker in the tunnels', Object.assign({ under: true }, q.breaker)],
+      [!!st.fuses[2] && !!st.fuses[3], `Take the fuses in the tunnels (${(st.fuses[2] ? 1 : 0) + (st.fuses[3] ? 1 : 0)}/2)`, fs[st.fuses[2] ? 3 : 2]],
+      [st.stage !== 'search', 'Power the radio mast in the square', L.MAST],
+      [st.stage !== 'search' && st.stage !== 'call', 'Hold out until the helicopter finds you', L.MAST],
+      [lit >= FLARES || st.stage === 'gone', `Light the flares round the pad (${lit}/${FLARES})`, q.flares.find(f => !st.flares[f.id]) || L.PAD],
+      [st.stage === 'gone', 'Get on the helicopter', L.PAD]
+    ];
+    const i = steps.findIndex(x => !x[0]), at = i < 0 ? steps.length - 1 : i, t = steps[at][2];
+    return { n: Math.min(steps.length, at + 1), of: steps.length, done: steps.filter(x => x[0]).length, text: steps[at][1],
+      target: t ? { x: t.x, z: t.z, under: underground(t.z) } : null };
+  }
+
   /* ---------- solids ---------- */
   // Whether a cell stops a body now (doors by their state: 0 shut, 1 open, 2 broken in).
   function solidCell(L, doorsState, cx, cz) {
@@ -399,7 +439,8 @@
     // Back doors stand open; front doors shut, a few left ajar.
     const r = stream(seed * 13 + 3);
     L.doors.forEach((d, i) => { ds[i] = d.front ? (r() < .3 ? 1 : 0) : 1; });
-    return { stage: 'search', clock: 0, seed: seed | 0, players, doors: ds, lamps: L.houses.map(h => h.lit ? 1 : 0), fuses: fuseSpots(L, seed).map(() => 0),
+    const q = questOf(L, seed); L.doors.forEach((d, i) => { if (d.house === q.house) ds[i] = 0; });
+    return { map: 0, key: 0, breaker: 0, flares: q.flares.map(() => 0), landT: 0, stage: 'search', clock: 0, seed: seed | 0, players, doors: ds, lamps: L.houses.map(h => h.lit ? 1 : 0), fuses: fuseSpots(L, seed).map(() => 0),
       powered: false, hold: 0, evacLeft: EVAC, roll: { next: ROLL.first, open: 0, n: 0 }, lurk: LURK.first, marked: [], mimic: MIMIC.after };
   }
   const fusesTaken = st => st.fuses.filter(Boolean).length;
@@ -420,6 +461,7 @@
       if (st.hold >= (st.players > 1 ? HOLD.coop : HOLD.solo)) { st.stage = 'evac'; st.evacLeft = EVAC; ev.push({ type: 'evac' }); }
     } else if (st.stage === 'evac') {
       st.evacLeft -= dt; if (st.evacLeft <= 0) { st.stage = 'gone'; ev.push({ type: 'gone' }); }
+      else if (st.flares.every(Boolean) && st.landT < LAND) { st.landT = Math.min(LAND, st.landT + dt); if (st.landT >= LAND) ev.push({ type: 'landed' }); }
     }
     // The roll call: the siren, a window to reach the light, then whoever is out in the dark is given away.
     if (st.stage === 'search' || st.stage === 'call') {
@@ -455,8 +497,12 @@
   // What a survivor at p could use now: 'fuse:i', 'mast', 'down:i', 'up:i', 'door:i'; or null.
   function usable(L, st, p, slack = 0) {
     const reach = USE_REACH + slack, near = (x, z, k = 1) => Math.hypot(p.x - x, p.z - z) < reach * k;
-    const fs = fuseSpots(L, st.seed);
-    for (const f of fs) if (!st.fuses[f.id] && near(f.x, f.z)) return 'fuse:' + f.id;
+    const fs = fuseSpots(L, st.seed), q = questOf(L, st.seed);
+    if (!st.map && near(q.map.x, q.map.z)) return 'map';
+    if (!st.key && near(q.key.x, q.key.z)) return 'key';
+    if (!st.breaker && near(q.breaker.x, q.breaker.z)) return 'breaker';
+    for (const f of fs) if (!st.fuses[f.id] && near(f.x, f.z)) return (f.under && !st.breaker ? 'sealed:' : 'fuse:') + f.id;
+    if (st.stage === 'evac') for (const f of q.flares) if (!st.flares[f.id] && near(f.x, f.z)) return 'flare:' + f.id;
     if (st.stage === 'search' && fusesTaken(st) >= FUSES && near(L.MAST.use.x, L.MAST.use.z, 1.4)) return 'mast';
     for (const h of L.hatches) { if (near(h.x, h.z, .8)) return 'down:' + h.id; if (near(h.under.x, h.under.z, .9)) return 'up:' + h.id; }
     let best = null, bd = reach;
@@ -466,13 +512,20 @@
   // A use by anyone, on the host (or solo). Returns the events.
   function use(L, st, id) {
     const ev = [], [kind, n] = String(id).split(':'), i = n === undefined ? -1 : n | 0;
-    if (kind === 'fuse' && i >= 0 && i < st.fuses.length && !st.fuses[i]) { st.fuses[i] = 1; ev.push({ type: 'fuse', id: i, n: fusesTaken(st) }); }
+    const fs = fuseSpots(L, st.seed);
+    if (kind === 'map' && !st.map) { st.map = 1; ev.push({ type: 'map' }); }
+    else if (kind === 'key' && !st.key) { st.key = 1; ev.push({ type: 'key' }); }
+    else if (kind === 'breaker' && !st.breaker) { st.breaker = 1; ev.push({ type: 'breaker' }); }
+    else if (kind === 'flare' && st.stage === 'evac' && i >= 0 && i < st.flares.length && !st.flares[i]) { st.flares[i] = 1; ev.push({ type: 'flare', id: i, n: st.flares.filter(Boolean).length }); }
+    else if (kind === 'sealed') ev.push({ type: 'sealed', id: i });
+    else if (kind === 'fuse' && i >= 0 && i < st.fuses.length && !st.fuses[i] && !(fs[i] && fs[i].under && !st.breaker)) { st.fuses[i] = 1; ev.push({ type: 'fuse', id: i, n: fusesTaken(st) }); }
     else if (kind === 'mast' && st.stage === 'search' && fusesTaken(st) >= FUSES) { st.stage = 'call'; st.powered = true; st.hold = 0; ev.push({ type: 'call' }); }
+    else if (kind === 'door' && i >= 0 && i < st.doors.length && lockedDoor(L, st, i)) ev.push({ type: 'locked', id: i });
     else if (kind === 'door' && i >= 0 && i < st.doors.length && st.doors[i] !== 2) { st.doors[i] = st.doors[i] ? 0 : 1; ev.push({ type: st.doors[i] ? 'open' : 'shut', id: i }); }
     return ev;
   }
   // The local survivor at p is leaving: aboard the helicopter.
-  function leaving(L, st, p) { return st.stage === 'evac' && Math.hypot(p.x - L.PAD.x, p.z - L.PAD.z) < PAD_R ? 'forward' : null; }
+  function leaving(L, st, p) { return st.stage === 'evac' && st.landT >= LAND && Math.hypot(p.x - L.PAD.x, p.z - L.PAD.z) < PAD_R ? 'forward' : null; }
 
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
   void SCRIPT;
@@ -494,7 +547,7 @@
     let L = null, st = null, shown = false, authoritative = true, players = 1, guestBuild = false, builtSeed = null;
     let vis = 0, frameN = 0, nextId = 1, lastTargets = [], quiet = false;
     const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [], fields = new Map();
-    let fuses = [], fuseFx = [], doorMesh = null, winMesh = null, lampFx = [], glowMesh = null, poolMesh = null, mastLamp = null, padRing = null, heli = null;
+    let quests = null, questFx = null, fuses = [], fuseFx = [], doorMesh = null, winMesh = null, lampFx = [], glowMesh = null, poolMesh = null, mastLamp = null, padRing = null, heli = null;
     let spawnT = 30, waveT = 12, rollShown = false, mimicSpawned = false, butcher = false;
 
     /* ---------- textures: drawn once, small ---------- */
@@ -817,8 +870,10 @@
       emitters = [];
       for (const s of L.streetlamps) emitters.push({ kind: 'street', x: s.x + s.nx * 1.15, y: 4.85, z: s.z + s.nz * 1.15, color: 0xffa24a, on: !s.dead, flicker: s.flicker, power: 1 });
       for (const l of L.lamps) emitters.push({ kind: 'house', house: l.house, x: l.x, y: l.y, z: l.z, color: 0xffd6a0, on: true, power: .9 });
-      for (const gz of [L.GN, L.GS]) for (let x = 12; x < W - 10; x += 16) emitters.push({ kind: 'tunnel', x: C(x), y: TUNNEL_H - .2, z: C(gz) + .35, color: 0x7aff9a, on: Math.random() > .25, flicker: Math.random() < .4, power: .7 });
+      for (const gz of [L.GN, L.GS]) for (let x = 12; x < W - 10; x += 16) { const on = Math.random() > .25; emitters.push({ kind: 'tunnel', gallery: true, base: on, x: C(x), y: TUNNEL_H - .2, z: C(gz) + .35, color: 0x7aff9a, on, flicker: Math.random() < .4, power: .7 }); }
       for (const c of L.chambers) emitters.push({ kind: 'tunnel', x: C((c.x0 + c.x1 + 1) / 2), y: TUNNEL_H - .2, z: C((c.z0 + c.z1 + 1) / 2), color: c.kind === 'nest' ? 0xff3020 : 0xffc070, on: true, flicker: c.kind === 'nest', power: .8 });
+      // The flares round the pad: dark until someone strikes one, then a spitting red light.
+      for (const f of quests.flares) emitters.push({ kind: 'flare', flare: f.id, x: f.x, y: .35, z: f.z, color: 0xff2a14, on: false, flicker: false, power: 1 });
       const bulbGeo = new THREE.SphereGeometry(.14, 8, 6);
       const bulbs = new THREE.InstancedMesh(bulbGeo, M.bulb, emitters.length); bulbs.frustumCulled = false; group.add(bulbs);
       const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), M.glow, emitters.length); glow.frustumCulled = false; group.add(glow);
@@ -829,6 +884,16 @@
       // Fuses: a glowing cartridge on a stand.
       fuseFx.forEach(f => f.removeFromParent()); fuseFx = [];
       for (const f of fuses) { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .34, 10), M.fuse); c.rotation.z = Math.PI / 2; c.position.y = .9; g.add(c); const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: M.glow.map, color: 0xffc040, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); halo.scale.setScalar(1.1); halo.position.y = .9; g.add(halo); g.position.set(f.x, 0, f.z); group.add(g); fuseFx.push(g); }
+      // The errands: the map on the bus step, the key, the breaker box, the flares (each a small thing with a halo).
+      if (questFx) for (const g of Object.values(questFx).flat()) g.removeFromParent();
+      const halo = (color, size) => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: M.glow.map, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); h.scale.setScalar(size); return h; };
+      const item = (x, z, y, mesh, color, size) => { const g = new THREE.Group(); mesh.position.y = y; g.add(mesh); const h = halo(color, size); h.position.y = y; g.add(h); g.position.set(x, 0, z); group.add(g); return g; };
+      const paper = new THREE.Mesh(new THREE.BoxGeometry(.42, .02, .3), new THREE.MeshStandardMaterial({ color: 0xd8cfa8, roughness: .9, emissive: 0x403820, emissiveIntensity: .6 }));
+      const keyM = new THREE.Mesh(new THREE.TorusGeometry(.07, .022, 6, 12), M.fuse);
+      const boxM = new THREE.Mesh(new THREE.BoxGeometry(.5, .7, .22), materials().metal);
+      questFx = { map: item(quests.map.x, quests.map.z, .9, paper, 0xfff0c0, .55), key: item(quests.key.x, quests.key.z, .95, keyM, 0xffd060, .5),
+        breaker: item(quests.breaker.x, quests.breaker.z, 1.2, boxM, 0xff3020, .4),
+        flares: quests.flares.map(f => item(f.x, f.z, .18, new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, .32, 8), new THREE.MeshStandardMaterial({ color: 0xb02010, emissive: 0x501008, roughness: .6 })), 0xff3018, .6)) };
       // Hatches: a square lid in the floor, a ring of light down in the tunnel under it.
       const hb = batch();
       for (const h of L.hatches) { box(hb, h.x - .42, 0, h.z - .42, h.x + .42, .05, h.z + .42, h.manhole ? [.18, .18, .2] : [.3, .2, .12], 2, false); box(hb, h.under.x - .45, TUNNEL_H - .05, h.under.z - .45, h.under.x + .45, TUNNEL_H, h.under.z + .45, [.2, .2, .2], 2, false); }
@@ -1087,8 +1152,15 @@
     function present(ev, host) {
       const t = ev.type;
       if (t === 'fuse') { const f = fuses[ev.id]; if (fuseFx[ev.id]) fuseFx[ev.id].visible = false; announce(`FUSE ${ev.n} / ${FUSES}`, ev.n < FUSES ? 'Something heard you take it' : 'All four. Get them to the radio mast in the square', ev.n < FUSES ? 'warn' : 'objective', 2.6); clank(f.x, f.z); if (host) hear(f.x, f.z, NOISE.fuse * 3); }
+      else if (t === 'map') { announce('THE TOWN MAP', 'The fuses, the boarded house and the tunnel breaker are marked on it', 'objective', 3.4); clank(quests.map.x, quests.map.z); }
+      else if (t === 'key') { announce('A HOUSE KEY', 'It opens the boarded house', 'objective', 2.8); clank(quests.key.x, quests.key.z); if (host) hear(quests.key.x, quests.key.z, NOISE.fuse * 2); }
+      else if (t === 'locked') { const d = L.doors[ev.id]; say('Locked. The key is somewhere else in town'); if (d) clank(d.x, d.z); }
+      else if (t === 'sealed') say('Sealed. No power down here: find the breaker');
+      else if (t === 'breaker') { announce('TUNNEL POWER ON', 'The lights are back below, and so is everything that sleeps there', 'danger', 3.4); radio(); if (env.shake) env.shake(.25); if (host) { hear(quests.breaker.x, quests.breaker.z, NOISE.mast); waveT = Math.min(waveT, 4); } }
+      else if (t === 'flare') { const f = quests.flares[ev.id]; announce(`FLARE ${ev.n} / ${FLARES}`, ev.n < FLARES ? 'It burns bright. Everything can see it' : 'It sees you. It is coming down', ev.n < FLARES ? 'warn' : 'objective', 2.6); if (f) { clank(f.x, f.z); if (host) hear(f.x, f.z, NOISE.door * 2); } }
+      else if (t === 'landed') announce('IT IS ON THE PAD', 'Get aboard. Now', 'objective', 3);
       else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${players > 1 ? HOLD.coop : HOLD.solo} seconds to find you`, 'danger', 4); radio(); if (host) { hear(L.MAST.x, L.MAST.z, NOISE.mast); waveT = 6; } }
-      else if (t === 'evac') { announce('THE HELICOPTER IS DOWN', 'Get to the landing pad north of the mast. It will not wait', 'objective', 4); if (heli) heli.visible = true; }
+      else if (t === 'evac') { announce('THE HELICOPTER IS HERE', `It cannot see the pad. Light the ${FLARES} flares round it`, 'objective', 4); if (heli) heli.visible = true; }
       else if (t === 'gone') announce('IT LEFT WITHOUT YOU', 'The rotors fade over the roofs', 'danger', 4);
       else if (t === 'roll') { rollShown = true; announce('WHO IS ALIVE?', `Get inside a lit house. ${ROLL.window} seconds`, 'danger', 3.6); siren(); }
       else if (t === 'rollEnd') {
@@ -1236,13 +1308,15 @@
       const cam = ctx.camera;
       for (const e of emitters) {
         if (e.kind === 'house') { e.on = !!st.lamps[e.house]; if (e.pop > 0) { e.pop -= dt; } }
+        else if (e.gallery) e.on = e.base && !!st.breaker;
+        else if (e.kind === 'flare') { e.on = !!st.flares[e.flare]; e.flicker = true; }
         const fl = e.flicker ? (Math.sin(vis * 23 + e.i) > -.2 || Math.random() < .3 ? 1 : .15) : 1;
         e.level = e.on ? fl * (e.pop > 0 ? (Math.random() < .5 ? 1.4 : 0) : 1) : 0;
         const hidden = underground(e.z) !== under;
         _m.compose(_v.set(e.x, e.y, e.z), _q.identity(), _s.setScalar(hidden || e.level <= 0 ? 0 : 1)); lampFx.bulbs.setMatrixAt(e.i, _m);
         _c.setHex(e.color).multiplyScalar(e.level > 0 ? 1.5 : 0); lampFx.bulbs.setColorAt(e.i, _c);
         if (cam) _q.copy(cam.quaternion); else _q.identity();
-        const gs = (e.kind === 'street' ? 2.2 : e.kind === 'house' ? 1.4 : 1.2) * (hidden ? 0 : e.level);
+        const gs = (e.kind === 'street' ? 2.2 : e.kind === 'house' ? 1.4 : e.kind === 'flare' ? 2.4 : 1.2) * (hidden ? 0 : e.level);
         _m.compose(_v.set(e.x, e.y - .1, e.z), _q, _s.set(gs, gs, gs)); lampFx.glow.setMatrixAt(e.i, _m);
         _c.setHex(e.color).multiplyScalar(.35); lampFx.glow.setColorAt(e.i, _c);
         _q.setFromEuler(_e.set(-Math.PI / 2, 0, 0)); const ps = (e.kind === 'street' ? 9 : e.kind === 'house' ? 6 : 5) * (hidden ? 0 : e.level > 0 ? 1 : 0);
@@ -1260,13 +1334,19 @@
       for (const l of lights) { const e = l.userData.e; light(l, e ? e.level * (e.kind === 'street' ? 1.1 : e.kind === 'house' ? 1 : .8) : 0); }
       if (moon) light(moon, under ? 0 : .5);
       // Fuses turn; the mast's red lamp blinks, steadier once it calls; the pad lights up.
+      if (questFx) {
+        const show = (g, on, y0, k) => { g.visible = on && underground(g.position.z) === under; if (g.visible) { g.children[0].rotation.y += dt * 1.5; g.children[1].material.opacity = .55 + .45 * Math.sin(vis * 3 + k); } };
+        show(questFx.map, !st.map, .9, 0); show(questFx.key, !st.key, .95, 1); show(questFx.breaker, true, 1.2, 2);
+        questFx.breaker.children[0].rotation.y = 0; questFx.breaker.children[1].material.color.setHex(st.breaker ? 0x40ff70 : 0xff3020);
+        questFx.flares.forEach((g, i) => { const lit = !!st.flares[i]; g.visible = !under && (st.stage === 'evac' || lit); g.children[1].scale.setScalar(lit ? 1.6 + Math.random() * .5 : .6); g.children[1].material.opacity = lit ? 1 : .5 + .5 * Math.sin(vis * 5 + i); });
+      }
       fuseFx.forEach((g, i) => { g.visible = !st.fuses[i] && underground(fuses[i].z) === under; g.children[0].rotation.y += dt * 2; g.children[0].position.y = .9 + Math.sin(vis * 2 + i) * .06; });
       if (mastLamp) { const blink = st.stage === 'search' ? (Math.sin(vis * 2.2) > .6 ? 1 : 0) : .7 + .3 * Math.sin(vis * 8); mastLamp.material.opacity = blink; mastLamp.visible = !under; }
       if (padRing) { padRing.visible = !under && st.stage !== 'search'; padRing.material.opacity = st.stage === 'evac' ? .6 + .4 * Math.sin(vis * 6) : .35; }
       // The helicopter: comes down over the pad, waits, lifts away.
       if (heli) {
         const on = st.stage === 'evac' || st.stage === 'gone'; heli.visible = on && !under;
-        if (on) { const left = st.stage === 'gone' ? -1 : st.evacLeft, land = clamp01((EVAC - left) / 6), lift = st.stage === 'gone' ? 1 : 0; heli.position.set(L.PAD.x, .5 + (1 - land) * 30 + lift * 40, L.PAD.z); heli.userData.rotor.rotation.y += dt * 30; rotorT -= dt; if (rotorT <= 0) { rotorT = .09; const [vv] = place(heli.position.x, heli.position.z, 90); whoosh(180, .12, .07 * (.2 + vv), 0, 1.4, 120); } }
+        if (on) { const left = st.stage === 'gone' ? -1 : st.evacLeft, land = st.stage === 'gone' ? 1 : clamp01(st.landT / LAND), lift = st.stage === 'gone' ? 1 : 0; heli.position.set(L.PAD.x, .5 + (1 - land) * 26 + lift * 40, L.PAD.z); void left; heli.userData.rotor.rotation.y += dt * 30; rotorT -= dt; if (rotorT <= 0) { rotorT = .09; const [vv] = place(heli.position.x, heli.position.z, 90); whoosh(180, .12, .07 * (.2 + vv), 0, 1.4, 120); } }
       }
       // Bodies: place, pose, the Mimic's borrowed body.
       const eye = me ? { x: me.x, z: me.z, yaw: me.yaw, torch: true } : null;
@@ -1366,12 +1446,16 @@
     function frame() {
       return [STAGES.indexOf(st.stage), Math.round(st.clock * 10), st.fuses.reduce((b, v, i) => b | (v ? 1 << i : 0), 0), Math.round(st.hold * 10), Math.round(st.evacLeft * 10),
         [Math.round(st.roll.next * 10), Math.round(st.roll.open * 10), st.roll.n], st.lamps.join(''), Array.from(st.doors).join(''), st.marked.map(m => String(m.id)).slice(0, 4),
-        bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)).slice(0, 16).map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10), e.type === 'mimic' ? String(e.name || '').slice(0, 18) : ''])];
+        bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)).slice(0, 16).map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10), e.type === 'mimic' ? String(e.name || '').slice(0, 18) : '']),
+        // the errands: map | key << 1 | breaker << 2 | flare i << 3 + i; the landing, in tenths
+        (st.map ? 1 : 0) | (st.key ? 2 : 0) | (st.breaker ? 4 : 0) | st.flares.reduce((b, v, i) => b | (v ? 8 << i : 0), 0), Math.round(st.landT * 10)];
     }
     function apply(data, ts) {
       if (!Array.isArray(data) || data.length < 10 || !Array.isArray(data[9]) || !Array.isArray(data[5])) return;
       const num = v => Number.isFinite(v) ? v : 0;
-      const was = { stage: st.stage, fuses: st.fuses.slice(), roll: st.roll.open, n: st.roll.n, lamps: st.lamps.slice(), doors: Array.from(st.doors) };
+      const was = { stage: st.stage, fuses: st.fuses.slice(), roll: st.roll.open, n: st.roll.n, lamps: st.lamps.slice(), doors: Array.from(st.doors), map: st.map, key: st.key, breaker: st.breaker, flares: st.flares.slice(), landed: st.landT >= LAND };
+      if (Number.isFinite(data[10])) { const q = data[10]; st.map = q & 1; st.key = q & 2 ? 1 : 0; st.breaker = q & 4 ? 1 : 0; st.flares = st.flares.map((_, i) => q & 8 << i ? 1 : 0); }
+      if (Number.isFinite(data[11])) st.landT = data[11] / 10;
       st.stage = STAGES[num(data[0])] || st.stage; st.clock = num(data[1]) / 10;
       const bits = num(data[2]); st.fuses = st.fuses.map((_, i) => bits & 1 << i ? 1 : 0);
       st.hold = num(data[3]) / 10; st.evacLeft = num(data[4]) / 10;
@@ -1381,6 +1465,9 @@
       st.marked = Array.isArray(data[8]) ? data[8].filter(v => typeof v === 'string').map(id => ({ id, t: 1 })) : [];
       const ev = [];
       for (let i = 0; i < st.fuses.length; i++) if (st.fuses[i] && !was.fuses[i]) ev.push({ type: 'fuse', id: i, n: st.fuses.filter(Boolean).length });
+      if (st.map && !was.map) ev.push({ type: 'map' }); if (st.key && !was.key) ev.push({ type: 'key' }); if (st.breaker && !was.breaker) ev.push({ type: 'breaker' });
+      for (let i = 0; i < st.flares.length; i++) if (st.flares[i] && !was.flares[i]) ev.push({ type: 'flare', id: i, n: st.flares.filter(Boolean).length });
+      if (st.landT >= LAND && !was.landed) ev.push({ type: 'landed' });
       if (was.stage !== st.stage) for (let i = STAGES.indexOf(was.stage) + 1; i <= STAGES.indexOf(st.stage); i++) ev.push({ type: ['search', 'call', 'evac', 'gone'][i] });
       if (st.roll.open > 0 && !(was.roll > 0)) ev.push({ type: 'roll', n: st.roll.n + 1 });
       if (st.roll.n > was.n) ev.push({ type: 'rollEnd', out: st.marked.map(m => m.id) });
@@ -1426,7 +1513,7 @@
     function build(worldSeed) {
       clearEnemies();
       const seed = worldSeed | 0 || 1;
-      L = layout(seed); st = initialState(L, seed, players); fuses = fuseSpots(L, seed);
+      L = layout(seed); st = initialState(L, seed, players); fuses = fuseSpots(L, seed); quests = questOf(L, seed);
       nextId = 1; vis = 0; dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; fields.clear();
       spawnT = 28; waveT = 10; rollShown = false; mimicSpawned = false; butcher = false; lightT = 0;
       if (builtSeed !== seed) { buildTown(); builtSeed = seed; } else { buildDynamic(); }
@@ -1447,6 +1534,7 @@
     function prewarm() { const was = [town.visible, below.visible]; town.visible = below.visible = true; return () => { town.visible = was[0]; below.visible = was[1]; }; }
     const status = () => ({ stage: st.stage, fuses: fusesTaken(st), need: FUSES, hold: st.hold, holdFor: players > 1 ? HOLD.coop : HOLD.solo, evacLeft: Math.ceil(st.evacLeft),
       roll: st.roll.open > 0 ? Math.ceil(st.roll.open) : 0, rollIn: Math.max(0, Math.ceil(st.roll.next)), rolls: st.roll.n, marked: st.marked.map(m => m.id), lamps: st.lamps.filter(Boolean).length, houses: L.houses.length,
+      map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: st.flares.filter(Boolean).length, landed: st.landT >= LAND, objective: objective(L, st),
       doors: L.doors.length, broken: Array.from(st.doors).filter(v => v === 2).length, enemies: alive().filter(e => e.type !== 'mimic').length, mimic: bodies.some(e => e.type === 'mimic' && e.state !== 'dead') });
 
     return {
@@ -1465,7 +1553,14 @@
         if ((kind === 'down' || kind === 'up') && h) { const to = kind === 'down' ? h.under : h; clank(h.x, h.z); return { x: to.x + (kind === 'down' ? 0 : .9), z: to.z + (kind === 'down' ? .9 : 0) }; }
         return useNow(id);
       },
-      label(id) { const k = String(id).split(':')[0]; return k === 'fuse' ? 'TAKE FUSE' : k === 'mast' ? 'POWER THE MAST' : k === 'down' ? 'CLIMB DOWN' : k === 'up' ? 'CLIMB UP' : k === 'door' ? (st.doors[String(id).split(':')[1] | 0] ? 'CLOSE' : 'OPEN') : ''; },
+      label(id) {
+        const [k, n] = String(id).split(':'), i = n | 0;
+        return k === 'fuse' ? 'TAKE FUSE' : k === 'sealed' ? 'SEALED · NO POWER' : k === 'map' ? 'TAKE THE MAP' : k === 'key' ? 'TAKE THE KEY' : k === 'breaker' ? 'THROW THE BREAKER'
+          : k === 'flare' ? 'LIGHT THE FLARE' : k === 'mast' ? 'POWER THE MAST' : k === 'down' ? 'CLIMB DOWN' : k === 'up' ? 'CLIMB UP'
+          : k === 'door' ? (lockedDoor(L, st, i) ? 'LOCKED' : st.doors[i] ? 'CLOSE' : 'OPEN') : '';
+      },
+      objective: () => objective(L, st),
+      quest: () => quests,
       leaving: p => leaving(L, st, p),
       inLight: p => inLight(L, st, p),
       area: p => areaOf(L, p),
@@ -1479,6 +1574,8 @@
       // QA: jump the night forward ('fuses', 'call', 'evac', 'roll'), or freeze its timers.
       cheat(what) {
         if (!authoritative) return;
+        if (what === 'quest' || what === 'fuses' || what === 'call' || what === 'evac') { for (const k of ['map', 'key', 'breaker']) if (!st[k]) for (const e of use(L, st, k)) present(e, true); }
+        if (what === 'flares') { for (let i = 0; i < st.flares.length; i++) for (const e of use(L, st, 'flare:' + i)) present(e, true); }
         if (what === 'fuses' || what === 'call' || what === 'evac') { for (let i = 0; i < st.fuses.length; i++) if (!st.fuses[i]) { st.fuses[i] = 1; present({ type: 'fuse', id: i, n: fusesTaken(st) }, true); } }
         if (what === 'call' || what === 'evac') { for (const e of use(L, st, 'mast')) present(e, true); }
         if (what === 'evac') { st.hold = 999; for (const e of step(L, st, { dt: .01, targets: lastTargets })) present(e, true); }
@@ -1491,7 +1588,8 @@
   }
 
   return Object.freeze({
-    CELL, W, D, UZ, UH, WALL_H, FENCE_H, DOOR_H, TUNNEL_H, ROADS, BLOCKS, OPEN, WALL, FENCE, PROP, DOOR, ROCK, FUSES, HOLD, EVAC, PAD_R, ROLL, LURK, MIMIC,
+    CELL, W, D, UZ, UH, WALL_H, FENCE_H, DOOR_H, TUNNEL_H, ROADS, BLOCKS, OPEN, WALL, FENCE, PROP, DOOR, ROCK, FUSES, HOLD, EVAC, FLARES, LAND, PAD_R, ROLL, LURK, MIMIC,
+    quest, objective, lockedDoor,
     USE_REACH, STAGES, NOISE, KINDS, STATES, at, cellOf, idx, underground, stream, layout, fuseSpots, solidCell, resolve, blocks, clear, field, downhill,
     initialState, fusesTaken, inLight, houseAt, areaOf, step, usable, use, leaving, create
   });
