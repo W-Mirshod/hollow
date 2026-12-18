@@ -2452,7 +2452,7 @@ function updateContinue(){
 }
 
 /* ---------- audio ---------- */
-let AC=null,master,hurtLP=null,hurtOut=null,noiseBuf,creatureAudio=null,playerAudio=null,weaponAudio=null,droneFilter,droneGain=null;
+let AC=null,master,hurtLP=null,hurtOut=null,noiseBuf,creatureAudio=null,playerAudio=null,weaponAudio=null,score=null,droneFilter,droneGain=null;
 function initAudio(){
   if(AC){if(AC.state==='suspended')AC.resume();return;}
   try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){AC=null;return;}
@@ -2468,6 +2468,7 @@ function initAudio(){
   creatureAudio.loadBank(new URL('audio/creatures/',document.baseURI).href,url=>window.HollowStamp?HollowStamp(url,ASSET_QUERY):url+ASSET_QUERY).catch(e=>console.warn('[The Hollow] creature voices unavailable:',e));
   playerAudio=HollowPlayerAudio.create({context:AC,output:bodyOut(),noiseBuffer:noiseBuf});
   weaponAudio=HollowWeaponAudio.create({context:AC,output:master,noiseBuffer:noiseBuf});
+  scoreInit();
 }
 function noiseSrc(loop){const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=!!loop;return s;}
 function makePanner(ref,roll){const p=AC.createPanner();p.panningModel='HRTF';p.distanceModel='exponential';p.refDistance=ref||2;p.rolloffFactor=roll||1.3;p.maxDistance=60;p.connect(master);return p;}
@@ -4793,6 +4794,7 @@ function bloodMoonStep(dt){
 // A new phase: the few words on screen, and a jolt when the moon comes full.
 function bloodMoonTurn(ph,from){
   if(state!=='play'&&state!=='spect')return;
+  if(ph.phase==='omen'||ph.phase==='peak'&&from!=='peak')scoreSwell(ph.phase==='omen'?'omen':'bloodmoon');
   if(ph.phase==='omen')hud.banner('THE MOON TURNS',{tone:'info',kicker:'Something is coming',duration:2.6});
   else if(ph.phase==='peak'&&from!=='peak'){bloodMoon.events++;hud.banner('BLOOD MOON',{tone:'danger',kicker:'They are faster',duration:2.6});if(preferences.motion)camFX.addTrauma(.3);}
   else if(ph.phase==='calm'&&from==='wane')hud.banner('THE MOON SETS',{tone:'info',duration:2});
@@ -5136,7 +5138,7 @@ function nemesisThink(dt){
 function nemesisEvent(e){
   const T=e.type;
   if(T==='cue')sCreature(nem,e.cue,e.cue==='breath'?1.2:1);
-  else if(T==='appear'){if(e.first&&nemMemory.meets()===1)hud.banner('SOMETHING FOLLOWED YOU',{tone:'danger',kicker:'It will learn how you play',duration:3.6});}
+  else if(T==='appear'){scoreSwell('follower');if(e.first&&nemMemory.meets()===1)hud.banner('SOMETHING FOLLOWED YOU',{tone:'danger',kicker:'It will learn how you play',duration:3.6});}
   else if(T==='glimpsed'){camFX.addTrauma(.06);}
   else if(T==='windup'){if(nemBrain.state.victim==='local'||Math.hypot(nem.pos.x-P.pos.x,nem.pos.z-P.pos.z)<6){flashDanger();danger=Math.max(danger,.8);}}
   else if(T==='scratch'){if(nemBrain.state.victim==='local')hud.banner('IT KNOWS THIS PLACE',{tone:'danger',kicker:'Get out, or light it up',duration:3});}
@@ -6571,7 +6573,8 @@ function dramaClimax(kind){
 function dramaEclipse(s){
   if(!drama)return;
   const wave=s.phase==='night'?s.wave:0,boss=!!s.boss;
-  if(state==='play'){if(dramaBoss&&!boss)dramaClimax('boss');else if(wave>dramaWave&&dramaWave>0)dramaClimax('wave');}
+  if(state==='play'){if(dramaBoss&&!boss)dramaClimax('boss');else if(wave>dramaWave&&dramaWave>0)dramaClimax('wave');
+    if(wave>dramaWave)audioAfter(dramaWave>0?3.5:0,()=>scoreSwell('horde'));if(boss&&!dramaBoss)scoreSwell('boss');}
   dramaWave=wave;dramaBoss=boss;
 }
 function dramaSnapshot(){
@@ -6661,9 +6664,23 @@ function duckBody(cue,d){
   bodyGain(duckDepth,.03);bodyBus.gain.setTargetAtTime(1,duckEnd,.25);
 }
 function playStinger(cue,kind){
+  scoreSwell(cue);
   if(!playerAudio||playerAudio.stinger(cue)==null)return false;
   logCue('player',cue,kind);duckFree=AC.currentTime+1.5;duckEnd=0;if(bodyBus)bodyGain(1,.02);
   return true;
+}
+/* background score (score.js) */
+// A quiet dark bed under every level (about 20% of the mix) that swells and climbs in pitch for a few seconds when a
+// horror starts: every stinger above, a wave or the Colossus coming, the moon turning, the Follower showing itself.
+// Any mode can call scoreSwell(kind); kinds are HollowScore.SWELLS. ?music=0 (or preferences.music=false) keeps it off.
+const SCORE_ON=new URLSearchParams(location.search).get('music')!=='0'&&preferences.music!==false;
+function scoreInit(){
+  if(!window.HollowScore||score)return;
+  try{score=HollowScore.create({context:AC,output:master});score.setEnabled(SCORE_ON);}catch(e){score=null;console.warn('[The Hollow] score unavailable:',e);}
+}
+function scoreSwell(kind,k){if(score&&score.swell(kind,k)!=null)logCue('score',kind);}
+function scoreFrame(dt,active,chase){
+  if(score)score.update(dt,{active,paused:state==='pause',danger,dread:bodyIn.dread||0,chase,effects:preferences.effects});
 }
 // A short ring buffer of played cues for QA (HollowGame.snapshot().audioLog).
 function logCue(src,cue,kind){audioLog.push({n:++audioSeq,t:Math.round(t*1000)/1000,src,cue,kind:kind||null});if(audioLog.length>96)audioLog.shift();}
@@ -6856,6 +6873,7 @@ function audioFrame(dt){
     bodyIn.active=active;bodyIn.stamina=P.stamina;bodyIn.exhausted=P.exhausted;bodyIn.running=P.running;bodyIn.moving=P.moving;
     bodyIn.danger=danger;bodyIn.chase=chase;bodyIn.health=P.health;bodyIn.effects=preferences.effects;bodyIn.hidden=P.hidden;
     playerAudio.update(dt,bodyIn);
+    scoreFrame(dt,active,chase);
   }catch(error){if(!audioFault){audioFault=true;console.warn('[The Hollow] Audio update failed:',error);}}
 }
 // keepTails lets the death screen hear the last laugh and the scare hit ring out.
@@ -6863,7 +6881,7 @@ function stopAudio(keepTails){
   eclipseWorld?.stopSound();ossuaryWorld?.stopSound();heartWorld?.stopSound();
   if(weaponAudio)weaponAudio.stop();
   if(keepTails)return;
-  if(creatureAudio)creatureAudio.stop();if(playerAudio)playerAudio.stop();audioLater.length=0;
+  if(creatureAudio)creatureAudio.stop();if(playerAudio)playerAudio.stop();score?.stop();audioLater.length=0;
 }
 // A co-op pause keeps the shared world audible but holds the reload, which no longer advances.
 function audioPause(){if(!NET.inGame)stopAudio();else if(weaponAudio)weaponAudio.cancelReload();}
@@ -6968,7 +6986,7 @@ function snapshot(){return {
   camera:{...camFX.snapshot(),y:camFX.pose.pos.y,x:camFX.pose.pos.x,roll:camFX.pose.rot.roll,pitch:camFX.pose.rot.pitch,fovAdd:camFX.pose.fov,fov:camera.fov,weaponZ:camFX.pose.weapon.z},
   kill:killSnapshot(),
   injury:RULES.injuryLevel(P.health),audio:creatureAudio?creatureAudio.snapshot():null,
-  playerAudio:playerAudio?playerAudio.snapshot():null,weaponAudio:weaponAudio?weaponAudio.snapshot():null,audioLog:audioLog.slice(),bodyDuck:bodyBus&&AC.currentTime<duckEnd?duckDepth:1,
+  playerAudio:playerAudio?playerAudio.snapshot():null,score:score?score.snapshot():null,weaponAudio:weaponAudio?weaponAudio.snapshot():null,audioLog:audioLog.slice(),bodyDuck:bodyBus&&AC.currentTime<duckEnd?duckDepth:1,
     horror:{...horror.snapshot(),effects:preferences.effects,notesRead:readNotes.size},
       flashes:{muzzle:!!muzzleFlash?.visible,world:muzzleLight.userData.level,weapon:fpFlash.userData.level,partner:Math.max(0,...RIGS.map(o=>o.flash.userData.level))},
     records:caseNotes.map(n=>({id:n.id,x:n.x,z:n.z,title:n.title})),
@@ -7019,6 +7037,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     scare:()=>ownWorld()?!!levelWorld()?.creep?.():tryLurk(true),scareAuto:value=>{scareAuto=!!value;},
     // Drama (drama.js): drama(cmd, value), see dramaQA.
     drama:dramaQA,
+    // Score (score.js): music('swell', kind) | music('off'|'on') | music() -> snapshot.
+    music:(cmd,value)=>{if(!score)return null;if(cmd==='swell')scoreSwell(value||'scare');else if(cmd==='off'||cmd==='on')score.setEnabled(cmd==='on');return score.snapshot();},
     // Partner bodies (survivors.js): survivor(cmd), see survivorQA.
     survivor:survivorQA,
     colliders:()=>roomProps.map(p=>({...p})),
