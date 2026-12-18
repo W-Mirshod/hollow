@@ -3,7 +3,7 @@
 // mesh, re-encodes textures as WebP and compresses everything with meshopt.
 //   node pack.mjs <in.glb> <out.glb> '<json>'
 // json: { tex: 1024, normal: 1024, orm: 512, tris: 20000 (simplify meshes above it), keep: "regex of mesh names to keep",
-//         drop: "regex of mesh names to drop", hideLod: true }
+//         drop: "regex of mesh names to drop", hideLod: true, anims: "regex of animation names to keep" }
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune, weld, simplify, textureCompress, meshopt, resample } from '@gltf-transform/functions';
@@ -24,6 +24,8 @@ for (const n of root.listNodes()) {
   const name = m.getName() || n.getName();
   if ((keep && !keep.test(name)) || (drop && drop.test(name))) { n.setMesh(null); n.setSkin(null); }
 }
+// Only the animations the game plays.
+if (cfg.anims) { const want = new RegExp(cfg.anims); for (const a of root.listAnimations()) if (!want.test(a.getName())) a.dispose(); }
 // One UV set is all the materials read; the second-to-fourth were left by the modelling tools.
 for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives())
   for (const sem of prim.listSemantics()) if (/^TEXCOORD_[1-9]/.test(sem)) prim.setAttribute(sem, null);
@@ -50,8 +52,11 @@ for (const anim of root.listAnimations()) {
   }
 }
 console.log('dropped', dropped, 'still channels');
+// rotOnly: only rotations move, but for the root's travel (bones' own offsets and scales stay at rest).
+if (cfg.rotOnly) for (const anim of root.listAnimations()) for (const ch of anim.listChannels())
+  if (ch.getTargetPath() !== 'rotation' && !(ch.getTargetPath() === 'translation' && new RegExp(cfg.rotOnly, 'i').test(ch.getTargetNode()?.getName() || ''))) { ch.getSampler().dispose(); ch.dispose(); }
 
-await doc.transform(dedup(), weld(), resample({ tolerance: 1e-4 }), prune({ keepLeaves: true, keepAttributes: false }));
+await doc.transform(dedup(), weld(), resample({ tolerance: cfg.tolerance || 1e-4 }), prune({ keepLeaves: true, keepAttributes: false }));
 if (cfg.tris) {
   let total = 0;
   for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) total += (prim.getIndices()?.getCount() || 0) / 3;
@@ -68,7 +73,7 @@ await doc.transform(
   textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^normal/, resize: [cfg.normal || tex, cfg.normal || tex], quality: 90 }),
   textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(?!baseColor|normal)/, resize: [cfg.orm || 512, cfg.orm || 512], quality: 80 }),
   prune({ keepLeaves: true }),
-  meshopt({ encoder: MeshoptEncoder, level: 'medium' })
+  meshopt({ encoder: MeshoptEncoder, level: cfg.level || 'medium' })
 );
 await io.write(output, doc);
 let tris = 0;

@@ -16,7 +16,8 @@
   // seconds (or [take] for all of it); speeds: ground speed (file units a second) of a clip at 1x, where the file's
   // own figure is wrong or missing; wings: bones that beat (about their own x, up for +); curl: the tail's bones,
   // which curl under the body (about their own x); head: the head bone, where its name does not say so; eyes: where
-  // they are from the head bone ([half their spacing, up, forward], file units), null for a creature that has none.
+  // they are from the head bone ([half their spacing, up, forward], file units), null for a creature that has none;
+  // root: the bone that carries a take's walk (its travel is taken out), where it is not named hips, pelvis, root or body.
   const ROSTER = Object.freeze({
     // A gaunt, rotted walker with a drooping skull: shambling drag-foot gait, slumped idle. The horde.
     // (The sprint's own figure from the planted foot overshoots its flight phase: speeds below are the measured stride.)
@@ -39,7 +40,27 @@
     // A winged insectoid with pincers and a stinger. Its own take is a crawl, not a loop, so it flies in its rest
     // pose and the game beats its wings and curls its sting (flap, curl).
     flier: Object.freeze({ name: 'Carrion wasp', height: 1.4, turn: -.41, offset: Object.freeze([.1, 0, 1.45]),
-      take: Object.freeze({}), wings: /^wingbase\d[lr]_\d+$/i, curl: /^(abdomenbase|abdomen|stinger)_\d+$/i })
+      take: Object.freeze({}), wings: /^wingbase\d[lr]_\d+$/i, curl: /^(abdomenbase|abdomen|stinger)_\d+$/i }),
+    // The night town's own (Who is alive?): each comes with its own animation, cut into clips here.
+    // A skinless, eyeless thing that walks hunched with its arms hanging, all wet muscle: the Lurker.
+    // (Its takes walk on the spot: the speeds are measured off its stride.)
+    flayed: Object.freeze({ name: 'The Flayed', height: 2.26, lod: false,
+      take: Object.freeze({ idle: ['3199_Idle'], walk: ['3199_Walk'], run: ['3199_Run'], attack: ['3199_Attack'], hit: ['3199_Hurt'], death: ['3199_Die'] }),
+      speeds: Object.freeze({ walk: .93, run: 3.05 }), eyes: null }),
+    // A starved, grey-skinned dead man in torn trousers: shambles, then runs flat out. The Grinner.
+    walker: Object.freeze({ name: 'The Walker', height: 2, lod: false, root: /Pelvis/,
+      take: Object.freeze({ idle: ['Idle'], walk: ['Walk'], walk2: ['Walk1'], run: ['Run'], attack: ['Attack'], death: ['FallingBack'], death2: ['FallingForward'] }),
+      eyes: Object.freeze([.032, .07, .1]) }),
+    // A long, red, eyeless crawler all jaw and teeth, low on its long arms: the tunnels' hound.
+    crawler: Object.freeze({ name: 'The Crawler', height: 1.7, lod: false,
+      take: Object.freeze({ idle: ['939_Rig|939_Idle'], walk: ['939_Rig|939_Walking'], run: ['939_Rig|939_Running'], attack: ['939_Rig|939_Attack1'],
+        attack2: ['939_Rig|939_Attack2'], death: ['939_Rig|939_Die'] }),
+      speeds: Object.freeze({ walk: .96, run: 5 }), eyes: null }),
+    // A grey giant with a stone club, heavy-footed: the Butcher. Its takes share one timeline ([take, from, to]).
+    brute: Object.freeze({ name: 'The Brute', height: 173, lod: false, head: /^cave_troll_Hub003Bone001_068$/,
+      take: Object.freeze({ idle: ['idle', 3.5, 6.467], idle2: ['idle_break', .033, 3.5], walk: ['walk', 6.567, 10.533], run: ['run', 10.6, 13.233],
+        attack: ['attack1', 13.333, 15], attack2: ['attack2', 15.1, 17.267], hit: ['take_damage', 17.333, 18.267], death: ['death', 18.267, 20.2] }),
+      speeds: Object.freeze({ walk: 25, run: 51 }), eyes: null })
   });
   const NAMES = Object.freeze(Object.keys(ROSTER));
 
@@ -97,7 +118,7 @@
 
     // A clip out of a long take, sampled at 30 a second, with the walk's travel taken out of the hips (the game moves
     // the body itself); `travel` keeps it. userData.speed: how fast the take walked, in file units a second.
-    function cut(rig, clip, name, from, to, travel) {
+    function cut(rig, clip, name, from, to, travel, root = /hips|pelvis|root|body/) {
       const tracks = [], up = new THREE.Vector3(), q = new THREE.Quaternion(), v = new THREE.Vector3(), base = new THREE.Vector3(), scale = new THREE.Vector3();
       let speed = 0;
       for (const track of clip.tracks) {
@@ -109,7 +130,7 @@
           for (let k = 0; k < size; k++) values[i * size + k] = s[k];
         }
         const parsed = THREE.PropertyBinding.parseTrackName(track.name);
-        if (!travel && parsed.propertyName === 'position' && /hips|pelvis|root|body/i.test(parsed.nodeName)) {
+        if (!travel && parsed.propertyName === 'position' && root.test(parsed.nodeName)) {
           const node = rig.getObjectByName(parsed.nodeName);
           if (node && node.parent) {
             node.parent.getWorldQuaternion(q); up.set(0, 1, 0).applyQuaternion(q.invert()).normalize();
@@ -152,7 +173,7 @@
           for (const [clip, spec] of Object.entries(R.take)) {
             const src = typeof spec[0] === 'number' ? gltf.animations[spec[0]] : gltf.animations.find(a => a.name === spec[0]);
             if (!src) continue;
-            clips[clip] = spec.length > 2 ? cut(model, src, clip, spec[1], spec[2], clip === 'death') : cut(model, src, clip, 0, src.duration, clip === 'death');
+            clips[clip] = spec.length > 2 ? cut(model, src, clip, spec[1], spec[2], clip === 'death', R.root) : cut(model, src, clip, 0, src.duration, clip === 'death', R.root);
           }
         } else for (const a of gltf.animations) { a.userData = { speed: speeds[a.name] || 0 }; clips[a.name] = a; }
         if (R.speeds) for (const [k, v] of Object.entries(R.speeds)) if (clips[k]) clips[k].userData.speed = v;

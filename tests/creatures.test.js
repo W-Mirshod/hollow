@@ -33,7 +33,7 @@ test('a creature is sized by its height in the file, faces +Z, and its clips are
     const R = C.ROSTER[name];
     assert.ok(R.height > 0, name);
     if (R.take) for (const [clip, spec] of Object.entries(R.take)) {
-      assert.match(clip, /^(idle2?|walk2?|run|sprint|attack2?|hit|death|rise|scream)$/, `${name}.${clip}`);
+      assert.match(clip, /^(idle2?|walk2?|run|sprint|attack2?|hit|death2?|rise|scream)$/, `${name}.${clip}`);
       assert.ok(spec.length === 1 || (spec.length === 3 && spec[2] > spec[1]), `${name}.${clip}`);
     }
   }
