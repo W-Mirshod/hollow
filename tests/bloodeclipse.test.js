@@ -208,6 +208,29 @@ test('co-op: a guest copies the host’s frame and the host takes the guest’s 
   assert.deepEqual(guest.w.relics, [false, true, false]);
 });
 
+test('co-op handoff: a guest whose host left takes the level over without counting old hits twice or reusing ids', () => {
+  const host = world(), guest = world();
+  host.w.build(9); host.w.show();
+  guest.w.guest(true); guest.w.build(9); guest.w.show();
+  run(host.w, 1, [me(B.START.x, B.START.z, { hidden: true })]);
+  guest.w.apply(JSON.parse(JSON.stringify(host.w.frame())), 1);
+  const S = guest.w.enemies().find(e => e.type === 'shade');
+  // A third survivor already hurt this Shade, and the old host counted it.
+  const before = S.hp, old = [[S.id, 20]];
+  host.w.applyHits('third', old);
+  // The host leaves: the guest takes over. The third survivor keeps sending the same running total.
+  guest.w.adopt();
+  guest.w.applyHits('third', old);
+  assert.equal(S.hp, before, 'hits the old host counted are not counted again');
+  guest.w.applyHits('third', [[S.id, 35]]);
+  assert.ok(Math.abs(S.hp - (before - 1.5)) < 1e-9, 'new hits after the handoff count');
+  // It runs the level now: its own new creatures take ids past the ones it mirrored.
+  const ids = new Set(guest.w.enemies().map(e => e.id));
+  const fresh = guest.w.qaSpawn('shade', B.START.x + 4, B.START.z);
+  run(guest.w, .2, [me(B.START.x, B.START.z, { hidden: true })]);
+  assert.ok(fresh && !ids.has(fresh.id));
+});
+
 test('arriving back from the level after finds the sun free and the gate open', () => {
   const { w } = world();
   w.build(2, 'back');

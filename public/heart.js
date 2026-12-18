@@ -385,6 +385,7 @@
     let g = grid(), shown = false, authoritative = true, players = 1, guestBuild = false;
     let st = initialState(1), frameN = 0, nextId = 1, entered = 'start';
     const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map();
+    let baseline = false;   // host by handoff: a partner's first hit report sets their totals (adopt)
     let mother = null, noiseT = 0, spawnT = 0, lastTargets = [], beatPhase = 0, beatRate = 52 / 60;
     let debris = [], debrisT = 4, debrisId = 1, fallen = 0, buriedShown = false;
     // The creepier creatures (creature-ai.js): stop-motion, stillness under a torch, eyes in the beam, the Bellringer
@@ -2562,10 +2563,14 @@
     }
     function applyHits(peer, list) {
       if (!Array.isArray(list)) return;
-      let done = applied.get(peer); if (!done) applied.set(peer, done = new Map());
+      // The first report from each partner after taking the level over (adopt) only sets where their totals stand:
+      // the host before already counted those hits.
+      let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
       for (const v of list.slice(0, 8)) {
         if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue;
-        const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue;
+        const total = v[1] / 10;
+        if (first) { done.set(v[0], total); continue; }
+        const extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue;
         done.set(v[0], total);
         const e = bodies.find(o => o.id === v[0]); if (e && e.state !== 'dead' && e.state !== 'down') wound(e, extra);
       }
@@ -2578,13 +2583,20 @@
       return ev.length > 0;
     }
 
+    // This machine takes the level over from a host who left (co-op): new creatures get ids past the ones it mirrors,
+    // and each partner's running hit totals are taken as already counted.
+    function adopt() {
+      let top = 0; for (const e of bodies) top = Math.max(top, e.id | 0);
+      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true; guestBuild = false;
+    }
+
     /* ---------- on and off ---------- */
     function clearEnemies() { for (const e of bodies) live.remove(e.g); bodies.length = 0; mother = null; queue.length = 0; }
     // from: 'start' (down the stair from the level before) or 'back' (should anyone come down again: as fresh).
     function build(worldSeed, from = 'start') {
       clearEnemies(); stopSound();
       entered = from; g = grid(); st = initialState(worldSeed | 0 || 1); nextId = 1; vis = 0; wrongN = 0; behindT = rand(40, 70); behindN = 0;
-      dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; fields.clear();
+      dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; fields.clear(); baseline = false;
       winchSpawned = false; wrongSpawned = 0; waveT = 14; escapeSpawnT = 10; gridDirty = false; rupturedT = -1; tearT = -1; burstShown = false; fellDone = false; ventHurtT = 0; rockHurtT = 0; debrisT = 4;
       if (!arch.children.length) architecture();
       if (plaque) plaque.material.map = plaqueTexture(st.order);
@@ -2616,7 +2628,7 @@
       escapeLeft: Math.ceil(st.escapeLeft), front: st.front, key: st.key, door: st.door, mother: mother ? mother.state : 'none', motherHp: mother ? mother.hp / mother.max : 0, enemies: alive().length, entered });
 
     return {
-      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, clearEnemies, stopSound,
+      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, stopSound,
       show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
       // QA and screenshots: stand a Bellringer behind the survivors now (host or solo).

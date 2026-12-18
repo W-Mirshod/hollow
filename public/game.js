@@ -5345,7 +5345,10 @@ function loop(){
 }
 
 /* ---------- co-op (two to four players over the live room) ---------- */
-const NET={room:null,roomState:'loading',g:null,code:null,role:null,inGame:false,recorded:false,gen:0,seed:0,shots:0,tk:[],lk:[],lb:[0,0,0,0],dm:[],ff:{},myPeer:null,sendT:0,slowT:0,slowKey:'',monSig:new Array(MAX_MON).fill(''),monSame:new Array(MAX_MON).fill(0),smp:{x:0,z:0,y:0,yaw:0,pitch:0},joinT:0,over:false,unsubs:[],actions:[],actionSeq:0,actionAck:0,ackSeen:0,claimed:new Set(),joining:false,joinToken:0,spect:null,watched:null,pts:[],ptsKey:'',cp:null,retry:null,rv:{},rvPeer:null,rvT:0,rvSeen:''};
+const NET={room:null,roomState:'loading',g:null,code:null,role:null,inGame:false,recorded:false,gen:0,seed:0,shots:0,tk:[],lk:[],lb:[0,0,0,0],dm:[],ff:{},myPeer:null,sendT:0,slowT:0,slowKey:'',monSig:new Array(MAX_MON).fill(''),monSame:new Array(MAX_MON).fill(0),smp:{x:0,z:0,y:0,yaw:0,pitch:0},joinT:0,over:false,unsubs:[],actions:[],actionSeq:0,actionAck:0,ackSeen:0,claimed:new Set(),joining:false,joinToken:0,spect:null,watched:null,pts:[],ptsKey:'',cp:null,retry:null,rv:{},rvPeer:null,rvT:0,rvSeen:'',
+  // Host handoff: ht is the host's term (it goes up with each handoff); hostHt, hostAcks, hostSf are what the last host
+  // said, kept so the next one carries on from there. hadHost: this room has had a host while we were in it.
+  ht:0,hostHt:0,hostAcks:null,hostSf:0,hadHost:false,knownRoom:false,hostCheckT:null,hostlessT:0,pendingAdvance:null};
 // Everyone else in the room, keyed by peer id: the host sees every guest, a guest sees the host and the other guests.
 const REMOTES=new Map(),MAX_GUESTS=3;
 function newRemote(peer){return {present:false,peer,role:'',nm:'Partner',lastNm:'',gn:-1,al:1,out:0,sh:0,lastSh:0,ff:0,ffApplied:0,rv:0,rvApplied:0,rg:'',rp:0,tk:[],lk:[],lb:[0,0,0,0],lastLb:0,dm:[],dmApplied:new Array(MAX_MON).fill(0),ph:'',seed:0,mc:0,mon:null,el:0,
@@ -5692,17 +5695,19 @@ function dropRemotes(){for(const r of REMOTES.values())releaseRig(r);REMOTES.cle
 async function joinRoom(code,role){
   if(!NET.room){coopErr('Can’t reach the game server. Check your connection and try again.');return false;}
   if(NET.joining||NET.g)return false;
-  // A room left within the hour is taken up again: the same part in it, and the floor reached.
-  const kept=savedRoom(),back=kept&&kept.code===code&&kept.away?kept:null;if(back)role=back.role;
+  // A room left within the hour is taken up again with the floor reached. Whoever hosted before comes back as a guest:
+  // the room has carried on under another host, or, if it emptied, the first one back takes it over (hostCheck).
+  const kept=savedRoom(),back=kept&&kept.code===code&&kept.away?kept:null;if(back)role='guest';
   const joinToken=++NET.joinToken;NET.joining=true;$('coopCreate').disabled=true;$('coopJoinForm').querySelector('button').disabled=true;
   coopErr(role==='host'?'Opening a game…':'Joining…');
   try{const joined=await NET.room.join('hollow-'+code);if(joinToken!==NET.joinToken){await joined.leave();return false;}NET.g=joined;}
   catch(e){if(joinToken===NET.joinToken){NET.g=null;coopErr(e&&e.code==='limit_reached'?'That game is full.':e&&e.code==='not_permitted'?'The game server refused the connection.':'Couldn’t connect. Try again in a moment.');}return false;}
   finally{if(joinToken===NET.joinToken){NET.joining=false;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;}}
   NET.code=code;NET.role=role;NET.gen=0;NET.inGame=false;NET.joinT=performance.now();dropRemotes();
-  NET.cp=null;NET.retry=back?back.cp:null;NET.returning=!!back;NET.startFl=back?back.sf:0;if(back&&role==='host')NET.gen=back.gen;
+  NET.cp=null;NET.retry=back?back.cp:null;NET.returning=!!back;NET.startFl=back?back.sf:0;
+  NET.ht=role==='host'?1:0;NET.hostHt=0;NET.hostAcks=null;NET.hostSf=0;NET.hadHost=false;NET.knownRoom=role==='host'||!!(kept&&kept.code===code);NET.pendingAdvance=null;clearTimeout(NET.hostCheckT);NET.hostCheckT=null;NET.hostlessT=0;
   saveCoop(code,role);rememberRoom(false);
-  NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ph:'lobby',gn:0}).catch(()=>{});
+  NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ht:NET.ht,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
   NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle),NET.g.on('bm',onBloodMoon));
@@ -5713,12 +5718,12 @@ async function joinRoom(code,role){
   voiceChat?.attach(NET.g);
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
   renderLobby();
-  if(role==='guest')setTimeout(()=>{if(joinToken===NET.joinToken&&NET.g&&NET.role==='guest'&&!hostRemote())coopErr('No game found with that code yet. Check the code, or wait for the host to open it.');},7000);
+  if(role==='guest')setTimeout(()=>{if(joinToken===NET.joinToken&&NET.g&&NET.role==='guest'&&!hostRemote()&&!NET.hadHost&&!NET.knownRoom)coopErr('No game found with that code yet. Check the code, or wait for the host to open it.');},7000);
   return true;
 }
 async function leaveRoom(){
   rememberRoom(true);saveCoop(null);
-  NET.joinToken++;NET.joining=false;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;
+  NET.joinToken++;NET.joining=false;clearTimeout(NET.hostCheckT);NET.hostCheckT=null;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;
   voiceChat?.detach();
   NET.unsubs.forEach(u=>{try{u();}catch(e){}});NET.unsubs=[];
   const oldRoom=NET.g;
@@ -5729,17 +5734,27 @@ function onPeers(ch){
   const peers=ch.peers;const me=peers.find(p=>p.sameTab);if(me)NET.myPeer=me.peer;
   const others=peers.filter(p=>!p.sameTab&&p.presence&&(p.presence.role==='host'||p.presence.role==='guest'));
   let list;
+  // Two hosts at once (a handoff that crossed a rejoin): the later term keeps the room, the other becomes a guest.
+  if(NET.role==='host'){const rival=pickHost(others);if(rival&&NET.myPeer&&hostBeats(rival,{peer:NET.myPeer,presence:{ht:NET.ht}}))demoteHost();}
   if(NET.role==='host'){
     // The host admits up to three guests, oldest first, and tells everyone who is in.
     const keep=others.filter(p=>p.presence.role==='guest'&&REMOTES.has(p.peer)),fresh=others.filter(p=>p.presence.role==='guest'&&!REMOTES.has(p.peer));
     list=[...keep,...fresh].slice(0,MAX_GUESTS);
     const key=list.map(p=>p.peer).join(',');if(key!==NET.ptsKey){NET.ptsKey=key;NET.pts=list.map(p=>p.peer);if(NET.g)NET.g.presence({pts:NET.pts}).catch(()=>{});}
   }else{
-    const host=others.find(p=>p.presence.role==='host');
-    const pts=host&&Array.isArray(host.presence.pts)?host.presence.pts.filter(id=>typeof id==='string').slice(0,MAX_GUESTS):null;
-    NET.pts=pts||[];
-    if(host&&pts&&NET.myPeer&&pts.length>=MAX_GUESTS&&!pts.includes(NET.myPeer)){list=[];coopErr('That game already has four players.');}
-    else list=host?[host,...others.filter(p=>p.presence.role==='guest'&&(!pts||pts.includes(p.peer)))]:[];
+    const host=pickHost(others);
+    if(host){
+      NET.hadHost=true;NET.hostlessT=0;clearTimeout(NET.hostCheckT);NET.hostCheckT=null;
+      const pts=Array.isArray(host.presence.pts)?host.presence.pts.filter(id=>typeof id==='string').slice(0,MAX_GUESTS):null;
+      NET.pts=pts||[];
+      if(pts&&NET.myPeer&&pts.length>=MAX_GUESTS&&!pts.includes(NET.myPeer)){list=[];coopErr('That game already has four players.');}
+      else list=[host,...others.filter(p=>p.presence.role==='guest'&&(!pts||pts.includes(p.peer)))];
+    }else{
+      // No host (it left, or the room emptied and we are the first back): the partners already here stay, and the
+      // next in line takes the room over in a moment (hostCheck).
+      list=others.filter(p=>p.presence.role==='guest'&&(REMOTES.has(p.peer)||NET.pts.includes(p.peer))).slice(0,MAX_GUESTS);
+      scheduleHostCheck();
+    }
   }
   const ids=new Set(list.map(p=>p.peer));
   for(const r of [...REMOTES.values()])if(!ids.has(r.peer)){const was=r.present;r.present=false;releaseRig(r);REMOTES.delete(r.peer);if(NET.spect===r.peer)NET.spect=null;if(was)partnerLeft(r);}
@@ -5747,9 +5762,69 @@ function onPeers(ch){
   voiceChat?.roster(partners().map(r=>({peer:r.peer,name:r.nm})));
   if(!NET.inGame)renderLobby();
 }
+/* ---------- host handoff ----------
+   The host runs the creatures, the level and the room's shared state. When the host leaves, the room does not close:
+   the next guest in line (the order the host admitted them, then peer id) becomes the host on the spot and the round
+   carries on from what every guest already mirrors. Anyone can then join the code, and whoever left can come back. */
+const hostTerm=p=>Math.floor(finiteNumber(p.presence&&p.presence.ht,1,1,1e6));
+const hostBeats=(a,b)=>hostTerm(a)!==hostTerm(b)?hostTerm(a)>hostTerm(b):a.peer<b.peer;
+function pickHost(list){let best=null;for(const p of list)if(p.presence.role==='host'&&(!best||hostBeats(p,best)))best=p;return best;}
+// Who takes over: everyone still here works this out the same way, so exactly one steps up.
+function hostHeir(){
+  const order=id=>{const i=NET.pts.indexOf(id);return i<0?99:i;};
+  const ids=[NET.myPeer,...partners().filter(r=>r.role==='guest').map(r=>r.peer)].filter(Boolean);
+  ids.sort((a,b)=>order(a)-order(b)||(a<b?-1:a>b?1:0));
+  return ids[0]||null;
+}
+function scheduleHostCheck(){
+  if(NET.hostCheckT||NET.role!=='guest'||!NET.g)return;
+  if(!NET.hostlessT)NET.hostlessT=performance.now();
+  // Right after a host leaves the room the next in line steps up at once; on joining an empty room, a moment's wait
+  // first in case its host is still arriving.
+  NET.hostCheckT=setTimeout(hostCheck,NET.hadHost?400:1500);
+}
+function hostCheck(){
+  NET.hostCheckT=null;
+  if(!NET.g||NET.role!=='guest'||hostRemote())return;
+  // Only a room that had a host, or one this device was in before, is taken over: a mistyped code still says so.
+  if(!NET.hadHost&&!NET.knownRoom)return;
+  // The heir steps up; anyone else waits, and steps up anyway if nobody has after a few seconds (an older page).
+  if(hostHeir()===NET.myPeer||performance.now()-NET.hostlessT>6000)promoteHost();
+  else scheduleHostCheck();
+}
+function promoteHost(){
+  if(NET.role!=='guest'||!NET.g)return;
+  NET.role='host';NET.ht=Math.max(NET.hostHt,1)+1;NET.hadHost=true;NET.hostlessT=0;NET.ptsKey='';
+  NET.startFl=NET.hostSf||NET.startFl||0;saveCoop(NET.code,'host');rememberRoom(false);
+  // Carry on from the last host: each guest's actions it handled, and the hits on the creatures it already counted.
+  for(const r of REMOTES.values())if(r.role==='guest'){r.actionAck=Math.max(r.actionAck,Math.floor(finiteNumber(NET.hostAcks&&NET.hostAcks[r.peer],0,0)));r.grants=[];
+    r.dmApplied=Array.from({length:MAX_MON},(_,i)=>Number(r.dm[i])||0);}
+  // What this guest asked the last host for and never heard back about is let go (a door, a pickup: press again).
+  NET.actions=[];for(const item of [...ammoBoxes,...roomLoot,...laserPickups])item.pending=false;
+  NET.monSig.fill('');NET.monSame.fill(0);NET.slowKey='';
+  if(NET.inGame){
+    const w=levelWorld();if(w){w.guest?.(false);w.adopt?.();}
+    // The Follower slips away while it changes hands, and comes back on this machine's brain.
+    if(nemBrain&&nemNet){nemBrain.banish(12);nemNet=null;nem.g.visible=false;}
+  }
+  NET.g.presence({role:'host',ht:NET.ht,dm:null,actions:null,gk:null}).catch(()=>{});
+  onPeers({peers:NET.g.peers()});
+  sendNet(true);
+  if(state==='descend'&&NET.pendingAdvance){const a=NET.pendingAdvance;NET.pendingAdvance=null;const next=FLOOR_LIST[a.to],seed=LEVELS.seed(a.to)||1+Math.floor(Math.random()*2e9),gen=NET.gen+1;
+    transition(next.code,next.name,a.note,()=>startCoopRound(seed,gen,a.to,coopCarry(),a.back?'back':'start'),a.label);}
+  else if(state==='coopEnd'){$('ceAgain').hidden=false;$('ceAgain').textContent=resumable(NET.retry)?`Retry ${FLOOR_LIST[NET.retry.floor].code}`:'Again';$('ceWait').textContent=anyPartner()?'You host now.':'You host now. The room stays open.';}
+  else if(NET.inGame&&!NET.over)hud.banner('YOU HOST',{tone:'info',kicker:'The room stays open',duration:3.5});
+  if(!NET.inGame){renderLobby();coopErr('You host now.');}
+}
+function demoteHost(){
+  if(NET.role!=='host'||!NET.g)return;
+  NET.role='guest';NET.ht=0;NET.pts=[];NET.ptsKey='';saveCoop(NET.code,'guest');
+  NET.g.presence({role:'guest',ht:0,pts:null}).catch(()=>{});
+  if(NET.inGame)levelWorld()?.guest?.(true);
+}
 function readRemote(peer,pr){
   let r=REMOTES.get(peer);if(!r){r=newRemote(peer);REMOTES.set(peer,r);}
-  const was=r.present;r.present=true;claimRig(r);r.role=pr.role==='host'?'host':'guest';
+  const was=r.present,wasRole=r.role;r.present=true;claimRig(r);r.role=pr.role==='host'?'host':'guest';
   r.nm=String(pr.nm||'Partner').slice(0,18);if(r.nm!==r.lastNm){r.lastNm=r.nm;setAvatarName(r.rig,r.nm);}
   // rd: the vehicle and seat this partner holds, if any.
   r.rd=Array.isArray(pr.rd)&&Number.isInteger(pr.rd[0])&&Number.isInteger(pr.rd[1])&&pr.rd[1]>=0&&pr.rd[1]<8?[pr.rd[0],pr.rd[1]]:null;
@@ -5768,8 +5843,11 @@ function readRemote(peer,pr){
   r.rv=pr.rv&&typeof pr.rv==='object'&&NET.myPeer?finiteNumber(pr.rv[NET.myPeer],0,0):0;readDown(r,pr);r.rg=typeof pr.rg==='string'?pr.rg:'';r.rp=Math.floor(finiteNumber(pr.rp,0,0,10));
   if(NET.inGame&&r.gn===NET.gen&&r.ph==='play')mergeVisited(pr.vm);
   if(Array.isArray(pr.lb)&&pr.lb.length>=3)r.lb=[Math.floor(finiteNumber(pr.lb[0],0,0,1e6)),finiteNumber(pr.lb[1],0,-110,W*S+60),finiteNumber(pr.lb[2],0,-70,W*S+70),finiteNumber(pr.lb[3],0,0,H)];
-  if(NET.role==='host'&&r.role==='guest'){r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
+  // A guest's hits and requests: the host acts on them; every guest keeps them too, to carry on if it takes over.
+  if(r.role==='guest'){r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
     r.gk=Math.floor(finiteNumber(pr.gk,0,0));if(r.grants.length)r.grants=r.grants.filter(g=>g.n>r.gk);}
+  if(NET.role==='guest'&&r.role==='host'){NET.hostHt=hostTerm({presence:pr});NET.hostAcks=pr.acks&&typeof pr.acks==='object'?pr.acks:null;NET.hostSf=Math.floor(finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1));
+    if(was&&wasRole==='guest'){showMsg(`${r.nm} · host`,2.5);if(state==='coopEnd'&&pr.ph!=='play')$('ceWait').textContent=`Waiting for ${r.nm} to start another round.`;}}
   if(NET.role==='guest'&&r.role==='host'){if(!Array.isArray(pr.mon))r.mon=null;else if(pts>=r.monTs)readMon(r,pr.mon,pts);r.mc=Math.floor(finiteNumber(pr.mc,0,0,MAX_MON));r.el=finiteNumber(pr.el,0,0,7200);
     // host started (or restarted) a round we're not in yet
     const remoteSeed=finiteNumber(pr.seed,0,0,2147483647);
@@ -5780,7 +5858,8 @@ function readRemote(peer,pr){
     if(pr.ph==='play'&&r.gn>NET.gen&&remoteSeed&&NET.myPeer&&NET.pts.includes(NET.myPeer)){
       const retry=resumable(NET.retry)&&remoteFloor===NET.retry.floor&&(state==='coopEnd'||state==='descend'||!NET.inGame)?retryCarry(NET.retry):null,back=pr.ar===1;
       // sf: the floor the host started this run on (the level picker); anyone may join a run there with a fresh kit.
-      const fresh=remoteFloor&&(NET.returning||finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1)===remoteFloor)?startCarry(remoteFloor):null;
+      // Anyone who joins the code mid-run (back after leaving, or new) comes in on the floor being played with its kit.
+      const fresh=remoteFloor?startCarry(remoteFloor):null;
       // ar: the host's group came back from the level after (the guest who went back with them carries their kit back).
       const carry=retry||(NET.inGame&&state!=='coopEnd'&&(remoteFloor===nextFloor(floor)||back&&remoteFloor===prevFloor(floor))?coopCarry():null)||fresh;
       // Only someone who came up through the floors before may enter a later one. A late join or a refresh on a
@@ -5805,9 +5884,9 @@ function readRemote(peer,pr){
 }
 function partnerLeft(r){
   if(NET.inGame&&state!=='coopEnd'){
-    if(r.role==='host'&&NET.role==='guest'){coopShowEnd('The host left','The room stays open for an hour. Wait here and you carry on when the host rejoins, or leave and use Rejoin later.',true);}
-    else showMsg(`− ${r.nm}`,2);
-  }else if(NET.inGame&&state==='coopEnd'&&NET.role==='guest'&&r.role==='host'){$('ceWait').textContent='The host left the game.';$('ceAgain').hidden=true;}
+    // The host leaving ends nothing: the next in line takes the room over (hostCheck) and the round goes on.
+    showMsg(`− ${r.nm}`,2);
+  }else if(NET.inGame&&state==='coopEnd'&&NET.role==='guest'&&r.role==='host'){$('ceWait').textContent=`${r.nm} left. The room stays open.`;}
 }
 // A partner is ready in the lobby once their presence arrives and they are not still finishing a round.
 const remoteReady=r=>r.present&&r.ph!=='play';
@@ -5854,7 +5933,9 @@ function coopAdvance(dir=1){
   const note=`${way} ${NET.myOut?'Everything you carry comes with you.':'You come round with what you carried.'}`;
   const label=back?'Going back':next.outdoor?'Above ground':'Going down';
   if(NET.role==='host'){const seed=LEVELS.seed(to)||1+Math.floor(Math.random()*2e9),gen=NET.gen+1;transition(next.code,next.name,note,()=>startCoopRound(seed,gen,to,carry,back?'back':'start'),label);return;}
-  // A guest waits on the card for the host's next floor (readRemote starts it when the host's new round arrives).
+  // A guest waits on the card for the host's next floor (readRemote starts it when the host's new round arrives),
+  // or takes the group there itself if it becomes the host meanwhile (promoteHost).
+  NET.pendingAdvance={to,back,note,label};
   state='descend';releaseInput();stopAudio();
   $('descendCode').textContent=next.code;$('descendName').textContent=next.name;$('descendNote').textContent=note;
   $('descendWay').textContent=label;showScreen('descend');
@@ -5862,7 +5943,7 @@ function coopAdvance(dir=1){
 // arrive: 'start' at the entrance, or 'back' just inside the way on (the group came back from the level after).
 function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   initAudio();settleQuality();
-  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
+  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.pendingAdvance=null;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
   runToken++;$('ceRank').textContent='';
   rigLights(true);
   NET.actions=[];NET.actionSeq=0;NET.actionAck=0;NET.ackSeen=0;NET.claimed.clear();NET.spect=null;NET.watched=null;NET.rv={};NET.rvPeer=null;NET.rvT=0;NET.rvSeen='';
@@ -6159,7 +6240,7 @@ function netTick(dt){
 $('coopBtn').addEventListener('click',()=>{initAudio();openCoop();});
 $('coopBack').addEventListener('click',async()=>{await leaveRoom();openMenu();});
 $('coopCreate').addEventListener('click',async()=>{await joinRoom(randCode(),'host');});
-$('coopRejoin').addEventListener('click',async()=>{const kept=savedRoom();if(kept)await joinRoom(kept.code,kept.role);else $('coopRejoin').hidden=true;});
+$('coopRejoin').addEventListener('click',async()=>{const kept=savedRoom();if(kept)await joinRoom(kept.code,'guest');else $('coopRejoin').hidden=true;});
 $('coopJoinForm').addEventListener('submit',async e=>{e.preventDefault();const c=$('coopCodeIn').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
   if(c.length<4){coopErr('Game codes are 4 letters or numbers.');return;}await joinRoom(c,'guest');});
 $('coopCopy').addEventListener('click',()=>{const b=$('coopCopy');try{navigator.clipboard.writeText(NET.code||'').then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500);},()=>{});}catch(e){}});
@@ -7011,7 +7092,7 @@ function snapshot(){return {
   // Hits (hitzones.js, gore.js, hurtfx.js): the last shot that struck a creature, the gore pools, the survivor's hurt.
   shot:lastShot,gore:gore.snapshot(),
   hurt:{last:hurtLast,slow:hurtSlowT>0?1-(1-hurtSlowF)*Math.min(1,hurtSlowT/hurtSlowDur*1.5):1,slowTime:hurtSlowT,pulse:hurtPulse,muffle:hurtLP?hurtLP.frequency.value:null,fx:hurtFX.snapshot()},
-  network:(()=>{const list=partners(),R=list.find(r=>r.role==='guest')||list[0]||NOBODY;return{role:NET.role,inGame:NET.inGame,generation:NET.gen,partner:list.length>0,code:NET.code,partnerY:R.raw.y||0,partnerCrouching:!!R.raw.crouch,
+  network:(()=>{const list=partners(),R=list.find(r=>r.role==='guest')||list[0]||NOBODY;return{role:NET.role,inGame:NET.inGame,generation:NET.gen,partner:list.length>0,code:NET.code,hostTerm:NET.role==='host'?NET.ht:NET.hostHt,host:NET.role==='host'?'me':hostRemote()?.nm||null,partnerY:R.raw.y||0,partnerCrouching:!!R.raw.crouch,
     partners:list.map(r=>({name:r.nm,role:r.role,present:r.present,alive:!!r.al&&!r.out,inRound:r.gn===NET.gen,down:!!r.dn,bleed:r.bo,carriedBy:r.cb||null,inVehicle:r.iv||0,carrying:r.cr||null,avatar:!!r.rig&&r.rig.avatar.visible,x:r.pos.x,z:r.pos.z,y:r.py,yaw:r.yaw,rawX:r.raw.x,rawZ:r.raw.z,
       link:{delay:r.clock.delay,interval:r.clock.interval,late:r.clock.late,held:r.track.size,starved:r.clock.starved}})),avatars:RIGS.filter(o=>o.owner&&o.avatar.visible).length,spectating:NET.spect&&REMOTES.get(NET.spect)?.nm||null};})(),
   input:{mouseDown,touchX:touchMove.x,touchY:touchMove.y},
@@ -7044,6 +7125,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     colliders:()=>roomProps.map(p=>({...p})),
     pose:({x,z,y=0,yaw=0,pitch=0})=>{P.pos.set(x,y,z);P.vel.set(0,0,0);P.velY=0;P.yaw=yaw;P.pitch=pitch;P.onGround=y===0;},
     silence:()=>{hideMonsters();grace=100000;},
+    // No harm comes to this survivor, and the creatures stay where they are (co-op checks that need them about).
+    guard:()=>{grace=100000;},
     enemy:(index,pose)=>{const m=monsters[index];m.roost=false;m.hang=0;m.pos.set(pose.x,0,pose.z);m.g.position.copy(m.pos);m.hp=m.stats.hp;m.dead=false;m.spawned=true;m.g.visible=true;m.state=pose.state||'wander';m.path=[];m.yaw=pose.yaw||0;m.g.rotation.set(0,m.yaw,0);m.lastSeen.copy(P.pos);m.attackT=0;m.senseT=0;m.seenTarget=null;m.heardTarget=null;m.stalkT=0;m.watchT=0;m.lost=0;m.spotCD=0;m.repath=0;m.lungeT=0;m.lungeCD=0;m.lungeBoost=0;m.watched=false;m.anim.reset();m.animYaw=m.yaw;m.voiceT=3;grace=0;m.motor?.reset();m.plan=null;m.listenT=0;
       m.dormant=false;m.riseT=0;m.wakeIn=-1;m.sleep=0;m.rate=0;m.g.userData.eyeMat.color.setHex(m.g.userData.eyeColor||0xff2a14);monCount=Math.max(monCount,index+1);clearHits(m);},
     // A sleeping body in slot `index`, lying at (x, z) along `yaw`. Returns its three body points.
@@ -7185,7 +7268,8 @@ function resumeCoop(){
   let saved=null;try{saved=JSON.parse(sessionStorage.getItem(LS_COOP)||'null');}catch(e){}
   if(!saved||typeof saved.code!=='string'||!/^[a-z0-9]{4,}$/.test(saved.code)||!playerName||NET.g||NET.joining||NET.roomState!=='ok')return;
   showScreen('coop');coopErr('Rejoining the game…');
-  joinRoom(saved.code,saved.role==='host'?'host':'guest').then(ok=>{if(!ok&&!NET.g)saveCoop(null);});
+  // Back in as a guest: the room went on under another host, or this page takes it over again if it is empty.
+  joinRoom(saved.code,'guest').then(ok=>{if(!ok&&!NET.g)saveCoop(null);});
 }
 initBoard();initNet().then(resumeCoop);renderBoards();
 loop();

@@ -336,6 +336,7 @@
     let turned = [false, false, false], turning = [0, 0, 0], engaged = [false, false, false];
     let hiccupT = 24, hiccupN = 0, shownHiccup = 0, hiccupK = 0, nextId = 1, frameN = 0, spawnT = 10, ambientT = 4, scrapeT = 0, beatT = 1, grindT = 0;
     const mourners = [], shades = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [];
+    let baseline = false;   // host by handoff: a partner's first hit report sets their totals (adopt)
     let eclipsed = null, eclipsedComing = false, noiseT = 0, lastTargets = [], solidCache = null, guestBuild = false, torchK = 1;
     // The creepier creatures (creature-ai.js): stop-motion, stillness under a torch, eyes in the beam, the Mourner behind you.
     const CAI = typeof self !== 'undefined' && self.HollowCreatureAI && self.HollowCreatureAI.createDread ? self.HollowCreatureAI : null;
@@ -2311,14 +2312,25 @@
     }
     function applyHits(peer, list) {
       if (!Array.isArray(list)) return;
-      let done = applied.get(peer); if (!done) applied.set(peer, done = new Map());
+      // The first report from each partner after taking the level over (adopt) only sets where their totals stand:
+      // the host before already counted those hits.
+      let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
       for (const v of list.slice(0, 8)) {
         if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue;
-        const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue;
+        const total = v[1] / 10;
+        if (first) { done.set(v[0], total); continue; }
+        const extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue;
         done.set(v[0], total);
         const e = shades.find(o => o.id === v[0]) || (eclipsed && eclipsed.id === v[0] ? eclipsed : null);
         if (e && e.state !== 'down' && e.state !== 'gone') wound(e, extra);
       }
+    }
+
+    // This machine takes the level over from a host who left (co-op): new creatures get ids past the ones it mirrors,
+    // and each partner's running hit totals are taken as already counted.
+    function adopt() {
+      let top = 0; for (const o of [...mourners, ...shades, ...(eclipsed ? [eclipsed] : [])]) top = Math.max(top, o.id | 0);
+      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true; guestBuild = false;
     }
 
     /* ---------- on and off ---------- */
@@ -2335,7 +2347,7 @@
       entered = from;
       g = grid(); k = .08; stage = 0; gate = 0; burn = 0; clock = 0; dawnK = 0; turned = [false, false, false]; turning = [0, 0, 0]; engaged = [false, false, false];
       hiccupT = 24; hiccupN = 0; shownHiccup = 0; hiccupK = 0; nextId = 1; spawnT = 12; creepT = rand(40, 70); behindN = 0;
-      dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0;
+      dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; baseline = false;
       if (!arch.children.length) architecture();
       train.k = 0; train.whistled = false;
       if (from === 'back') { turned = [true, true, true]; turning = [1, 1, 1]; gate = 2; burn = 1; k = 0; dawnK = 1; train.k = 1; train.whistled = true; }
@@ -2363,7 +2375,7 @@
       eclipsed: eclipsed ? eclipsed.state : 'none', shades: shades.filter(e => e.state !== 'down').length, mourners: mourners.length, entered });
 
     return {
-      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, clearEnemies, stopSound, keepSky,
+      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, stopSound, keepSky,
       show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
       // QA and screenshots: put a Mourner behind the survivors now (host or solo).

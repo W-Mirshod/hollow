@@ -274,6 +274,7 @@
     const enemies = new Map(), pools = new Map();
     const dealt = new Map();             // guest: total damage this player has done to each creature id
     const applied = new Map();           // host: totals already applied, per peer
+    let baseline = false;                // host by handoff: a partner's first report sets their totals (adopt)
 
     /* ---------- sky: one dome that goes from a bright afternoon to a black sun in a red sky ---------- */
     const U = { k: uniform(0), moon: uniform(new THREE.Vector2(-.3, .04)), glow: uniform(0) };
@@ -1885,16 +1886,26 @@
     }
     function applyHits(peer, list) {
       if (!Array.isArray(list)) return;
-      let done = applied.get(peer); if (!done) applied.set(peer, done = new Map());
+      // The first report from each partner after taking the level over (adopt) only sets where their totals stand:
+      // the host before already counted those hits.
+      let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
       for (const v of list.slice(0, 40)) {
         if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue;
         const e = enemies.get(v[0]), total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0));
+        if (first) { done.set(v[0], total); continue; }
         if (extra <= 0) continue;
         done.set(v[0], total);
         if (!e || e.dead) continue;
         e.hp -= extra; e.flinch = Math.min(.22, e.flinch + extra * .05); e.kv -= Math.min(4, 1 + extra);
         if (e.hp <= 0) die(e);
       }
+    }
+
+    // This machine takes the level over from a host who left (co-op): new creatures get ids past the ones it mirrors,
+    // and each partner's running hit totals are taken as already counted.
+    function adopt() {
+      let top = 0; for (const e of enemies.values()) top = Math.max(top, e.id | 0);
+      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true;
     }
 
     /* ---------- on and off ---------- */
@@ -1905,7 +1916,7 @@
       layout = create_layout(seed);
       bakeGround();
       phase = 'day'; clock = night = dawn = 0; gateOpen = false; eclipse = 0; bossDone = false; taken = false; ritual = null; nextId = 1; hordeUp = 0;
-      dealt.clear(); applied.clear(); for (const m of mounds) m.visible = false;
+      dealt.clear(); applied.clear(); baseline = false; for (const m of mounds) m.visible = false;
       if (doors) doors.position.y = 0;
       view.x = view.z = 1e9; dirty = true;
       if (loaded) furnish();
@@ -1920,7 +1931,7 @@
     }
 
     return {
-      load, build, update, camera, bodyBlocks, frameHead, trace, hit, laser, frame, apply, report, applyHits, activate, clearEnemies, prewarm,
+      load, build, update, camera, bodyBlocks, frameHead, trace, hit, laser, frame, apply, report, applyHits, adopt, activate, clearEnemies, prewarm,
       show: () => setShown(true), hide: () => setShown(false), stopSound,
       resolve: (p, r) => layout && layout.resolve(p, r),
       blocks: (x, y, z) => !!layout && layout.blocks(x, y, z),
