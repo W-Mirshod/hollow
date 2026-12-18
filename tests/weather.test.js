@@ -71,7 +71,7 @@ test('thunder arrives at the speed of sound', async () => {
 
 test('every level on the route has a profile, and each one takes the weather its own way', async () => {
   const W = await load();
-  for (const id of ['b1', 'hollow', 'bloodeclipse', 'train', 'heart', 'garden', 'graveyard']) assert.ok(W.PROFILES[id], id);
+  for (const id of ['b1', 'hollow', 'bloodeclipse', 'heart', 'garden', 'graveyard']) assert.ok(W.PROFILES[id], id);
   assert.equal(W.profileFor('nowhere'), W.PROFILES.b1, 'an unknown level is treated as indoors');
   const storm = { rain: 1, cloud: 1, fog: 1.3 };
   const out = W.lookFor(storm, 0, W.PROFILES.outdoor), lit = W.lookFor(storm, 1, W.PROFILES.outdoor);
@@ -82,7 +82,7 @@ test('every level on the route has a profile, and each one takes the weather its
   assert.equal(indoors.moonAdd, 0); assert.ok(indoors.hemiAdd < lit.hemiAdd); assert.equal(W.lookFor(storm, 0, W.PROFILES.b1).fog, 1, 'no rain fog indoors');
   const deep = W.lookFor(storm, 1, W.PROFILES.heart);
   assert.equal(deep.hemiAdd, 0); assert.equal(deep.exposure, 1); assert.equal(deep.fog, 1);
-  assert.equal(W.PROFILES.heart.rain, false); assert.equal(W.PROFILES.train.rain, true);
+  assert.equal(W.PROFILES.heart.rain, false); assert.equal(W.PROFILES.bloodeclipse.rain, true);
 });
 
 test('co-op: the host frame carries phase and strike; a guest flashes each strike once and ignores stale ones', async () => {
@@ -125,15 +125,15 @@ test('drawn layer: four draws at most, quality-scaled pools, dry boxes, and a lo
   const strikes = [];
   const w = W.create({ THREE, TSL, scene, camera, quality: 'low', onStrike: s => strikes.push(s) });
   assert.ok(scene.children.length - before <= 4);
-  w.setLevel('train', 5, { dry: [{ x0: 50, z0: 0, x1: 55, z1: 100, roof: 2.8 }] });
+  w.setLevel('bloodeclipse', 5, { dry: [{ x0: 50, z0: 0, x1: 55, z1: 100, roof: 2.8 }] });
   w.force('storm');
   for (let i = 0; i < 40; i++) w.update(.05, { anchor: { x: 0, z: 0 }, authoritative: false });
   let snap = w.snapshot();
-  assert.equal(snap.level, 'train'); assert.equal(snap.phase, 'storm');
+  assert.equal(snap.level, 'bloodeclipse'); assert.equal(snap.phase, 'storm');
   assert.ok(snap.drops > 0 && snap.drops <= W.QUALITY.low.drops); assert.equal(snap.splashes, 0, 'no splashes on low');
   w.setQuality('high'); w.update(.05, { authoritative: false });
   assert.ok(w.snapshot().drops > W.QUALITY.low.drops); assert.equal(w.snapshot().splashes, W.QUALITY.high.splashes);
-  // a tunnel stops the rain
+  // full cover (a roof overhead) stops the rain
   for (let i = 0; i < 60; i++) w.update(.05, { authoritative: false, cover: 0 });
   assert.equal(w.snapshot().drops, 0);
 

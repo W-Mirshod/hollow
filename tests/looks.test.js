@@ -36,7 +36,7 @@ test('levels without a deep look ignore k; unknown levels get the house look', (
 
 test('resolve reuses the output object (no per-frame allocation)', () => {
   const out = L.blank(), lift = out.lift;
-  assert.equal(L.resolve('train', 0, out), out);
+  assert.equal(L.resolve('heart', 0, out), out);
   assert.equal(out.lift, lift);
   L.resolve('bloodeclipse', 0.3, out);
   assert.equal(out.id, 'bloodeclipse');

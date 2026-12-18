@@ -91,8 +91,7 @@
   const START = Object.freeze({ x: at(17), z: at(30) + .4, yaw: 0 });
   const BACK_ENTRY = START;
   const EXIT = Object.freeze({ x: at(17), z: at(1) });
-  // Where the key is turned (the narthex side of the door), and where the conductor fell (with his key, unless a
-  // survivor brought it down from the train).
+  // Where the key is turned (the narthex side of the door), and where the conductor fell with his key.
   const CATHEDRAL_DOOR = Object.freeze({ x: at(17), z: 28 * CELL + .3 });
   const KEY_SPOT = Object.freeze({ x: at(20) + .4, z: at(31) - .2 });
   // The altars round the heart, on its diagonals (the doors are on its axes).
@@ -2037,7 +2036,7 @@
         if (env.shake) env.shake(.6); burstSound();
       } else if (t === 'key') {
         if (keyMesh) keyMesh.visible = false;
-        say(ev.carried ? 'You still have the conductor\'s key. It fits the cathedral door.' : 'The conductor\'s key. It fits the cathedral door.');
+        say('The conductor\'s key. It fits the cathedral door.');
       } else if (t === 'locked') { say('Locked. The conductor fell with the key somewhere in here.'); clank(CATHEDRAL_DOOR.x, CATHEDRAL_DOOR.z, .6); }
       else if (t === 'door') {
         if (keyMesh) keyMesh.visible = false;
@@ -2632,8 +2631,6 @@
       // What a survivor at p could use now ('bell:0', 'winch:1', 'sluice', 'chime:2'), or null.
       usable: (p, slack = 0) => usable(st, p, slack),
       use: id => useNow(id),
-      // A survivor came down from the train already holding the conductor's key.
-      giveKey() { if (!authoritative || st.key) return false; st.key = true; present({ type: 'key', carried: true }, true); return true; },
       locked: p => locked(st, p),
       altarAt: (p, slack = 0) => st.stage === 'ritual' ? altarAt(p, slack) : -1,
       leaving: p => leaving(p, st.stage),

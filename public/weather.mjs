@@ -32,8 +32,6 @@ const PROFILES = Object.freeze({
   bloodeclipse: Object.freeze({ ...OUTDOOR, start: 'rain', clear: Object.freeze([0, .42, -1]) }),   // L3 keeps its eclipse in a tear in the cloud
   garden: OUTDOOR,
   graveyard: Object.freeze({ ...OUTDOOR, start: 'storm' }),
-  // L4: rain lashes the train and the fields; the cars keep it out (the game marks them dry).
-  train: Object.freeze({ ...OUTDOOR, start: 'storm', shelter: .85 }),
   // B1 indoors: the storm on the roof and the windows, a lesser flash through them.
   b1: Object.freeze({ rain: false, sky: false, shelter: .8, flash: .45, cloud: 0, start: 'rain', thunder: .85 }),
   // L5 under the hill: only the thunder comes down, slow and deep.
@@ -481,7 +479,7 @@ function create(options) {
     },
     setAudio(a) { if (a && a.ac && a.out && a.noise) audio = a; },
     // input: {anchor:{x,z} (the local survivor), authoritative, shelter 0..1, cover 0..1 (0 in a tunnel), wind:{x,z} extra
-    // relative wind (a moving train), torch:{on, position, direction}, ambient}
+    // relative wind (a moving vehicle), torch:{on, position, direction}, ambient}
     update(dt, input = {}) {
       if (disposed) return null;
       dt = clamp(finite(dt, 0), 0, .1);

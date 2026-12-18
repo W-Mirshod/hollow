@@ -54,9 +54,6 @@
     bloodeclipseDeep: look({ lift: [0.008, 0.0, 0.002], gamma: [1.0, 0.94, 0.94], gain: [1.06, 0.86, 0.78], shadow: [1.0, 0.76, 0.8],
       high: [1.12, 0.94, 0.78], balance: 0, saturation: 0.75, keepReds: 1, toe: 0.07, contrast: 0.48, bloom: 0.7, threshold: 1.0,
       vignette: 0.82, grain: 0.5, chromatic: 0.004, fog: [1.0, 0.82, 0.82] }),
-    // L4 The Last Train: tungsten inside, a dead blue-green night through the glass. Hard contrast between the two.
-    train: look({ lift: [0.002, 0.01, 0.014], gain: [1.05, 0.98, 0.86], shadow: [0.78, 0.94, 1.02], high: [1.1, 1.0, 0.8],
-      balance: 0.1, saturation: 0.7, keepReds: 0.9, toe: 0.05, contrast: 0.36, bloom: 0.6, vignette: 0.66, grain: 0.44, chromatic: 0.003 }),
     // L5 The Hollow Heart: torch-lit stone the colour of old blood, highlights like bone.
     heart: look({ lift: [0.012, 0.004, 0.002], gamma: [1.0, 0.98, 0.98], gain: [1.04, 0.96, 0.86], shadow: [0.98, 0.86, 0.82],
       high: [1.08, 1.0, 0.86], balance: -0.04, saturation: 0.74, keepReds: 1, toe: 0.06, contrast: 0.38, bloom: 0.62, threshold: 0.95,
@@ -70,7 +67,7 @@
   // Which look plays where: level ids map onto a look and, optionally, its deep variant for k = 1.
   const ROUTES = Object.freeze({
     eclipse: ['eclipse', 'eclipseDeep'], bloodeclipse: ['bloodeclipse', 'bloodeclipseDeep'],
-    b1: ['hell'], hell: ['hell'], manor: ['manor'], hollow: ['hollow'], train: ['train'], heart: ['heart'],
+    b1: ['hell'], hell: ['hell'], manor: ['manor'], hollow: ['hollow'], heart: ['heart'],
     garden: ['garden'], graveyard: ['graveyard'], menu: ['menu']
   });
   const VEC = ['lift', 'gamma', 'gain', 'shadow', 'high', 'fog'];

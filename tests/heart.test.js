@@ -146,14 +146,15 @@ test('the game boots heart.js before game.js, checks it, and plays it as the las
   assert.match(game, /code:'L5',name:'The Hollow Heart'/);
 });
 
-test('the conductor\'s key carried in from The Last Train opens the cathedral door', () => {
+test('The Last Train is gone: Blood Eclipse leads straight on to The Hollow Heart, whose key lies inside it', () => {
   const game = fs.readFileSync(path.join(__dirname, '../public/game.js'), 'utf8');
-  const train = fs.readFileSync(path.join(__dirname, '../public/train.js'), 'utf8');
-  // L4 puts 'conductor-key' in the kit's items; L5 reads the same id and opens the door with it.
-  assert.match(train, /KEY_ITEM = 'conductor-key'/);
-  assert.match(game, /items:carried\.slice\(\)/);
-  assert.match(game, /CONDUCTOR_KEY='conductor-key'/);
-  assert.match(game, /if\(carries\(CONDUCTOR_KEY\)&&\(!NET\.inGame\|\|NET\.role==='host'\)\)heartWorld\?\.giveKey\(\)/);
-  // The Hollow Heart takes S2's place, right after the train on the route.
+  assert.ok(!fs.existsSync(path.join(__dirname, '../public/train.js')), 'train.js is removed');
+  assert.doesNotMatch(game, /HollowTrain|isTrain|code:'L4'/);
+  assert.doesNotMatch(game, /CONDUCTOR_KEY|giveKey/);
+  // The Hollow Heart takes S2's place; S1's slot on the route is Blood Eclipse's.
   assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR:f/);
+  assert.match(game, /FLOOR_LIST\[i\]\.id==='garden'&&OSSUARY_INDEX>=0\?OSSUARY_INDEX:i/);
+  // The key is found on the fallen conductor, inside the level.
+  const w = H.initialState(1);
+  assert.equal(w.key, false);
 });

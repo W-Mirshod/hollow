@@ -21,7 +21,7 @@
   // density); fogLift/fogFloor: how far a near-black fog is pulled up to a dim grey, so the far end of a corridor
   // fades to grey, not to a black wall. exposure: a flat lift on top of each level's own exposure, plus darkExposure
   // more for a level whose own ambient sits under `bright` (underground and night), so a sunny afternoon is not blown
-  // out while a train at night gets the most. vignette/toe/contrast: how much of each look's edge darkening, black
+  // out while a cathedral under the hill gets the most. vignette/toe/contrast: how much of each look's edge darkening, black
   // crush and S-curve stay.
   const LIFT = Object.freeze({ hemi: 1.5, darkHemi: 0.8, ground: 0.6, neutral: 0.45, fogMax: 0.014, fogLift: 0.55, fogFloor: 0.16, exposure: 1.12,
     darkExposure: 0.9, bright: 0.75, vignette: 0.4, toe: 0.25, contrast: 0.8 });

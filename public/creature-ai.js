@@ -267,7 +267,7 @@
     return { still, budget, lurch };
   }
 
-  /* For the levels that keep their own creatures (L3, L4, L5): the stop-motion hold and the eyeshine, on THREE objects.
+  /* For the levels that keep their own creatures (L3, L5): the stop-motion hold and the eyeshine, on THREE objects.
      THREE comes in from the level, so this file still loads in node. */
   function createDread(THREE) {
     let tex = null;
