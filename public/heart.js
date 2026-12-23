@@ -227,18 +227,20 @@
     return true;
   }
   // Steps from cell (cx, cz) to every cell through open cells (4-way); -1 where it cannot go.
+  const _BFS_Q = new Int16Array(N * N * 2), _DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], _HEART_R2 = (HEART_R + .4) * (HEART_R + .4);
   function field(g, cx, cz) {
     const out = new Int16Array(N * N).fill(-1);
     if (solidCell(g, cx, cz)) return out;
-    const q = new Int16Array(N * N * 2); let head = 0, tail = 0;
-    out[cz * N + cx] = 0; q[tail++] = cx; q[tail++] = cz;
+    let head = 0, tail = 0;
+    out[cz * N + cx] = 0; _BFS_Q[tail++] = cx; _BFS_Q[tail++] = cz;
     while (head < tail) {
-      const x = q[head++], z = q[head++], d = out[z * N + x];
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, nz = z + dz;
+      const x = _BFS_Q[head++], z = _BFS_Q[head++], d = out[z * N + x];
+      for (let k = 0; k < 4; k++) {
+        const nx = x + _DIRS4[k][0], nz = z + _DIRS4[k][1];
         if (solidCell(g, nx, nz) || out[nz * N + nx] >= 0) continue;
-        if (Math.hypot(at(nx) - CENTRE.x, at(nz) - CENTRE.z) < HEART_R + .4) continue;
-        out[nz * N + nx] = d + 1; q[tail++] = nx; q[tail++] = nz;
+        const dx = at(nx) - CENTRE.x, dz = at(nz) - CENTRE.z;
+        if (dx * dx + dz * dz < _HEART_R2) continue;
+        out[nz * N + nx] = d + 1; _BFS_Q[tail++] = nx; _BFS_Q[tail++] = nz;
       }
     }
     return out;
@@ -2285,7 +2287,7 @@
     }
 
     /* ---------- what everyone sees and hears ---------- */
-    const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+    const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color(), _nearLights = [];
     const GOLD = new THREE.Color(0xffc860), BLOOD = new THREE.Color(0x30090a), ASH = new THREE.Color(0x3a3430);
     function show(dt, ctx, me) {
       ambience(dt); heartbeat(dt); rumble(dt);
@@ -2388,8 +2390,17 @@
       if (lightT <= 0 && lights.length) {
         lightT = .2;
         const v = ctx.viewer || me, vx = v ? v.x : CENTRE.x, vz = v ? v.z : CENTRE.z;
-        const pick = emitters.map(e => [e, e.level(), Math.hypot(e.x - vx, e.z - vz)]).filter(e => e[1] > 0 && e[2] < 40).sort((a, b) => a[2] - b[2]);
-        lights.forEach((l, i) => { const p = pick[i]; l.userData.e = p ? p[0] : null; if (p) { l.position.set(p[0].x, p[0].y, p[0].z); l.color.setHex(p[0].color, THREE.LinearSRGBColorSpace); } });
+        _nearLights.length = 0;
+        for (let i = 0; i < emitters.length; i++) {
+          const e = emitters[i]; if (e.level() <= 0) continue;
+          const dx = e.x - vx, dz = e.z - vz, d2 = dx * dx + dz * dz;
+          if (d2 < 1600) { e._d2 = d2; _nearLights.push(e); }
+        }
+        _nearLights.sort((a, b) => a._d2 - b._d2);
+        for (let i = 0; i < lights.length; i++) {
+          const l = lights[i], p = _nearLights[i]; l.userData.e = p || null;
+          if (p) { l.position.set(p.x, p.y, p.z); l.color.setHex(p.color, THREE.LinearSRGBColorSpace); }
+        }
       }
       for (const l of lights) {
         const e = l.userData.e; if (!e) { light(l, 0); continue; }
@@ -2623,12 +2634,42 @@
       shown = on;
       if (on) scene.add(group); else { scene.remove(group); stopSound(); }
     }
+    // Warm-up: reveal all culled zones, hidden effects, and one body per loaded creature kind so shader pipelines
+    // compile during warmLevel() instead of stalling on first room entry or boss spawn.
+    function prewarm() {
+      const saved = [];
+      const reveal = o => { if (!o) return; saved.push([o, o.visible]); o.visible = true; };
+      for (const r of Object.keys(zones)) {
+        reveal(zones[r]);
+        if (zoneParts[r]) { reveal(zoneParts[r].n); reveal(zoneParts[r].m); reveal(zoneParts[r].s); }
+      }
+      for (const b of beacons) reveal(b.mesh);
+      for (const fx of altarFx) { reveal(fx.fire); reveal(fx.glow); reveal(fx.progress); }
+      if (rocks[0]) { reveal(rocks[0].mesh); reveal(rocks[0].mark); }
+      reveal(waterMesh); reveal(gateMesh);
+      if (ventFx[0]) reveal(ventFx[0].fire);
+      const staged = [];
+      if (CR && rigs.size) {
+        for (const type of KIND_IDS) {
+          const K = KINDS[type], rig = K && K.model ? rigs.get(K.model) : null;
+          if (!rig) continue;
+          const b = CR.body(rig); CR.paint(b, LOOK[type], 'heart:' + type);
+          for (const m of [...b.near, ...b.far]) { m.visible = true; m.frustumCulled = false; }
+          const gr = new THREE.Group(); gr.position.set(CENTRE.x, -10, CENTRE.z); gr.scale.setScalar(K.size / rig.src); gr.add(b.model);
+          live.add(gr); staged.push(gr);
+        }
+      }
+      return () => {
+        for (let i = saved.length - 1; i >= 0; i--) saved[i][0].visible = saved[i][1];
+        for (const gr of staged) live.remove(gr);
+      };
+    }
     const status = () => ({ stage: st.stage, towers: st.towers.filter(Boolean).length, rung: st.towers.slice(), winches: st.winches.slice(), lowered: st.lowered, water: st.water,
       chimes: st.chimes.length, order: st.order.slice(), altars: st.altars.filter(v => v > 0).length, burning: st.altars.slice(), kindle: st.kindle.slice(), since: st.since,
       escapeLeft: Math.ceil(st.escapeLeft), front: st.front, key: st.key, door: st.door, mother: mother ? mother.state : 'none', motherHp: mother ? mother.hp / mother.max : 0, enemies: alive().length, entered });
 
     return {
-      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, stopSound,
+      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, stopSound, prewarm,
       show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
       // QA and screenshots: stand a Bellringer behind the survivors now (host or solo).

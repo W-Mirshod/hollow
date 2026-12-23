@@ -98,7 +98,7 @@ document.body.classList.toggle('no-torch',!TORCH);
 // torch: a gentle decay keeps the old long, even beam (lit corridor ~10-20 m) instead of a blown-out hotspot
 const spot=physical(new THREE.SpotLight(0xfff1d6,0,24,0.42,0.55),5,0.5);
 spot.position.set(-0.22,-0.18,0.05);
-spot.castShadow=true;spot.shadow.mapSize.set(qualityProfiles[qualityLevel].shadowSize,qualityProfiles[qualityLevel].shadowSize);
+spot.castShadow=true;spot.shadow.autoUpdate=false;spot.shadow.mapSize.set(qualityProfiles[qualityLevel].shadowSize,qualityProfiles[qualityLevel].shadowSize);
 spot.shadow.camera.near=0.2;spot.shadow.camera.far=26;spot.shadow.bias=-0.0006;spot.shadow.radius=2;
 camera.add(spot);
 const spotTarget=new THREE.Object3D();spotTarget.position.set(0,-0.25,-6);camera.add(spotTarget);spot.target=spotTarget;
@@ -739,7 +739,11 @@ function setOutdoor(on){
   setLight(moon,on?ENV[kind].moon:0);moon.visible=on;
 }
 function buildMaze(){
-  maze.traverse(o=>{if(o.isInstancedMesh&&o.dispose)o.dispose();if(o.geometry&&o.geometry!==boxGeo&&o.geometry!==lidGeo)o.geometry.dispose();if(o.material&&o.userData.own){if(o.material.map)o.material.map.dispose();o.material.dispose();}});
+  maze.traverse(o=>{
+    try{if(o.isInstancedMesh&&o.dispose)o.dispose();}catch(e){}
+    try{if(o.geometry&&o.geometry!==boxGeo&&o.geometry!==lidGeo)o.geometry.dispose();}catch(e){}
+    try{if(o.material&&o.userData.own){if(o.material.map)o.material.map.dispose();o.material.dispose();}}catch(e){}
+  });
   scene.remove(maze);maze.clear();scene.add(maze);
   hall.visible=!ownWorld();
   if(!isHeart())heartWorld?.hide();
@@ -1876,6 +1880,7 @@ fpScene.environment=scene.environment;
 // gun is first carried. The built gun above stands in while one downloads, with ?gunmodels=0, or if one fails.
 const RIG=window.HollowGunRig||null,_rigMz=new THREE.Vector3();
 const gunRig=RIG&&!/[?&]gunmodels=0\b/.test(location.search)?RIG.create({THREE,parent:fpRig,renderer,camera,scene:fpScene,quality:qualityLevel,envMap:HollowVisuals.viewEnvironment?HollowVisuals.viewEnvironment(THREE):null,
+  compile:o=>compileForRender(o,camera,fpScene,true),
   onLoad:kind=>{if(weaponDefs[weaponIndex]?.id===kind)gunRig.select(kind,.45);}}):null;
 let rigOn=false,rigCheckT=0;
 // What a shot leaves (gunfx.js): the flash on the rig's barrel, brass from its port, bullet holes, gun smoke, the scope view;
@@ -1887,6 +1892,11 @@ const gunFx=GFX?GFX.create({THREE,scene,fpParent:fpRig,quality:qualityLevel,envM
 let burstN=0,burstQuiet=9,recoilOwed=0,spreadBloom=0,qaFlashHold=false;
 // Post-processing (bloom, filmic grade, damage/danger): optional; low quality is the direct render.
 let fx=null,fxKill=0,fxFlash=0;
+function compileForRender(obj,cam,targetScene,isFp){
+  if(!obj||graphicsDown||typeof renderer.compileAsync!=='function')return null;
+  if(fx&&fx.enabled&&typeof fx.compileObject==='function')return fx.compileObject(obj,cam||camera,targetScene||null,!!isFp);
+  return renderer.compileAsync(obj,cam||camera,targetScene||null);
+}
 function createPostFX(){
   try{fx=window.HollowPostFX?.create({THREE,TSL:window.TSL,renderer,scene,fpScene,camera,quality:qualityLevel,effects:preferences.effects,motion:preferences.motion})||null;}
   catch(e){console.warn('[The Hollow] post-processing disabled:',e);fx=null;}
@@ -2235,7 +2245,7 @@ function setHell(){
   if(isHeart())heartLevel().show();else heartWorld?.hide();
   if(isCity())cityLevel().show();else cityWorld?.hide();
   weatherArrive();
-  if(ownWorld()){levelWarmUntil=performance.now()+4000;setTimeout(warmLevel,0);}
+  if(ownWorld()){levelWarmUntil=0;setTimeout(warmLevel,0);}
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   if(blackout)blackout.reset();
   torchOn=TORCH&&!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
@@ -2835,6 +2845,7 @@ function applyQuality(level,scale){
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,renderScale));
   if(!scale)autoBest=0;autoMs=autoFrames=0;autoSettle=1.5;
   if(scale&&level===qualityLevel)return;
+  const prevAniso=qualityLevel==='low'?1:4,nextAniso=level==='low'?1:4;
   qualityLevel=level;wardDetail.value=level==='high'?2:level==='medium'?1:0;
   // Shadow settings are part of the renderer's pipeline cache key: materials need no manual rebuild.
   renderer.shadowMap.enabled=profile.shadows;
@@ -2842,7 +2853,7 @@ function applyQuality(level,scale){
   if(fx){fx.setQuality(level);if(!fx.enabled){$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;}}
   muzzleLight.visible=level!=='low';practicalLights.forEach((light,i)=>light.visible=level!=='low'||i===0);
   spot.shadow.mapSize.set(profile.shadowSize,profile.shadowSize);
-  for(const world of [scene,fpScene])world.traverse(o=>{if(o.isMesh){const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>{for(const map of [m.map,m.normalMap,m.roughnessMap,m.userData?.transitionMap])if(map){const aniso=level==='low'?1:4;if(map.anisotropy!==aniso){map.anisotropy=aniso;map.needsUpdate=true;}}});}});
+  if(nextAniso!==prevAniso)for(const world of [scene,fpScene])world.traverse(o=>{if(o.isMesh){const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>{for(const map of [m.map,m.normalMap,m.roughnessMap,m.userData?.transitionMap])if(map&&map.anisotropy!==nextAniso){map.anisotropy=nextAniso;map.needsUpdate=true;}});}});
 }
 // Auto quality: average the real frame time over ~2 s of play (hitches capped at 100 ms; the start of play and each
 // change are skipped while pipelines compile). Over 21 ms (under ~48 FPS) step down a rung, two when under 25 FPS,
@@ -4748,7 +4759,7 @@ function updateTorch(dt){
   if(isOssuary()&&ossuaryWorld)f*=ossuaryWorld.torch;
   // The bulb dies for a moment (the scare director's vanish): a stutter, near-dark, a stutter back.
   if(torchGlitch>0){torchGlitch=Math.max(0,torchGlitch-dt);f*=torchGlitch>.12&&torchGlitch<.42?.02:Math.sin(torchGlitch*140)>0?1:.2;}
-  const lit=torchOn&&TORCH;setLight(spot,lit?base*f:0);setLight(bounce,lit?.32*f:0);setLight(fpTorchLight,lit?.8*f:0);
+  const lit=torchOn&&TORCH;setLight(spot,lit?base*f:0);spot.shadow.autoUpdate=!!(spot.visible&&spot.intensity>0);setLight(bounce,lit?.32*f:0);setLight(fpTorchLight,lit?.8*f:0);
   const l=torchOn?f:0.08;lensMat.color.setRGB(l,l*0.92,l*0.8);
 }
 
@@ -4981,7 +4992,7 @@ let warming=false,warmed=false,prebuiltSeed=0;const warmCam=new THREE.Perspectiv
 async function warmPlayPipelines(){
   if(warming||warmed||state!=='menu'||typeof renderer.compileAsync!=='function')return;
   warming=warmed=true;
-  const views=[[PED.x-.85,PED.z],[W*S/2,W*S/2]],yaws=[0,Math.PI/2,Math.PI,-Math.PI/2];
+  const views=[[PED.x-.85,PED.z]],yaws=[0,Math.PI*2/3,-Math.PI*2/3];
   try{
     // Build the next dark run's first level now, unless one is already waiting (Play then skips the build), and
     // compile it in its play lighting. Play always starts there, whichever floor the last run ended on.
@@ -5002,9 +5013,9 @@ async function warmPlayPipelines(){
       warmCam.position.set(x,EYE,z);warmCam.rotation.set(-.15,yaw,0);warmCam.updateMatrixWorld(true);
       // The atmosphere's prewarm stand-ins are staged in front of the warm camera so its pipelines compile too.
       if(atm){atm.prewarm();_atmIn.cameraPosition=warmCam.position;warmCam.getWorldDirection(_atmDir);_atmIn.torchOn=true;atm.update(0,_atmIn);_atmIn.cameraPosition=camera.position;}
-      await renderer.compileAsync(scene,warmCam);
+      await compileForRender(scene,warmCam,null,false);
     }
-    if(state==='menu'&&!graphicsDown)await renderer.compileAsync(fpScene,camera);
+    if(state==='menu'&&!graphicsDown)await compileForRender(fpScene,camera,null,true);
   }catch(e){console.warn('[The Hollow] pipeline warm-up skipped:',e);}
   finally{
     warming=false;renderRequested=true;gore.prewarm(false);laserFX.prewarm(false);if(weather)weather.prewarm(false);
@@ -5012,11 +5023,9 @@ async function warmPlayPipelines(){
     if(!NET.inGame){avatar.visible=false;avatar.userData.weapons.forEach((g,i)=>g.visible=i===RIGS[0].weapon);}
   }
 }
-// On arriving at the Eclipse or the Ossuary (and again once its models are in): one background compile of everything
-// the level may draw, under its own lights. Without it each new sight (a building, a grave type, the first creature
-// of a kind) built its pipelines in the frame it appeared: a hitch on its own, and on the host a freeze for everyone.
-// Meanwhile nothing new is drawn (up to 4 s; the game itself runs on): a frame drawn now would build in that frame the
-// pipelines the compile is building in the background.
+// On arriving at the Eclipse, Blood Eclipse, Heart or City (once its models are in): one background compile of
+// everything the level may draw, under its own lights and exact postfx render target, without stalling frames while
+// models download.
 let levelWarmToken=0,levelWarmUntil=0;
 async function warmLevel(){
   const token=++levelWarmToken,world=levelWorld();
@@ -5027,7 +5036,7 @@ async function warmLevel(){
     if(token!==levelWarmToken||world!==levelWorld())return;
     const undo=typeof world.prewarm==='function'?world.prewarm():null;
     if(weather)weather.prewarm(true);
-    try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+4000);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);}
+    try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+600);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);}
     finally{if(undo)undo();if(weather)weather.prewarm(false);renderRequested=true;}
   }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
   finally{if(token===levelWarmToken)levelWarmUntil=0;}

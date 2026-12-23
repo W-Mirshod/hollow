@@ -207,6 +207,8 @@ function create(o = {}) {
         if (!lampLit || _a.distanceToSquared(lampAt) > 0.0004) { lampAt.copy(_a); lampLit = true; l.shadow.needsUpdate = true; lampRenders++; }
       }
       if (spot) {
+        // A dark or hidden torch renders no 2048px shadow map (castShadow itself never flips mid-play).
+        if (spot.castShadow && spot.shadow) spot.shadow.autoUpdate = !!(spot.visible && spot.intensity > 0);
         // beam axis in world space (the spot hangs off the camera and aims at its target)
         spot.getWorldPosition(_a); spot.target.getWorldPosition(_b);
         U.torchDir.value.subVectors(_b, _a).normalize();
@@ -246,7 +248,7 @@ function create(o = {}) {
       if (disposed) return; disposed = true;
       if (scene.fogNode === fogNode) scene.fogNode = priorFogNode;
       for (const l of lamps) { l.castShadow = false; l.shadow.autoUpdate = true; l.shadow.camera.layers.set(0); } lamps = []; staticRoot = null;
-      if (spot && spotWas) { if (spot.map === cookie) spot.map = spotWas.map; spot.angle = spotWas.angle; spot.penumbra = spotWas.penumbra; spot.shadow.normalBias = spotWas.normalBias; spot.shadow.radius = spotWas.radius; }
+      if (spot && spotWas) { if (spot.map === cookie) spot.map = spotWas.map; spot.angle = spotWas.angle; spot.penumbra = spotWas.penumbra; spot.shadow.normalBias = spotWas.normalBias; spot.shadow.radius = spotWas.radius; spot.shadow.autoUpdate = true; }
       if (cookie) cookie.dispose(); mistTex.dispose();
     }
   };

@@ -634,6 +634,8 @@
     // A low warm fill from behind the survivors (the sun is ahead, north): the faces they walk toward are not pure silhouette.
     const fill = new THREE.DirectionalLight(0xffffff, 0); fill.color.setRGB(.5, .4, .36, THREE.LinearSRGBColorSpace); fill.userData.scale = Math.PI;
     fill.position.set(N * CELL / 2 + 20, 30, N * CELL + 60); fill.target.position.set(N * CELL / 2, 0, N * CELL / 2); group.add(fill); group.add(fill.target);
+    // Persistent boss glow light: always in group (intensity 0 when inactive) so spawning/hiding The Eclipsed never rebuilds shaders.
+    const eclipsedGlow = new THREE.PointLight(0xff2a10, 0, 9, 1.6); group.add(eclipsedGlow);
     const lights = [], shiftRigs = {}, mirrorRigs = [], statueFigs = [], beams = [], floaters = [];
     let gateDoors = [], lens = null, lensBeam = null, skyBeam = null, flames = null, lanternList = [], waterMesh = null, bellRig = null, armillary = null, floatMesh = null;
     const SUN = new THREE.Vector3(0, .42, -1).normalize(), LENS = new THREE.Vector3(ALTAR.x, 10.5, ALTAR.z - .2), CENTRE = new THREE.Vector3(N * CELL / 2, 0, N * CELL / 2);
@@ -1333,8 +1335,9 @@
       // what each kind of prop is made to look like in the red light: darker wood, blackened trees, stone kept pale
       const LOOK = { deadtree: .45, snag: .7, door: .8, barrel: .85, crate: .85, crate2: .85, bucket: .85, table: .85, bricks: .62, rubble: .7, gothic: .5, pillar: .5 };
       const out = {};
-      names.forEach((name, i) => {
-        const gltf = loaded[i]; if (!gltf) return;
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i], gltf = loaded[i]; if (!gltf) continue;
+        if (i > 0 && (i & 1) === 0) await new Promise(r => setTimeout(r, 0));
         const scene = gltf.scene; scene.updateMatrixWorld(true);
         const pieces = [];
         scene.traverse(o => {
@@ -1356,7 +1359,7 @@
           const g = new THREE.Group(); for (const [geo, mat] of pieces) { const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; g.add(mesh); }
           rigs['tree:' + name] = { scene: g, fit: { s: name === 'snag' ? 1.15 : 1, y: 0 } };
         } else out[name] = pieces;
-      });
+      }
       propPieces = out;
       applyProps();
     }
@@ -1407,15 +1410,21 @@
 
     // Every frame, the scenery: lantern light into the shader, the glass glowing, props near the eye drawn.
     let propT = 0;
+    const _nearLanterns = [];
     function dressStep(vx, vz) {
       if (glowU) {
-        const near = lanternList.filter(l => l.lit > .02).map(l => [l, (l.x - vx) ** 2 + (l.z - vz) ** 2]).sort((a, b) => a[1] - b[1]);
+        _nearLanterns.length = 0;
+        for (let i = 0; i < lanternList.length; i++) {
+          const l = lanternList[i];
+          if (l.lit > .02) { l._d2 = (l.x - vx) ** 2 + (l.z - vz) ** 2; _nearLanterns.push(l); }
+        }
+        _nearLanterns.sort((a, b) => a._d2 - b._d2);
         for (let i = 0; i < GLOW_N; i++) {
-          const p = near[i], u = glowU.array[i];
-          if (p) { const l = p[0], f = .84 + .16 * Math.sin(l.flicker) * Math.sin(l.flicker * 2.3); u.set(l.x, 2.4, l.z, l.lit * f * 7 * (1 + hiccupK)); } else u.set(0, -60, 0, 0);
+          const l = _nearLanterns[i], u = glowU.array[i];
+          if (l) { const f = .84 + .16 * Math.sin(l.flicker) * Math.sin(l.flicker * 2.3); u.set(l.x, 2.4, l.z, l.lit * f * 7 * (1 + hiccupK)); } else u.set(0, -60, 0, 0);
         }
       }
-      if (glassMeshes.length) {
+      if (glassMeshes.length && (frameN & 1) === 0) {
         for (const l of lanternList) {
           const f = l.lit * (.85 + .15 * Math.sin(l.flicker) * Math.sin(l.flicker * 2.3));
           tmpGlass.setRGB(1.25 * f, .48 * f, .13 * f);
@@ -1769,16 +1778,15 @@
         play(e, e.state === 'down' ? 'death' : 'idle2', e.state === 'down');
       } else e.body.add(standInEclipsed());
       // its halo and glow sit behind whichever head it has
-      e.halo.position.y = e.disc.position.y = headY + .1; e.glow.position.y = headY;
+      e.halo.position.y = e.disc.position.y = headY + .1; e.glowY = headY;
     }
     function spawnEclipsed(x, z, id) {
       const gr = new THREE.Group(), inner = new THREE.Group(), body = new THREE.Group(); gr.add(inner); inner.add(body); group.add(gr);
       // its halo: a black sun with a burning rim behind its head
       const halo = new THREE.Mesh(new THREE.RingGeometry(.75, 1.05, 40), materials().halo); halo.position.set(0, ECLIPSED.head + .1, -.45); inner.add(halo);
       const disc = new THREE.Mesh(new THREE.CircleGeometry(.76, 40), new THREE.MeshBasicMaterial({ color: 0x000000 })); disc.position.set(0, ECLIPSED.head + .1, -.46); inner.add(disc);
-      const glow = new THREE.PointLight(0xff2a10, 0, 9, 1.6); glow.position.set(0, ECLIPSED.head, -.6); inner.add(glow);
       const head = new THREE.Object3D(); head.position.set(0, ECLIPSED.head, .2); gr.add(head); gr.userData.head = head; gr.userData.headHeight = ECLIPSED.head;
-      const e = { id: id || nextId++, kind: 'warden', voiceKind: 'warden', type: 'eclipsed', eclipse: true, ossuary: true, g: gr, inner, body, halo, disc, glow,
+      const e = { id: id || nextId++, kind: 'warden', voiceKind: 'warden', type: 'eclipsed', eclipse: true, ossuary: true, g: gr, inner, body, halo, disc, glow: eclipsedGlow, glowY: ECLIPSED.head,
         stats: { name: ECLIPSED.name, damage: ECLIPSED.damage, head: ECLIPSED.head, radius: ECLIPSED.radius, height: ECLIPSED.height },
         deathLine: 'The Eclipsed put out your light.',
         pos: new THREE.Vector3(x, 0, z), yaw: Math.PI, hp: ECLIPSED.hp, state: 'descend', t: 0, attackN: 0, seenAttack: 0, cool: 2, voiceT: 3,
@@ -2083,8 +2091,9 @@
           CR.setFar(E.cr, !eye || Math.hypot(eye.x - E.pos.x, eye.z - E.pos.z) > HC.farAt(env.quality ? env.quality() : 'high'));
         }
         E.halo.rotation.z += dt * .4; E.g.visible = !(st === 'gone' && E.t > 2.5);
-        light(E.glow, st === 'down' || st === 'gone' ? 0 : 2.2 + Math.sin(clock * 6) * .4);
-      }
+        eclipsedGlow.position.set(E.pos.x - Math.sin(E.yaw) * .6, E.inner.position.y + (E.glowY || ECLIPSED.head), E.pos.z - Math.cos(E.yaw) * .6);
+        light(eclipsedGlow, st === 'down' || st === 'gone' ? 0 : 2.2 + Math.sin(clock * 6) * .4);
+      } else light(eclipsedGlow, 0);
       // The carved walls: rise and sink with the stage, the runes burning while they move.
       for (const [mark, rig] of Object.entries(shiftRigs)) {
         const up = shiftSolid(mark, stage); rig.want = up ? 0 : -4.6;
@@ -2133,10 +2142,15 @@
         }
       }
       if (flameDirty) flames.instanceMatrix.needsUpdate = true;
-      const near = lanternList.filter(l => l.lit > .05).map(l => [l, Math.hypot(l.x - vx, l.z - vz)]).sort((a, b) => a[1] - b[1]);
+      _nearLanterns.length = 0;
+      for (let i = 0; i < lanternList.length; i++) {
+        const l = lanternList[i];
+        if (l.lit > .05) { l._d2 = (l.x - vx) ** 2 + (l.z - vz) ** 2; _nearLanterns.push(l); }
+      }
+      _nearLanterns.sort((a, b) => a._d2 - b._d2);
       lights.forEach((l, i) => {
-        const pick = near[i]; if (!pick) { light(l, 0); return; }
-        const c = pick[0]; l.position.set(c.x, 2.6, c.z);
+        const c = _nearLanterns[i]; if (!c) { light(l, 0); return; }
+        l.position.set(c.x, 2.6, c.z);
         light(l, 5.5 * (.78 + .22 * Math.sin(c.flicker) * Math.sin(c.flicker * 2.3)) * c.lit);
       });
       // The torch stutters when the world turns.
@@ -2338,7 +2352,29 @@
       for (const s of mourners) group.remove(s.g); mourners.length = 0;
       for (const e of shades) group.remove(e.g); shades.length = 0;
       if (eclipsed) { group.remove(eclipsed.g); eclipsed = null; }
+      light(eclipsedGlow, 0);
       solidCache = null;
+    }
+    function prewarm() {
+      if (!shown) return () => {};
+      const hidden = [], insts = [], staged = [];
+      group.traverse(o => {
+        if (o.isLight) return;
+        if (o.visible === false) { o.visible = true; hidden.push(o); }
+        if (o.isInstancedMesh && o.count === 0) { insts.push(o); o.count = 1; }
+      });
+      if (CR) for (const [key, rig, look] of [['blood:shade', rigs.shade, LOOK.shade], ['blood:eclipsed', rigs.eclipsed, LOOK.eclipsed]]) {
+        if (!rig) continue;
+        const b = CR.body(rig); CR.paint(b, look, key);
+        b.model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
+        b.model.position.set(CENTRE.x, -40, CENTRE.z); group.add(b.model); staged.push(b.model);
+      }
+      return () => {
+        for (const o of hidden) o.visible = false;
+        for (const o of insts) o.count = 0;
+        for (const m of staged) group.remove(m);
+        propT = 0;
+      };
     }
     // from: 'start' (down the pilgrims' stair from The Eclipse) or 'back' (down again from the level after: the sun is
     // free, the gate stands open, the mirrors are turned).
@@ -2375,7 +2411,7 @@
       eclipsed: eclipsed ? eclipsed.state : 'none', shades: shades.filter(e => e.state !== 'down').length, mourners: mourners.length, entered });
 
     return {
-      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, stopSound, keepSky,
+      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, stopSound, keepSky, prewarm,
       show: () => setShown(true), hide: () => setShown(false),
       guest(on) { guestBuild = !!on; },
       // QA and screenshots: put a Mourner behind the survivors now (host or solo).

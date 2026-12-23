@@ -525,14 +525,15 @@
     // The low sun's shadow, following the survivor (medium: 1024 map over 80 m, high: 2048 over 110 m; none on phones).
     const sunShade = land ? land.sunShadow(env.lights.sun, { distance: 210, far: 430 }) : null;
     const SHADOW = { high: [2048, 55], medium: [1024, 40] };
-    let shadeTier = '';
+    let shadeTier = '', shadeX = 1e9, shadeZ = 1e9, shadeDirty = true;
     function useShadow(on) {
       const light = env.lights.sun, q = env.quality(), spec = on && sunShade ? SHADOW[q] : null;
       light.castShadow = !!spec;
       if (spec) {
-        if (shadeTier !== q) { sunShade.set(spec[0], spec[1], spec[1] * Math.sin(SUN_UP) + 9); shadeTier = q; }
+        if (shadeTier !== q) { sunShade.set(spec[0], spec[1], spec[1] * Math.sin(SUN_UP) + 9); shadeTier = q; shadeDirty = true; }
         light.shadow.bias = -.0005; light.shadow.normalBias = q === 'high' ? .05 : .08;
-      } else { light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); if (!on) shadeTier = ''; }
+        light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; shadeX = shadeZ = 1e9;
+      } else { light.shadow.autoUpdate = true; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); if (!on) shadeTier = ''; }
     }
 
     // What lies where on the ground, one texel a metre (two on phones) over the whole field: r soil (the earth of each
@@ -617,7 +618,7 @@
     }
     const sunU = { dir: uniform(SUN.clone()), color: uniform(new THREE.Color(0, 0, 0)) };
     // grid side, metres per clump, blades per clump, segments per blade
-    const GRASS = { high: [128, .32, 8, 3], medium: [96, .38, 6, 3], low: [64, .42, 5, 2] };
+    const GRASS = { high: [96, .42, 6, 3], medium: [80, .44, 5, 3], low: [64, .42, 5, 2] };
     let field = null;
     const grassReach = uniform(20);
     // How much the far meadow brightens with the sun behind the viewer (show_frame: none once the sun is gone).
@@ -626,7 +627,7 @@
       if (!land) return null;
       if (field) { group.remove(field.mesh); field.mesh.geometry.dispose(); field.material.dispose(); }
       const [count, cell, blades, segments] = GRASS[q] || GRASS.medium;
-      field = land.grass({ count, cell, blades, segments, height: .48, width: .015, spread: .14, density: grassDensity, color: grassColour, sun: sunU, wind: .16 });
+      field = land.grass({ count, cell, blades, segments, height: .48, width: q === 'high' ? .018 : .015, spread: .14, density: grassDensity, color: grassColour, sun: sunU, wind: .16 });
       field.quality = q; grassReach.value = field.reach; group.add(field.mesh);
       return field;
     }
@@ -903,6 +904,7 @@
     // Before a compile pass (game.js warmLevel): everything this level may draw is drawn once, so the engine builds
     // its pipelines in the background now instead of in one frame mid-play: every kind of scenery, the buildings, the
     // fire and the burial mounds, and one body of each kind deep under the ground. Returns the undo.
+    const warmedKeys = new Set();
     function prewarm() {
       if (!shown) return () => {};
       const hidden = [], bodies = [];
@@ -917,14 +919,15 @@
           stocked.set(key, (stocked.get(key) || 0) + 1);
           body = makeBody(kind, model);
           if (!body.ready) continue;
-          body.g.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+          body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
         }
+        warmedKeys.add(key);
         body.g.visible = true; body.g.position.set(view.x < 1e8 ? view.x : CENTRE.x, -40, view.z < 1e8 ? view.z : CENTRE.z);
         group.add(body.g); bodies.push(body);
       }
       return () => {
         for (const o of hidden) o.visible = false;
-        for (const body of bodies) { group.remove(body.g); pools.get(body.key).push(body); }
+        for (const body of bodies) { group.remove(body.g); if (body.cr) { body.cr.isFar = true; CR.setFar(body.cr, false); } pools.get(body.key).push(body); }
         dirty = true;
       };
     }
@@ -932,7 +935,7 @@
     const view = { x: 1e9, z: 1e9 };
     let tier = '';
     function refill(x, z) {
-      view.x = x; view.z = z; dirty = false;
+      view.x = x; view.z = z; dirty = false; shadeDirty = true;
       const q = env.quality(), near = q === 'low' ? 34 : q === 'medium' ? 46 : 58, far = q === 'low' ? 120 : q === 'medium' ? 170 : 200;
       for (const it of instancers.values()) it.count = 0;
       let farCount = 0;
@@ -1154,10 +1157,13 @@
     function lookHead(e, weight) {
       const bone = e.body.headBone, at = e.prey || watcher;
       if (!bone || !at || weight <= .01) return;
+      // Avoid forcing a full skeleton matrixWorld rebuild for distant bodies where subtle neck rotation is sub-pixel.
+      const d2 = (at.x - e.pos.x) ** 2 + (at.z - e.pos.z) ** 2;
+      if (d2 < .09 || d2 > 324) return;
       e.g.updateMatrixWorld(true);
       bone.getWorldPosition(_hp);
       const dx = at.x - _hp.x, dy = (at.y || 0) + 1.5 - _hp.y, dz = at.z - _hp.z, flat = Math.hypot(dx, dz);
-      if (flat < .3 || flat > 40) return;
+      if (flat < .3 || flat > 20) return;
       let turn = Math.atan2(dx, dz) - e.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       turn = Math.max(-.75, Math.min(.75, turn)) * weight;
       const nod = Math.max(-.45, Math.min(.45, Math.atan2(dy, flat))) * weight;
@@ -1380,10 +1386,23 @@
       const ox = e.pos.x, oz = e.pos.z;
       e.pos.x += Math.sin(heading) * speed * dt; e.pos.z += Math.cos(heading) * speed * dt;
       if (!K.boss) layout.resolve(e.pos, K.r * .7);
-      for (const o of enemies.values()) {
-        if (o === e || o.dead || o.K.fly) continue;
-        const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, d = Math.hypot(dx, dz), min = (K.r + o.K.r) * .85;
-        if (d < min && d > 1e-4) { e.pos.x += dx / d * (min - d) * .4; e.pos.z += dz / d * (min - d) * .4; }
+      if (sepGridOn) {
+        const cx = Math.floor(e.pos.x * .25), cz = Math.floor(e.pos.z * .25);
+        for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+          const cell = sepGrid.get(((cx + ox + 1024) << 11) | (cz + oz + 1024));
+          if (!cell) continue;
+          for (let j = 0; j < cell.length; j++) {
+            const o = cell[j]; if (o === e) continue;
+            const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, min = (K.r + o.K.r) * .85, d2 = dx * dx + dz * dz;
+            if (d2 < min * min && d2 > 1e-8) { const d = Math.sqrt(d2); e.pos.x += dx / d * (min - d) * .4; e.pos.z += dz / d * (min - d) * .4; }
+          }
+        }
+      } else {
+        for (const o of enemies.values()) {
+          if (o === e || o.dead || o.K.fly) continue;
+          const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, min = (K.r + o.K.r) * .85, d2 = dx * dx + dz * dz;
+          if (d2 < min * min && d2 > 1e-8) { const d = Math.sqrt(d2); e.pos.x += dx / d * (min - d) * .4; e.pos.z += dz / d * (min - d) * .4; }
+        }
       }
       const made = (e.pos.x - ox) * Math.sin(to) + (e.pos.z - oz) * Math.cos(to);
       e.stuckT = e.stuckT > .5 ? e.stuckT + dt : made < speed * dt * .35 ? e.stuckT + dt : Math.max(0, e.stuckT - dt);
@@ -1487,6 +1506,7 @@
     // pool 7.5 s after it falls): ten more of each, so none is copied mid-fight.
     // (The zombie's number is for each of its two models: a share of the 35 that chance does not outrun.)
     const STOCK = { zombie: 22, ghoul: 35, crawler: 35, burnt: 35, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
+    const STOCK_EARLY = { zombie: 6, ghoul: 8, crawler: 8, burnt: 8, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
     const stocked = new Map();
     let staged = null;
     function stockUp(me) {
@@ -1497,16 +1517,42 @@
         group.remove(done.g); pools.get(done.key).push(done);
         if (done.cr) { done.cr.isFar = true; CR.setFar(done.cr, false); }
       }
-      const next = BODIES.find(b => (stocked.get(b.key) || 0) < STOCK[b.kind]);
+      if ((frameN & 3) !== 0) return;
+      const goal = phase === 'night' && waveAt(night) >= 2 || phase === 'dawn' ? STOCK : STOCK_EARLY;
+      const next = BODIES.find(b => (stocked.get(b.key) || 0) < goal[b.kind]);
       if (!next) return;
       const { kind, model, key } = next;
       stocked.set(key, (stocked.get(key) || 0) + 1);
       if (!pools.has(key)) pools.set(key, []);
       const body = makeBody(kind, model);
       if (!body.ready) return;
-      body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
-      body.g.position.set(me.x, -40, me.z); group.add(body.g);
-      staged = { body, frames: 2 };
+      // Only the first instance of each (kind, model) needs an underground draw if prewarm() did not already compile it;
+      // copies #2..N share the exact geometry & material and go straight into the pool without rendering 30k tris underground.
+      if (!warmedKeys.has(key)) {
+        warmedKeys.add(key);
+        body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
+        body.g.position.set(me.x, -40, me.z); group.add(body.g);
+        staged = { body, frames: 2 };
+      } else {
+        pools.get(key).push(body);
+      }
+    }
+
+    // Spatial hash for O(N) ground-creature separation (4 m cells, reused arrays).
+    const sepGrid = new Map(), sepPool = [];
+    let sepGridOn = false;
+    function buildSepGrid() {
+      for (const arr of sepGrid.values()) { arr.length = 0; sepPool.push(arr); }
+      sepGrid.clear();
+      sepGridOn = enemies.size > 12;
+      if (!sepGridOn) return;
+      for (const e of enemies.values()) {
+        if (e.dead || e.K.fly) continue;
+        const k = ((Math.floor(e.pos.x * .25) + 1024) << 11) | (Math.floor(e.pos.z * .25) + 1024);
+        let cell = sepGrid.get(k);
+        if (!cell) { cell = sepPool.length ? sepPool.pop() : []; sepGrid.set(k, cell); }
+        cell.push(e);
+      }
     }
 
     // Who wears the full mesh: the nearest few within reach (the boss first); the rest, and all on phones, the light one.
@@ -1578,6 +1624,7 @@
 
       frameN++;
       if (frameN % 6 === 0) lodPass(me);
+      if (authoritative) buildSepGrid(); else sepGridOn = false;
       for (const e of enemies.values()) {
         if (authoritative) think(e, dt, ctx.targets);
         else if (!e.dead) {
@@ -1621,8 +1668,14 @@
       e.hemi.color.copy(lin(0xb8cbe6)).lerp(lin(0x5a2420), k); e.hemi.groundColor.copy(lin(0x4a4430)).lerp(lin(0x080302), k);
       env.setLight(e.hemi, lit ? .1 - .02 * k : .5 - .36 * k);
       e.sun.color.copy(lin(lit ? 0xffd8ae : 0xffe6c0)).lerp(lin(0xff2c18), ramp(.3, 1, k));
-      if (e.sun.castShadow && sunShade) sunShade.follow(me.x, 0, me.z, SUN);
-      else { e.sun.target.position.set(0, 0, 0); e.sun.position.copy(SUN).multiplyScalar(60); }
+      if (e.sun.castShadow && sunShade) {
+        // The sun and all shadow-casting scenery are static: only re-render the 2048px shadow map when the viewer shifts or scenery refills.
+        if (shadeDirty || (me.x - shadeX) ** 2 + (me.z - shadeZ) ** 2 > 2.25) {
+          sunShade.follow(me.x, 0, me.z, SUN);
+          e.sun.shadow.autoUpdate = false; e.sun.shadow.needsUpdate = true;
+          shadeX = me.x; shadeZ = me.z; shadeDirty = false;
+        }
+      } else { e.sun.target.position.set(0, 0, 0); e.sun.position.copy(SUN).multiplyScalar(60); }
       const sunLevel = lit ? 1.75 - 1.4 * ramp(0, .75, k) + .3 * ramp(.85, 1, k) : .7 - .45 * ramp(0, .75, k) + .3 * ramp(.85, 1, k);
       env.setLight(e.sun, sunLevel);
       const phone = env.quality() === 'low';

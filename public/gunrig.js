@@ -297,7 +297,10 @@
         const rig = build(kind, gltf, arms);
         // Shaders built before it is first drawn, for the first-person scene's lights; detached meanwhile, so frames
         // drawn while it compiles do not show it.
-        if (renderer && camera && typeof renderer.compileAsync === 'function') {
+        if (typeof opts.compile === 'function') {
+          rig.root.visible = true;
+          try { await opts.compile(rig.root); } catch (e) { /* drawn on first use */ }
+        } else if (renderer && camera && typeof renderer.compileAsync === 'function') {
           rig.root.visible = true;
           try { await renderer.compileAsync(rig.root, camera, fpScene || undefined); } catch (e) { /* drawn on first use */ }
         }

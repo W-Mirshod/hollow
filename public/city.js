@@ -401,18 +401,35 @@
   }
   // Steps from cell (cx, cz) to every cell (4-way). Doors count as open (a creature breaks them), and every hatch is
   // joined to its ladder room below: a creature that wants you underground climbs down after you.
+  const _bfsQ = new Int32Array(W * D);
   function field(L, cx, cz) {
-    const out = new Int32Array(W * D).fill(-1);
-    const passable = i => { const v = L.g[i]; return v === OPEN || v === DOOR; };
-    if (cx < 0 || cz < 0 || cx >= W || cz >= D || !passable(idx(cx, cz))) return out;
-    const q = new Int32Array(W * D); let head = 0, tail = 0;
-    out[idx(cx, cz)] = 0; q[tail++] = idx(cx, cz);
-    const link = L.links || (L.links = (() => { const m = new Map(); for (const h of L.hatches) { const a = idx(h.cx, h.cz), b = idx(h.under.cx, h.under.cz); m.set(a, b); m.set(b, a); } return m; })());
+    const total = W * D, out = new Int32Array(total);
+    out.fill(-1);
+    const g = L.g, start = cz * W + cx;
+    if (cx < 0 || cz < 0 || cx >= W || cz >= D) return out;
+    const sv = g[start]; if (sv !== OPEN && sv !== DOOR) return out;
+    let linkArr = L.linkArr;
+    if (!linkArr) {
+      linkArr = new Int32Array(total); linkArr.fill(-1);
+      const m = L.links || (L.links = new Map());
+      for (let hi = 0; hi < L.hatches.length; hi++) {
+        const h = L.hatches[hi], a = h.cz * W + h.cx, b = h.under.cz * W + h.under.cx;
+        linkArr[a] = b; linkArr[b] = a; m.set(a, b); m.set(b, a);
+      }
+      L.linkArr = linkArr;
+    }
+    const q = _bfsQ, wm1 = W - 1, dm1 = D - 1;
+    let head = 0, tail = 0;
+    out[start] = 0; q[tail++] = start;
     while (head < tail) {
-      const i = q[head++], x = i % W, z = (i / W) | 0, d = out[i] + 1;
-      const go = j => { if (out[j] < 0 && passable(j)) { out[j] = d; q[tail++] = j; } };
-      if (x > 0) go(i - 1); if (x < W - 1) go(i + 1); if (z > 0) go(i - W); if (z < D - 1) go(i + W);
-      const j = link.get(i); if (j !== undefined && out[j] < 0) { out[j] = d + 6; q[tail++] = j; }
+      const i = q[head++], d = out[i] + 1, z = (i / W) | 0, x = i - z * W;
+      let j;
+      if (x > 0) { j = i - 1; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
+      if (x < wm1) { j = i + 1; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
+      if (z > 0) { j = i - W; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
+      if (z < dm1) { j = i + W; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
+      j = linkArr[i];
+      if (j >= 0 && out[j] < 0) { out[j] = d + 6; q[tail++] = j; }
     }
     return out;
   }
@@ -860,6 +877,7 @@
     // Instanced things that change: doors, windows, lamp bulbs and their glows and pools, fuses, hatches.
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler();
     let emitters = [];
+    const _nearEmitters = [];
     function buildDynamic() {
       const M = materials();
       doorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.door, L.doors.length); doorMesh.frustumCulled = false; town.add(doorMesh);
@@ -1017,7 +1035,9 @@
     function spawnIf(type, x, z) { if (alive().length >= cap()) return null; return spawn(type, x, z); }
     function fieldTo(x, z) {
       const cx = cellOf(x), cz = cellOf(z), key = cx + cz * W; let f = fields.get(key);
-      if (!f) { if (fields.size > 40) fields.clear(); f = field(L, cx, cz); fields.set(key, f); }
+      if (f) { fields.delete(key); fields.set(key, f); return f; }
+      if (fields.size >= 64) fields.delete(fields.keys().next().value);
+      f = field(L, cx, cz); fields.set(key, f);
       return f;
     }
     function hear(x, z, r) { heard.push({ x, z, r }); }
@@ -1072,7 +1092,7 @@
       if (e.state === 'bash') {
         const d = e.bashDoor; if (d < 0 || st.doors[d]) { e.state = 'hunt'; e.t = 0; return; }
         e.bashT += dt; if (Math.floor(e.bashT / .55) !== Math.floor((e.bashT - dt) / .55)) { e.attackN++; hear(L.doors[d].x, L.doors[d].z, NOISE.bash); }
-        if (e.bashT > (e.boss ? .9 : 2.4)) { st.doors[d] = 2; fields.clear(); present({ type: 'broken', id: d }, true); e.state = 'hunt'; e.t = 0; }
+        if (e.bashT > (e.boss ? .9 : 2.4)) { st.doors[d] = 2; present({ type: 'broken', id: d }, true); e.state = 'hunt'; e.t = 0; }
         return;
       }
       const f = fieldTo(goal.x, goal.z), stp = downhill(L, st.doors, f, e.pos.x, e.pos.z, goal);
@@ -1172,8 +1192,8 @@
         void me;
       }
       else if (t === 'lamp') { const e = emitters.find(m => m.kind === 'house' && m.house === ev.house); if (e) { e.pop = 1; popSound(e.x, e.z); } }
-      else if (t === 'open' || t === 'shut') { const d = L.doors[ev.id]; creak(d.x, d.z, t === 'shut'); if (host) hear(d.x, d.z, NOISE.door); fields.clear(); }
-      else if (t === 'broken') { const d = L.doors[ev.id]; crash(d.x, d.z); if (env.shake) { const me = env.local && env.local(); if (me && Math.hypot(me.x - d.x, me.z - d.z) < 8) env.shake(.4); } fields.clear(); }
+      else if (t === 'open' || t === 'shut') { const d = L.doors[ev.id]; creak(d.x, d.z, t === 'shut'); if (host) hear(d.x, d.z, NOISE.door); }
+      else if (t === 'broken') { const d = L.doors[ev.id]; crash(d.x, d.z); if (env.shake) { const me = env.local && env.local(); if (me && Math.hypot(me.x - d.x, me.z - d.z) < 8) env.shake(.4); } }
       else if (t === 'reveal') { announce('THAT WAS NOT THEM', `It wore ${ev.name || 'a survivor'}'s face`, 'danger', 3); shriek(ev.x, ev.z); if (env.blood) env.blood(ev.x, 1.4, ev.z, null, 2); if (env.shake) env.shake(.35); }
       else if (t === 'butcher') announce('THE BUTCHER', 'Something big heard the radio', 'danger', 3);
     }
@@ -1285,16 +1305,22 @@
       // Only the half you are in is drawn.
       town.visible = !under; below.visible = under;
       // Doors swing to their state (a broken one hangs off its hinges).
-      L.doors.forEach((d, i) => {
-        const want = st.doors[i] ? 1 : 0; d.swing += (want - d.swing) * Math.min(1, dt * 6);
-        const broken = st.doors[i] === 2, hinge = d.cells[0], hx = hinge[0] * CELL + (d.horiz ? 0 : CELL / 2), hz = hinge[1] * CELL + (d.horiz ? CELL / 2 : 0);
+      let doorDirty = false;
+      for (let i = 0; i < L.doors.length; i++) {
+        const d = L.doors[i], want = st.doors[i] ? 1 : 0, broken = st.doors[i] === 2;
+        if (Math.abs(want - d.swing) <= 1e-4 && d.wasBroken === broken) continue;
+        doorDirty = true;
+        d.swing += (want - d.swing) * Math.min(1, dt * 6);
+        if (Math.abs(want - d.swing) <= 1e-4) d.swing = want;
+        d.wasBroken = broken;
+        const hinge = d.cells[0], hx = hinge[0] * CELL + (d.horiz ? 0 : CELL / 2), hz = hinge[1] * CELL + (d.horiz ? CELL / 2 : 0);
         const a = d.swing * (Math.PI / 2) * .92 * (d.out[0] + d.out[1] > 0 ? 1 : -1) + (broken ? .3 : 0), len = CELL * 2;
         const dirx = d.horiz ? Math.cos(a) : Math.sin(a), dirz = d.horiz ? -Math.sin(a) : Math.cos(a);
         _q.setFromEuler(_e.set(broken ? .25 : 0, (d.horiz ? 0 : Math.PI / 2) + (d.horiz ? a : -a) * 1, broken ? .1 : 0));
         _m.compose(_v.set(hx + dirx * len / 2, DOOR_H / 2 - (broken ? .2 : 0), hz + dirz * len / 2), _q, _s.set(len - .05, DOOR_H - .05, .07));
         doorMesh.setMatrixAt(i, _m);
-      });
-      doorMesh.instanceMatrix.needsUpdate = true;
+      }
+      if (doorDirty) doorMesh.instanceMatrix.needsUpdate = true;
       // Windows: warm where the house is lit, a dying flicker on the one just broken, black glass elsewhere.
       if (frameN % 6 === 0 || frameN < 3) {
         L.windows.forEach((w, i) => {
@@ -1329,8 +1355,17 @@
       lightT -= dt;
       if (lightT <= 0) {
         lightT = .2;
-        const pick = emitters.filter(e => e.on && underground(e.z) === under).map(e => [e, Math.hypot(e.x - vx, e.z - vz)]).filter(p => p[1] < 34).sort((a, b) => a[1] - b[1]);
-        lights.forEach((l, i) => { const p = pick[i]; l.userData.e = p ? p[0] : null; if (p) { l.position.set(p[0].x, p[0].y - .3, p[0].z); l.color.setHex(p[0].color, THREE.LinearSRGBColorSpace); l.distance = p[0].kind === 'street' ? 16 : 11; } });
+        _nearEmitters.length = 0;
+        for (let i = 0; i < emitters.length; i++) {
+          const e = emitters[i]; if (!e.on || underground(e.z) !== under) continue;
+          const dx = e.x - vx, dz = e.z - vz, d2 = dx * dx + dz * dz;
+          if (d2 < 1156) { e._d2 = d2; _nearEmitters.push(e); }
+        }
+        _nearEmitters.sort((a, b) => a._d2 - b._d2);
+        for (let i = 0; i < lights.length; i++) {
+          const l = lights[i], p = _nearEmitters[i]; l.userData.e = p || null;
+          if (p) { l.position.set(p.x, p.y - .3, p.z); l.color.setHex(p.color, THREE.LinearSRGBColorSpace); l.distance = p.kind === 'street' ? 16 : 11; }
+        }
       }
       for (const l of lights) { const e = l.userData.e; light(l, e ? e.level * (e.kind === 'street' ? 1.1 : e.kind === 'house' ? 1 : .8) : 0); }
       if (moon) light(moon, under ? 0 : .5);
@@ -1541,8 +1576,34 @@
       return g;
     }
     function setShown(on) { if (on === shown) return; shown = on; if (on) scene.add(group); else scene.remove(group); }
-    // Warm-up: everything visible once (both halves) so the shaders compile up front.
-    function prewarm() { const was = [town.visible, below.visible]; town.visible = below.visible = true; return () => { town.visible = was[0]; below.visible = was[1]; }; }
+    // Warm-up: everything visible once (both halves, hidden setpieces, and one body per creature kind with rimmed
+    // materials) so every shader pipeline compiles up front instead of stalling on first spawn.
+    function prewarm() {
+      const was = [town.visible, below.visible, heli ? heli.visible : false, padRing ? padRing.visible : false, mastLamp ? mastLamp.visible : false];
+      town.visible = below.visible = true;
+      if (heli) heli.visible = true;
+      if (padRing) padRing.visible = true;
+      if (mastLamp) mastLamp.visible = true;
+      const staged = [];
+      if (CR && rigs.size) {
+        const sx = L ? L.START.x : 0, sz = L ? L.START.z : 0;
+        for (const type of KIND_IDS) {
+          const K = KINDS[type], rig = K && K.model ? rigs.get(K.model) : null;
+          if (!rig) continue;
+          const b = CR.body(rig); CR.paint(b, LOOK[type], 'city:' + type); rim(b.model);
+          for (const m of [...b.near, ...b.far]) { m.visible = true; m.frustumCulled = false; }
+          const g = new THREE.Group(); g.position.set(sx, -8, sz); g.scale.setScalar(K.size / rig.src); g.add(b.model);
+          live.add(g); staged.push(g);
+        }
+      }
+      return () => {
+        town.visible = was[0]; below.visible = was[1];
+        if (heli) heli.visible = was[2];
+        if (padRing) padRing.visible = was[3];
+        if (mastLamp) mastLamp.visible = was[4];
+        for (const g of staged) live.remove(g);
+      };
+    }
     const status = () => ({ stage: st.stage, fuses: fusesTaken(st), need: FUSES, hold: st.hold, holdFor: players > 1 ? HOLD.coop : HOLD.solo, evacLeft: Math.ceil(st.evacLeft),
       roll: st.roll.open > 0 ? Math.ceil(st.roll.open) : 0, rollIn: Math.max(0, Math.ceil(st.roll.next)), rolls: st.roll.n, marked: st.marked.map(m => m.id), lamps: st.lamps.filter(Boolean).length, houses: L.houses.length,
       map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: st.flares.filter(Boolean).length, landed: st.landT >= LAND, objective: objective(L, st),

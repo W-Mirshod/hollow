@@ -20,7 +20,7 @@ import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 // sharpen: RCAS after FXAA. blur: taps of the camera motion blur and the aim focus (0 = off; both need the split viewmodel).
 const TIERS = {
   medium: { bloomScale: 0.5, bloomMax: 960, aa: false, dirt: false, ao: false, sharpen: false, blur: 0 },
-  high: { bloomScale: 0.5, bloomMax: 1920, aa: true, dirt: true, ao: true, aoScale: 0.5, aoSamples: 12, sharpen: true, blur: 8 }
+  high: { bloomScale: 0.5, bloomMax: 1920, aa: true, dirt: true, ao: true, aoScale: 0.5, aoSamples: 8, sharpen: true, blur: 8 }
 };
 // Motion blur: the shutter is open for this long (seconds) whatever the frame rate, so 30 and 144 FPS smear alike; a
 // camera turn faster than CUT_ANGLE in one frame is a cut (respawn, teleport, a new level) and is not blurred.
@@ -132,8 +132,8 @@ function buildChain(ctx, tierName) {
     const aoRaw = aoNode.getTextureNode(), viewZ = q => perspectiveDepthToViewZ(depthTex.sample(q).x, I.near, I.far);
     aoBlur = convertToTexture(Fn(() => {
       const c = uv(), z0 = viewZ(c), acc = float(0).toVar(), wsum = float(0).toVar(), tol = abs(z0).mul(0.04).add(0.04);
-      Loop(4, 4, ({ i, j }) => {
-        const q = c.add(vec2(float(i).sub(1.5), float(j).sub(1.5)).mul(I.aoTexel));
+      Loop(3, 3, ({ i, j }) => {
+        const q = c.add(vec2(float(i).sub(1), float(j).sub(1)).mul(I.aoTexel));
         const w = exp(abs(viewZ(q).sub(z0)).div(tol).negate()).add(1e-3);
         acc.addAssign(aoRaw.sample(q).r.mul(w)); wsum.addAssign(w);
       });
@@ -142,15 +142,15 @@ function buildChain(ctx, tierName) {
     oncePerRender(aoBlur, ctx);
   }
   const fpTex = scenePass.fpTarget ? texture(scenePass.fpTarget.texture) : null;
-  // The world at q with occlusion (eased off where the torch already lights it brightly).
-  const worldAt = q => {
-    let c = sceneTex.sample(q).rgb;
-    if (aoBlur) {
-      const k = I.aoStrength.mul(one.sub(smoothstep(0.3, 2.2, dot(c, LUMA).mul(I.baseExposure))));
-      c = c.mul(mix(one, aoBlur.sample(q).r, k));
-    }
-    return c;
+  // Raw world sample without AO (used inside multi-tap CA / motion / ADS / slowmo blurs), and single-sample AO application.
+  const rawWorldAt = q => sceneTex.sample(q).rgb;
+  const applyAO = (c, q) => {
+    if (!aoBlur) return c;
+    const k = I.aoStrength.mul(one.sub(smoothstep(0.3, 2.2, dot(c, LUMA).mul(I.baseExposure))));
+    return c.mul(mix(one, aoBlur.sample(q).r, k));
   };
+  // The world at q with occlusion (eased off where the torch already lights it brightly).
+  const worldAt = q => applyAO(rawWorldAt(q), q);
   // the viewmodel target is effectively premultiplied (cleared to 0, blended in): opaque gun pixels replace the
   // world, blended flashes add over it
   const withGun = (c, q) => { if (!fpTex) return c; const v = fpTex.sample(q); return c.mul(one.sub(c01(v.a))).add(v.rgb); };
@@ -179,7 +179,7 @@ function buildChain(ctx, tierName) {
     const d = p.sub(0.5), dn = d.mul(vec2(aspect, 1)), r2 = dot(dn, dn).div(aspect.mul(aspect).add(1).mul(0.25));
     const ca = I.chromatic.add(c01(U.aberration).mul(0.022)).add(danger.mul(0.005)).add(damage.mul(0.016)).add(surge.mul(0.01)).add(slow.mul(0.005)).min(0.03);
     const off = d.mul(r2.mul(ca).mul(2));
-    const world = vec3(worldAt(p.sub(off)).r, worldAt(p).g, worldAt(p.add(off)).b).toVar();
+    const world = vec3(rawWorldAt(p.sub(off)).r, rawWorldAt(p).g, rawWorldAt(p.add(off)).b).toVar();
     if (blurTaps) {
       // Camera motion blur (rotation only, so it needs no velocity buffer): where this pixel's view ray pointed a
       // shutter-length ago, from the camera's turn (I.turn, a 3x3 rotation) and the lens (I.tanHalf). Taps centred on p.
@@ -192,7 +192,7 @@ function buildChain(ctx, tierName) {
       If(len.greaterThan(0.0015), () => {
         // a per-pixel jitter of up to one tap spacing turns the taps' ghost copies into fine noise the grain hides
         const acc = vec3(0).toVar(), jit = hash(uvec2(floor(screenCoordinate)).x.mul(7919).add(uvec2(floor(screenCoordinate)).y.mul(104729))).sub(0.5);
-        Loop(blurTaps, ({ i }) => { acc.addAssign(worldAt(p.add(vel.mul(float(i).add(jit).div(blurTaps - 1).sub(0.5))))); });
+        Loop(blurTaps, ({ i }) => { acc.addAssign(rawWorldAt(p.add(vel.mul(float(i).add(jit).div(blurTaps - 1).sub(0.5))))); });
         world.assign(mix(world, acc.div(blurTaps), smoothstep(0.0015, 0.006, len)));
       });
       // Aim focus: aiming down the sights softens the edges of the view (a shallow depth of field around the target).
@@ -201,7 +201,7 @@ function buildChain(ctx, tierName) {
         const reach = edge.mul(0.007);
         Loop(blurTaps, ({ i }) => {
           const a = float(i).mul(2.39996), r = float(i).add(0.5).div(blurTaps).sqrt();
-          acc.addAssign(worldAt(p.add(vec2(sin(a.add(1.5708)), sin(a)).mul(r).mul(reach).mul(vec2(one.div(aspect), 1)))));
+          acc.addAssign(rawWorldAt(p.add(vec2(sin(a.add(1.5708)), sin(a)).mul(r).mul(reach).mul(vec2(one.div(aspect), 1)))));
         });
         world.assign(mix(world, acc.div(blurTaps), edge.mul(0.9)));
       });
@@ -209,10 +209,10 @@ function buildChain(ctx, tierName) {
     If(slow.greaterThan(0.004), () => {
       const acc = vec3(0).toVar();
       const reach = slow.mul(mix(float(0.004), float(0.011), mo));
-      Loop(6, ({ i }) => { acc.addAssign(worldAt(p.sub(d.mul(float(i).add(1).mul(reach))))); });
+      Loop(6, ({ i }) => { acc.addAssign(rawWorldAt(p.sub(d.mul(float(i).add(1).mul(reach))))); });
       world.assign(mix(world, acc.div(6), slow.mul(0.65)));
     });
-    const col = withGun(world, p);
+    const col = withGun(applyAO(world, p), p);
     const bl = bloomTex.sample(p).rgb;
     let hdr = col.mul(exposure).add(bl);
     if (dirtTex) hdr = hdr.add(texture(dirtTex, p).rgb.mul(bl).mul(I.lensDirt));
@@ -301,7 +301,7 @@ function create(opts = {}) {
     lift: uniform(new Vector3(0, 0, 0)), gamma: uniform(new Vector3(1, 1, 1)), gain: uniform(new Vector3(1, 1, 1)), balance: uniform(0),
     keepReds: uniform(0), toe: uniform(0), sharpness: uniform(0.55), motionBlur: uniform(1),
     turn: uniform(new Matrix3()), tanHalf: uniform(new Vector2(1, 1)), blurOn: uniform(0) };
-  let dirtTex = null, chain = null, quality = 'low', disposed = false, lastTime = 0, failure = null;
+  let dirtTex = null, chain = null, quality = 'low', disposed = false, lastTime = 0, failure = null, compileTail = Promise.resolve();
   const tiers = {};
   for (const k of Object.keys(TIERS)) tiers[k] = Object.assign({}, TIERS[k], opts.tiers && opts.tiers[k]);
   // Tone curve follows the renderer's (so low and pipeline tiers match) unless overridden; ACES is the default look.
@@ -355,11 +355,44 @@ function create(opts = {}) {
       barrel: I.barrel, aoStrength: I.aoStrength, lift: I.lift, gamma: I.gamma, gain: I.gain, balance: I.balance, keepReds: I.keepReds,
       toe: I.toe, sharpness: I.sharpness, motionBlur: I.motionBlur },
     get enabled() { return !!chain; },
-    // Builds, in the background, the pipelines the next render() would build in its frame: the scene as the chain draws
-    // it (into the pass's own target, which a plain renderer.compileAsync would not match).
-    async compile() {
-      if (chain && typeof chain.scenePass.compileAsync === 'function') await chain.scenePass.compileAsync(renderer);
-      else await renderer.compileAsync(scene, camera);
+    // Builds, in the background, the pipelines the next render() would build in its frame: the scene (and viewmodel) as
+    // the chain draws them (into the pass's own HDR target, which a plain renderer.compileAsync would not match).
+    // Serialized so concurrent compiles (e.g. gun rig + menu warm-up) never interleave saved renderTarget/MRT state.
+    compileObject(object, cam, targetScene, isFp) {
+      const run = async () => {
+        if (!object || disposed || typeof renderer.compileAsync !== 'function') return;
+        if (!chain) { await renderer.compileAsync(object, cam || camera, targetScene || null); return; }
+        const pass = chain.scenePass;
+        const prevRT = renderer.getRenderTarget(), prevMRT = renderer.getMRT(), prevCtx = renderer.contextNode;
+        try {
+          renderer.getDrawingBufferSize(size);
+          pass.renderTarget.samples = pass.options.samples === undefined ? renderer.samples : pass.options.samples;
+          if (typeof renderer.getOutputBufferType === 'function') pass.renderTarget.texture.type = renderer.getOutputBufferType();
+          if (size.x > 0 && size.y > 0 && (pass.renderTarget.width !== size.x || pass.renderTarget.height !== size.y)) pass.setSize(size.x, size.y);
+          const rt = isFp && pass.fpTarget ? pass.fpTarget : pass.renderTarget;
+          renderer.setRenderTarget(rt);
+          renderer.setMRT(isFp ? null : pass._mrt);
+          if (!isFp && pass.contextNode !== null && typeof pass._getContextNode === 'function') renderer.contextNode = pass._getContextNode(renderer);
+          await renderer.compileAsync(object, cam || camera, targetScene || null);
+        } finally {
+          renderer.setRenderTarget(prevRT); renderer.setMRT(prevMRT); renderer.contextNode = prevCtx;
+        }
+      };
+      compileTail = compileTail.then(run, run);
+      return compileTail;
+    },
+    compile() {
+      const run = async () => {
+        if (disposed || typeof renderer.compileAsync !== 'function') return;
+        if (chain && typeof chain.scenePass.compileAsync === 'function') {
+          await chain.scenePass.compileAsync(renderer);
+        } else {
+          await renderer.compileAsync(scene, camera);
+        }
+      };
+      compileTail = compileTail.then(run, run);
+      if (fpScene) return fx.compileObject(fpScene, camera, null, true);
+      return compileTail;
     },
     get quality() { return quality; },
     render(dt) {
