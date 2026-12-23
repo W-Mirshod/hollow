@@ -1,0 +1,123 @@
+diff --git a/src/ggml-cpu/ggml-cpu.c b/src/ggml-cpu/ggml-cpu.c
+index 87a329f..5d2c468 100644
+--- a/src/ggml-cpu/ggml-cpu.c
++++ b/src/ggml-cpu/ggml-cpu.c
+@@ -1252,9 +1252,15 @@ static void ggml_compute_forward_mul_mat_one_chunk(
+     }
+ }
+ 
++#ifdef GGML_FA_MKL
++bool ggml_mm_mkl(const struct ggml_compute_params * params, struct ggml_tensor * dst);
++#endif
+ void ggml_compute_forward_mul_mat(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor * dst) {
++#ifdef GGML_FA_MKL
++    if (ggml_mm_mkl(params, dst)) return;
++#endif
+ 
+     const struct ggml_tensor * src0 = dst->src[0];
+     const struct ggml_tensor * src1 = dst->src[1];
+diff --git a/src/ggml-cpu/ops.cpp b/src/ggml-cpu/ops.cpp
+index 266261c..7d02ce0 100644
+--- a/src/ggml-cpu/ops.cpp
++++ b/src/ggml-cpu/ops.cpp
+@@ -9209,6 +9209,88 @@ static void ggml_flash_attn_ext_reduce_partials(
+     }
+ }
+ 
++
++#ifdef GGML_FA_MKL
++// Local addition: blocked attention for BF16 K/V, using MKL's AMX gemm.
++#include <mkl_cblas.h>
++#include <mkl_service.h>
++#include <immintrin.h>
++static bool ggml_fa_mkl_ok(const ggml_tensor * dst) {
++    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2];
++    static const bool on = getenv("GGML_FA_MKL") != nullptr;
++    float bias, cap;
++    memcpy(&bias, (const float *) dst->op_params + 1, 4);
++    memcpy(&cap,  (const float *) dst->op_params + 2, 4);
++    return on && q->type == GGML_TYPE_F32 && k->type == GGML_TYPE_BF16 && v->type == GGML_TYPE_BF16 && !dst->src[4] &&
++           bias == 0.0f && cap == 0.0f && q->ne[2] == k->ne[2] && q->ne[2] == v->ne[2] && q->ne[3] == 1 &&
++           k->ne[3] == 1 && v->ne[3] == 1 && k->nb[1] % 2 == 0 && v->nb[1] % 2 == 0;
++}
++static void ggml_fa_mkl(const ggml_compute_params * params, ggml_tensor * dst) {
++    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3];
++    const int64_t d = q->ne[0], n = q->ne[1], nh = q->ne[2], m = k->ne[1], dv = v->ne[0];
++    float scale; memcpy(&scale, dst->op_params, 4);
++    const int64_t QB = 256, nqb = (n + QB - 1) / QB, total = nqb * nh;
++    static thread_local std::vector<float> S, O;
++    static thread_local std::vector<ggml_bf16_t> Q, P;
++    S.resize(QB * m); P.resize(QB * m); Q.resize(QB * d); O.resize(QB * dv);
++    alignas(64) char tc[64]; _tile_storeconfig(tc);
++    mkl_set_num_threads_local(1);
++    if (params->ith == 0) ggml_threadpool_chunk_set(params->threadpool, params->nth);
++    ggml_barrier(params->threadpool);
++    for (int64_t c = params->ith; c < total; c = ggml_threadpool_chunk_add(params->threadpool, 1)) {
++        const int64_t h = c / nqb, q0 = (c % nqb) * QB, nq = std::min(QB, n - q0);
++        for (int64_t i = 0; i < nq; ++i)
++            ggml_fp32_to_bf16_row((const float *) ((const char *) q->data + (q0 + i) * q->nb[1] + h * q->nb[2]), Q.data() + i * d, d);
++        const MKL_BF16 * K = (const MKL_BF16 *) ((const char *) k->data + h * k->nb[2]);
++        const MKL_BF16 * V = (const MKL_BF16 *) ((const char *) v->data + h * v->nb[2]);
++        cblas_gemm_bf16bf16f32(CblasRowMajor, CblasNoTrans, CblasTrans, nq, m, d, scale,
++                               (const MKL_BF16 *) Q.data(), d, K, k->nb[1] / 2, 0.0f, S.data(), m);
++        for (int64_t i = 0; i < nq; ++i) {
++            float * r = S.data() + i * m;
++            if (mask) {
++                const ggml_fp16_t * mp = (const ggml_fp16_t *) ((const char *) mask->data + (q0 + i) * mask->nb[1] + (h % mask->ne[2]) * mask->nb[2]);
++                for (int64_t j = 0; j < m; j += 16) {
++                    const __mmask16 t = m - j >= 16 ? 0xffff : (__mmask16) ((1u << (m - j)) - 1);
++                    _mm512_mask_storeu_ps(r + j, t, _mm512_add_ps(_mm512_maskz_loadu_ps(t, r + j), _mm512_cvtph_ps(_mm256_maskz_loadu_epi16(t, mp + j))));
++                }
++            }
++            float mx = -INFINITY; ggml_vec_max_f32(m, &mx, r);
++            const double sum = ggml_vec_soft_max_f32(m, r, r, mx);
++            ggml_vec_scale_f32(m, r, (float) (1.0 / sum));
++            ggml_fp32_to_bf16_row(r, P.data() + i * m, m);
++        }
++        cblas_gemm_bf16bf16f32(CblasRowMajor, CblasNoTrans, CblasNoTrans, nq, dv, m, 1.0f,
++                               (const MKL_BF16 *) P.data(), m, V, v->nb[1] / 2, 0.0f, O.data(), dv);
++        for (int64_t i = 0; i < nq; ++i)
++            memcpy((char *) dst->data + (q0 + i) * dst->nb[2] + h * dst->nb[1], O.data() + i * dv, dv * sizeof(float));
++    }
++    _tile_loadconfig(tc);
++}
++// BF16 weight (2-D) x F32 activations, same library.
++extern "C" bool ggml_mm_mkl(const ggml_compute_params * params, ggml_tensor * dst) {
++    const ggml_tensor * w = dst->src[0], * x = dst->src[1];
++    static const bool on = getenv("GGML_FA_MKL") != nullptr;
++    if (!on || w->type != GGML_TYPE_BF16 || x->type != GGML_TYPE_F32 || w->ne[2] != 1 || w->ne[3] != 1 ||
++        !ggml_is_contiguous(w) || !ggml_is_contiguous(x) || !ggml_is_contiguous(dst)) return false;
++    const int64_t d = w->ne[0], o = w->ne[1], n = x->ne[1] * x->ne[2] * x->ne[3];
++    const int64_t RB = std::max<int64_t>(64, std::min<int64_t>(512, (n + 4 * params->nth - 1) / (4 * params->nth))), nc = (n + RB - 1) / RB;
++    static thread_local std::vector<ggml_bf16_t> X;
++    X.resize(RB * d);
++    alignas(64) char tc[64]; _tile_storeconfig(tc);
++    mkl_set_num_threads_local(1);
++    if (params->ith == 0) ggml_threadpool_chunk_set(params->threadpool, params->nth);
++    ggml_barrier(params->threadpool);
++    for (int64_t c = params->ith; c < nc; c = ggml_threadpool_chunk_add(params->threadpool, 1)) {
++        const int64_t r0 = c * RB, nr = std::min(RB, n - r0);
++        ggml_fp32_to_bf16_row((const float *) x->data + r0 * d, X.data(), nr * d);
++        cblas_gemm_bf16bf16f32(CblasRowMajor, CblasNoTrans, CblasTrans, nr, o, d, 1.0f, (const MKL_BF16 *) X.data(), d,
++                               (const MKL_BF16 *) w->data, d, 0.0f, (float *) dst->data + r0 * o, o);
++    }
++    _tile_loadconfig(tc);
++    return true;
++}
++#endif
++
+ static void ggml_compute_forward_flash_attn_ext_f16(
+         const ggml_compute_params * params,
+         ggml_tensor * dst) {
+@@ -9353,6 +9435,9 @@ void ggml_compute_forward_flash_attn_ext(
+         case GGML_PREC_F32:
+             {
+                 // uses F32 accumulators
++#ifdef GGML_FA_MKL
++                if (ggml_fa_mkl_ok(dst)) { ggml_fa_mkl(params, dst); break; }
++#endif
+                 ggml_compute_forward_flash_attn_ext_f16(params, dst);
+             } break;
+         default:

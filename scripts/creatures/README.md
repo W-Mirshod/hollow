@@ -58,6 +58,29 @@ hound 16000 / 5000, beast 30000 / 9000, flier 14000 / 4500 (full / phone, same t
 
 Budgets the tests hold (tests/creatures.test.js): full file under 1.5 MiB, phone file under 1 MiB and smaller.
 
+## From a picture (`ai3d/`)
+
+`burial` and `ribcage` have no download: they began as our own pictures (`designs/`), turned into 3D by a free model.
+Everything runs on a CPU. `$W` is a work folder, `$HOLLOW_WORK` below; the Blender scripts all run as
+`blender -b --factory-startup -P <script> -- <arguments>`.
+
+1. **Shape.** [trellis.cpp](https://github.com/pwilkin/trellis.cpp) (MIT) at 6b9d57f with `ai3d/trellis-cpp.patch`,
+   its ggml with `ai3d/ggml.patch` (both only for speed), and the Pixal3D weights (MIT): `trellis-cli <cutout.png> raw.glb
+   --model pixal3d --fov 30 --res 1536 --faces 300000 --atlas 4096 --seed 42 --backend CPU`, about an hour each.
+   Clean the cutout first: background left between the ribs becomes a hole (`clean_ribs.py`).
+2. **Picture back onto the shape.** The generator loses teeth, eyes and colour. `maps.py` (views and texture maps of the
+   model), `ov.py` (lines the picture up), `proj.py` (projects it, matches the unseen sides), `finish.py` (fills the torn
+   back, thins the hair, shades the hollows, makes the bump map).
+3. **Light mesh.** `lowpoly.py -- full.glb low.blend <height> <triangles>` (drops hidden faces; unwraps with
+   `unwrap.py`, which needs `pip install xatlas`), then `bake.py -- baked.blend 2048`, opened on `low.blend`.
+4. **Skeleton.** `joints.py` turns joint guesses read off the front view into `joints_<name>.json` (kept here), and
+   `autorig/autorig.py` fits the bones and weights: `$W/work/<name>_rig.blend`.
+5. **Motion.** `HOLLOW_WORK=$W blender ... build.py -- burial` (or `ribcage`): 100STYLE takes cut into `$W/clips` as above,
+   and the hand-keyed moves from creatures the game already ships, unpacked to `$W/src` with `plain.mjs` (skinny,
+   butcher, hollowed). It also makes the far mesh with a texture layout of its own. `slide.py` measures foot sliding.
+6. **Pack.** `{"tex":1280,"normal":1024,"orm":512}` for the full file; the phone file is packed from the same GLB with
+   `{"tex":512,"normal":512,"orm":256,"keep":"_lod$"}`.
+
 ## Adding a creature
 
 1. Build and pack it as above, credit it in `public/models/creatures/CREDITS.html` (`name.glb:` line).

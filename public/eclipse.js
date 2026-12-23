@@ -228,9 +228,10 @@
   }
 
   // The creatures (creatures.js, models/creatures): size: metres tall in the world; model: the creature it is drawn as.
+  // models: the several it is drawn as, picked by its id (the same one for every player).
   // voice: the existing creature voice it borrows. Kinds are sent by index between co-op players, so only append.
   const KINDS = Object.freeze({
-    zombie: { name: 'The Hollowed', model: 'hollowed', size: 1.85, r: .4, hp: 4.5, speed: 1.4, dmg: 15, voice: 'stalker', rise: 3.4 },
+    zombie: { name: 'The Hollowed', model: 'burial', models: Object.freeze(['burial', 'ribcage']), size: 1.85, r: .4, hp: 4.5, speed: 1.4, dmg: 15, voice: 'stalker', rise: 3.4 },
     ghoul: { name: 'The Sow', model: 'sow', size: 2.3, r: .5, hp: 7, speed: 2.5, dmg: 22, voice: 'warden', rise: 2.8 },
     crawler: { name: 'Hell hound', model: 'hound', size: 1.9, r: .65, hp: 3.5, speed: 2.2, dmg: 12, voice: 'crawler', rise: 2.2, climb: 'scream' },
     burnt: { name: 'The Grinner', model: 'grinner', size: 2, r: .4, hp: 4, speed: 5.1, dmg: 20, voice: 'shrieker', rise: 1.6 },
@@ -242,6 +243,12 @@
     stonewing: { name: 'Ash wasp', model: 'flier', size: 1.7, r: .7, hp: 6, speed: 8, dmg: 18, voice: 'stalker', fly: true }
   });
   const KIND_IDS = Object.freeze(Object.keys(KINDS));
+  const modelsOf = kind => KINDS[kind].models || [KINDS[kind].model];
+  // The one a creature wears: from its id and the level's seed, so every player sees the same.
+  const modelFor = (kind, id, seed) => { const all = modelsOf(kind); return all[Math.floor(hash(id, 13, 59, seed) * all.length)]; };
+  // Every body there is, by kind and model: each has its own pool.
+  const poolKey = (kind, model) => kind + '/' + model;
+  const BODIES = Object.freeze(KIND_IDS.flatMap(kind => modelsOf(kind).map(model => Object.freeze({ kind, model, key: poolKey(kind, model) }))));
 
   const STATES = Object.freeze(['rise', 'walk', 'attack', 'dead', 'circle', 'warn', 'dive', 'retreat']);
 
@@ -820,7 +827,7 @@
         const quiet = () => new Promise(resolve => typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: 250 }) : setTimeout(resolve, 16));
         const turn = () => (gate = gate.then(quiet));
         // Creatures: the phone files on the low tier (one light mesh, small textures), else the full ones.
-        const quality = env.quality() === 'low' ? 'low' : 'high', cast = [...new Set(KIND_IDS.map(k => KINDS[k].model))];
+        const quality = env.quality() === 'low' ? 'low' : 'high', cast = [...new Set(BODIES.map(b => b.model))];
         await Promise.all([...MODELS.map(async name => {
           try {
             const gltf = await loader.loadAsync(stamped(new URL(name + '.glb', base).href));
@@ -903,12 +910,12 @@
         if (o.visible === false) { o.visible = true; hidden.push(o); }
         if (o.isInstancedMesh && o.count === 0) o.count = 1;
       });
-      if (loaded) for (const kind of KIND_IDS) {
-        const pool = pools.get(kind) || pools.set(kind, []).get(kind);
+      if (loaded) for (const { kind, model, key } of BODIES) {
+        const pool = pools.get(key) || pools.set(key, []).get(key);
         let body = pool.pop();
         if (!body) {
-          stocked.set(kind, (stocked.get(kind) || 0) + 1);
-          body = makeBody(kind);
+          stocked.set(key, (stocked.get(key) || 0) + 1);
+          body = makeBody(kind, model);
           if (!body.ready) continue;
           body.g.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
         }
@@ -917,7 +924,7 @@
       }
       return () => {
         for (const o of hidden) o.visible = false;
-        for (const body of bodies) { group.remove(body.g); pools.get(body.kind).push(body); }
+        for (const body of bodies) { group.remove(body.g); pools.get(body.key).push(body); }
         dirty = true;
       };
     }
@@ -1010,7 +1017,7 @@
     // wet: roughness kept; rim: share of the backlight; glow: embers in the cracks; emit: keeps the model's own glow
     // (the hound's tendrils); ghost: a cold sheen, a little see-through.
     const LOOK = {
-      zombie: { tint: [.86, .84, .78], grey: .3, wet: .6, rim: 1 },
+      zombie: { tint: [.36, .37, .38], grey: 0, wet: .75, rim: .3 },
       ghoul: { tint: [.82, .74, .72], grey: .2, wet: .5, rim: 1 },
       crawler: { tint: [1.25, 1.18, 1.15], grey: .1, wet: .55, rim: 1.2, emit: 1 },
       burnt: { tint: [.62, .56, .52], grey: .35, wet: .7, rim: .9, glow: 1 },
@@ -1057,10 +1064,10 @@
       return m;
     }
 
-    function makeBody(kind) {
+    function makeBody(kind, model) {
       const K = KINDS[kind], g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
-      const body = { kind, g, inner, mixer: null, actions: {}, current: null, ready: false };
-      const rig = rigs.get(K.model); if (!rig || !CR) return body;
+      const body = { kind, key: poolKey(kind, model), g, inner, mixer: null, actions: {}, current: null, ready: false };
+      const rig = rigs.get(model); if (!rig || !CR) return body;
       // Its own skeleton and mixer over the shared mesh and clips; dressed for its kind (one model serves several).
       const cr = CR.body(rig);
       cr.model.traverse(o => { if (o.isMesh) o.material = skin(o.material, kind); });
@@ -1085,10 +1092,10 @@
       body.current = next;
     }
 
-    function acquire(kind) {
-      const pool = pools.get(kind) || pools.set(kind, []).get(kind);
+    function acquire(kind, model) {
+      const key = poolKey(kind, model), pool = pools.get(key) || pools.set(key, []).get(key);
       let body = pool.pop();
-      if (!body || !body.ready) body = makeBody(kind);
+      if (!body || !body.ready) body = makeBody(kind, model);
       body.g.visible = true; body.g.rotation.set(0, 0, 0); body.g.rotation.order = 'XYZ'; body.current = null;
       body.mixer?.stopAllAction();
       if (body.cr) { CR.cull(body.cr, true); CR.setFar(body.cr, false); }
@@ -1097,13 +1104,13 @@
     }
     function release(e) {
       if (e.body.sheet) { group.remove(e.body.sheet); e.body.sheet = null; }
-      group.remove(e.body.g); pools.get(e.type)?.push(e.body); enemies.delete(e.id);
+      group.remove(e.body.g); pools.get(e.body.key)?.push(e.body); enemies.delete(e.id);
     }
 
     // One creature. It doubles as the game's idea of a monster (pos, kind, stats, g) for sounds and the death camera.
     function spawn(type, x, z, y, id) {
       const K = KINDS[type];
-      const body = acquire(type);
+      const body = acquire(type, modelFor(type, id, seed));
       const e = { id, type, K, body, g: body.g, eclipse: true, boss: false, kind: K.voice, voiceKind: K.voice,
         stats: { name: K.name, damage: K.dmg, head: K.fly ? 0 : K.size * .88, radius: K.r, height: K.size },
         pos: new THREE.Vector3(x, y, z), yaw: 0, hp: K.hp * (K.boss ? 1 + .55 * (players - 1) : 1), maxHp: 0, state: K.fly ? 'circle' : 'rise', t: 0,
@@ -1478,7 +1485,8 @@
     // drawn for two frames deep under the ground, and kept in the pools.
     // A horde of 100 rises (25 of each ground kind) while the night's dead still lie there (a body returns to its
     // pool 7.5 s after it falls): ten more of each, so none is copied mid-fight.
-    const STOCK = { zombie: 35, ghoul: 35, crawler: 35, burnt: 35, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
+    // (The zombie's number is for each of its two models: a share of the 35 that chance does not outrun.)
+    const STOCK = { zombie: 22, ghoul: 35, crawler: 35, burnt: 35, colossus: 1, wraith: 3, fiend: 3, skull: 3, maw: 2, stonewing: 3 };
     const stocked = new Map();
     let staged = null;
     function stockUp(me) {
@@ -1486,14 +1494,15 @@
       if (staged) {
         if (--staged.frames > 0) return;
         const done = staged.body; staged = null;
-        group.remove(done.g); pools.get(done.kind).push(done);
+        group.remove(done.g); pools.get(done.key).push(done);
         if (done.cr) { done.cr.isFar = true; CR.setFar(done.cr, false); }
       }
-      const kind = KIND_IDS.find(k => (stocked.get(k) || 0) < STOCK[k]);
-      if (!kind) return;
-      stocked.set(kind, (stocked.get(kind) || 0) + 1);
-      if (!pools.has(kind)) pools.set(kind, []);
-      const body = makeBody(kind);
+      const next = BODIES.find(b => (stocked.get(b.key) || 0) < STOCK[b.kind]);
+      if (!next) return;
+      const { kind, model, key } = next;
+      stocked.set(key, (stocked.get(key) || 0) + 1);
+      if (!pools.has(key)) pools.set(key, []);
+      const body = makeBody(kind, model);
       if (!body.ready) return;
       body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
       body.g.position.set(me.x, -40, me.z); group.add(body.g);
@@ -1981,5 +1990,5 @@
     };
   }
 
-  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, AVENUE, LANE, LANE_HALF, DENSITY, onRoad, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, layout: create_layout, absorb, waveAt, caps, hash, create };
+  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, AVENUE, LANE, LANE_HALF, DENSITY, onRoad, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, modelFor, layout: create_layout, absorb, waveAt, caps, hash, create };
 });

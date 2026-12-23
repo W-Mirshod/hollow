@@ -1,0 +1,166 @@
+diff --git a/src/dit.cpp b/src/dit.cpp
+index 9f6e52c..66e8e22 100644
+--- a/src/dit.cpp
++++ b/src/dit.cpp
+@@ -65,7 +65,27 @@ static T* rms_gamma(ggml_context* c, T* x, T* gamma, float eps) {
+ // concat launches one kernel per ne[3] slice, so the old concat over the [2,half,nh,L] pair tensor
+ // fired L (token-count) dispatches per call -> ~30M concat launches over a flow. q/k are F32 here
+ // (mul_mat output), which ggml_set_rows requires. Even/odd row indices come from ggml_arange.
++// Local addition: one fused CPU op instead of ~12 ops over length-1 rows.
++static void rope_cpu(T* dst, const T* x, const T* cs, const T* sn, int ith, int nth, void*) {
++    const int64_t hd = x->ne[0], nh = x->ne[1], L = x->ne[2], half = hd / 2;
++    for (int64_t l = L * ith / nth; l < L * (ith + 1) / nth; ++l) {
++        const float* C = (const float*)((const char*)cs->data + (l % cs->ne[3]) * cs->nb[3]);
++        const float* S = (const float*)((const char*)sn->data + (l % sn->ne[3]) * sn->nb[3]);
++        for (int64_t h = 0; h < nh; ++h) {
++            const float* a = (const float*)((const char*)x->data + h * x->nb[1] + l * x->nb[2]);
++            float* o = (float*)((char*)dst->data + h * dst->nb[1] + l * dst->nb[2]);
++            for (int64_t i = 0; i < half; ++i) {
++                const float e = a[2*i], d = a[2*i+1];
++                o[2*i] = e * C[i] - d * S[i]; o[2*i+1] = d * C[i] + e * S[i];
++            }
++        }
++    }
++}
++
+ static T* apply_rope(ggml_context* c, T* x, T* cos, T* sin) {
++    if (std::getenv("GGML_FA_MKL") && x->type == GGML_TYPE_F32 && cos->type == GGML_TYPE_F32 && cos->ne[0] == 1 &&
++        cos->ne[1] == x->ne[0] / 2 && cos->ne[2] == 1 && cos->ne[3] == x->ne[2] && ggml_is_contiguous(cos) && ggml_is_contiguous(sin))
++        return ggml_map_custom3(c, x, cos, sin, rope_cpu, GGML_N_TASKS_MAX, nullptr);
+     const int64_t hd = x->ne[0], nh = x->ne[1], L = x->ne[2];
+     const int64_t half = hd / 2;
+     T* x5 = ggml_reshape_4d(c, x, 2, half, nh, L);              // [2, half, nh, L]
+diff --git a/src/trellis_cli.cpp b/src/trellis_cli.cpp
+index bd31aa7..b613c14 100644
+--- a/src/trellis_cli.cpp
++++ b/src/trellis_cli.cpp
+@@ -494,6 +494,20 @@ static int export_textured_mesh(trellis::Mesh& mesh,
+ 
+ // Texture an arbitrary normalized Z-up mesh in [-0.5, 0.5]^3 using TRELLIS.2's
+ // shape_enc + tex_flow + tex_dec pipeline, then hand off to export_textured_mesh.
++// Local addition: stage checkpoints, TRELLIS_CKPT=<path prefix>.
++template <class T> static bool ck_load(const char* tag, vector<T>& v) {
++    const char* e = std::getenv("TRELLIS_CKPT"); if (!e) return false;
++    FILE* f = fopen((std::string(e) + "." + tag).c_str(), "rb"); if (!f) return false;
++    fseek(f, 0, SEEK_END); v.resize((size_t)ftell(f) / sizeof(T)); rewind(f);
++    const bool ok = fread(v.data(), sizeof(T), v.size(), f) == v.size(); fclose(f);
++    printf("      [ckpt] loaded %s (%zu)\n", tag, v.size()); return ok && !v.empty();
++}
++template <class T> static void ck_save(const char* tag, const vector<T>& v) {
++    const char* e = std::getenv("TRELLIS_CKPT"); if (!e) return;
++    FILE* f = fopen((std::string(e) + "." + tag).c_str(), "wb"); if (!f) return;
++    fwrite(v.data(), sizeof(T), v.size(), f); fclose(f);
++}
++
+ static int texture_arbitrary_mesh(trellis::Mesh mesh, int geom_res, const trellis::TrellisParams& cfg,
+                                   const std::vector<unsigned char>& cutout, int cut_sz,
+                                   const std::filesystem::path& retopo_driver,
+@@ -1351,7 +1365,7 @@ int trellis_run(const trellis::TrellisParams& cfg) {
+         if (refine_fine.empty()) { fprintf(stderr, "--refine-mesh: the mesh voxelized to nothing\n"); return 1; }
+     } else {
+     printf("[3/6] sparse-structure flow + decode\n");
+-    {
++    if (!ck_load("coords", coords)) {
+         trellis::Model m = trellis::Model::load(M + FP + "ss_flow.gguf", gpu);
+         trellis::DiTParams p; p.in_ch = 8; p.out_ch = 8; p.d_cond = 1024; p.cast_f32 = F32;
+         p.proj_ch = proj_ch_of(m); p.proj_mode = p.proj_ch > 0;
+@@ -1385,7 +1399,9 @@ int trellis_run(const trellis::TrellisParams& cfg) {
+         trellis::g_backend = saved_backend;
+         vector<float> logits = trellis::ss_decode(d, zdec); d.free();
+         coords = trellis::ss_coords(logits, 64, 32);
++        ck_save("coords", coords);
+     }
++    if (std::getenv("TRELLIS_STOP_SS")) return 0;
+     if (cfg.voxply) { FILE*f=fopen("out/myvox.ply","wb"); fprintf(f,"ply\nformat binary_little_endian 1.0\nelement vertex %zu\nproperty float x\nproperty float y\nproperty float z\nelement face 0\nproperty list uchar int vertex_indices\nend_header\n",coords.size()); for(auto&c:coords){float p[3]={(c[0]+0.5f)/32-0.5f,(c[1]+0.5f)/32-0.5f,(c[2]+0.5f)/32-0.5f}; fwrite(p,4,3,f);} fclose(f); }
+     printf("      active voxels @res32 = %d\n", (int)coords.size());
+     if (coords.empty()) { fprintf(stderr, "no voxels produced\n"); return 1; }
+@@ -1470,9 +1486,12 @@ int trellis_run(const trellis::TrellisParams& cfg) {
+         // TRELLIS_MV_REF_LRBUG=1 (ref-* presets only) reproduces the reference cascade, which builds
+         // its LR multi-view sampler with the HR flow's resolution.
+         const bool lr_bug = std::getenv("TRELLIS_MV_REF_LRBUG") && blend.ref_norm() && mv_on(2);
++        if (!ck_load("lr", lr_norm)) {
+         lr_norm = shape_flow(M + FP + "shape_flow_512.gguf", coords, cs512,
+                              /*grid_res=*/32, /*S=*/512, /*naf_out=*/512,
+                              lr_bug ? flow_model_resolution(M + FP + "shape_flow_1024.gguf") : 0);
++        ck_save("lr", lr_norm);
++        }
+         lr_dn.resize(lr_norm.size());
+         for (size_t n = 0; n < coords.size(); ++n) for (int c = 0; c < 32; ++c)
+             lr_dn[(size_t)c + 32*n] = lr_norm[(size_t)c + 32*n]*SHAPE_STD[c] + SHAPE_MEAN[c];
+@@ -1499,8 +1518,11 @@ int trellis_run(const trellis::TrellisParams& cfg) {
+             printf("      [stats] proj: DINOv3@1024 vs @512 agreement on the same points = %.3f\n",
+                    trellis::pixal3d_cross_res_agreement(dino1024, 1024, dino, 512,
+                                                         hr_res / 16, cam, shc));
++        if (!ck_load("hr", slat_norm)) {
+         slat_norm = shape_flow(M + FP + "shape_flow_1024.gguf", shc, cs1024,
+                                /*grid_res=*/hr_res / 16, /*S=*/1024, /*naf_out=*/512);
++        ck_save("hr", slat_norm);
++        }
+         RES = hr_res; cs_dec = &cs1024;
+     } else {
+         printf("[4/7] shape SLAT flow (512)\n");
+@@ -1632,7 +1654,8 @@ int trellis_run(const trellis::TrellisParams& cfg) {
+                 return run->forward(x64, ts, c);
+             };
+             trellis::SamplerParams sp; sp.steps=(cfg.steps>0?cfg.steps:12); sp.guidance_strength=1.0f; sp.guidance_rescale=0.0f; sp.gi0=0.6f; sp.gi1=0.9f; sp.rescale_t=3.0f;
+-            if (mv_on(4)) {
++            if (ck_load("tex", texlat)) {
++            } else if (mv_on(4)) {
+                 const int rr = blend.ref_norm() ? flow_model_resolution(tflow) : 0;
+                 const vector<float> w = trellis::view_weights_sparse(tcoords, tgrid, views, blend, rr);
+                 log_weights("tex", w);
+@@ -1643,6 +1666,7 @@ int trellis_run(const trellis::TrellisParams& cfg) {
+                              trellis::FlowCond(tneg,  nullptr), sp);  // [32,tN]
+             }
+             delete run; m.free();
++            ck_save("tex", texlat);
+             for (int n = 0; n < tN; ++n) for (int c = 0; c < 32; ++c) texlat[(size_t)c + 32*n] = texlat[(size_t)c + 32*n]*TEX_STD[c] + TEX_MEAN[c];
+             trellis::Model decoder = trellis::Model::load(M + "/tex_dec.gguf", gpu);
+             vector<float> pbr = trellis::tex_decode(decoder, texlat, tcoords, tsubs); decoder.free();
+diff --git a/src/trellis_model.cpp b/src/trellis_model.cpp
+index c4e82c2..eaa6b9a 100644
+--- a/src/trellis_model.cpp
++++ b/src/trellis_model.cpp
+@@ -298,14 +298,22 @@ Model Model::load(const std::string& path, int gpu) {
+     // Backends can expose an extra buffer type that performs device-specific weight
+     // repacking during upload. Hexagon requires this for its tiled quantized matmuls.
+     ggml_backend_buffer_type_t repack_buft = nullptr;
++    bool cpu_amx = false;
+     {
+         ggml_backend_dev_t dev = ggml_backend_get_device(m.backend);
+         ggml_backend_reg_t reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
+         // CPU repacking requires a per-tensor support check that this loader does not yet
+         // implement, so keep the generic CPU path unchanged.
++        // Local patch: Intel AMX tiles for the flow/DINO linears (plain mul_mat weights only).
+         if (dev && ggml_backend_is_cpu(m.backend)) {
+-            if (verbose())
+-                fprintf(stderr, "[trellis:dbg] extra-bufts: skipped on the CPU backend\n");
++            const std::string base = path.substr(path.find_last_of("/\\") + 1);
++            const bool linears = base.find("flow") != std::string::npos || base.find("dinov3") != std::string::npos;
++            if (std::getenv("TRELLIS_CPU_AMX") && linears && reg) {
++                auto fn = (ggml_backend_dev_get_extra_bufts_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_dev_get_extra_bufts");
++                for (ggml_backend_buffer_type_t* b = fn ? fn(dev) : nullptr; b && *b; ++b)
++                    if (std::string(ggml_backend_buft_name(*b)) == "AMX") repack_buft = *b;
++                cpu_amx = repack_buft != nullptr;
++            }
+             reg = nullptr;
+         }
+         void*              raw = reg ? ggml_backend_reg_get_proc_address(
+@@ -322,7 +330,10 @@ Model Model::load(const std::string& path, int gpu) {
+     }
+ 
+     // Only matrix weights of types supported by the Hexagon repack buffer are eligible.
+-    auto repackable = [](const ggml_tensor* t) {
++    auto repackable = [cpu_amx](const ggml_tensor* t) {
++        if (cpu_amx)
++            return t->type == GGML_TYPE_Q8_0 && ggml_n_dims(t) == 2 && t->ne[0] % 64 == 0 && t->ne[1] % 32 == 0
++                && std::string(ggml_get_name(t)).find(".weight") != std::string::npos;
+         if (ggml_n_dims(const_cast<ggml_tensor*>(t)) < 2) return false;
+         switch (t->type) {
+             case GGML_TYPE_Q4_0:
+diff --git a/thirdparty/ggml b/thirdparty/ggml
+--- a/thirdparty/ggml
++++ b/thirdparty/ggml
+@@ -1 +1 @@
+-Subproject commit f8697b33795db2ee6a2569b40853ca6aaa69f9b9
++Subproject commit f8697b33795db2ee6a2569b40853ca6aaa69f9b9-dirty

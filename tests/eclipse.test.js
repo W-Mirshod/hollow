@@ -97,3 +97,17 @@ test('every creature the level sends is one of the bestiary', () => {
     assert.ok(K.size > 0 && K.r > 0 && K.hp > 0 && K.speed > 0, kind);
   }
 });
+
+test('the horde wears two bodies, about half each, and every player sees the same one on the same creature', () => {
+  const C = require('../public/creatures.js');
+  const all = E.KINDS.zombie.models;
+  assert.deepEqual([...all], ['burial', 'ribcage']);
+  for (const name of all) assert.ok(C.ROSTER[name], name);
+  for (const seed of [1, 4242, 987654321]) {
+    const worn = Array.from({ length: 400 }, (_, id) => E.modelFor('zombie', id + 1, seed));
+    const suits = worn.filter(name => name === 'burial').length;
+    assert.ok(suits > 150 && suits < 250, `${suits} of 400 in suits`);
+    assert.deepEqual(worn, Array.from({ length: 400 }, (_, id) => E.modelFor('zombie', id + 1, seed)));
+  }
+  assert.equal(E.modelFor('ghoul', 7, 1), E.KINDS.ghoul.model);
+});

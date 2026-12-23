@@ -174,5 +174,49 @@
    0,
    41
   ]
+ },
+ "Zombie_ID": {
+  "start": 1248,
+  "end": 1428,
+  "cost": 12.5,
+  "speed": 0.004,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   180
+  ]
+ },
+ "Zombie_FW": {
+  "start": 2869,
+  "end": 2952,
+  "cost": 17.7,
+  "speed": 0.483,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   83
+  ]
+ },
+ "Zombie_FR": {
+  "start": 1708,
+  "end": 1753,
+  "cost": 56.3,
+  "speed": 1.373,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   45
+  ]
+ },
+ "DragLeftLeg_FW": {
+  "start": 2952,
+  "end": 3034,
+  "cost": 31.8,
+  "speed": 0.607,
+  "ft": 0.016667,
+  "frames": [
+   0,
+   82
+  ]
  }
 }

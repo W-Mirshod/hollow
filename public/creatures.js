@@ -19,9 +19,14 @@
   // they are from the head bone ([half their spacing, up, forward], file units), null for a creature that has none;
   // root: the bone that carries a take's walk (its travel is taken out), where it is not named hips, pelvis, root or body.
   const ROSTER = Object.freeze({
-    // A gaunt, rotted walker with a drooping skull: shambling drag-foot gait, slumped idle. The horde.
+    // A gaunt, rotted walker with a drooping skull: shambling drag-foot gait, slumped idle.
     // (The sprint's own figure from the planted foot overshoots its flight phase: speeds below are the measured stride.)
     hollowed: Object.freeze({ name: 'The Hollowed', height: 1.88, lod: true, speeds: Object.freeze({ sprint: 3.93 }), head: /^Bone005/, eyes: Object.freeze([.033, .08, .1]) }),
+    // The Eclipse's horde, our own designs: painted, turned to 3D and rigged here (scripts/creatures/ai3d).
+    // A long-haired corpse in the faded suit it was buried in, coat and chest torn open: arms out, a stiff rocking walk.
+    burial: Object.freeze({ name: 'The Buried', height: 1.86, lod: true, head: /^Head$/, eyes: Object.freeze([.038, .09, .185]) }),
+    // Bald, flayed, its ribs laid bare to the spine: drags a leg, bends low when it runs.
+    ribcage: Object.freeze({ name: 'The Opened', height: 1.92, lod: true, head: /^Head$/, eyes: Object.freeze([.037, .104, .14]) }),
     // Lanky, blade-armed, a grin of teeth: stalks bent double on its toes, then sprints.
     grinner: Object.freeze({ name: 'The Grinner', height: 2.05, lod: true, speeds: Object.freeze({ run: 5.6 }), eyes: Object.freeze([.08, .108, .105]) }),
     // A hunched sow-headed brute with dragging claws; heavy gait, beats its chest. Its mother is the same, grown huge.
