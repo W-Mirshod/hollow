@@ -294,10 +294,11 @@
       g.setAttribute('color', new THREE.BufferAttribute(color, 4)); g.setAttribute('_layer', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
       return [[{ geometry: g, set: 'tile' }]];
     }
-    // An attribute's numbers, as they are meant (0..1 for normalised ones), whatever way the file packed them.
-    function reader(a) {
+    // An attribute's numbers, as they are meant (0..1 for normalised ones), whatever way the file packed them. grain: whole
+    // numbers, so many to one (kit.json `grain`).
+    function reader(a, grain) {
       const from = a.isInterleavedBufferAttribute ? a.data.array : a.array, step = a.isInterleavedBufferAttribute ? a.data.stride : a.itemSize, off = a.isInterleavedBufferAttribute ? a.offset : 0;
-      const unit = !a.normalized || from instanceof Float32Array ? 1 : 1 / ({ Uint8Array: 255, Int8Array: 127, Uint16Array: 65535, Int16Array: 32767 }[from.constructor.name] || 1);
+      const unit = grain ? 1 / grain : !a.normalized || from instanceof Float32Array ? 1 : 1 / ({ Uint8Array: 255, Int8Array: 127, Uint16Array: 65535, Int16Array: 32767 }[from.constructor.name] || 1);
       return { from, step, off, unit };
     }
     const breathe = () => new Promise(ok => setTimeout(ok, 0));
@@ -314,14 +315,15 @@
     // Joins every shape into one set of buffers. Levels are numbered finest first, all of the kit's finest, then all of
     // the second: the list of things follows that order, so what is near is drawn first.
     async function join() {
-      const parts = [...P.PARTS.values()], all = parts.map(p => { const l = (shapes.get(p.name) || standIn(p)).filter(Boolean); return lean && l.length > 1 ? l.slice(1) : l; }), skip = parts.map((p, i) => lean && (shapes.get(p.name) || []).filter(Boolean).length > 1 ? 1 : 0);
+      const parts = [...P.PARTS.values()], finer = p => { const l = shapes.get(p.name); return !!l && l.filter(Boolean).length + (l[0] ? 0 : 1) > 1; },      // (kit_lo.glb comes without them)
+        all = parts.map(p => { const l = shapes.get(p.name) || standIn(p); return (lean && finer(p) ? l.slice(1) : l).filter(Boolean); }), skip = parts.map(p => lean && finer(p) ? 1 : 0);
       const alive = new Set(), metalOf = info && info.metal ? info.layers.tile.map(n => Math.round((info.metal[n.split('/').pop()] || 0) * 255)) : []; metals = metalOf.some(v => v > 0); lives = !!live && parts.some(p => p.live);
       let V = 0, I = 0; const seenG = new Set(); for (const [i, lods] of all.entries()) for (const l of lods) for (const { geometry: g, set } of l) { if (parts[i].live) alive.add(g); if (set === 'tile') g.userData.tile = true; if (seenG.has(g)) continue; seenG.add(g); V += g.attributes.position.count; I += g.index.count; }
       const pos = new Float32Array(V * 3), nor = new Int8Array(V * 4), st = new Float32Array(V * 2), col = new Uint8Array(V * 4), lay = new Uint8Array(V * 4), idx = V > 65535 ? new Uint32Array(I + 3) : new Uint16Array(I + 3);   // (three over: a triangle of no size, for write())
-      let v = 0, i = 0, t0 = performance.now(); const place = new Map(), m3 = new THREE.Matrix3();
+      let v = 0, i = 0, t0 = performance.now(); const place = new Map(), m3 = new THREE.Matrix3(), kept = info && info.grain;
       for (const g of seenG) {
         if (performance.now() - t0 > 10) { await breathe(); t0 = performance.now(); }
-        const n = g.attributes.position.count, m = g.userData.matrix, e = m && m.elements, p = reader(g.attributes.position), q = reader(g.attributes.normal), u = reader(g.attributes.uv), c = reader(g.attributes.color), l = reader(g.attributes._layer), k = e && m3.getNormalMatrix(m).elements;
+        const grain = g.userData.packed ? kept : null, n = g.attributes.position.count, m = g.userData.matrix, e = m && m.elements, p = reader(g.attributes.position), q = reader(g.attributes.normal), u = reader(g.attributes.uv, grain && grain[g.userData.tile ? 'tile' : 'atlas']), c = reader(g.attributes.color, grain && grain.color), l = reader(g.attributes._layer), k = e && m3.getNormalMatrix(m).elements;
         const glows = alive.has(g) ? 255 : 0, tiled = g.userData.tile, sway = l.from instanceof Float32Array ? 255 : 1;       // (the layer is a whole number; how far it sways 0..1, or 0..255 in bytes)
         for (let j = 0; j < n; j++) {
           const po = p.off + j * p.step, no = q.off + j * q.step, uo = u.off + j * u.step, co = c.off + j * c.step, lo = l.off + j * l.step, o = v + j;
@@ -422,7 +424,7 @@
           info = await (await fetch(stamped(new URL('kit.json', base).href))).json();
           const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
           const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-          gltf = await loader.loadAsync(stamped(new URL('kit.glb', base).href));
+          lean = quality === 'low'; gltf = await loader.loadAsync(stamped(new URL(lean && info.lo ? 'kit_lo.glb' : 'kit.glb', base).href));
         } catch (error) { console.warn('[The Hollow] ' + NAME + ' has no shapes yet, plain blocks stand in:', error.message || error); }
         const sets = async (names, size) => {
           const list = names && names.length && land ? names.map(setOf) : null, s = list ? await land.layers(list, size).catch(e => { console.warn('[The Hollow] surfaces unavailable:', NAME, e); return null; }) : null;
@@ -435,16 +437,17 @@
           gltf.scene.traverse(o => {
             if (!o.isMesh) return;
             const m = /^(.+)@(\d)#(tile|atlas)/.exec(o.userData.name || o.name) || /^(.+)@(\d)#(tile|atlas)/.exec(o.parent && (o.parent.userData.name || o.parent.name) || ''); if (!m) return;
-            const g = o.geometry; if (!o.matrixWorld.equals(same)) g.userData.matrix = o.matrixWorld.clone();
+            const g = o.geometry; g.userData.packed = true; if (!o.matrixWorld.equals(same)) g.userData.matrix = o.matrixWorld.clone();
             let lods = shapes.get(m[1]); if (!lods) shapes.set(m[1], lods = []);
             (lods[+m[2]] || (lods[+m[2]] = [])).push({ geometry: g, set: m[3] });
           });
         }
         // (from here to the end of join() nothing waits: what was drawn before, if anything, gives way in one go)
-        lean = quality === 'low'; await join(); makeMaterials(tile, atlas); build(); makeLamps();
+        await join(); makeMaterials(tile, atlas); build(); makeLamps();
         for (const m of [...old.meshes, old.lamps && old.lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); } for (const t of old.pictures) t.dispose();
         if (gone) { free(); return; }                // (left before it was ready)
         loaded = moved = dirty = true; towersOf = moverPack = null;
+        if (lean && quality !== 'low') { loading = null; load(); }      // (made finer while it was on its way)
       })();
     }
     function makeMaterials(tile, atlas) {
@@ -779,7 +782,7 @@
     const root = new URL('../', SCRIPT || location.href), T = tiersOf(P)[quality] || TIERS.high, get = async f => { const r = await fetch(stamped(new URL(f, root).href), { priority: 'low' }); return r.ok ? r : null; };
     try {
       const kit = await get(`models/${P.id}/kit.json`), info = kit && await kit.json(), sets = info ? [...info.layers.tile.map(n => [setOf(n), T.tile]), ...info.layers.atlas.map(n => [setOf(n), T.atlas])] : [];
-      for (const f of [`models/${P.id}/kit.glb`, ...sets.flatMap(([n, size]) => [`textures/${n}/c-${size}.webp`, `textures/${n}/n-${size}.webp`]), ...more]) await (await get(f))?.arrayBuffer();
+      for (const f of [`models/${P.id}/${quality === 'low' && info?.lo ? 'kit_lo' : 'kit'}.glb`, ...sets.flatMap(([n, size]) => [`textures/${n}/c-${size}.webp`, `textures/${n}/n-${size}.webp`]), ...more]) await (await get(f))?.arrayBuffer();
     } catch (e) { /* the level asks again itself */ }
   }
   Plain.tool(P => ({ ahead: (quality, more) => ahead(P, quality, more), stream: env => typeof env === 'number' ? P.dice(env) : stream(P, env), TIERS: tiersOf(P), lister, packer }));
