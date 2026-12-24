@@ -164,8 +164,8 @@ const ENV={
   // Above ground: S1 under a low moon in a thin blue mist, S2 in a colder, heavier churchyard fog. moon: moonlight level.
   garden:{sky:lin(0x7f97c4),gnd:lin(0x1b2618),hi:0.38,fog:untone(0x0b1320),fd:0.021,moon:.5},
   graveyard:{sky:lin(0x86a0ae),gnd:lin(0x1a1d1b),hi:0.27,fog:untone(0x0c1314),fd:0.025,moon:.42},
-  // L3 Blood Eclipse: a red sky going black; bloodeclipse.js drives the light and fog from the eclipse each frame.
-  bloodeclipse:{sky:lin(0x8a3a2a),gnd:lin(0x1a0503),hi:0.34,fog:untone(0x2a0503),fd:0.018},
+  // L3 the white city: for the first frame only; its sky says how its light stands (helion/sky.js).
+  bloodeclipse:{sky:lin(0xb8aeb0),gnd:lin(0x9a8e84),hi:1.1,fog:untone(0x6a4a48),fd:0.0012},
   // L5 under the hill: for the first frame only; the vault says how its light stands (abyss/vault.js).
   heart:{sky:lin(0x4a7f86),gnd:lin(0x14201f),hi:0.9,fog:untone(0x0d2a30),fd:0.004},
   // "Who is alive?": a blue night over the town, sodium lamps doing the rest (city.js).
@@ -435,8 +435,8 @@ let floor=0,checkpoint=null,scoreBase={points:0,kills:0},owned=[],sleepHint=fals
 // the underground Hollow instead. Per-level tables below are keyed by the level's id (RULES.FLOORS), never by its
 // place in the campaign, so a level can be added or moved by editing RULES.FLOORS and adding its entries here.
 const ECLIPSE_ON=!!window.HollowEclipse&&new URLSearchParams(location.search).get('eclipse')!=='0';
-// Level 3 is Blood Eclipse (bloodeclipse.js): the hill-sanctum beyond The Eclipse, under a sun the moon is swallowing,
-// with its own world and creatures. It plays in the slot The Ossuary had and through the same hooks, so the names below
+// Level 3 is Blood Eclipse (bloodeclipse.js, public/helion): the white city on the floor of a sea that stands, under a sun
+// the moon is swallowing. It plays in the slot The Ossuary had and through the same hooks, so the names below
 // (ossuaryLevel, isOssuary...) stay: they mean "level 3's own world". ?blood=0 leaves it out. It is appended to the
 // level list, so every other level keeps its index (saves, co-op, QA), and played after The Eclipse through ROUTE.
 const HollowOssuary=window.HollowBloodEclipse;
@@ -446,7 +446,7 @@ const OSSUARY_ON=!!HollowOssuary&&new URLSearchParams(location.search).get('bloo
 const HEART_ON=!!window.HollowHeart&&new URLSearchParams(location.search).get('heart')!=='0';
 const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'last stair',active:0,sleepers:0,ammo:17,lasers:5,release:25,heart:true,weapons:Object.freeze({})});
 const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f.id==='graveyard'&&HEART_ON?HEART_FLOOR:f)
-  .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:8,lasers:3,release:50,ossuary:true,weapons:Object.freeze({})})]:[])
+  .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:0,lasers:0,release:0,ossuary:true,weapons:Object.freeze({})})]:[])
   // "Who is alive?" (city.js): the co-op town, off the campaign route. The menu's own button starts it.
   .concat(window.HollowCity?[Object.freeze({id:'city',code:'WA',name:'Who is alive?',item:'fuse',items:'fuses',exit:'helicopter',active:0,sleepers:0,ammo:10,lasers:2,release:0,city:true,weapons:Object.freeze({})})]:[]);
 const CITY_INDEX=FLOOR_LIST.findIndex(f=>f.city);
@@ -530,7 +530,7 @@ const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT.hollow,wing:'BW / THE GREAT CEME
   intro:'B2 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
 const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRRORS',one:'mirror',many:'mirrors',wing:'L3 / BLOOD ECLIPSE',
   areas:['THE SUN ALTAR','THE WEEPING AVENUE','THE SHADOW MARKET'],
-  intro:'L3 · BLOOD ECLIPSE · Past The Eclipse, up the pilgrims\' stair: the moon is eating the sun. Turn the three sun mirrors, then burn the lens on the altar before totality. The Mourners move only when unseen. Shades fear light. Past the Sun Gate, the last train waits at the old Eclipse Siding.'});
+  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. The Mourners move only when unseen. Shades fear light. The way out is the Sun Gate, in the north.'});
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
   areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
   intro:'L5 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
@@ -975,9 +975,17 @@ function rolling(){for(const v of vehicles.list())if((Math.abs(v.speed)>.05||v.y
 // Caches lie about every open world, on the plain one for every four or five blocks (128 m squares) with a glint over
 // each (plain/life.js): ammunition, medicine or a laser charge. Walk over one. Each survivor finds their own; once taken
 // they stay taken. What the level laid out by hand is drawn only from near.
-const cachesTaken=new Set();let cacheT=0;
+const cachesTaken=new Set();let cacheT=0,shownLoot=false;
+// Those far off are hidden, so the engine would meet the first box, charge or gun in the middle of a walk: while a level is
+// made ready behind its curtain one of each stands in the picture, wherever it lies.
+function showLoot(){
+  const seen=new Set(),was=[];
+  for(const [kind,g] of [...ammoBoxes.slice(0,1).map(b=>['box',b.g]),...laserPickups.slice(0,1).map(l=>['charge',l.g]),...roomLoot.map(l=>[l.type+(l.weapon??l.kind??l.id),l.g])]){
+    if(!g||seen.has(kind))continue;seen.add(kind);g.traverse(o=>{was.push([o,o.visible,o.frustumCulled]);o.visible=true;o.frustumCulled=false;});}
+  shownLoot=true;return ()=>{shownLoot=false;for(const [o,visible,culled] of was){o.visible=visible;o.frustumCulled=culled;}cacheT=0;};
+}
 function looseSupplies(dt){
-  cacheT-=dt;if(cacheT>0)return;cacheT=.15;
+  cacheT-=dt;if(cacheT>0||shownLoot)return;cacheT=.15;
   const world=openLevel();if(!world||!world.world)return;
   // Small things on the ground are not drawn from afar.
   const near=(g,o)=>{const on=!o.taken&&(o.x-camera.position.x)**2+(o.z-camera.position.z)**2<4900;if(g.visible!==on)g.visible=on;};
@@ -1091,57 +1099,28 @@ function onWeatherFrame(d,peer){
 }
 
 /* ---------- L3 · Blood Eclipse ---------- */
-// The level itself is bloodeclipse.js: its map, sky, the Mourners, the Shades, the Eclipsed, the mirrors and the Sun Gate. Here:
-// what it needs from the game, and the pieces the game keeps (guns, ammunition, lasers, damage, score, map, co-op).
+// The level itself is bloodeclipse.js (the story, its creatures) and public/helion (the white city and ten kilometres of dry
+// sea round it, as an open world: docs/REALMS.md, docs/HELION.md). Here: what it needs from the game, and the pieces the
+// game keeps (guns, ammunition, lasers, damage, score, co-op).
 // ossuaryArrive: 'start' (down the stair from the floor before it) or 'back' (back down from the floor after it,
 // arriving inside the opened gate).
 let ossuaryWorld=null,ossuaryArrive='start';
 function ossuaryLevel(){
-  if(ossuaryWorld)return ossuaryWorld;
-  const from=new THREE.Vector3();
-  ossuaryWorld=HollowOssuary.create({...dreadHooks(),
-    THREE,TSL:window.TSL,scene,sky,lights:{hemi,sun:moon},untone,setLight,quality:()=>qualityLevel,
-    flash:()=>{if(preferences.effects)fxFlash=Math.max(fxFlash,.9);},
-    audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
-    voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
-    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
-    banner:(title,options)=>hud.banner(title,options),
-    msg:showMsg,
-    shake:k=>{if(preferences.motion&&state==='play'&&k>0)camFX.addTrauma(Math.min(1,k)*.6);},
-    debris:(x,y,z)=>{if(atm)atm.debris(x,y,z,{dir:_atmNd.set(0,1,0),color:0xcbbda2,sparks:0});},
-    blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
-    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
-    hurt:ossuaryHurt,
-    // The carved walls moved or the Sun Gate opened: the game's paths follow.
-    // (While the level is still being built there is no grid yet: buildOssuary makes the paths when it is.)
-    gridChanged:()=>{if(isOssuary()&&grid.length)ossuaryNav();}
-  });
-  return ossuaryWorld;
+  return ossuaryWorld||(ossuaryWorld=unseeded(()=>HollowOssuary.create(openHooks({...dreadHooks(),hurt:ossuaryHurt}))));
 }
-function ossuaryNav(){mazeNavigator=HollowNavigation.create({grid,cellSize:S,props:[],circles:[],doors:()=>[]});}
 function buildOssuary(){
-  const O=HollowOssuary,world=ossuaryLevel();
-  outdoorNow=false;specialRooms=[];ammoBoxes=[];
-  clearRooms();dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
+  const world=ossuaryLevel(),L=HollowOssuary;
+  clearOpen();
   // A guest's creatures arrive with the host's first frame.
   world.guest(NET.inGame&&NET.role==='guest');
-  grid=world.build(worldSeed,ossuaryArrive);ossuaryNav();
-  const cell=c=>(c+.5)*S,box=(cx,cz)=>{const g=new THREE.Group(),x=cell(cx)+rnd(-.6,.6),z=cell(cz)+rnd(-.6,.6);
-    const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
-    const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
-    g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
-  for(const [cx,cz] of [[15,29],[19,30],[1,21],[32,22],[12,24],[22,24],[31,8],[12,15]].slice(0,FLOOR().ammo))box(cx,cz);
-  for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
-  laserPickups=[[17,23],[13,6],[6,16]].slice(0,FLOOR().lasers).map(([cx,cz],i)=>{
-    const x=cell(cx),z=cell(cz),g=laserFX.pickup();g.position.set(x,0,z);
-    const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
-    laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
-  maze.updateMatrix();maze.matrixAutoUpdate=false;
-  maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
+  unseeded(()=>world.build(worldSeed,ossuaryArrive));
+  stockOpen({ammo:L.SUPPLIES.ammo,lasers:L.SUPPLIES.lasers,vehicles:VEH?L.PADS.map((p,i)=>({id:41+i,kind:'pickup',x:p.x,z:p.z,yaw:p.yaw})):[]});
 }
-// The dead have no skeleton for the other kills' grips: each takes the survivor face to face.
+// The dead have no skeleton for the other kills' grips: each takes the survivor face to face. Inside a car a blow lands on
+// the hull first.
 function ossuaryHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
+  if(heartHull(damage))return;
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
@@ -1151,7 +1130,7 @@ function ossuaryHurt(m,damage){
 }
 function ossuaryStep(dt){
   const world=ossuaryLevel(),mine=localInDanger(),list=targets();
-  // Each survivor's shot tally, so a gunshot anywhere is heard (the Listener hunts by it).
+  // Each survivor's shot tally, so a gunshot anywhere is heard.
   // (targets() lists the survivor first, then the live partners in REMOTES order.)
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
@@ -1160,7 +1139,7 @@ function ossuaryStep(dt){
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
 }
-// E at a relic's stand, or at the bone gate with all three. A guest asks the host, who checks where they stand.
+// E at a mirror's crank, or at the altar with all three turned. A guest asks the host, who checks where they stand.
 function takeRelic(i){
   if(NET.inGame&&NET.role==='guest'){NET.g?.emit('oq',[NET.gen,i]);return;}
   ossuaryWorld.take(i);
@@ -1170,20 +1149,16 @@ function startBoneGate(){
   ossuaryWorld.start();
 }
 function ossuaryHUD(){
-  const s=ossuaryWorld.status();
+  const s=ossuaryWorld.status(P.pos);
   put($('locationText'),'text',String(HollowOssuary.areaAt(P.pos.x,P.pos.z)));
   const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<s.relics);
   put($('objectivePips'),'hidden',!!(s.gate>0));if($('legendObj').textContent!=='mirror')$('legendObj').textContent='mirror';
-  put($('objectiveText'),'text',String(s.gate===2?'RUN':s.gate===1?`BURN ${Math.floor(s.burn*100)}%`:`${s.relics} / 3`));
+  put($('objectiveText'),'text',String(s.gate===2?`${s.run} m north`:s.gate===1?`BURN ${Math.floor(s.burn*100)}%`:`${s.relics} / 3`));
   // The eclipse clock: how much of the sun the moon has covered.
   put($('escapeStatus'),'text',String(s.gate===2?'THE SUN IS FREE':s.stage===3?'TOTALITY':`ECLIPSE ${s.eclipse}%`));
-  const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
-}
-function drawOssuaryMarks(c,k){
-  const O=HollowOssuary,have=ossuaryWorld.relics,diamond=(x,z,r,color)=>{c.fillStyle=color;c.beginPath();c.moveTo(x,z-r);c.lineTo(x+r,z);c.lineTo(x,z+r);c.lineTo(x-r,z);c.fill();};
-  for(const r of O.RELICS)if(!have[r.id])diamond(r.x/S*k,r.z/S*k,4.5,'#e6b979');
-  c.fillStyle=ossuaryWorld.gateOpen?'#96eac5':'#df6f4d';c.fillRect(O.GATE.cx*k,O.GATE.cz*k,k,k);
-  c.fillStyle='rgba(150,190,220,.18)';c.fillRect(O.WATER.x0*k,O.WATER.z0*k,(O.WATER.x1-O.WATER.x0+1)*k,(O.WATER.z1-O.WATER.z0+1)*k);
+  const bar=$('bossBar'),show=s.eclipsed!=='none'&&s.eclipsed!=='gone';if(bar.hidden===show)bar.hidden=!show;
+  if(show){const name=bar.querySelector('.boss-name');if(name.textContent!=='The Eclipsed')name.textContent='The Eclipsed';
+    $('bossFill').style.width=(Math.max(0,s.bossHp)*100).toFixed(1)+'%';bar.classList.toggle('enraged',s.eclipsed==='hunt'&&s.bossHp<.5);}
 }
 let ossuarySentAt=0;
 function ossuaryNet(){
@@ -2314,8 +2289,13 @@ let aiFrozen=false;   // QA only (HollowTest.freezeAI): monsters hold still for 
 const MAG=30;let mag=MAG,reserve=weaponDefs[0].reserve,fireT=0,reloadT=0,mouseDown=false,gunKick=0,flashT=0,gunOut=false,nearestD=99,caughtBy=null,stingerCD=0,mapT=0;
 let visited=new Uint8Array(W*W),ammoBoxes=[];
 
-// An open world left behind gives its memory back (it is made again behind the curtain if a run returns to it).
-function leaveWorlds(){const here=levelWorld();for(const w of [eclipseWorld,ossuaryWorld,heartWorld,cityWorld])if(w&&w!==here&&w.free)w.free();}
+// An open world left behind gives its memory back (it is made again behind the curtain if a run returns to it), and so does
+// the engine (engine.mjs).
+let lastWorld=null;
+function leaveWorlds(){
+  const here=levelWorld();for(const w of [eclipseWorld,ossuaryWorld,heartWorld,cityWorld])if(w&&w!==here&&w.free)w.free();
+  if(lastWorld!==here&&!graphicsDown)renderer.forget?.(scene);lastWorld=here;
+}
 // The level after this one, while this one is played: an open world's files are only fetched (two of them do not fit on a
 // phone at once), any other level is made ready.
 function readyNext(){const next=FLOOR_LIST[nextFloor(floor)],w=!next?null:next.eclipse?eclipseLevel():next.ossuary?ossuaryLevel():next.heart?heartLevel():null;
@@ -2535,12 +2515,12 @@ function enterFloor(index,kit,seed,arrive='start'){
   startFloor(kit,arrive);
 }
 /* ---------- connected levels ---------- */
-// How The Ossuary is built for this arrival (floor and worldSeed already set): with its gate open ('back') coming back
-// up from S1, or coming down again after it was opened; otherwise from the start.
+// How Blood Eclipse is built for this arrival (floor and worldSeed already set): its sun free and its gate open ('back')
+// coming back from the level after it, or coming down again once it was opened; otherwise from the start.
 function ossuaryMode(arrive){const r=LEVELS.get(floor);return FLOOR().ossuary&&(arrive==='back'||r&&r.seed===worldSeed&&r.open)?'back':'start';}
 // This level as it is left: its seed, what was taken and read, and how far its way on got.
 function snapshotLevel(){
-  const ec=isEclipse()&&eclipseWorld,os=isOssuary()&&ossuaryWorld,open=os?ossuaryWorld.status().gate===2:exitOpen||!!(ec&&eclipseWorld.gateOpen);
+  const ec=isEclipse()&&eclipseWorld,os=isOssuary()&&ossuaryWorld,open=os?ossuaryWorld.gateOpen:exitOpen||!!(ec&&eclipseWorld.gateOpen);
   return {seed:worldSeed,fuses,powered:exitPowered,open,bossDead:!!FLOOR().boss&&exitOpen,eclipseDone:!!(ec&&eclipseWorld.gateOpen),
     loot:roomLoot.filter(l=>l.taken&&l.type!=='weapon').map(l=>l.id),boxes:ammoBoxes.map((b,i)=>b.taken?i:-1).filter(i=>i>=0),
     lasers:laserPickups.filter(l=>l.taken).map(l=>l.id),notes:[...readNotes]};
@@ -2568,8 +2548,8 @@ function restoreLevel(rec,back){
     for(const l of laserPickups)if(lasers.has(l.id)&&!l.taken){l.taken=true;l.g.visible=false;if(NET.inGame)NET.lk.push(l.id);}
     for(const id of rec.notes)readNotes.add(id);
   }
-  // The Ossuary keeps its ammunition and laser charges taken; its gate was built open already if it had been opened
-  // (ossuaryMode), and its relics and creatures are its own.
+  // Blood Eclipse keeps its ammunition and laser charges taken; its gate was built open already if it had been opened
+  // (ossuaryMode), and its mirrors and creatures are its own.
   if(isOssuary()||isHeart()||isCity())return true;
   const ex=rec?HollowLevels.exitOnReturn(rec,FLOOR()):{open:false};
   if(back||ex.open){
@@ -2636,8 +2616,8 @@ function transition(code,name,note,build,way){
 // How the way on reads on the card between floors.
 function wayText(next){
   const from=FLOOR().exit;
-  if(next.ossuary)return `Through the ${from}, and up the pilgrims' stair under a bleeding sun.`;
-  if(next.heart)return isOssuary()?`Through the ${from}, past the old Eclipse Siding, and down the stair into the cathedral under the hill.`:`Down the stair into the cathedral under the hill.`;
+  if(next.ossuary)return `Through the ${from}, and down the pilgrims' stair to the floor of a sea that never fell.`;
+  if(next.heart)return isOssuary()?`Through the ${from}, up the stair between the waters, and down into the cathedral under the hill.`:`Down the stair into the cathedral under the hill.`;
   if(isOssuary())return `Through the ${from}, and on into the night.`;
   return isEclipse()?`Through the ${from}, into the old garden.`:!next.outdoor?`Down through the ${from}.`:FLOOR().outdoor?`Through the ${from}, into the churchyard.`:`Up through the ${from}, into the open air.`;
 }
@@ -4710,8 +4690,7 @@ function drawMap(){
   c.fillStyle='#4be08c';for(const s of healthSpots)if(healthReady(s))c.fillRect(s.x/S*k-1,s.z/S*k-1,2,2);
   // Guns not taken yet: a silhouette of each.
   drawGunIcons(c,css,size);
-  if(isOssuary()&&ossuaryWorld)drawOssuaryMarks(c,k);
-  else{c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
+  {c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
   if(visited[(W-2)*W+(W-1)]){c.fillStyle='#ff3322';c.fillRect((W-1)*k,(W-2)*k,k,k);}}
   const px=P.pos.x/S*k,pz=P.pos.z/S*k,fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
   // You: a white dot with a red view cone.
@@ -4743,11 +4722,14 @@ function updatePickups(){
 // Walk over one when hurt. A taken pack is back after HEALTH_BACK seconds, and all of them with each Eclipse wave.
 // They are each survivor's own (a partner taking one does not take yours), so co-op needs no messages for them.
 const HEALTH_BACK=20,HEALTH_MAX=40,HEALTH_GRID=14,HEALTH_RANGE=42;
-// Art direction: a chipped enamel field tin lit by the world (no more unlit mint boxes), its red cross faintly
-// self-lit so it still reads in the dark and stays saturated under every look (red is the one colour kept).
+// Art direction: a chipped enamel field tin lit by the world (no more unlit mint boxes), the red heart on its lid (the
+// one beside the health bar; no crosses in this game) faintly self-lit so it still reads in the dark and stays saturated under every look (red is the one colour kept).
 const healthTaken=new Map(),healthBody=new THREE.InstancedMesh(new THREE.BoxGeometry(.42,.22,.42),new THREE.MeshStandardMaterial({color:lin(0x6f6a60),roughness:.5,metalness:.35}),HEALTH_MAX),
-  healthCross=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.03,.09),new THREE.MeshStandardMaterial({color:lin(0xa3170f),emissive:lin(0x8a0d07),emissiveIntensity:.35,roughness:.6,metalness:0}),HEALTH_MAX*2);
-for(const mesh of [healthBody,healthCross]){mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);}
+  healthMark=new THREE.InstancedMesh((()=>{
+    const s=new THREE.Shape();s.moveTo(0,-.15);s.bezierCurveTo(-.04,-.1,-.16,-.02,-.16,.06);s.bezierCurveTo(-.16,.16,-.03,.17,0,.08);s.bezierCurveTo(.03,.17,.16,.16,.16,.06);s.bezierCurveTo(.16,-.02,.04,-.1,0,-.15);
+    return new THREE.ExtrudeGeometry(s,{depth:.02,bevelEnabled:false,curveSegments:5}).rotateX(-Math.PI/2);
+  })(),new THREE.MeshStandardMaterial({color:lin(0xa3170f),emissive:lin(0x8a0d07),emissiveIntensity:.35,roughness:.6,metalness:0}),HEALTH_MAX);
+for(const mesh of [healthBody,healthMark]){mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);}
 const healthDummy=new THREE.Object3D();
 let healthKey='',healthSpots=[],healthShown=[],healthWave=0,healthNext=0,healthLayout=null;
 // Fixed places for this floor: spread through the maze, or (Eclipse) one in every square of a grid round the survivor.
@@ -4773,6 +4755,7 @@ function healthPlaces(){
     if(key===healthKey)return;
     healthKey=key;healthSpots=[];
     for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
+      if(openLevel()&&E.hash(ix,iz,73,worldSeed)>.5)continue;   // (a country, not a corridor: every other square)
       const x=(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z=(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID,p={x,z};
       resolve(p,.6);
       if(Math.hypot(p.x-x,p.z-z)>HEALTH_GRID*.3||blocksRay(p.x,.3,p.z)||healthSpots.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<3))continue;
@@ -4804,10 +4787,10 @@ function updateHealthPacks(){
     .sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z)).slice(0,HEALTH_MAX);
   healthShown.forEach((s,i)=>{
     healthDummy.position.set(s.x,.13,s.z);healthDummy.rotation.set(0,0,0);healthDummy.updateMatrix();healthBody.setMatrixAt(i,healthDummy.matrix);
-    for(let k=0;k<2;k++){healthDummy.position.y=.255;healthDummy.rotation.y=k*Math.PI/2;healthDummy.updateMatrix();healthCross.setMatrixAt(i*2+k,healthDummy.matrix);}
+    healthDummy.position.y=.238;healthDummy.updateMatrix();healthMark.setMatrixAt(i,healthDummy.matrix);
   });
-  healthBody.count=healthShown.length;healthCross.count=healthShown.length*2;
-  healthBody.instanceMatrix.needsUpdate=healthCross.instanceMatrix.needsUpdate=true;
+  healthBody.count=healthShown.length;healthMark.count=healthShown.length;
+  healthBody.instanceMatrix.needsUpdate=healthMark.instanceMatrix.needsUpdate=true;
 }
 
 /* ---------- blackouts ---------- */
@@ -4908,7 +4891,7 @@ function updateCaught(dt,force){
   if(NET.inGame){killEnd();coopLocalDone('dead');return;}
   state='dead';hideMonsters();eclipseWorld?.clearEnemies();ossuaryWorld?.clearEnemies();heartWorld?.clearEnemies();cityWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
   const lasted=Math.round(elapsed*10)/10,m=Math.floor(lasted/60),s=Math.floor(lasted%60),own=runScore();
-  $('deadText').textContent=`${caughtBy?.deathLine?caughtBy.deathLine:caughtBy?.heart?`${caughtBy.stats.name} took you under the heart of the cathedral.`:caughtBy?.ossuary?`${caughtBy.stats.name} took you in the dark among the bones.`:caughtBy?.eclipse?`${caughtBy.stats.name} dragged you down among the graves.`:p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
+  $('deadText').textContent=`${caughtBy?.deathLine?caughtBy.deathLine:caughtBy?.heart?`${caughtBy.stats.name} took you under the heart of the cathedral.`:caughtBy?.ossuary?`${caughtBy.stats.name} took you in the white city, under the black sun.`:caughtBy?.eclipse?`${caughtBy.stats.name} dragged you down among the graves.`:p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${isOssuary()?'The city is quiet again.':FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
   $('retryDark').textContent=resumable(checkpoint)?`Retry ${FLOOR().code}`:'Retry';
   showScreen('dead');recordRun({mode:'solo',escaped:false,time:elapsed,kills:own.kills,score:own.points},'deadRank');try{document.exitPointerLock();}catch(e){}
 }
@@ -5132,12 +5115,12 @@ async function warmLevel(){
     // The cars and helicopters of an open world are dressed in their models before the pass, so it compiles those too.
     await Promise.all([typeof world.load==='function'?world.load():null,drives()&&vehicles.load?vehicles.load():null]);
     if(token!==levelWarmToken||world!==levelWorld())return;
-    const undo=typeof world.prewarm==='function'?world.prewarm():null;
+    const undo=typeof world.prewarm==='function'?world.prewarm():null,loot=openLevel()?showLoot():null;
     if(weather)weather.prewarm(true);
     const covered=curtainDown,effects=on=>{gore.prewarm(on);laserFX.prewarm(on);gunFx?.prewarm?.(on);if(on&&atm)atm.prewarm();};if(covered)effects(true);
     try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+600);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);
       await uploadPictures(token);levelWarmUntil=0;if(token===levelWarmToken&&curtainDown){if(atm)atm.prewarm();await behindCurtain(3);}}
-    finally{if(undo)undo();if(weather)weather.prewarm(false);if(covered)effects(false);renderRequested=true;}
+    finally{if(undo)undo();if(loot)loot();if(weather)weather.prewarm(false);if(covered)effects(false);renderRequested=true;}
   }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
   finally{if(token===levelWarmToken){levelWarmUntil=0;curtain=false;}}
 }
@@ -5191,7 +5174,6 @@ function lookId(){
 }
 function lookDepth(id){
   const o=openLevel();if(o)return o.darkness||0;
-  if(id==='bloodeclipse'&&ossuaryWorld){const s=ossuaryWorld.status();return s.stage===3?1:(s.eclipse||0)/100;}
   return 0;
 }
 function filmLook(){

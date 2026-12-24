@@ -53,7 +53,7 @@
     const o = A.at(A.from);
     P.landmark({ id: 'artery' + A.index, quiet: true, x: o.x, z: o.z, r: 1, build(b) { for (let s = A.from + 1; s < A.to; s += 13) { const q = A.at(s); b.lamp(q.x - o.x, Math.min(q.y + 1.9, 6.5), q.z - o.z, RED, 5, { reach: 18, power: 2.8, group: 'artery' + A.index, live: true }); } } });
   }
-  P.landmark({ id: 'heart', quiet: true, x: HEART.x, z: HEART.z, r: 6, build(b) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .3; b.lamp(Math.sin(a) * 14, 9, Math.cos(a) * 14, RED, .01, { reach: 42, power: 10, group: 'heart', live: true }); } } });
+  P.landmark({ id: 'heart', quiet: true, x: HEART.x, z: HEART.z, r: 6, build(b) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .3; b.lamp(Math.sin(a) * 14, 9, Math.cos(a) * 14, RED, .01, { reach: 42, power: 7.5, group: 'heart', live: true }); } } });
 
   /* ================================================================ the beat */
   const SPEED = 285 / 1.6, NEAR = 14, REACH = 330;   // metres a second the beat travels; where it leaves the Heart; farther than any artery is long
@@ -102,7 +102,9 @@
     const fogColor = TSL.reference('color', 'color', scene.fog), fogDensity = TSL.reference('density', 'float', scene.fog), THIN = env.plain && env.plain.thin || uniform(.34);
     const seen = d => { const k = d.mul(fogDensity).mul(THIN); return exp(k.mul(k).negate()); }, not = v => float(1).sub(v);
     // The towers' thin fog, and high up the dark, into which the great vessels and the chains go. `glow`: what shines comes farther.
-    const air = (m, high) => { m.setupFog = (builder, out) => { TSL.output.assign(out); const c = TSL.output, clear = seen(length(TSL.positionView)).mul(high); return vec4(mix(fogColor, c.rgb, clear.max(.035)), c.a); }; return m; };
+    // (its light is held to what still reads as red: the brighter it is the more it is held, by a curve that keeps every vessel, or the film would turn it orange, yellow, then white. Flames may: `fire`)
+    const held = (c, fire) => { const k = c.r.sub(.55).max(0).toVar(), to = TSL.min(c.r, TSL.log2(k.add(1)).mul(.24).add(.55)); return mix(c.mul(to.div(c.r.max(.001))).mul(vec3(1, smoothstep(0, 1.2, k).mul(-.8).add(1), 1)), c, fire); };
+    const air = (m, high, fire = float(0)) => { m.setupFog = (builder, out) => { TSL.output.assign(vec4(held(out.rgb, fire), out.a)); const c = TSL.output, clear = seen(length(TSL.positionView)).mul(high); return vec4(mix(fogColor, c.rgb, clear.max(.035)), c.a); }; return m; };
 
     /* ---------- how it moves ---------- */
     // The squeeze at a moment of the beat: quickly drawn in, held, let go; a small second jerk as the valves fall shut.
@@ -122,7 +124,7 @@
     const folded = (v, out, a) => { const o = dot(v.xz, out), c = cos(a), s = sin(a), n = o.mul(c).sub(v.y.mul(s)); return vec3(v.x.add(out.x.mul(n.sub(o))), v.y.mul(c).add(o.mul(s)), v.z.add(out.y.mul(n.sub(o)))); };
 
     /* ---------- what it is made of ---------- */
-    const DEEP = vec3(.55, .006, .004), HOT = vec3(1, .085, .014);
+    const DEEP = vec3(.55, .006, .004), HOT = vec3(1, .05, .012);
     const lit = (thin, l) => mix(DEEP, HOT, thin.mul(l).mul(1.15).clamp(0, 1));                  // the light's colour through a wall so thin
     const ashen = c => { const l = dot(c, vec3(.45, .35, .2)); return vec3(l.mul(.95), l, l.mul(1.02)).mul(.92).add(.012); };
     function flesh(maps) {
@@ -141,7 +143,7 @@
 
       // (what goes on to the pixels is packed tightly: a card takes sixteen such numbers in all, and the lamps need some)
       const at0 = varying(vec4(p, smoothstep(60, 165, p.y)), 'vRest'), N0 = varying(n, 'vRestN'), is = varying(vec4(smoothstep(.1, .2, B.z), fire, empty.max(side(p).mul(A.w)), turn), 'vIs'), way = varying(vec4(F.zw, smoothstep(64, 90, p.y), not(smoothstep(26, 70, length(p.sub(T.cameraPosition))))), 'vWay');
-      const c0 = texture(maps.c, uv()).rgb, t0 = texture(maps.t, uv()), P0 = at0.xyz, thing = is.x, burning = is.y, own = is.z, turned = is.w, look = way.xy, high = way.z, front = T.faceDirection, back = front.mul(-.5).add(.5); air(m, not(at0.w.mul(.9)));
+      const c0 = texture(maps.c, uv()).rgb, t0 = texture(maps.t, uv()), P0 = at0.xyz, thing = is.x, burning = is.y, own = is.z, turned = is.w, look = way.xy, high = way.z, front = T.faceDirection, back = front.mul(-.5).add(.5); air(m, not(at0.w.mul(.9)), burning);
       let no = normalize(mix(texture(maps.n, uv()).rgb.mul(2).sub(1), N0, thing)), rough = t0.g, tint = float(1);
       if (GRAIN) {                                    // fine grain, laid on from three sides: pores, folds and hair vessels a hand wide
         const w = abs(no).pow(3), k = w.div(w.x.add(w.y).add(w.z)), q = P0.mul(1 / 3.1), a = texture(maps.g, q.zy), b = texture(maps.g, q.xz), d = texture(maps.g, q.xy), near = way.w.mul(not(thing));
@@ -156,8 +158,8 @@
       m.colorNode = mix(skin, vec3(.017, .0035, .004), soaked);
       m.roughnessNode = mix(rough.add(own.mul(.3)), float(.17), soaked).clamp(.1, 1);
       m.normalNode = T.transformNormalToView(folded(no, look, turned).mul(front));
-      const eye = normalize(T.cameraPosition.sub(T.positionWorld)), facing = abs(dot(folded(no, look, turned), eye)), thin = t0.r.mul(not(thing)), through = thin.pow(1.55).mul(facing.mul(.55).add(.45)).mul(hush).mul(not(high));
-      const inside = lit(thin, L).mul(through).mul(L).mul(9.5), gape = lit(float(.8), L).mul(back).mul(L).mul(not(thing)).mul(c0.r.mul(2.4).add(t0.r).add(.12)).mul(.8);
+      const eye = normalize(T.cameraPosition.sub(T.positionWorld)), facing = abs(dot(folded(no, look, turned), eye)), thin = t0.r.mul(not(thing)), through = thin.pow(2.1).mul(facing.mul(.55).add(.45)).mul(hush).mul(not(high));
+      const inside = lit(thin, L).mul(through).mul(L).mul(6.5), gape = lit(float(.8), L).mul(back).mul(L).mul(not(thing)).mul(c0.r.mul(2.4).add(t0.r).add(.12)).mul(.8);
       const candle = c0.mul(t0.b).mul(vec3(3, 1.35, .42)).mul(sin(more.x.mul(7.3).add(P0.x)).mul(.12).add(.9)).mul(not(tear.z.mul(.9)));
       m.emissiveNode = mix(inside.mul(not(back)).add(gape).add(candle), vec3(9.5, 4.4, 1.25).mul(sin(more.x.mul(13).add(P0.x.mul(5))).mul(.1).add(.92)), burning).mul(not(tear.z.mul(burning)));
       return m;
@@ -205,18 +207,23 @@
       g.setIndex(ix); g.computeBoundingSphere(); return g;
     }
     const draw = (g, m, name) => { const q = new THREE.Mesh(g, m); q.name = name; q.castShadow = false; q.receiveShadow = quality !== 'low'; g.boundingSphere.radius += 14; q.raycast = () => {}; group.add(q); meshes.push(q); q.onAfterRender = () => { q.drawn = true; }; return q; };   // (shown until it has been drawn once, so that its pipeline exists)
-    let loading = null, gone = false;
+    let loading = null, gone = false; const pairs = [], CLOSE = 40;    // metres from an artery's middle within which its fine shape is drawn
     const load = () => loading || (loading = (async () => {
       const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]), loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
       const [file, c, n, t, wc, wn, g] = await Promise.all([got('../models/abyss/' + FILE).then(r => r.arrayBuffer()).then(b => loader.parseAsync(b, '')), picture(OWN + 'c-' + SKIN, { srgb: true }), picture(OWN + 'n-' + SKIN), picture(OWN + 't-' + SKIN / 2), picture('wall-c-' + WALL, { srgb: true, tiled: true }), picture('wall-n-' + WALL, { tiled: true }), GRAIN ? picture('grain-512', { tiled: true }) : null]);
       if (gone) { free(); return; }
       const maps = { c, n, t, wc, wn, g }, parts = new Map(); file.scene.traverse(o => { if (o.isMesh) parts.set(o.name, shape(o)); });
       draw(parts.get('heart'), flesh(maps), 'heart'); const wall = hose(maps), tubes = [0, 1, 2, 3].map(k => parts.get('artery' + k));
-      if (quality === 'low') { draw(join([tubes[0], tubes[1]]), wall, 'arteries-north'); draw(join([tubes[2], tubes[3]]), wall, 'arteries-south'); } else tubes.forEach((g, k) => draw(g, wall, 'artery' + k));
+      if (quality === 'low') { draw(join([tubes[0], tubes[1]]), wall, 'arteries-north'); draw(join([tubes[2], tubes[3]]), wall, 'arteries-south'); }
+      else {
+        // An artery nobody stands near is drawn in the phones' shape, a fifth of the triangles; both are drawn once behind the curtain.
+        const light = await got('../models/abyss/' + TIERS.low[0]).then(r => r.arrayBuffer()).then(b => loader.parseAsync(b, '')); if (gone) { free(); return; } const far = new Map(); light.scene.traverse(o => { if (o.isMesh && o.name !== 'heart') far.set(o.name, shape(o)); });
+        tubes.forEach((g, k) => { const line = []; for (let s = ARTERIES[k].from; s <= ARTERIES[k].to; s += 8) { const q = ARTERIES[k].at(s); line.push(q.x, q.z); } pairs.push({ line, near: draw(g, wall, 'artery' + k), far: draw(far.get('artery' + k), wall, 'artery-far' + k), close: true }); });
+      }
       const h = halo(); group.add(h); meshes.push(h); h.onAfterRender = () => { h.drawn = true; };
       self.stats.triangles = meshes.reduce((n, m) => n + m.geometry.index.count / 3, 0); self.stats.draws = meshes.length;
     })());
-    function free() { gone = true; scene.remove(group); for (const m of meshes) { m.geometry.dispose(); m.material.dispose(); } for (const t of pictures) { t.dispose(); if (t.image && t.image.close) t.image.close(); } meshes.length = pictures.length = 0; }
+    function free() { gone = true; scene.remove(group); for (const m of meshes) { m.geometry.dispose(); m.material.dispose(); } for (const t of pictures) { t.dispose(); if (t.image && t.image.close) t.image.close(); } meshes.length = pictures.length = pairs.length = 0; }
 
     /* ---------- every frame ---------- */
     let phase = .6, pace = 0, clock = 0, last = .6;
@@ -240,6 +247,10 @@
         for (let i = 0; i < 5; i++) { const o = OPEN[i], wide = ease(o[2], o[2] + .28, b), hang = ease(o[2] + .26, .95, b); flaps[i].x = wide * (o[0] + (o[1] - o[0]) * hang) + Math.sin(clock * (.5 + i * .09) + i * 2) * .035 * wide; flaps[i].y = wide * (.62 - hang * .3) * o[3]; }
         // gone into the fog altogether: nothing of it is drawn
         const d = Math.hypot(eye.x - HEART.x, eye.z - HEART.z) * scene.fog.density * THIN.value; for (const m of meshes) m.visible = !m.drawn || d - (m.geometry.boundingSphere ? 300 * scene.fog.density * THIN.value : 0) < 2.6;
+        for (const p of pairs) {
+          let near = 1e9; for (let i = 0; i < p.line.length; i += 2) near = Math.min(near, (p.line[i] - eye.x) ** 2 + (p.line[i + 1] - eye.z) ** 2);
+          p.close = Math.sqrt(near) < CLOSE + (p.close ? 4 : 0); if (p.near.drawn && p.far.drawn) { p.near.visible = p.near.visible && p.close; p.far.visible = p.far.visible && !p.close; }
+        }
       }
     };
     return self;

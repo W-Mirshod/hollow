@@ -18,6 +18,7 @@
 //   water    { mask: 'wet', level: 0, hollows: .75, color: [r, g, b], ripple: 1 }: where it stands, black, a mirror of the sky.
 //            level: more or less of it; hollows: how much the lie of the land decides (0: only the mask). false: none.
 //   lie, swell, stain   how uneven the land looks near and far, and how much its colour drifts (.3, .26, .36)
+//   aniso    how many reads a surface may take to stay sharp seen at a slant (8): the dearest thing about it on a slow machine
 //   dress    ({ TSL, col, rough, tilt, glow, metal, mask, is, n, N, at, dist, eye, water, low }) -> nothing: may assign to
 //            col, rough, tilt (the slope, east and south) and glow (light it gives off). is(i): layer i's share here.
 //            at: the place, from a corner that moves in steps of 1024 m, so it is fit for anything that repeats in that.
@@ -98,7 +99,7 @@
     for (let i = 0, o = o0; i < src.length; i += 4, o += 4) { out[o] = bump[src[i]]; out[o + 1] = bump[src[i + 1]]; out[o + 2] = rough[src[i + 2]]; out[o + 3] = 255; }
   }
   // layers: [{ set: where its pictures are under textures/, stand: another when they are not there, mean, pull, bump, rough, tinted }]
-  async function surfaces(THREE, layers, size, name) {
+  async function surfaces(THREE, layers, size, name, aniso) {
     const base = new URL('../textures/', SCRIPT || location.href), n = layers.length, D = 512, color = new Uint8Array(size * size * 4 * n), detail = new Uint8Array(D * D * 4 * n);
     const one = async (set, file, px) => pixels(await bitmap(stamped(new URL(`${set}/${file}-${px}.webp`, base).href)), px);
     await Promise.all(layers.map(async (l, i) => {
@@ -107,18 +108,18 @@
     }));
     const make = (data, px, srgb, part) => {
       const t = new THREE.DataArrayTexture(data, px, px, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-      t.anisotropy = size > 512 ? 8 : 4; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.name = name + part; t.needsUpdate = true;
+      t.anisotropy = size > 512 ? aniso : Math.ceil(aniso / 2); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.name = name + part; t.needsUpdate = true;
       t.onUpdate = () => { t.image.data = null; t.onUpdate = null; };        // (it lies on the GPU now: some forty megabytes given back)
       return t;
     };
     return { color: make(color, size, true, '/c'), detail: make(detail, D, false, '/n') };
   }
   // The two array textures of a ground, at the size a quality wants: each read once, handed over when it has arrived.
-  function wardrobe(THREE, layers, name) {
+  function wardrobe(THREE, layers, name, aniso = 8) {
     const sizes = new Map(), blank = v => { const t = new THREE.DataArrayTexture(new Uint8Array(layers.length * 4).map((_, i) => v[i % 4]), 1, 1, layers.length); t.needsUpdate = true; return t; };
     const self = {
       color: blank([90, 80, 60, 128]), detail: blank([128, 128, 230, 255]), samplers: [],      // samplers: every node that reads them, to hand them another size
-      get(size) { if (!sizes.has(size)) sizes.set(size, surfaces(THREE, layers, size, name).catch(e => { console.warn('[The Hollow] a ground without surfaces:', name, e.message || e); return null; })); return sizes.get(size); },
+      get(size) { if (!sizes.has(size)) sizes.set(size, surfaces(THREE, layers, size, name, aniso).catch(e => { console.warn('[The Hollow] a ground without surfaces:', name, e.message || e); return null; })); return sizes.get(size); },
       wear(arr) {
         if (!arr || arr.color === self.color) return; const was = [self.color, self.detail];
         for (const t of self.samplers) t.value = t.value === self.color ? arr.color : arr.detail;
@@ -152,7 +153,7 @@
     let quality = env.quality || 'high', loading = null, ready = false;
     const corner = new THREE.Vector3(1e9, 0, 1e9), wrap = (v, n) => ((v % n) + n) % n;
     const U = { big: uniform(new THREE.Vector2()), small: uniform(new THREE.Vector2()), eye: uniform(new THREE.Vector3()), zenith: uniform(new THREE.Color(.2, .22, .25)), horizon: uniform(new THREE.Color(.1, .1, .1)), level: uniform(water ? water.level : 0) };
-    const NOISE = lie(THREE), cloth = wardrobe(THREE, S, P.id + '-ground'), one = float(1), LIE = def.lie ?? .3, SWELL = def.swell ?? .26, STAIN = def.stain ?? .36;
+    const NOISE = lie(THREE), cloth = wardrobe(THREE, S, P.id + '-ground', def.aniso), one = float(1), LIE = def.lie ?? .3, SWELL = def.swell ?? .26, STAIN = def.stain ?? .36;
     const turn = v => vec2(v.x.mul(.6).sub(v.y.mul(.8)), v.x.mul(.8).add(v.y.mul(.6))), back = v => vec2(v.x.mul(.6).add(v.y.mul(.8)), v.y.mul(.6).sub(v.x.mul(.8)));
     // One number a layer, looked up by its place in the row.
     const row = (i, f) => { let v = float(f(S[S.length - 1])); for (let k = S.length - 2; k >= 0; k--) if (f(S[k]) !== f(S[S.length - 1])) v = select(i.lessThan(k + .5).and(i.greaterThan(k - .5)), float(f(S[k])), v); return v; };

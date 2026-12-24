@@ -49,7 +49,7 @@
     { id: 'rock', tile: 64 / 22, turned: 12.8 / 3, bump: 1.3, rough: [0, 1], soaks: .35, lift: 0.6 }
   ], N = LAYERS.length, NTH = Object.fromEntries(LAYERS.map((l, i) => [l.id, i]));
   // reach: metres over which the masks hold (stream.js); size, fine: texels a side of the colour and of the relief.
-  const TIERS = { high: { reach: 400, size: 1024, fine: 512, sharp: 8 }, medium: { reach: 340, size: 1024, fine: 512, sharp: 8 }, low: { reach: 262, size: 512, fine: 256, sharp: 4 } };
+  const TIERS = { high: { reach: 400, size: 1024, fine: 512, sharp: 4 }, medium: { reach: 340, size: 1024, fine: 512, sharp: 4 }, low: { reach: 262, size: 512, fine: 256, sharp: 2 } };
 
   P.floor = function floor(env) {
     const { THREE, TSL, scene, plain } = env;
@@ -66,7 +66,7 @@
       zenith: uniform(new THREE.Color()), horizon: uniform(new THREE.Color())
     };
     const drained = { x: 0, z: 0, r: 1, k: 0 };
-    const one = float(1), turn = v => vec2(v.x.mul(.6).sub(v.y.mul(.8)), v.x.mul(.8).add(v.y.mul(.6))), back = v => vec2(v.x.mul(.6).add(v.y.mul(.8)), v.y.mul(.6).sub(v.x.mul(.8)));
+    const one = float(1), turn = v => vec2(v.x.mul(.6).sub(v.y.mul(.8)), v.x.mul(.8).add(v.y.mul(.6)));
     const grey = c => dot(c, vec3(.2126, .7152, .0722)), band = (v, at, wide) => { const d = v.sub(at).div(wide); return exp(d.mul(d).negate()); };
 
     // One noise for all of it, 256 texels: r, g the slope of a lumpy little land (hummocks a metre or two across), b its
@@ -96,7 +96,7 @@
       }
       const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat, THREE.UnsignedByteType);
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-      t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace; t.name = 'abyss-lie'; t.needsUpdate = true; return t;
+      t.anisotropy = 1; t.colorSpace = THREE.NoColorSpace; t.name = 'abyss-lie'; t.needsUpdate = true; return t;
     })();
 
     /* ---------- the surfaces ---------- */
@@ -145,6 +145,7 @@
     // What stands in it: below 0 the ground is above it. The hollows of the lie fill first.
     const pool = (wet, n, far) => wet.mul(2.3).sub(1.5).sub(n.b.sub(.5).mul(.8)).sub(far.b.sub(.5).mul(.35));
 
+    const OWN = TSL.uniformArray(LAYERS.map(l => new THREE.Vector4(l.soaks, l.lift, 1 / l.tile, l.turned ? 1 / l.turned : 0)), 'vec4');       // each surface's own numbers: how much it drinks, how much lighter it lies here, its repeats a metre as it lies and turned (0: paving, never turned)
     function material(low) {
       const m = plain.precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 })); m.name = 'abyss-floor' + (low ? '-low' : '');
       const at = varying(positionGeometry.xz, 'vFloor');
@@ -158,18 +159,18 @@
         const w = p.add(U.big).add(n.xy.sub(.5).mul(2.6)).div(WINDOW), a = texture(plain.masks.a, w).mul(hold).toVar(), b = mix(vec4(.2, .15, 0, .2), texture(plain.masks.b, w), hold).toVar();      // flags, ash, bone, skin; silt, wet, wax, loam (read a little aside, as the hummocks lead: no edge is a clean curve)
         const dry = one.sub(smoothstep(U.drain.z.mul(.82), U.drain.z, length(p.sub(U.drain.xy)))).mul(U.drain.w), wet = b.y.mul(one.sub(dry.mul(.62))).toVar();
         // what breaks every border: blotches of a metre or two and the lie of the ground
-        const e = n.a.sub(.5).mul(.9).add(n.b.sub(.5).mul(.7)).toVar(), over = (v, by) => smoothstep(.02, .96, v.add(e.mul(by).mul(smoothstep(0, .16, v)).mul(one.sub(smoothstep(.75, 1, v)))));   // (a wide seam: the two reliefs settle in it who stands)
+        const e = n.a.sub(.5).mul(.9).add(n.b.sub(.5).mul(.7)).toVar(), over = (v, by) => smoothstep(.02, .96, v.add(e.mul(by).mul(v.mul(one.sub(v)).mul(5).min(1))));   // (a wide seam: the two reliefs settle in it who stands)
         // Bones do not lie about evenly: they gather in drifts, and where a road is walked there are nearly none.
         a.z.assign(a.z.mul(smoothstep(.36, .60, far.b.mul(.55).add(n.a.mul(.45))).mul(1.1).add(.06)).mul(one.sub(a.x.mul(.72))));
         const water = pool(wet, n, far).toVar(), film = smoothstep(0, mix(.16, .02, near), water).toVar(), bloody = smoothstep(.5, .68, wet).toVar();
 
         // Shares, the upper surface first; each covers what lies under it.
-        const top = vec4(0).toVar(), sec = vec4(0).toVar(), third = float(0).toVar(), left = float(1).toVar();
+        // The two strongest are found without a single branch (a `select` is one, and nine surfaces would make forty of them for
+        // every pixel): share and number are packed into one figure, and the greatest three are kept by max and min alone.
+        const first = float(0).toVar(), second = float(0).toVar(), last = float(0).toVar(), left = float(1).toVar();
         const enter = (id, share) => {
-          const i = NTH[id], l = LAYERS[i], s = left.mul(share).toVar(); left.assign(left.sub(s));
-          const c = vec4(s, i, 1 / l.tile, l.turned ? 1 / l.turned : 0).toVar(), first = s.greaterThan(top.x).toVar();
-          third.assign(max(third, min(s, sec.x)));
-          sec.assign(select(first, top, select(s.greaterThan(sec.x), c, sec))); top.assign(select(first, c, top));
+          const s = left.mul(share).toVar(), key = floor(s.mul(4095)).mul(16).add(NTH[id]).toVar(); left.subAssign(s);
+          const low1 = min(first, key).toVar(), low2 = min(second, low1).toVar(); first.assign(max(first, key)); second.assign(max(second, low1)); last.assign(max(last, low2));
         };
         enter('wax', over(b.z, .9)); enter('blood', smoothstep(-.20, -.05, water.add(n.a.sub(.5).mul(.12))).mul(bloody).mul(one.sub(dry.mul(.4)))); enter('ash', over(a.y, .9)); enter('bone', over(a.z, .9));
         enter('flags', over(a.x, .5)); enter('skin', over(a.w, .9)); enter('loam', over(b.w, .9)); enter('silt', over(b.x, .9)); enter('rock', one);
@@ -179,50 +180,55 @@
         // so that where second and third change places neither has any weight and nothing jumps.
         // (Paving cannot be laid through itself. Its repeat ends in a straight joint: it lies in courses of 3.2 m, each pushed
         // along by its own number of slabs and a half, and every other one or so mirrored.)
-        const row = floor(fract(p.y.add(U.big.y).div(WINDOW)).mul(320).add(.0005)).toVar(), dice = fract(sin(vec2(1.713, 3.171).mul(row.add(1))).mul(917.3)).toVar(), flip = select(dice.y.greaterThan(.5), one, float(-1)).toVar();
+        const row = floor(fract(p.y.add(U.big.y).div(WINDOW)).mul(320).add(.0005)).toVar(), dice = fract(sin(vec2(1.713, 3.171).mul(row.add(1))).mul(917.3)).toVar(), flip = step(.5, dice.y).mul(2).sub(1).toVar();
         const push = floor(dice.x.mul(16)).add(fract(row.mul(.5))).div(16);
-        const blot = smoothstep(.41, .59, low ? n.a : n.a.mul(.5).add(far.b.mul(.5))).toVar(), turned = blot.greaterThan(.5).toVar(), strong = select(top.w.lessThan(.01), one, max(blot, one.sub(blot))).toVar();
-        const same = top.x.mul(one.sub(strong)).toVar(), next = sec.x.mul(strong).toVar(), self = same.greaterThan(next).toVar();
-        const rest = max(min(same, next), third.mul(strong)).toVar(), s1 = top.x.mul(strong).sub(rest), s2 = max(same, next).sub(rest);
-        const part = s2.div(s1.add(s2).add(1e-5)).toVar(), other = select(self, top, sec).toVar(), oturned = select(self, turned.not(), turned).toVar(), small = p.add(U.small);
-        const lay = (s, t) => {                          // -> where on the surface, and how fast that changes
-          const paving = s.w.lessThan(.01).toVar(), k = select(t.and(paving.not()), s.w, s.z).toVar(), way = v => select(paving, vec2(v.x.mul(flip), v.y), select(t, turn(v), v));
-          return { st: way(small).mul(k).add(select(paving, vec2(push, 0), select(t, vec2(.5, .31), vec2(0)))), gx: way(dx).mul(k), gy: way(dy).mul(k), paving };
+        const share = v => floor(v.div(16)).div(4095), nth = v => v.sub(floor(v.div(16)).mul(16)).add(.5).floor().toVar();
+        const t1 = nth(first), t2 = nth(second), h1 = share(first).toVar(), h2 = share(second).toVar(), h3 = share(last), own1 = OWN.element(int(t1)).toVar(), own2 = OWN.element(int(t2)).toVar();
+        const blot = smoothstep(.41, .59, low ? n.a : n.a.mul(.5).add(far.b.mul(.5))).toVar(), turned = step(.5, blot).toVar(), strong = mix(max(blot, one.sub(blot)), one, step(own1.w, .01)).toVar();
+        const same = h1.mul(one.sub(strong)).toVar(), next = h2.mul(strong).toVar(), self = step(next, same).toVar();                // (self 1: the second read is the same surface turned)
+        const rest = max(min(same, next), h3.mul(strong)).toVar(), s1 = h1.mul(strong).sub(rest), s2 = max(same, next).sub(rest);
+        const part = s2.div(s1.add(s2).add(1e-5)).toVar(), other = mix(t2, t1, self).toVar(), ownO = mix(own2, own1, self).toVar(), oturned = turned.add(self).sub(turned.mul(self).mul(2)).toVar(), small = p.add(U.small);
+        const lay = (own, t) => {                        // -> where on the surface, and how fast that changes. t: 1 turned, 0 as it lies
+          const paving = step(own.w, .01).toVar(), k = t.mul(one.sub(paving)).toVar(), C = mix(one, float(.6), k).toVar(), S = k.mul(.8).toVar(), F = mix(one, flip, paving).toVar(), scale = mix(own.z, own.w, k).toVar();
+          const way = v => vec2(v.x.mul(C).mul(F).sub(v.y.mul(S)), v.x.mul(S).add(v.y.mul(C)));
+          return { st: way(small).mul(scale).add(vec2(push.mul(paving).add(k.mul(.5)), k.mul(.31))), gx: way(dx).mul(scale), gy: way(dy).mul(scale), C, S, F };
         };
-        const slopeOf = (d, t, q) => { const v = d.xy.mul(2).sub(1); return select(q.paving, vec2(v.x.mul(flip), v.y), select(t, back(v), v)); };   // the relief's slope, turned back to the land's axes
-        const q1 = lay(top, turned), L1 = int(top.y.add(.5)), c = read(arrColor, q1, L1).toVar(), d = read(arrDetail, q1, L1).toVar(), slope = slopeOf(d, turned, q1).toVar(), k = float(0).toVar();
-        If(part.greaterThan(.02).and(water.lessThan(.02)), () => {                     // (under a closed film nobody sees the bed)
-          const q2 = lay(other, oturned), L2 = int(other.y.add(.5)), c2 = read(arrColor, q2, L2).toVar();
+        const slopeOf = (d, q) => { const v = d.xy.mul(2).sub(1).toVar(); return vec2(v.x.mul(q.C).mul(q.F).add(v.y.mul(q.S)), v.y.mul(q.C).sub(v.x.mul(q.S))); };   // the relief's slope, turned back to the land's axes
+        const q1 = lay(own1, turned), L1 = int(t1), c = read(arrColor, q1, L1).toVar(), d = read(arrDetail, q1, L1).toVar(), slope = slopeOf(d, q1).toVar(), k = float(0).toVar();
+        If(part.greaterThan(.06).and(water.lessThan(.02)), () => {                     // (under a closed film nobody sees the bed)
+          const q2 = lay(ownO, oturned), L2 = int(other.add(.5)), c2 = read(arrColor, q2, L2).toVar();
           // the higher texel of the two stands: slabs out of clay, bones on ash, wax in the joints, a broken edge instead of a soft one
           const seam = mix(.34, .13, near); k.assign(smoothstep(float(.5).sub(seam), seam.add(.5), part.add(c2.a.sub(c.a).mul(min(part.mul(1.9), .85))))); c.assign(mix(c, c2, k));
-          if (low) slope.mulAssign(one.sub(k)); else { const d2 = read(arrDetail, q2, L2).toVar(); slope.assign(mix(slope, slopeOf(d2, oturned, q2), k)); d.assign(mix(d, d2, k)); }
+          if (low) slope.mulAssign(one.sub(k)); else { const d2 = read(arrDetail, q2, L2).toVar(); slope.assign(mix(slope, slopeOf(d2, q2), k)); d.assign(mix(d, d2, k)); }
         });
-        const is = i => mix(step(abs(top.y.sub(i)), .5), step(abs(other.y.sub(i)), .5), k), waxen = is(NTH.wax).toVar();
-        const soaks = LAYERS.map((l, i) => is(i).mul(l.soaks)).reduce((s, v) => s.add(v)).toVar(), col = c.rgb.toVar(), rough = d.z.toVar();
+        const is = i => mix(step(abs(t1.sub(i)), .5), step(abs(other.sub(i)), .5), k), waxen = is(NTH.wax).toVar();
+        const own = mix(own1.xy, ownO.xy, k).toVar(), soaks = own.x, col = c.rgb.toVar(), rough = d.z.toVar();
 
         // (old bone: brown and grey, never the brightest thing in sight)
         col.mulAssign(one.sub(is(NTH.bone).mul(smoothstep(.10, .42, col.g)).mul(.62)));
         // Slow stains over everything, so that no field is one colour: light and dark, and between lime and rust.
         col.mulAssign(far.a.mul(.46).add(n.a.mul(.24)).add(.65)); col.mulAssign(mix(vec3(.88, 1.03, 1.06), vec3(1.13, .99, .84), smoothstep(.25, .75, far.b.mul(.6).add(n.a.mul(.4)))));
-        col.mulAssign(LAYERS.map((l, i) => is(i).mul(l.lift)).reduce((s, v) => s.add(v)).add(1));
+        col.mulAssign(own.y.add(1));
         // Damp: what is porous goes dark, and all of it shines. The bare rock of a cave is never quite dry.
         const soak = max(smoothstep(.06, .66, wet.add(e.mul(.3))), smoothstep(-.62, -.02, water)).toVar();
         col.mulAssign(one.sub(soak.mul(soaks).mul(.42))); rough.assign(mix(rough, rough.mul(.5).add(.04), soak.mul(soaks.mul(.6).add(.25))));
         // Rims where it stood and drew back: salt round water, a brown line round blood.
-        const rims = band(water, -.045, .013).add(band(water, -.105, .010).mul(.6)).add(band(water, -.175, .009).mul(.4)).mul(near).mul(n.a.mul(.9).add(.25)).mul(one.sub(waxen.mul(.5))).toVar();
-        col.assign(mix(mix(col, col.mul(1.7).add(vec3(.02, .02, .017)), rims.mul(.45)), mix(col, vec3(.024, .008, .007), rims.mul(.85)), bloody));
+        If(water.greaterThan(-.215).and(near.greaterThan(0)), () => {
+          const rims = band(water, -.045, .013).add(band(water, -.105, .010).mul(.6)).add(band(water, -.175, .009).mul(.4)).mul(near).mul(n.a.mul(.9).add(.25)).mul(one.sub(waxen.mul(.5))).toVar();
+          col.assign(mix(mix(col, col.mul(1.7).add(vec3(.02, .02, .017)), rims.mul(.45)), mix(col, vec3(.024, .008, .007), rims.mul(.85)), bloody));
+        });
 
         // The lie of the land, in light alone: the relief, hummocks, broad swells.
         const flatly = one.sub(is(NTH.flags).mul(.72)), tilt = slope.toVar(); tilt.addAssign(n.xy.sub(.5).mul(.34).mul(flatly)); if (!low) tilt.addAssign(far.xy.sub(.5).mul(.26).mul(flatly));
 
         // What stands in the hollows, still as glass but for a few slow ripples near the eye; the Heart's beat goes through them.
-        const calm = one.sub(smoothstep(9, 34, dist)), rip = vec2(sin(small.x.mul(7.07).add(small.y.mul(3.93)).add(time.mul(.8))).add(sin(small.y.mul(9.42).sub(small.x.mul(5.5)).sub(time.mul(1.1)))), sin(small.y.mul(8.64).add(small.x.mul(2.36)).add(time.mul(.7))).add(sin(small.x.mul(10.2).sub(small.y.mul(4.71)).add(time.mul(1)))))
-          .mul(calm).mul(U.beat.mul(.011).add(.0035)).toVar();
-        const lip = band(water, .012, .013).mul(near), skin = smoothstep(.60, .78, n.a.add(far.a.sub(.5).mul(.3))).mul(bloody);       // (its raised edge; and a dull skin on it here and there)
-        const thin = one.sub(smoothstep(0, .16, water)), deep = mix(vec3(.028, .078, .086), vec3(.115, .0190, .0160), bloody), bed = col.mul(mix(vec3(.42, .46, .44), vec3(.30, .045, .035), bloody));
-        tilt.assign(mix(tilt, rip.add(n.xy.sub(.5).mul(lip).mul(1.6)), film)); col.assign(mix(col, mix(deep, bed, thin), film)); rough.assign(mix(rough, float(.07).add(skin.mul(.17)), film));
         gE.assign(vec3(0));
         If(film.greaterThan(.004), () => {
+          const calm = one.sub(smoothstep(9, 34, dist)), rip = vec2(sin(small.x.mul(7.07).add(small.y.mul(3.93)).add(time.mul(.8))).add(sin(small.y.mul(9.42).sub(small.x.mul(5.5)).sub(time.mul(1.1)))), sin(small.y.mul(8.64).add(small.x.mul(2.36)).add(time.mul(.7))).add(sin(small.x.mul(10.2).sub(small.y.mul(4.71)).add(time.mul(1)))))
+            .mul(calm).mul(U.beat.mul(.011).add(.0035)).toVar();
+          const lip = band(water, .012, .013).mul(near), skin = smoothstep(.60, .78, n.a.add(far.a.sub(.5).mul(.3))).mul(bloody);       // (its raised edge; and a dull skin on it here and there)
+          const thin = one.sub(smoothstep(0, .16, water)), deep = mix(vec3(.028, .078, .086), vec3(.115, .0190, .0160), bloody), bed = col.mul(mix(vec3(.42, .46, .44), vec3(.30, .045, .035), bloody));
+          tilt.assign(mix(tilt, rip.add(n.xy.sub(.5).mul(lip).mul(1.6)), film)); col.assign(mix(col, mix(deep, bed, thin), film)); rough.assign(mix(rough, float(.07).add(skin.mul(.17)), film));
           const steep = U.eye.y.div(sqrt(dist.mul(dist).add(U.eye.y.mul(U.eye.y)))).max(.001), away = toEye.div(max(dist, .05)).mul(sqrt(one.sub(steep.mul(steep)).max(0)));
           const ray = normalize(vec3(away.x.add(rip.x.mul(steep).mul(2)), steep, away.y.add(rip.y.mul(steep).mul(2)))).toVar();
           const fres = pow(one.sub(steep), 5).mul(.88).add(.035).mul(one.sub(skin.mul(.6)));

@@ -1,7 +1,8 @@
 const {test,expect}=require('@playwright/test');
 
-// Weather in the real game: a storm over L3 Blood Eclipse with rain, cloud and a bolt that thins the fog for a moment,
-// B1 hearing it through the roof (no rain indoors), and a co-op host's storm and strikes reaching the guest.
+// Weather in the real game: a storm over B2 The Eclipse with rain, cloud and a bolt that thins the fog for a moment, B1
+// hearing it through the roof (no rain indoors), none of it over the dry sea of L3 Blood Eclipse, and a co-op host's storm
+// and strikes reaching the guest.
 // Screenshots go to artifacts/weather-*.png.
 let pages=[];
 test.beforeEach(()=>{pages=[];});
@@ -21,7 +22,7 @@ async function ready(page,name,quality='low',query=''){
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());
 const weather=page=>page.evaluate(()=>HollowTest.weather.snapshot());
 
-test('a storm over Blood Eclipse: rain, cloud, a bolt that throws the fog back; B1 hears it through the roof',async({page})=>{
+test('a storm over The Eclipse: rain, cloud, a bolt that throws the fog back; B1 hears it through the roof; L3 stays dry',async({page})=>{
   test.setTimeout(420000);
   await ready(page,'Weather QA','medium','&b1=1'); // runs start on the Eclipse now; B1 is off the route without ?b1=1
   await page.locator('#startDarkBtn').click();
@@ -33,16 +34,16 @@ test('a storm over Blood Eclipse: rain, cloud, a bolt that throws the fog back; 
   let w=await weather(page);
   expect(w.level).toBe('b1');expect(w.drops).toBe(0);expect(w.clouds).toBe(false);
 
-  // L3 Blood Eclipse: level index 4 (it is appended to the level list after S2's slot)
-  await page.evaluate(()=>{HollowTest.floor(4,4242);HollowTest.silence();});
-  await expect.poll(async()=>(await weather(page)).level,{timeout:60000}).toBe('bloodeclipse');
+  // B2 The Eclipse, under the open sky
+  await page.evaluate(()=>{HollowTest.floor(1,4242);HollowTest.silence();});
+  await expect.poll(async()=>(await weather(page)).level,{timeout:60000}).toBe('hollow');
   await page.evaluate(()=>{HollowTest.weather.freeze(true);HollowTest.weather.force('storm');});
   await expect.poll(async()=>(await weather(page)).drops,{timeout:60000}).toBeGreaterThan(500);
   w=await weather(page);
   expect(w.clouds).toBe(true);expect(w.splashes).toBeGreaterThan(0);expect(w.fog).toBeGreaterThan(1.2);
   const fogBefore=(await snapshot(page)).weather.look.fog;
   await page.waitForTimeout(2500);
-  await page.screenshot({path:'artifacts/weather-l3-storm.png'});
+  await page.screenshot({path:'artifacts/weather-b2-storm.png'});
 
   // a strike 150 m ahead, held at its first stroke: the bolt shows, the fog thins, the sky and moon light up
   await page.evaluate(()=>{HollowTest.weather.strike({dist:150,turn:.25});HollowTest.weather.hold(.02);});
@@ -51,7 +52,7 @@ test('a storm over Blood Eclipse: rain, cloud, a bolt that throws the fog back; 
   expect(w.flash).toBeGreaterThan(.8);expect(w.strikes).toBeGreaterThan(0);
   expect(w.look.fog).toBeLessThan(fogBefore*.6);expect(w.look.moonAdd).toBeGreaterThan(0);expect(w.look.exposure).toBeGreaterThan(1);
   await page.waitForTimeout(2500);
-  await page.screenshot({path:'artifacts/weather-l3-lightning.png'});
+  await page.screenshot({path:'artifacts/weather-b2-lightning.png'});
   await page.evaluate(()=>HollowTest.weather.hold(null));
   await expect.poll(async()=>(await weather(page)).flash,{timeout:30000}).toBe(0);
   expect((await weather(page)).bolt).toBe(false);
@@ -59,6 +60,14 @@ test('a storm over Blood Eclipse: rain, cloud, a bolt that throws the fog back; 
   // calm again: the rain eases off on its own
   await page.evaluate(()=>HollowTest.weather.force('calm'));
   await expect.poll(async()=>(await weather(page)).drops,{timeout:90000}).toBe(0);
+
+  // L3 Blood Eclipse: no rain falls on the floor of a sea that stood up
+  await page.evaluate(()=>{HollowTest.floor(HollowTest.route().ossuary,4242);HollowTest.silence();});
+  await expect.poll(async()=>(await weather(page)).level,{timeout:60000}).toBe('bloodeclipse');
+  await page.evaluate(()=>HollowTest.weather.force('storm'));
+  await expect.poll(async()=>(await weather(page)).phase).toBe('storm');
+  await page.waitForTimeout(1500);w=await weather(page);
+  expect(w.drops).toBe(0);expect(w.splashes).toBe(0);
 });
 
 test('co-op: the host\'s storm and its lightning reach the guest',async({browser})=>{

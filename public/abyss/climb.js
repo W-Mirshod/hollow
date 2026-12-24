@@ -51,6 +51,9 @@
     const n = X.length, mix = (A, i, j, k) => A[i] + (A[j] - A[i]) * k;
     return { length: n * STEP, at(s) { const f = ((s / STEP) % n + n) % n, i = Math.floor(f), j = (i + 1) % n, u = mix(U, i, j, f - i), v = mix(V, i, j, f - i), l = Math.sqrt(u * u + v * v); return { x: mix(X, i, j, f - i), z: mix(Z, i, j, f - i), inX: u / l, inZ: v / l }; } };
   }
+  let round = null; const rim = () => round || (round = walk());
+  // (so that the map can draw it: plain/chart.js)
+  Object.defineProperties(P.EDGE, { length: { get: () => rim().length }, at: { value: s => rim().at(s) } });
   // The lights people left there: a part of ours, what wax stands on and round it, and where the light is; all in its own space.
   const LIGHTS = {
     palm: { part: 'climb_hand_b', inside: 7.7, turn: .9, reach: 9.5, lamp: [.4, 1.3, .1], wax: [['candles_few', .45, .58, -.35], ['candles_few', .4, .7, .2], ['candles_many', -1.2, 0, -.7], ['candles_few', -1, 0, .5]] },
@@ -59,7 +62,7 @@
     feet: { inside: 2.65, turn: .1, reach: 9, lamp: [0, .8, .3], wax: [['candle_bank', 0, 0, 0], ['candles_many', 2, 0, .5], ['candles_few', -2.1, 0, .4], ['candles_few', 1.1, 0, 1.3]] }
   };
   function lay() {
-    const { length, at } = walk(), rnd = P.stream(0x434c494d), rand = (a, b) => a + rnd() * (b - a), slabs = [], feet = [], loose = [], shrines = [];
+    const { length, at } = rim(), rnd = P.stream(0x434c494d), rand = (a, b) => a + rnd() * (b - a), slabs = [], feet = [], loose = [], shrines = [];
     // A thing at `s` metres along, `inside` metres in from the line, turned `turn` from facing in.
     const stand = (list, part, s, inside, turn, size, y = 0) => { const p = at(s), o = { part, x: p.x + p.inX * inside, z: p.z + p.inZ * inside, y, yaw: Math.atan2(p.inX, p.inZ) + turn, s: size }; list.push(o); return o; };
     // None of them comes back before `apart` others have been.

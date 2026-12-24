@@ -606,6 +606,7 @@
     let lampN = 0, vents = null, ventN = 0, nextFlock = 0; const ventK = new Int16Array(MAX.vents);
     // The nearest burning lamps, nearest first, as many as the tier lets glow.
     function gather(l, ex, ez) {
+      if (l.size < .05) return;            // (a light without a source, as those within the Heart: no ball in the air)
       const dx = l.x - ex, dz = l.z - ez, d = dx * dx + dz * dz; if (d > HALO_FAR * HALO_FAR || lampN === tier.halos && d >= found[lampN - 1].d || world.strength(l) <= 0) return;
       let i = lampN < tier.halos ? lampN++ : lampN - 1; const free = found[i]; while (i > 0 && found[i - 1].d > d) { found[i] = found[i - 1]; i--; } found[i] = free; free.lamp = l; free.d = d;
     }

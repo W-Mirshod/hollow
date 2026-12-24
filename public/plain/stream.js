@@ -8,8 +8,8 @@
 //     and a new kind of thing coming near never builds a pipeline mid-walk;
 //   - where things stand is one list of numbers, 8 a thing, made anew from the blocks' packed arrays when the survivor
 //     has moved or turned enough to matter (a fifth of a millisecond), and sent in one piece;
-//   - a thing is on that list if it can be seen, or if its shadow can fall into the sun's shadow map, or both: each
-//     pass draws its own part of the list;
+//   - a thing is on that list if it can be seen, or if the shadow it throws can be, or both: each pass draws its own part
+//     of the list. In a town a thing cannot be seen that stands behind a row of houses: P.screens(block) names the walls;
 //   - things rise out of the ground over the last stretch of fog instead of popping in;
 //   - lamps light the ground, the walls and whoever stands there without being lights of the engine's: light.js;
 //   - matrices are worked out near a local origin and in 64 bits on the CPU, so nothing trembles ten kilometres out.
@@ -58,7 +58,11 @@
   // kinds: [{ far, d1, d2, r (half its diagonal), mid (its middle's height), casts, first (its first level's number), levels }]
   // order: the numbers of all levels, in the order their things are to lie in the list (nearest detail first).
   // out: where the list is written, 8 numbers a thing.
+  // flip (one for each level, 0 or 1; may be left out): levels whose things lie the other way round, so that those which cast
+  // lie next to those of the level before, and one draw throws both their shadows.
+  // screens: whether there are walls that hide things (skyline()); then each kind has its top and wide (half its width) too.
   const GRID = 4, THING = 8;
+  const AIMS = 512, RINGS = 20, RING = 14, LOW = -9, TAU = Math.PI * 2, COS = Float32Array.from({ length: AIMS }, (_, i) => Math.cos(i / AIMS * TAU)), SIN = Float32Array.from({ length: AIMS }, (_, i) => Math.sin(i / AIMS * TAU));
   function packer(kinds) {
     // things: [{ kind (number), data: 8 numbers each: x, y, z, scale, yaw, tilt x, tilt z, seed }], x and z from the pack's corner.
     return function pack(x0, z0, size, things) {
@@ -79,20 +83,59 @@
       return { x0, z0, cell, half, n, first: count, v, kind, level, far, radius };
     };
   }
-  function lister({ kinds, order, out }) {
+  function lister({ kinds, order, out, flip = null, screens = false }) {
     const K = kinds.length, levels = order.length, room = out.length / THING, far2 = new Float64Array(K), one = new Float64Array(K), two = new Float64Array(K), rad = new Float32Array(K), mid = new Float32Array(K), casts = new Uint8Array(K), first = new Uint16Array(K), last = new Uint8Array(K), reachF = new Float32Array(K);
     const pickLevel = new Uint16Array(room), pickPack = new Uint16Array(room), pickAt = new Uint16Array(room), pickHow = new Uint8Array(room);
     // Of each level: how many are only seen (0), seen and casting (1), only casting (2); they lie in that order in `out`.
     const n0 = new Int32Array(levels), n1 = new Int32Array(levels), n2 = new Int32Array(levels), start = new Int32Array(levels), c0 = new Int32Array(levels), c1 = new Int32Array(levels), c2 = new Int32Array(levels);
-    const self = { n0, n1, n2, start, total: 0, clipped: 0, ease: 1, tune, make, room };   // (ease: below 1 shapes give way sooner)
+    const self = { n0, n1, n2, start, flip: flip || new Uint8Array(levels), total: 0, clipped: 0, hidden: 0, ease: 1, tune, make, skyline, room };   // (ease: below 1 shapes give way sooner)
+    // What stands behind the houses of a street is not drawn. Whenever the eye has gone a step, all walls round it (a block's
+    // `screens`: x0, z0, x1, z1, top, five numbers a wall, in the world) are laid into one table: for each of AIMS directions and RINGS distances how steeply one looks up at the highest wall that is
+    // nearer. What does not reach over that line, all along its width, is behind it. Walls within a ring of the eye do not
+    // count (one sees in at their windows and out at the back), and a wall's ends and top are taken back by a STEP: that is
+    // how far the eye may go before the list is made anew.
+    const wall = screens ? new Float32Array(AIMS * (RINGS + 1)).fill(LOW) : null, row = screens ? new Float32Array(AIMS) : null, tops = new Float32Array(K), wides = new Float32Array(K); let screened = false;
+    function skyline(blocks, n, ex, ey, ez) {
+      wall.fill(LOW); screened = false; const turn = AIMS / TAU, end = RINGS * RING;
+      for (let q = 0; q < n; q++) {
+        const b = blocks[q], s = b.screens; if (!s || !s.length || Math.max(b.x0 - ex, ex - b.x0 - BLOCK, b.z0 - ez, ez - b.z0 - BLOCK) > end) continue;
+        for (let o = 0; o < s.length; o += 5) {
+          const ax = s[o] - ex, az = s[o + 1] - ez, bx = s[o + 2] - ex, bz = s[o + 3] - ez, dx = bx - ax, dz = bz - az, k = Math.abs(ax * dz - az * dx);
+          if (Math.min(ax * ax + az * az, bx * bx + bz * bz) > end * end) continue;
+          let a = Math.atan2(az, ax) * turn, c = Math.atan2(bz, bx) * turn; if (c - a > AIMS / 2) c -= AIMS; else if (a - c > AIMS / 2) a -= AIMS; if (a > c) { const t = a; a = c; c = t; }
+          const up = s[o + 4] - ey;
+          for (let i = Math.ceil(a); i <= c; i++) {
+            const w = i & AIMS - 1, d = k / Math.abs(COS[w] * dz - SIN[w] * dx), r = Math.floor(d / RING) + 1; if (r < 2 || r > RINGS) continue;
+            const v = up / (up > 0 ? d + STEP : Math.max(1, d - STEP)), at = r * AIMS + w; if (v > wall[at]) wall[at] = v; screened = true;
+          }
+        }
+      }
+      // what is nearer hides what is farther too
+      if (screened) for (let r = 2; r <= RINGS; r++) {
+        const o = r * AIMS, wide = Math.ceil(Math.atan(STEP / ((r - 1) * RING)) * turn); row.set(wall.subarray(o, o + AIMS));
+        for (let i = 0, low = 0, at = -1e9; i < AIMS; i++) {
+          if (at < i - wide) { low = 1e9; for (let j = i - wide; j <= i + wide; j++) { const v = row[j & AIMS - 1]; if (v <= low) { low = v; at = j; } } } else { const v = row[i + wide & AIMS - 1]; if (v <= low) { low = v; at = i + wide; } }
+          const p = wall[o - AIMS + i]; wall[o + i] = p > low ? p : low;
+        }
+      }
+    }
+    // Is what stands at (x, z) from the eye, `wide` to either side, its top so far over the eye, behind the walls?
+    function behind(x, z, wide, top) {
+      const d = Math.sqrt(x * x + z * z), near = d - wide; let r = Math.floor(near / RING); if (r < 2) return false; if (r > RINGS) r = RINGS;
+      const v = top / (top > 0 ? near : d + wide), at = Math.atan2(z, x) * AIMS / TAU, half = wide / near * AIMS / TAU + .5, o = r * AIMS;
+      for (let i = Math.floor(at - half), e = Math.ceil(at + half); i <= e; i++) if (wall[o + (i & AIMS - 1)] < v) return false;
+      return true;
+    }
     function tune() {
-      for (let i = 0; i < K; i++) { const k = kinds[i]; far2[i] = k.far * k.far; one[i] = k.d1 * k.d1; two[i] = k.d2 * k.d2; rad[i] = k.r; mid[i] = k.mid; casts[i] = k.casts ? 1 : 0; first[i] = k.first; last[i] = k.levels - 1; reachF[i] = Math.round(k.far); }
+      for (let i = 0; i < K; i++) { const k = kinds[i]; far2[i] = k.far * k.far; one[i] = k.d1 * k.d1; two[i] = k.d2 * k.d2; rad[i] = k.r; mid[i] = k.mid; casts[i] = k.casts ? 1 : 0; first[i] = k.first; last[i] = k.levels - 1; reachF[i] = Math.round(k.far); tops[i] = k.top || 0; wides[i] = k.wide || 0; }
     }
     tune();
     // see: { x, y, z (the eye), fx, fy, fz (where it looks), angle (radians from the middle of the view to past its corner) }
     // sun: null, or the box shadows are drawn in: { rx, ry, rz, ux, uy, uz (its two axes), cx, cy (its middle along them, from the eye), hw, hh (half its sides), reach (metres on the ground) }
     function make(packs, packN, see, sun, ox, oz) {
       const { x: ex, y: ey, z: ez, fx, fy, fz } = see, cosA = Math.cos(see.angle), sinA = Math.sin(see.angle), ease = self.ease * self.ease; let n = 0, clipped = 0;
+      // which way shadows fall: metres east and south for each metre down
+      const high = sun === null ? 1 : Math.max(.1, sun.rz * sun.ux - sun.rx * sun.uz), fallX = sun === null ? 0 : (sun.rz * sun.uy - sun.ry * sun.uz) / high, fallZ = sun === null ? 0 : (sun.ry * sun.ux - sun.rx * sun.uy) / high, fall = Math.sqrt(fallX * fallX + fallZ * fallZ); let hidden = 0;
       n0.fill(0); n1.fill(0); n2.fill(0);
       for (let p = 0; p < packN; p++) {
         const b = packs[p]; if (b.n === 0) continue;
@@ -113,6 +156,12 @@
               else { const a = x * fx + y * fy + z * fz; if (Math.sqrt(Math.max(0, d2 + y * y - a * a)) * cosA - a * sinA > r) how = 4; }
             }
             if (near && casts[q] === 1 && Math.abs(x * sun.rx + y * sun.ry + z * sun.rz - sun.cx) < sun.hw + r && Math.abs(x * sun.ux + y * sun.uy + z * sun.uz - sun.cy) < sun.hh + r) how |= 1;
+            const top = tops[q] > 0 ? (tops[q] + wides[q] * (Math.abs(v[o + 5]) + Math.abs(v[o + 6]))) * s : 0, up = v[o + 1] + top - ey;      // (0: nobody said how high it is, and it always counts as seen)
+            if (screened && top > 0 && how < 4 && behind(x, z, wides[q] * s, up + .3)) { how |= 4; hidden++; }
+            if (how === 5 && top > 0) {                // (only its shadow could be seen: from its foot to where its top's falls)
+              const h = top / 2, a = x + fallX * h, b = z + fallZ * h, c = y - h, R = r + h * Math.sqrt(1 + fall * fall), e = a * fx + c * fy + b * fz;
+              if (Math.sqrt(Math.max(0, a * a + b * b + c * c - e * e)) * cosA - e * sinA > R || screened && behind(a, b, wides[q] * s + fall * h, up + .3)) how = 4;
+            }
             if (how === 4) continue;
             if (n === room) { clipped++; continue; }
             // the level of detail: a thing keeps the one it has until it is well past the line, so none flickers on it
@@ -124,13 +173,13 @@
           }
         }
       }
-      let at = 0; for (let k = 0; k < levels; k++) { const g = order[k]; start[g] = at; c0[g] = at * THING; at += n0[g]; c1[g] = at * THING; at += n1[g]; c2[g] = at * THING; at += n2[g]; }
+      let at = 0; for (let k = 0; k < levels; k++) { const g = order[k], f = flip !== null && flip[g] === 1; start[g] = at; if (f) { c2[g] = at * THING; at += n2[g]; } else { c0[g] = at * THING; at += n0[g]; } c1[g] = at * THING; at += n1[g]; if (f) { c0[g] = at * THING; at += n0[g]; } else { c2[g] = at * THING; at += n2[g]; } }
       for (let k = 0; k < n; k++) {
         const b = packs[pickPack[k]], i = pickAt[k], v = b.v, o = i * THING, g = pickLevel[k], c = pickHow[k] === 0 ? c0 : pickHow[k] === 1 ? c1 : c2, w = c[g]; c[g] = w + THING;
         out[w] = b.x0 - ox + v[o]; out[w + 1] = v[o + 1]; out[w + 2] = b.z0 - oz + v[o + 2]; out[w + 3] = v[o + 3];
         out[w + 4] = v[o + 4]; out[w + 5] = v[o + 5]; out[w + 6] = v[o + 6]; out[w + 7] = reachF[b.kind[i]] + v[o + 7] * .999;   // (its reach in whole metres, its seed behind the point)
       }
-      self.total = n; self.clipped = clipped;
+      self.total = n; self.clipped = clipped; self.hidden = hidden;
       return n;
     }
     return self;
@@ -267,12 +316,12 @@
       }
     }
     class Batch extends THREE.Mesh {
-      constructor(geometry, material, pieces) {
+      constructor(geometry, material, pieces, casts) {
         super(geometry, material);
-        this.isPlainBatch = true; this.pieces = pieces;                        // [{ level, start, count, castStart, castCount }], in the list's order
+        this.isPlainBatch = true; this.pieces = pieces; this.casts = casts;    // [{ level, start, count }], in the list's order: what it shows, and what it throws shadows with
         this._matricesTexture = { uuid: this.uuid, version: 0 }; this._indirectTexture = { version: 0 }; this._colorsTexture = null;
-        const n = pieces.length * 2 + 2, list = () => ({ n: 0, starts: new Int32Array(n), counts: new Int32Array(n), many: new Int32Array(n), table: 0 });
-        this.seen = list(); this.cast = list(); this.shading = false; this.turn = 0; this._multiDrawBytesPerElement = 1;
+        const list = (l, n = l.length * 2 + 2) => ({ n: 0, starts: new Int32Array(n), counts: new Int32Array(n), many: new Int32Array(n), table: 0 });
+        this.seen = list(pieces); this.cast = list(casts); this.shading = false; this.turn = 0; this._multiDrawBytesPerElement = 1;
         this.frustumCulled = false; this.matrixAutoUpdate = false; this.receiveShadow = true; this.draw(this.seen);
       }
       get isBatchedMesh() { return telling.on; }
@@ -345,7 +394,7 @@
       kinds.length = 0; batches.clear();
       const kind = (p, l, macro, skip) => {
         const [w, h, d] = p.size, size = Math.max(w, h, d), first = level;
-        const bt = { part: p, id: kinds.length, macro, lods: l.map(x => new Level(level++, x.map(y => ({ set: y.set, ...place.get(y.geometry) })))), size, seen: Math.sqrt(h * Math.max(w, d)), skip, off: (info && info.off && info.off[p.name] || []).slice(skip).map(v => v / 100), far: p.far, d1: 0, d2: 0, r: Math.sqrt(w * w + h * h + d * d) / 2 * 1.08, mid: (p.hangs ? -h : h) / 2, casts: !!p.shadow, first, levels: l.length, local: 0 };
+        const bt = { part: p, id: kinds.length, macro, lods: l.map(x => new Level(level++, x.map(y => ({ set: y.set, ...place.get(y.geometry) })))), size, seen: Math.sqrt(h * Math.max(w, d)), skip, off: (info && info.off && info.off[p.name] || []).slice(skip).map(v => v / 100), far: p.far, d1: 0, d2: 0, r: Math.sqrt(w * w + h * h + d * d) / 2 * 1.08, mid: (p.hangs ? -h : h) / 2, top: p.macro ? 0 : h, wide: Math.sqrt(w * w + d * d) / 2, casts: !!p.shadow, first, levels: l.length, local: 0 };
         kinds.push(bt); reach(bt); return bt;
       };
       // (a tower that a land puts in one of its blocks is an ordinary thing there: it goes into the fog with its block)
@@ -366,7 +415,10 @@
     // The objects that draw it all: near shapes, far ones (no normal map) and towers, for each of the two texture sets.
     function build() {
       const piles = { tile: [[], [], []], atlas: [[], [], []] }, order = []; let pieces = 0;
-      for (let lod = 0; lod < 3; lod++) for (const bt of kinds) if (bt.lods[lod]) order.push(bt.lods[lod].level);
+      // finest first, so that what is near is drawn first. The second level of what casts lies next to the first one, back to
+      // front: where both throw their shadow with the same shape (see fair) one draw does for both.
+      const flip = new Uint8Array(kinds.reduce((n, bt) => n + bt.lods.length, 0)), pair = bt => bt.part.shadow && bt.lods.length > 1, casts = { tile: [], atlas: [] };
+      for (let lod = 0; lod < 3; lod++) for (const bt of kinds) if (bt.lods[lod] && !(lod === 1 && pair(bt))) { order.push(bt.lods[lod].level); if (lod === 0 && pair(bt)) { order.push(bt.lods[1].level); flip[bt.lods[1].level] = 1; } }
       const rank = new Map(order.map((g, i) => [g, i]));
       for (const bt of kinds) bt.lods.forEach((l, lod) => {
         const how = bt.macro ? 2 : lod === 0 || lod === 1 && bt.levels + bt.skip > 2 ? 0 : 1;
@@ -375,7 +427,7 @@
           // twigs nobody finds the difference
           const fair = bt.part.airy || TWIGS.test(bt.part.name) ? .17 : .05; let c = x;
           for (let j = lod + 1; j < bt.levels; j++) if (bt.off[j - 1] <= fair) c = bt.lods[j].pieces.find(y => y.set === x.set) || c;
-          piles[x.set][how].push({ level: l.level, start: x.start, count: x.count, castStart: c.start, castCount: c.count }); pieces++;
+          piles[x.set][how].push({ level: l.level, start: x.start, count: x.count }); pieces++; if (bt.part.shadow) casts[x.set].push({ level: l.level, start: c.start, count: c.count });
         }
       });
       const room = tier.room; let out; meshes = [];
@@ -385,15 +437,17 @@
         out = data.subarray(table * 4, (table + room * 2) * 4);
         things = new THREE.DataTexture(data, TEXELS, rows, THREE.RGBAFormat, THREE.FloatType); things.magFilter = things.minFilter = THREE.NearestFilter; things.generateMipmaps = false; things.needsUpdate = true;
       }
-      list = lister({ kinds, order, out }); pack = packer(kinds);
+      list = lister({ kinds, order, out, flip, screens: !!P.screens }); pack = packer(kinds);
       let at = 0;
+      const inTurn = (a, b) => rank.get(a.level) - rank.get(b.level);
       for (const set of ['tile', 'atlas']) piles[set].forEach((pile, how) => {
-        if (!pile.length) return; pile.sort((a, b) => rank.get(a.level) - rank.get(b.level));
+        // (all shadows of a set are thrown by its first object)
+        const own = casts[set]; if (!pile.length && !own.length) return; casts[set] = []; pile.sort(inTurn); own.sort(inTurn);
         const g = new THREE.InstancedBufferGeometry(); for (const k in joined.attributes) g.setAttribute(k, joined.attributes[k]); g.setIndex(joined.index); g.instanceCount = 1;
         if (webgpu) { g.setAttribute('iA', new THREE.InterleavedBufferAttribute(things, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(things, 4, 4)); }
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-        const m = new Batch(g, mats[set][how], pile); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows;
-        m.seen.table = at; at += pile.length; m.cast.table = at; at += pile.length; m.draw(m.seen);
+        const m = new Batch(g, mats[set][how], pile, own); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows && own.length > 0;
+        m.seen.table = at; at += pile.length; m.cast.table = at; at += own.length; m.draw(m.seen);
         if (!webgpu) m._multiDrawBytesPerElement = joined.index.array.BYTES_PER_ELEMENT;
         group.add(m); meshes.push(m);
       });
@@ -402,6 +456,7 @@
     // moves into the colours' empty fourth channel, and the normals keep only their x and y (a quarter less memory, and
     // less to read for every pixel). `half`: the normals at half their size (phones: nobody sees it).
     async function fold({ color, detail }, half) {
+      if (tier.aniso) color.anisotropy = detail.anisotropy = tier.aniso;
       const { data: c, width: w, height: h, depth: n } = color.image, d = detail.image.data; if (detail.image.width !== w) return { color, detail };
       const W = half ? w >> 1 : w, H = half ? h >> 1 : h, out = new Uint8Array(W * H * 2 * n), one = w * h * 4, row = w * 4;
       for (let l = 0; l < n; l++) {
@@ -530,7 +585,7 @@
     const seat = new Array(SEATS * SEATS).fill(null), order = new Int32Array(MOST), dist = new Float32Array(MOST), wantX = new Int32Array(MOST), wantZ = new Int32Array(MOST); let wantN = 0;
     const seatOf = (bx, bz) => (bz & SEATS - 1) * SEATS + (bx & SEATS - 1);
     const last = { x: 1e9, y: 0, z: 1e9, fx: 0, fy: 0, fz: 0, angle: 0 };
-    const stats = { blocks: 0, waiting: 0, missing: 1e9, instances: 0, triangles: 0, draws: 0, shadowDraws: 0, shadowTriangles: 0, objects: 0, lit: 0, refills: 0, refillMs: 0, makeMs: 0, worstMake: 0, painted: 0, bytes: 0, clipped: 0, maker: false };
+    const stats = { blocks: 0, waiting: 0, missing: 1e9, instances: 0, triangles: 0, draws: 0, shadowDraws: 0, shadowTriangles: 0, objects: 0, lit: 0, refills: 0, refillMs: 0, makeMs: 0, worstMake: 0, painted: 0, bytes: 0, clipped: 0, hidden: 0, maker: false };
     const edgeDistance = (bx, bz, x, z) => { const dx = Math.max(bx * BLOCK - x, 0, x - (bx + 1) * BLOCK), dz = Math.max(bz * BLOCK - z, 0, z - (bz + 1) * BLOCK); return Math.sqrt(dx * dx + dz * dz); };
     const maker = env.maker === false ? null : startMaker(P, fine);
     // The blocks needed from here, nearest first (those ahead before those behind).
@@ -634,7 +689,7 @@
     }
 
     /* ---------- the list, made anew ---------- */
-    const see = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, angle: 1 };
+    const see = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, angle: 1 }, from = { x: 1e9, y: 0, z: 0, n: -1, world: null }; let quick = false;   // (from: where the walls were looked at last)
     function refill() {
       const t0 = performance.now(), ox = origin.x, oz = origin.z;
       if (towersOf !== world) {
@@ -648,6 +703,11 @@
       see.angle = Math.min(1.55, lens + LOOSE); last.angle = lens + LOOSE - TURN;
       if (!sunKnown) { sun.hw = sun.hh = tier.near; sun.reach = tier.near * 1.42; }
       sunWas.cx = sun.cx; sunWas.cy = sun.cy; sunWas.rx = sun.rx; sunWas.ux = sun.ux; sunWas.uz = sun.uz;
+      // (blocks that arrive one by one only add walls: they are looked at once the last has come, or at the next step)
+      if (P.screens && (see.x !== from.x || see.y !== from.y || see.z !== from.z || from.n !== activeN && !stats.waiting || from.world !== world)) {
+        for (let i = 0; i < activeN; i++) if (!active[i].screens) active[i].screens = P.screens(active[i]);
+        list.skyline(active, activeN, see.x, see.y, see.z); from.x = see.x; from.y = see.y; from.z = see.z; from.n = activeN; from.world = world;
+      }
       let count = list.make(packs, n, see, tier.shadows ? sun : null, ox, oz); write(count);
       // too many triangles (a forest from above): shapes give way sooner, little by little, or at once if it is far too many
       for (let i = 0; i < 4; i++) {
@@ -658,24 +718,24 @@
       }
       stats.ease = list.ease; if (lamps) lightLamps(see.x, see.z, ox, oz);
       dirty = false; last.x = see.x; last.y = see.y; last.z = see.z; last.fx = see.fx; last.fy = see.fy; last.fz = see.fz;
-      stats.blocks = activeN; stats.instances = count; stats.clipped = list.clipped; stats.refillMs = performance.now() - t0; stats.refills++;
+      stats.blocks = activeN; stats.instances = count; stats.clipped = list.clipped; stats.hidden = list.hidden; stats.refillMs = performance.now() - t0; stats.refills++;
     }
     // Each object's two lists of draws: what is seen, what casts. On WebGPU a draw's things begin where the last one's end, so
     // things that belong to another object or the other pass are stepped over by a draw of a triangle of no size.
     function write(count) {
       const { n0, n1, n2, start } = list, unit = webgpu ? 1 : joined.index.array.BYTES_PER_ELEMENT, T = webgpu ? null : things.image.data, nil = joined.index.count - 3; let draws = 0, tris = 0, cd = 0, ct = 0;
       for (let k = 0; k < meshes.length; k++) {
-        const m = meshes[k], s = m.seen, c = m.cast, ps = m.pieces; let a = 0, b = 0, sa = 0, cb = 0;
+        const m = meshes[k], s = m.seen, c = m.cast, ps = m.pieces, cs = m.casts, F = list.flip; let a = 0, b = 0, sa = 0, cb = 0, one = -1;
         for (let i = 0; i < ps.length; i++) {
-          const p = ps[i], g = p.level, seen = n0[g] + n1[g], cast = n1[g] + n2[g];
-          if (seen) {
-            const from = start[g]; if (webgpu) { if (from > sa) { s.starts[a] = nil; s.counts[a] = 3; s.many[a++] = from - sa; } sa = from + seen; } else T[(s.table + a) * 4] = from;
-            s.starts[a] = p.start * unit; s.counts[a] = p.count; s.many[a++] = seen; draws++; tris += seen * p.count;
-          }
-          if (cast) {
-            const from = start[g] + n0[g]; if (webgpu) { if (from > cb) { c.starts[b] = nil; c.counts[b] = 3; c.many[b++] = from - cb; } cb = from + cast; } else T[(c.table + b) * 4] = from;
-            c.starts[b] = p.castStart * unit; c.counts[b] = p.castCount; c.many[b++] = cast; cd++; ct += cast * p.castCount;
-          }
+          const p = ps[i], g = p.level, seen = n0[g] + n1[g]; if (seen === 0) continue;
+          const from = start[g] + (F[g] === 1 ? n2[g] : 0); if (webgpu) { if (from > sa) { s.starts[a] = nil; s.counts[a] = 3; s.many[a++] = from - sa; } sa = from + seen; } else T[(s.table + a) * 4] = from;
+          s.starts[a] = p.start * unit; s.counts[a] = p.count; s.many[a++] = seen; draws++; tris += seen * p.count;
+        }
+        for (let i = 0; i < cs.length; i++) {
+          const p = cs[i], g = p.level, cast = n1[g] + n2[g]; if (cast === 0) continue; ct += cast * p.count;
+          const from = start[g] + (F[g] === 1 ? 0 : n0[g]); if (from === cb && p.start === one) { c.many[b - 1] += cast; cb += cast; continue; }      // (the same shape goes on)
+          if (webgpu) { if (from > cb) { c.starts[b] = nil; c.counts[b] = 3; c.many[b++] = from - cb; } } else T[(c.table + b) * 4] = from;
+          c.starts[b] = p.start * unit; c.counts[b] = p.count; c.many[b++] = cast; cd++; cb = from + cast; one = p.start;
         }
         s.n = a; c.n = b; m.draw(s);
       }
@@ -720,6 +780,8 @@
       look(eye, forward); hear(); at.bx = 1e9; replan(); make(1e9, see.x, see.z);
       if (bulk) { bulk = false; maskA.needsUpdate = maskB.needsUpdate = true; if (fine) lightA.needsUpdate = lightB.needsUpdate = true; }
       fresh = false; stats.missing = 1e9; if (list) list.ease = 1; refill();
+      // (the first rounds of it are ten times as slow, until the browser has compiled them: they are over before anybody plays)
+      if (P.screens && list && !quick) { quick = true; for (let i = 0; i < 6; i++) { from.x = 1e9; refill(); } }
     }
     // Everything round (x, z) made in the worker, for a jump or a level's start. Resolves when a fill() there would cost next to nothing.
     async function prepare(x, z) {
@@ -748,7 +810,7 @@
     }
     function setQuality(q) {
       if (q === quality || !TIER[q]) return;
-      quality = q; tier = TIER[q]; version++; for (const bt of kinds) reach(bt); if (list) list.tune(); for (const m of meshes) m.castShadow = tier.shadows;
+      quality = q; tier = TIER[q]; version++; for (const bt of kinds) reach(bt); if (list) list.tune(); for (const m of meshes) m.castShadow = tier.shadows && m.casts.length > 0;
       at.bx = 1e9; dirty = true;
       if (lean && loaded && q !== 'low') { loading = null; load(); }   // the finer shapes and pictures come after, and take the coarse ones' place
     }

@@ -1,5 +1,5 @@
-// The Hollow: two things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
-import { LightsNode, Matrix4, Skeleton, SkinnedMesh, Vector3 } from 'three/webgpu';
+// The Hollow: four things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
+import { LightsNode, Matrix4, Skeleton, SkinnedMesh, Vector3, WebGPURenderer } from 'three/webgpu';
 import { If, length } from 'three/tsl';
 
 /* 1. A light that is off costs nothing.
@@ -46,4 +46,26 @@ Skeleton.prototype.update = function () {
     place.toArray(boneMatrices, i * 16);
   }
   if (boneTexture !== null) boneTexture.needsUpdate = true;
+};
+
+/* 3. What is made ready ahead of time is used.
+   Every material is built for the lamps and the fog around it, and the engine notes which ones by a number that it works
+   out once a picture. compileAsync is not a picture, so while a level loads behind its curtain it wrote down the number of
+   the last picture before it: the first real one found that nothing fitted, threw all of it away and built it again, on
+   the spot. */
+const compile = WebGPURenderer.prototype.compileAsync;
+WebGPURenderer.prototype.compileAsync = function (...args) {
+  if (this.info) this.info.calls++;
+  return compile.apply(this, args);
+};
+
+/* 4. A level that was left is forgotten.
+   For each thing it has drawn, the engine keeps what it built for the lamps, the fog and the pictures of that moment, until
+   the thing itself is thrown away. But cars, boxes, monsters and guns outlive a level: each held the whole country it was
+   last seen in, some 30 to 55 MB a visit. forget(scene) lets go of all that; what is drawn again is made ready again,
+   which it has to be anyway under other lamps. Not to be called in the middle of a picture. */
+WebGPURenderer.prototype.forget = function (scene) {
+  const made = this._objects && this._objects._renderObjects; let n = 0;
+  if (made) for (const one of [...made]) if (one.scene === scene) { one.dispose(); n++; }
+  return n;
 };

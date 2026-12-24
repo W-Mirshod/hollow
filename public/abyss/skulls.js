@@ -11,15 +11,15 @@
   // What the whole country uses.
   P.part('skull', { size: [.17, .2, .22], far: 60 });
   P.part('skull_heap', { size: [1.6, .8, 1.5], solid: { r: .62, h: .7 }, far: 130 });
-  P.part('skull_wall', { size: [4, 2.6, .7], solid: { hx: 2, hz: .35, h: 2.6 }, far: 220 });
-  P.part('skull_wall_low', { size: [4, 1.2, .7], solid: { hx: 2, hz: .35, h: 1.2 }, far: 160 });
+  P.part('skull_wall', { size: [4, 2.6, 1], solid: { hx: 2, hz: .35, h: 2.6 }, far: 220 });
+  P.part('skull_wall_low', { size: [4, 1.2, 1], solid: { hx: 2, hz: .35, h: 1.2 }, far: 160 });
   P.part('skull_pillar', { size: [1.1, 3.4, 1.1], solid: { r: .46, h: 3.4 }, far: 200 });
-  P.part('skull_arch', { size: [6.4, 6, 1.2], solid: [{ x: -2.6, hx: .56, hz: .54, h: 5 }, { x: 2.6, hx: .56, hz: .54, h: 5 }, { hx: 2.1, hz: .5, y0: 4.7, h: 5.8 }], far: 260 });
-  P.part('femur_stack', { size: [3, 1.6, .9], solid: { hx: 1.3, hz: .38, h: 1.45 }, far: 140 });
+  P.part('skull_arch', { size: [6.4, 6, 1.6], solid: [{ x: -2.6, hx: .56, hz: .54, h: 5 }, { x: 2.6, hx: .56, hz: .54, h: 5 }, { hx: 2.1, hz: .5, y0: 4.7, h: 5.8 }], far: 260 });
+  P.part('femur_stack', { size: [3, 1.6, 1.15], solid: { hx: 1.3, hz: .38, h: 1.45 }, far: 140 });
   P.part('bone_heap', { size: [2.4, .8, 2.2], solid: { r: .85, h: .6 }, far: 130 });
-  P.part('bones_loose', { size: [1.6, .15, 1.4], far: 60, keep: .5 });
-  P.part('rib_small', { size: [2.6, 4.4, .8], solid: { r: .32, h: 4 }, far: 200 });
-  P.part('rib_great', { size: [12, 22, 3], solid: { x: -.2, hx: .8, hz: 1.2, h: 9 }, far: 420 });
+  P.part('bones_loose', { size: [1.6, .24, 1.4], far: 60, keep: .5 });
+  P.part('rib_small', { size: [2.6, 4.4, 1.25], solid: { r: .32, h: 4 }, far: 200 });
+  P.part('rib_great', { size: [12, 22, 5.4], solid: { x: -.2, hx: .8, hz: 1.2, h: 9 }, far: 420 });
   P.part('vertebra', { size: [2.8, 2.4, 2.9], solid: { hx: .95, hz: 1.15, h: 2 }, far: 180 });
   P.part('niche_shrine', { size: [1.6, 2.6, .9], solid: { hx: .78, hz: .38, h: 2.4 }, far: 200 });
   P.part('bone_lamp', { size: [.5, 2.4, .5], solid: { r: .16, h: 2.3 }, far: 150 });
@@ -34,7 +34,7 @@
   P.part('skull_pyramid', { size: [4.5, 5.1, 4.6], solid: { hx: 2.1, hz: 2.1, h: 4 }, far: 280 });
   P.part('corner_shrine', { size: [1.5, 4.4, 1.5], solid: { hx: .6, hz: .6, h: 4 }, far: 230 });                      // a light to either side: +z and +x
   P.part('bone_wall_high', { size: [8, 5.3, 1.3], solid: { hx: 4, hz: .5, h: 5 }, far: 240 });
-  P.part('bone_wall_lit', { size: [8, 5.3, 1.3], solid: { hx: 4, hz: .5, h: 5 }, far: 240 });
+  P.part('bone_wall_lit', { size: [8, 5.3, 1.6], solid: { hx: 4, hz: .5, h: 5 }, far: 240 });
 
   /* ---------------------------------------------------------------- laying a block */
   const PI = Math.PI, HALF = PI / 2, { sin, cos, abs, min, max, floor, ceil } = Math;

@@ -231,6 +231,6 @@ fs.writeFileSync(path.join(OUT, 'kit.json'), `{\n "layers": {\n  "tile": ${JSON.
 const kb = f => (fs.statSync(path.join(OUT, f)).size / 1024).toFixed(0) + ' KB', total = [0, 1, 2].map(l => Object.values(report).reduce((n, t) => n + (t[l] || 0), 0));
 console.log(Object.keys(report).length, 'parts', kb('kit.glb'), '(phones ' + kb('kit_lo.glb') + ')', total.map(n => (n / 1000).toFixed(0) + 'k').join(' / '), 'triangles, atlas', atlas.join(' ') || 'none');
 if (!quiet) for (const [n, t] of Object.entries(report)) console.log(' ', n.padEnd(22), t.join(' / ').padEnd(20), off[n].map(v => v + ' cm').join(' / '));
-if (fs.statSync(path.join(OUT, 'kit.glb')).size > 12 * 1048576) warn('kit.glb', 'is over 12 MB: server.js neither compresses nor stamps files that big (MAX_CACHED_FILE)');
+if (fs.statSync(path.join(OUT, 'kit.glb')).size > 14 * 1048576) warn('kit.glb', 'is over 14 MB: a world should be there within seconds, and over 16 server.js neither compresses nor stamps files that big (MAX_CACHED_FILE)');
 if (warnings.length) console.log('\nLook at these:\n  ' + warnings.join('\n  '));
 if (!only.length) { const none = [...ROWS.keys()].filter(n => !report[n]); if (none.length) console.log(`\nStill plain blocks (${none.length}): ` + none.join(' ')); }

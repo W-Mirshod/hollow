@@ -103,7 +103,8 @@
     // A corner of the net, from the eye (y from the ground). at: position, melt: as net() gives them.
     const corner = Fn(([at, melt]) => {
       const rel = at.xz.add(U.off).toVar(), r = max(abs(rel.x), abs(rel.y)).toVar(), k = smoothstep(.55, .8, r.div(max(at.y, 1))).toVar(), w = rel.add(U.eye.xz).toVar();
-      const y = mix(high(w, r), high(w.sub(melt), r).add(high(w.add(melt), r)).mul(.5), k).toVar(), far = length(rel).toVar();
+      const y = high(w, r).toVar(), far = length(rel).toVar();
+      If(k.greaterThan(0), () => { y.assign(mix(y, high(w.sub(melt), r).add(high(w.add(melt), r)).mul(.5), k)); });      // (only the outer part of a ring melts: the rest is read once)
       y.assign(mix(y, float(-60), step(at.y, 0)));
       return vec3(rel.x.mul(min(U.rim.div(far), 1)), y, rel.y.mul(min(U.rim.div(far), 1)));
     });
@@ -114,7 +115,11 @@
       float(1).div(dot(p, p).div(34000).add(1)));
 
     // How the vault itself slopes there, east and south (it comes down to the Climb).
-    const lean = p => vec2(base(p.add(vec2(6, 0))).sub(base(p.sub(vec2(6, 0)))), base(p.add(vec2(0, 6))).sub(base(p.sub(vec2(0, 6))))).div(12).clamp(-3, 3);
+    const lean = Fn(([p]) => {
+      const v = vec2(0).toVar(), off = maps.edge(p.sub(vec2(P.MIN.x, P.MIN.z)).div(P.MAX.x - P.MIN.x)).level(0).r;
+      If(off.lessThan(SPRING + 20), () => { v.assign(vec2(base(p.add(vec2(6, 0))).sub(base(p.sub(vec2(6, 0)))), base(p.add(vec2(0, 6))).sub(base(p.sub(vec2(0, 6))))).div(12).clamp(-3, 3)); });      // (farther in it is level)
+      return v;
+    });
 
     // The haze toward a direction: at the horizon the fog's own colour, a few degrees above it a band of light, dark above that.
     const haze = d => {
@@ -122,7 +127,9 @@
       const c = U.fog.mul(bell(k).mul(1.1).add(1).sub(smoothstep(.12, .75, e).mul(.42)).mul(round));
       // the Heart low in it, and the morning
       const h = max(dot(d, U.toHeart.xyz), 0), m = max(dot(d, U.toTear.xyz), 0);
-      return c.add(vec3(.085, .0065, .0045).mul(pow(h, 14)).mul(U.toHeart.w)).add(vec3(.62, .70, .68).mul(pow(m, 9).mul(.10).add(pow(m, 60).mul(.32))).mul(U.toTear.w));
+      const h2 = h.mul(h), h4 = h2.mul(h2), all = c.add(vec3(.085, .0065, .0045).mul(h4.mul(h4).mul(h4).mul(h2)).mul(U.toHeart.w)).toVar();
+      If(U.toTear.w.greaterThan(0), () => { all.addAssign(vec3(.62, .70, .68).mul(pow(m, 9).mul(.10).add(pow(m, 60).mul(.32))).mul(U.toTear.w)); });
+      return all;
     };
     const thick = t => max(float(1).sub(exp(pow(t.div(U.deep), 1.25).negate())), smoothstep(.66, .97, t.div(U.rim)));
 
@@ -130,7 +137,7 @@
     // sit on a grid whose cells keep a certain size on the screen: each scale melts into the next, coarser one. Every cell
     // has one worm or none.
     const worms = (p, slope, d, t, thickly, salt, cell, turn) => {
-      const c = Math.cos(turn), s = Math.sin(turn), q = vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).toVar(), dot1 = t.mul(U.pixel).toVar(), size = max(TSL.log2(dot1.div(max(d.y, .05)).mul(6.6 / cell)), 0).toVar(), at = floor(size).toVar(), k = smoothstep(.1, .9, size.sub(at)).toVar();
+      const c = Math.cos(turn), s = Math.sin(turn), q = vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).toVar(), dot1 = t.mul(U.pixel).toVar(), size = max(TSL.log2(dot1.div(max(d.y, .05)).mul(6.6 / cell)), 0).toVar(), at = floor(fine ? size : size.add(.5)).toVar(), k = smoothstep(.1, .9, size.sub(at)).toVar();      // (phones draw one scale at a time)
       const one = j => {
         const wide = TSL.exp2(at.add(j)).mul(cell).toVar(), v = q.div(wide).toVar(), i = floor(v).toVar(), id = uint(int(i.x).add(16384)).add(uint(int(i.y).add(16384)).mul(uint(32768))).add(uint(at.add(j)).mul(uint(7919))).add(uint(salt)).toVar();
         const a = hash(id).toVar(), b = hash(id.add(uint(1299709))).toVar(), m = fract(a.mul(57.31)).toVar();
@@ -141,7 +148,7 @@
         const light = exp(off.mul(off).mul(-1.15)).add(exp(off.mul(-1.05)).mul(.075)).mul(here).mul(mag).mul(live);
         return mix(vec3(.05, .92, .62), vec3(.08, .76, 1), b).mul(light);
       };
-      return one(0).mul(float(1).sub(k)).add(one(1).mul(k));
+      return fine ? one(0).mul(float(1).sub(k)).add(one(1).mul(k)) : one(0);
     };
 
     // The tear: metres from a place to its edge (less than nothing: within). It runs in jerks, and an arm of it goes east.
@@ -169,7 +176,10 @@
       c.addAssign(vec3(.92, .058, .036).mul(U.heart).mul(far.z).mul(lam).mul(light.min(.3).add(.045)));
       // the glow of the worms themselves
       const breath = sin(p.x.mul(.013).add(p.y.mul(.009)).sub(U.time.mul(.31))).mul(.16).add(.94);
-      const dots = worms(p, slope, d, t, thickly.mul(.9).add(.01), 11, 2.3, .35).toVar(); if (fine) dots.addAssign(worms(p, slope, d, t, thickly.mul(.62), 40961, 3.7, 1.21).mul(1.25));
+      // (none are counted where the haze has swallowed them; the second swarm, between the first, only as near as an eye can part the two)
+      const dots = vec3(0).toVar(), clear = w.lessThan(.94).and(thickly.greaterThan(.02));
+      If(clear, () => { dots.assign(worms(p, slope, d, t, thickly.mul(.9).add(.01), 11, 2.3, .35)); });
+      if (fine) If(clear.and(t.lessThan(330)), () => { dots.addAssign(worms(p, slope, d, t, thickly.mul(.62), 40961, 3.7, 1.21).mul(1.25).mul(smoothstep(240, 330, t).oneMinus())); });
       c.addAssign(dots.mul(breath).mul(U.spark));
       c.assign(mix(c, haze(d), w));
       If(U.crack.greaterThan(.001).and(p.y.lessThan(-240)).and(abs(p.x).lessThan(420)), () => {
@@ -191,7 +201,7 @@
   P.vaultParts = { LIGHT, net, nodes, level, SIZE, REACH };
 
   /* ---------------------------------------------------------------- in the page */
-  const TIERS = { high: { half: 34, threads: 3600, rock: 2048, form: 1024, sharp: 8 }, medium: { half: 26, threads: 2200, rock: 2048, form: 1024, sharp: 4 }, low: { half: 18, threads: 1100, rock: 1024, form: 512, sharp: 2 } };
+  const TIERS = { high: { half: 28, threads: 3000, rock: 2048, form: 1024, sharp: 4 }, medium: { half: 24, threads: 2000, rock: 2048, form: 1024, sharp: 4 }, low: { half: 18, threads: 1100, rock: 1024, form: 512, sharp: 2 } };
   const AROUND = 1100;                               // the threads stand in a square of so many metres that goes with the eye
   P.vault = function vault(env) {
     const { THREE, TSL, renderer, scene, camera } = env, { uniform, vec2, vec3, vec4, float, attribute, varying, texture, mix, smoothstep, exp, fract, sin, abs, max, length, step, positionGeometry } = TSL;

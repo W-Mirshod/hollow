@@ -407,15 +407,19 @@ test('Blood Eclipse is played third and linked both ways: on from B2, on to L5, 
   expect(l3.floor).toBe(route.ossuary);
   await expect(page.locator('#floorText')).toContainText('L3');
   expect(await page.evaluate(()=>HollowTest.ossuary().status())).toMatchObject({entered:'start',relics:0,gate:0});
-  // On from L3 is L5 · The Hollow Heart (The Last Train is gone); back from it is L3 again, built with the sun free and
-  // its gate open, standing just inside it.
+  // At the foot of the Pilgrims' Stair, in the south, with a car beside it.
+  expect(l3.position).toMatchObject(await page.evaluate(()=>({x:HollowBloodEclipse.START.x,z:HollowBloodEclipse.START.z})));
+  expect(await page.evaluate(()=>HollowTest.vehicles().length)).toBe(await page.evaluate(()=>HollowBloodEclipse.PADS.length));
+  // On from L3 is L5 · The Hollow Heart; back from it is L3 again, built with the sun free and its gate open, standing just
+  // inside it: far in the north, before the sea that has begun to fall.
   const l5=await page.evaluate(()=>{HollowTest.onward();HollowTest.silence();return HollowGame.snapshot();});
   expect(l5.floor).toBe(3);
   await expect(page.locator('#floorText')).toContainText('L5');
   const again=await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return {snap:HollowGame.snapshot(),status:HollowTest.ossuary().status()};});
   expect(again.snap).toMatchObject({floor:route.ossuary,seed:l3.seed,arrive:'back'});
   expect(again.status).toMatchObject({entered:'back',gate:2,relics:3});
-  expect(again.snap.position.z).toBeLessThan(30);
+  const gate=await page.evaluate(()=>HollowBloodEclipse.GATE);
+  expect(again.snap.position.z).toBeGreaterThan(gate.z);expect(again.snap.position.z).toBeLessThan(gate.z+30);
   // And back from L3 is B2.
   expect(await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return HollowGame.snapshot().floor;})).toBe(1);
 });

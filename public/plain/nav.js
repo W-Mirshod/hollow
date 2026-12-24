@@ -19,12 +19,14 @@
   const REACH = 42, HALF = REACH * FINE, N = HALF * 2 + 1;                       // metres a field reaches from the hunted, cells a side
   const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], COST = [5, 5, 5, 5, 7, 7, 7, 7], MOST = 60000, SLICE = .7;   // (tenths of a metre a step; milliseconds of spreading a frame)
 
+  const STILL = [];                                  // (a world without doors keeps no list of those that moved)
+
   function nav(world, { patient = false } = {}) {
     /* ---------- where one can stand ---------- */
     // A block's cells: bit 1 no room for a man, bit 2 no room for something twice as wide. Kept on the block; where a door has
     // moved since, drawn again round that door.
     function cells(b) {
-      const log = world.hinges, n = log.length; if (b.walk && b.walkAt === n) return b.walk;
+      const log = world.hinges || STILL, n = log.length; if (b.walk && b.walkAt === n) return b.walk;
       if (!b.walk) draw(b, b.walk = new Uint8Array(W * W), 0, 0, BLOCK, BLOCK);
       else for (let k = b.walkAt; k < n; k++) { const x = log[k].x - b.x0, z = log[k].z - b.z0; if (x > -5 && z > -5 && x < BLOCK + 5 && z < BLOCK + 5) draw(b, b.walk, x - 5, z - 5, x + 5, z + 5); }
       b.walkAt = n; return b.walk;
@@ -83,7 +85,7 @@
       f.back = f.front; f.front = s; busy = null; return true;
     }
     function field(to, bit) {
-      const now = world.hinges.length, off = f => { const s = f.front.tx === 1e9 ? f.back : f.front; return (s.tx - to.x) ** 2 + (s.tz - to.z) ** 2; }; let best = null; clock++;
+      const now = (world.hinges || STILL).length, off = f => { const s = f.front.tx === 1e9 ? f.back : f.front; return (s.tx - to.x) ** 2 + (s.tz - to.z) ** 2; }; let best = null; clock++;
       for (const f of fields) if (f.bit === bit && off(f) < 64 && (!best || off(f) < off(best))) best = f;
       if (!best) {
         if (fields.length < 8) fields.push(best = { bit, front: sheet(), back: sheet(), used: 0 }); else { best = fields.reduce((a, b) => b === busy || a !== busy && a.used < b.used ? a : b); best.bit = bit; }
