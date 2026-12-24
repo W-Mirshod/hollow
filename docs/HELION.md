@@ -113,6 +113,40 @@ It answers the eclipse: from the deep stage water runs down it; from the turning
 
 `0 partial` (k < .34), `1 deep`, `2 turning` (k > .67), `3 totality` (k = 1), `4 dawn` (the sun was freed). Lanterns die district by district with the stages; Shades fear light, now truly: `world.lightAt`. Slabs of the Wheel and of the streets rise and sink; at every stage every place of the story can be reached. Each mirror turned throws a beam as thick as a man from its tower to the lens, seen for kilometres, and wakes the lanterns along its street: a road of light home.
 
+## How the story reaches the stones
+
+Everything below is plain names, so that the core, the lands, the picture and the rules can be written side by side. `state` is the whole story in numbers; the host works it out, partners are told it, and both sides show it the same way.
+
+```
+state = {
+  k: 0..1            how far the moon has come          stage: 0..4
+  dawn: 0..1         from the moment the sun is freed
+  mirrors: [a, b, c] 0..1 each: how far it is turned; 1 is burning (P.MIRRORS: bell, chapel, observatory)
+  burn: 0..1         all three burn and the lens cuts the moon loose; 1: done
+  up: { id: true }   the slabs that stand out of the ground now (P.slabsUp(stage, mirrors, seed), machines.js, pure)
+  gate: 0..1         how far the Sun Gate is open
+  bell: seconds since the great bell was struck (large: at rest)
+}
+```
+
+**Doors** (`b.door(id, part, x, z, yaw, s, y)`, put down once by `core.js` and the lands; moved only by `machines.js` through `world.door(id, { yaw, y, x, z, tx, tz, solid, gone })`, whose numbers are added to where the door stands):
+
+| id | part | where it is put down |
+|---|---|---|
+| `yoke-i`, `dish-i`, `dull-i` | `helio_yoke` y 20, `helio_dish` y 24, `helio_dish_dull` y 24 | on tower i, yaw 0: looking south |
+| `crank-i` | `helio_crank` y .8 on `helio_block` | `P.MIRRORS[i].crank` |
+| `wheel-0` .. `wheel-7` | the slabs of `P.WHEEL.gates[k]` | standing up, y 0; 0 is south |
+| `slab-<n>` | `glyph_wall_6`, `glyph_wall_4` | standing up, in the streets and lanes near the core: `P.SLABS` = [{ id, x, z, yaw, wide }], filled by `core.js`. Never two ways shut at once: every place can always be reached |
+| `lens`, `lens-lit` | `lens_glass`, `lens_glass_lit` y 22 | the altar |
+| `gate-w`, `gate-e` | `gate_leaf` | shut |
+| `bell` | `bell_great` y 5.2 in `bell_frame` | swings about x (`tx`) |
+
+**Lamps**: always `P.lantern(b, part, x, z, yaw, y, { ... })` (`lamps.js`), which gives each its group: `street-i` (dark until mirror i burns, then for ever), `street-3` (from the altar to the gate, dark until dawn), `lamps-1`, `-2`, `-3` (go out at stage 1, 2, 3). The story's own ids: `altar` (the eight braziers), `stair`, `gate`, `hours`. Landmarks far out keep their own.
+
+**What the core exports** beside `P.PLACES`, `P.MIRRORS`: `P.STATUES` = [{ x, z, yaw, y }] (the plinths where weeping statues stand; the statues are creatures, drawn by the story), `P.SLABS`, `P.PADS` = [{ x, z, yaw }] (where pickups stand), `P.SUPPLIES` = { ammo: [[x, z]], lasers: [[x, z]] }, `P.stairHeight(x, z)` (metres underfoot on the stair behind the gate, 0 elsewhere).
+
+**`machines.js`** (pure, runs in node): `P.machines(world) -> { set(state, dt) }` moves doors, solids and lamp groups to what `state` says; `P.slabsUp`. **`stage.js`**: `P.stage(env)` is the whole picture (stream, sky, ground, life, sea, horizon, beams, dust, dawn) and draws `state`; it knows no rules. **`sound.js`**: `P.sound(...)`. **`public/bloodeclipse.js`**: the rules, `play()` in node, the creatures, `create(env)` for the game.
+
 ## What it may cost
 
-As the plain: high 220 draws, 900 k triangles, 4 ms of JavaScript; low 90 draws, 200 k triangles. Lighter than the old Blood Eclipse on every quality. Kit at most 8 MB in a file, all of Helion 25 MB (phones 9 MB).
+As the plain: high 220 draws, 900 k triangles, 4 ms of JavaScript; low 90 draws, 200 k triangles. Lighter than the old Blood Eclipse on every quality. Kit at most 12 MB in a file, all of Helion 25 MB (phones 9 MB).

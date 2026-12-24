@@ -25,7 +25,11 @@
   });
   // The three mirrors, in the order the game counts them. Where one stands to turn it: the crank at the tower's foot, `hand`
   // metres toward the lens; `dish`: how high the mirror sits.
-  const MIRRORS = Object.freeze(['bell', 'chapel', 'observatory'].map((place, id) => Object.freeze({ id, place, x: PLACES[place].x, z: PLACES[place].z, dish: 24 })));
+  const MIRRORS = Object.freeze(['bell', 'chapel', 'observatory'].map((place, id) => {
+    const { x, z } = PLACES[place], d = Math.hypot(x, z), out = 9;
+    // (crank: the capstan one turns it with, `out` metres from the tower's middle toward the altar; yaw: its front away from the tower)
+    return Object.freeze({ id, place, x, z, dish: 24, crank: Object.freeze({ x: x - x / d * out, z: z - z / d * out, yaw: Math.atan2(-x, -z) }) });
+  }));
   const SUN = Object.freeze([0, Math.sin(UP), -Math.cos(UP)]);
 
   /* ---------------------------------------------------------------- the Standing Sea */
@@ -76,12 +80,11 @@
     [3000, 7400, 'quarry', 360], [-3000, 7500, 'harbour', 340], [-900, 7900, 'dials', 340], [600, 8200, 'reef', 320], [2100, 8300, 'salt', 340], [-2200, 8500, 'salt', 300], [4000, 8000, 'salt', 340], [-4100, 7900, 'reef', 340]
   ];
 
-  const WARP = .3;
   const P = HollowPlain.realm({
     id: 'helion', min: { x: -5120, z: -1024 }, max: { x: 5120, z: 9216 },
     regions: REGIONS,
     // How far the borders between lands wander: not at all in the core, which is laid out by hand.
-    warp: WARP,
+    warp: (x, z) => ease((Math.hypot(x, z - 100) - 620) / 300),
     channels: ['mud', 'ash', 'paved', 'track', 'salt', 'wet', 'sand', 'coral'], verge: 'mud', sets: [],
     roads(road) {
       road('avenue', 'z', 0, 7, 'paved', 64, PLACES.gate.z - 60, 9100, t => ease((t - 700) / 500));
@@ -93,7 +96,7 @@
     edge: { depth: sea, wall: SEA.wall },
     gates: [{ id: 'sun', x: PLACES.gate.x, z: PLACES.gate.z, half: PLACES.gate.half, inX: 0, inZ: 1, deep: 30, tall: 20 }]
   });
-  P.PLACES = PLACES; P.MIRRORS = MIRRORS; P.SUN = SUN; P.SEA = Object.freeze({ ...SEA, length: LENGTH }); P.sea = sea; P.seaAt = seaAt; P.TIDE = 6.5;
+  P.START = Object.freeze({ x: PLACES.start.x, z: PLACES.start.z, yaw: 0 }); P.PLACES = PLACES; P.MIRRORS = MIRRORS; P.SUN = SUN; P.SEA = Object.freeze({ ...SEA, length: LENGTH }); P.sea = sea; P.seaAt = seaAt; P.TIDE = 6.5;
   P.scenery = ['sky', 'ground', 'life', 'sea'];                  // what the viewer and the game start, in this order
   return P;
 });
