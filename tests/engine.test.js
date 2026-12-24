@@ -1,5 +1,6 @@
 'use strict';
-// public/engine.mjs: bodies with bones keep still far from the middle of the world, and rays still find them there.
+// public/engine.mjs: bodies with bones keep still far from the middle of the world, and rays still find them there;
+// and materials built ahead of a picture are built for the lamps of that moment.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), { pathToFileURL } = require('node:url');
 const load = async () => { const T = await import('three/webgpu'); await import(pathToFileURL(path.join(__dirname, '../public/engine.mjs')).href); return T; };
 
@@ -39,4 +40,10 @@ test('rays and bounds still work in the world', async () => {
   const T = await load(), at = new T.Vector3(4100, 0, -1800), m = body(T, at); m.updateMatrixWorld(true); m.skeleton.update();
   const v = new T.Vector3(); m.getVertexPosition(20, v); assert.ok(v.length() < 1, 'in the body\'s own space');
   m.localToWorld(v); assert.ok(v.distanceTo(at) < 1, 'near the body in the world');
+});
+
+test('building materials ahead of time does not go by the lamps of the last picture', async () => {
+  const T = await load(), at = { _isDeviceLost: true, info: { calls: 7 } };
+  await T.WebGPURenderer.prototype.compileAsync.call(at);
+  assert.equal(at.info.calls, 8, 'the engine works its key out anew when this number changes');
 });

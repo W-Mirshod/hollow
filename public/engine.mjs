@@ -1,5 +1,5 @@
-// The Hollow: two things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
-import { LightsNode, Matrix4, Skeleton, SkinnedMesh, Vector3 } from 'three/webgpu';
+// The Hollow: three things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
+import { LightsNode, Matrix4, Skeleton, SkinnedMesh, Vector3, WebGPURenderer } from 'three/webgpu';
 import { If, length } from 'three/tsl';
 
 /* 1. A light that is off costs nothing.
@@ -46,4 +46,15 @@ Skeleton.prototype.update = function () {
     place.toArray(boneMatrices, i * 16);
   }
   if (boneTexture !== null) boneTexture.needsUpdate = true;
+};
+
+/* 3. What is made ready ahead of time is used.
+   Every material is built for the lamps and the fog around it, and the engine notes which ones by a number that it works
+   out once a picture. compileAsync is not a picture, so while a level loads behind its curtain it wrote down the number of
+   the last picture before it: the first real one found that nothing fitted, threw all of it away and built it again, on
+   the spot. */
+const compile = WebGPURenderer.prototype.compileAsync;
+WebGPURenderer.prototype.compileAsync = function (...args) {
+  if (this.info) this.info.calls++;
+  return compile.apply(this, args);
 };
