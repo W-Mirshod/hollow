@@ -19,10 +19,10 @@ const THREE_ADDON_RE = /^\/vendor\/three\/addons\/((?:[A-Za-z0-9_-]+\/){0,8}[A-Z
 const THREE_VERSIONED_RE = /^\/vendor\/three@([0-9A-Za-z.+-]{1,32})(\/.*)$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt']);
-// Models are mostly pictures, already compressed. The plain's kit is all shape: a third smaller on the way. The creatures
+// Models are mostly pictures, already compressed. An open world's kit (kit.glb, kit_lo.glb) is all shape: a third smaller on the way. The creatures
 // carry their motion and skeletons besides: an eighth smaller, and a quarter for the phone's files.
 const CREATURES = path.join('models', 'creatures') + path.sep;
-const compressible = filename => COMPRESSIBLE.has(path.extname(filename).toLowerCase()) || filename.endsWith(path.join('plain', 'kit.glb'))
+const compressible = filename => COMPRESSIBLE.has(path.extname(filename).toLowerCase()) || /^kit(_lo)?\.glb$/.test(path.basename(filename))
   || filename.endsWith('.glb') && filename.includes(CREATURES);
 // Files above this size are streamed from disk as before, uncompressed and uncached.
 const MAX_CACHED_FILE = 12 * 1024 * 1024;
@@ -336,12 +336,29 @@ function createGameServer(options = {}) {
     return rep;
   }
 
+  // The dozens of small scripts an open world is written in travel as one: <folder>/all.js only names them, in order
+  // (lines of `//= map.js wax.js`), and what is sent for it is all of them, one behind the other.
+  const JOINED = 'all.js', JOIN_RE = /^\/\/= (.+)$/gm;
+  async function joinedParts(filename) {
+    const list = await fs.promises.readFile(filename, 'utf8'), folder = path.dirname(filename);
+    return Promise.all([...list.matchAll(JOIN_RE)].flatMap(m => m[1].trim().split(/\s+/)).filter(name => /^[\w-]+\.js$/.test(name) && name !== JOINED)
+      .map(async name => ({ name, filename: path.join(folder, name), stats: await fs.promises.stat(path.join(folder, name)) })));
+  }
+  async function loadJoined(filename, stats) {
+    const parts = await joinedParts(filename), stamp = [{ stats }, ...parts].map(p => p.stats.size + ':' + p.stats.mtimeMs).join('|');
+    return keepAsset(filename, stamp, async () => Buffer.concat((await Promise.all(parts.map(p => fs.promises.readFile(p.filename))))
+      .flatMap((body, i) => [Buffer.from(`/* ${parts[i].name} */\n`), body, Buffer.from('\n;\n')])));
+  }
+
   function loadAsset(filename, stats) {
-    const stamp = stats.size + ':' + stats.mtimeMs;
+    if (path.basename(filename) === JOINED) return loadJoined(filename, stats);
+    return keepAsset(filename, stats.size + ':' + stats.mtimeMs, () => fs.promises.readFile(filename));
+  }
+  function keepAsset(filename, stamp, read) {
     const cached = assets.get(filename);
     if (cached && cached.stamp === stamp) return cached.ready;
     const entry = { stamp, derived: new Map() };
-    entry.ready = fs.promises.readFile(filename)
+    entry.ready = read()
       .then(body => represent(body, compressible(filename)))
       .then(rep => Object.assign(entry, { rep }));
     entry.ready.catch(() => { if (assets.get(filename) === entry) assets.delete(filename); });

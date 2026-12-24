@@ -261,7 +261,7 @@ test('the game boots bloodeclipse.js before game.js, checks it, and keeps The Ec
   assert.ok(boot.indexOf("'bloodeclipse.js'") > 0 && boot.indexOf("'bloodeclipse.js'") < boot.indexOf("'game.js'"));
   assert.ok(boot.includes("'eclipse.js'"));
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'));
-  assert.ok(pkg.scripts.check.includes('public/bloodeclipse.js'));
+  assert.equal(pkg.scripts.check, 'node scripts/check.mjs');   // it finds every script by itself
   const game = fs.readFileSync(path.join(__dirname, '../public/game.js'), 'utf8');
   assert.ok(game.includes("name:'Blood Eclipse'"));
 });

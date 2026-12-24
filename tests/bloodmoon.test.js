@@ -103,7 +103,7 @@ test('the game boots bloodmoon.js before game.js, preloads and checks it, and wi
   const boot = fs.readFileSync(path.join(root, 'public/boot.mjs'), 'utf8');
   assert.ok(boot.indexOf("'bloodmoon.js'") > 0 && boot.indexOf("'bloodmoon.js'") < boot.indexOf("'game.js'"));
   assert.ok(fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').includes('href="bloodmoon.js"'));
-  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts.check.includes('public/bloodmoon.js'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts.check, 'node scripts/check.mjs');   // it finds every script by itself
   const game = fs.readFileSync(path.join(root, 'public/game.js'), 'utf8');
   assert.equal((game.match(/pace:bloodPace\}\)/g) || []).length, 4, 'each level world is given the pace (L3, L5, B2, the town)');
   assert.ok(/function moveToward\(m,x,z,sp,dt,o\)\{\n  sp\*=bloodPace;/.test(game));

@@ -32,13 +32,17 @@ export const RAW_DIR = process.env.PLAIN_RAW || path.join(HOME, 'plain-raw');
 // The files that say what the world is, in the order they run: the shared rules, map.js (the realm), its parts, then the
 // rest by name. dir: another copy of its folder.
 const SHARED = ['world.js', 'light.js', 'nav.js', 'horizon.js', 'floor.js', 'stream.js'], LAST = ['ground.js', 'sky.js', 'life.js'];
+// (A world that names its files in all.js, as the game's server joins them, is loaded in that order.)
 export function files(dir = path.join(REPO, 'public', REALM)) {
-  const plain = path.join(REPO, 'public/plain'), has = d => fs.existsSync(d) ? fs.readdirSync(d).filter(f => f.endsWith('.js')).sort() : [], own = has(dir).filter(f => !SHARED.includes(f)), first = own.filter(f => f === 'map.js' || /^parts/.test(f)).sort((a, b) => (b === 'map.js') - (a === 'map.js'));
-  return { shared: SHARED.filter(f => has(plain).includes(f)).map(f => 'plain/' + f), own: [...first, ...own.filter(f => !first.includes(f) && !LAST.includes(f)), ...own.filter(f => LAST.includes(f))].map(f => REALM + '/' + f) };
+  const plain = path.join(REPO, 'public/plain'), has = d => fs.existsSync(d) ? fs.readdirSync(d).filter(f => f.endsWith('.js') && f !== 'all.js').sort() : [], joined = path.join(dir, 'all.js');
+  const shared = SHARED.filter(f => has(plain).includes(f)).map(f => 'plain/' + f);
+  if (fs.existsSync(joined)) return { shared, own: [...fs.readFileSync(joined, 'utf8').matchAll(/^\/\/= (.+)$/gm)].flatMap(m => m[1].trim().split(/\s+/)).map(f => REALM + '/' + f) };
+  const own = has(dir).filter(f => !SHARED.includes(f)), first = own.filter(f => f === 'map.js' || /^parts/.test(f)).sort((a, b) => a === 'map.js' ? -1 : b === 'map.js' ? 1 : 0);
+  return { shared, own: [...first, ...own.filter(f => !first.includes(f) && !LAST.includes(f)), ...own.filter(f => LAST.includes(f))].map(f => REALM + '/' + f) };
 }
-// The world with its parts, in node: what pack.mjs holds the shapes against.
+// The world with its parts, in node: what pack.mjs holds the shapes against. (Another realm's files are all loaded: each may bring parts.)
 export function country() {
   const require = createRequire(import.meta.url), at = f => path.join(REPO, 'public', f), { shared, own } = files();
-  const plain = require(at(shared[0])); for (const f of own) if (/\/(map|parts[^/]*)\.js$/.test(f)) require(at(f));
+  const plain = require(at(shared[0])); for (const f of own) if (REALM !== 'plain' || f === 'plain/parts.js') require(at(f));
   const P = plain.realms.get(REALM); if (!P) throw new Error(`public/${REALM}/map.js makes no realm named ${REALM}`); return P;
 }

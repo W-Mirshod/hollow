@@ -166,8 +166,8 @@ const ENV={
   graveyard:{sky:lin(0x86a0ae),gnd:lin(0x1a1d1b),hi:0.27,fog:untone(0x0c1314),fd:0.025,moon:.42},
   // L3 Blood Eclipse: a red sky going black; bloodeclipse.js drives the light and fog from the eclipse each frame.
   bloodeclipse:{sky:lin(0x8a3a2a),gnd:lin(0x1a0503),hi:0.34,fog:untone(0x2a0503),fd:0.018},
-  // L5 under the hill: a red-black cathedral lit by its heart, its flames and the bells' beacons.
-  heart:{sky:lin(0x9a6a5c),gnd:lin(0x1a0c08),hi:0.16,fog:untone(0x0e0403),fd:0.02},
+  // L5 under the hill: for the first frame only; the vault says how its light stands (abyss/vault.js).
+  heart:{sky:lin(0x4a7f86),gnd:lin(0x14201f),hi:0.9,fog:untone(0x0d2a30),fd:0.004},
   // "Who is alive?": a blue night over the town, sodium lamps doing the rest (city.js).
   city:{sky:lin(0x3c4c7a),gnd:lin(0x120f0d),hi:0.75,fog:untone(0x0a111d),fd:0.03}
 };
@@ -192,7 +192,7 @@ ENV_MODS.push({apply(look){if(!window.HollowLooks)return;const L=filmLook();look
 const _clFog=new THREE.Color(),_clGrey=new THREE.Color(),_clWarm=new THREE.Color(1,.94,.86);
 const CLARITY_MOD=CLARITY&&!TORCH?({
   apply(look){
-    if(isEclipse()&&eclipseWorld)return;   // its sky sets its own light, hour by hour (plain/sky.js)
+    if(openLevel())return;   // its sky sets its own light (plain/sky.js), its lamps theirs (plain/light.js)
     const f=look.fog,L=CLARITY.lift({hemi:look.hemi.userData.level,fog:f&&'density' in f?f.density:0});
     // The sky light's colour at full strength (a dim night blue or a blood red counts as much as daylight), half way
     // to a warm white, so walls read in their own colours; the ground colour pulled up to it.
@@ -203,7 +203,7 @@ const CLARITY_MOD=CLARITY&&!TORCH?({
       if(lum<fl){_clFog.copy(f.color).multiplyScalar(fl/Math.max(.004,lum));_clGrey.setRGB(fl,fl,fl*1.04);_clFog.lerp(_clGrey,.5);f.color.lerp(_clFog,L.fogLift);}}
     look.exposure*=L.exposure;
   },
-  post(u,t){if(isEclipse()&&eclipseWorld)return;u.vignette.value*=CLARITY.LIFT.vignette;if(t&&t.toe)t.toe.value*=CLARITY.LIFT.toe;if(t)t.contrast.value*=CLARITY.LIFT.contrast;}
+  post(u,t){if(openLevel())return;u.vignette.value*=CLARITY.LIFT.vignette;if(t&&t.toe)t.toe.value*=CLARITY.LIFT.toe;if(t)t.contrast.value*=CLARITY.LIFT.contrast;}
 }):null;
 const envSaved={on:false,fog:new THREE.Color(),fd:0,sky:new THREE.Color(),gnd:new THREE.Color(),hl:0,moonC:new THREE.Color(),ml:0,top:new THREE.Color(),hor:new THREE.Color(),disc:new THREE.Color()};
 const envLook={fog:null,hemi:null,moon:null,sky:null,setLight,exposure:1,state:''};
@@ -234,6 +234,7 @@ function envModsPost(){
 // Weather (weather.mjs): drizzle, rain and storms on a seeded schedule; lightning that lights the clouds, throws the fog
 // back for a moment and thunders as late as its distance. Optional like the atmosphere. Its look goes through ENV_MODS.
 let weather=null,weatherSentAt=0;
+let _wxRoof=0,_wxUnder=0;const _wxDry=Array.from({length:4},()=>({x0:0,z0:0,x1:0,z1:0,roof:0,d:0}));   // the roofs that keep its rain out
 const _wxTorch={on:false,position:new THREE.Vector3(),direction:new THREE.Vector3()},_wxIn={anchor:{x:0,z:0},authoritative:true,shelter:0,cover:1,wind:{x:0,z:0},torch:_wxTorch,ambient:.05};
 try{weather=window.HollowWeather?.create({THREE,TSL:window.TSL,scene,camera,quality:qualityLevel,effects:preferences.effects,onStrike:weatherStrike})||null;}
 catch(e){console.warn('[The Hollow] weather disabled:',e);weather=null;}
@@ -440,10 +441,10 @@ const ECLIPSE_ON=!!window.HollowEclipse&&new URLSearchParams(location.search).ge
 // level list, so every other level keeps its index (saves, co-op, QA), and played after The Eclipse through ROUTE.
 const HollowOssuary=window.HollowBloodEclipse;
 const OSSUARY_ON=!!HollowOssuary&&new URLSearchParams(location.search).get('blood')!=='0';
-// L5 is The Hollow Heart (heart.js): the cathedral under the hill, below the last train's last stop. It takes S2's place
+// L5 is The Hollow Heart (heart.js, public/abyss): the dark country under the hill. It takes S2's place
 // (and index) in the level list, so saves and co-op keep their numbering. ?heart=0 brings back S2 Blackwater.
 const HEART_ON=!!window.HollowHeart&&new URLSearchParams(location.search).get('heart')!=='0';
-const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'crumbling stair',active:0,sleepers:0,ammo:10,lasers:3,release:25,heart:true,weapons:Object.freeze({})});
+const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'last stair',active:0,sleepers:0,ammo:17,lasers:5,release:25,heart:true,weapons:Object.freeze({})});
 const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f.id==='graveyard'&&HEART_ON?HEART_FLOOR:f)
   .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:8,lasers:3,release:50,ossuary:true,weapons:Object.freeze({})})]:[])
   // "Who is alive?" (city.js): the co-op town, off the campaign route. The menu's own button starts it.
@@ -473,6 +474,15 @@ const isEclipse=()=>!!FLOOR().eclipse;
 const isOssuary=()=>!!FLOOR().ossuary;
 // The floor with a world of its own (eclipse.js, bloodeclipse.js or heart.js) that guns and lasers answer to, if this is one.
 const levelWorld=()=>isEclipse()?eclipseWorld:isOssuary()?ossuaryWorld:isHeart()?heartWorld:isCity()?cityWorld:null;
+// The same when the level is an open world, kilometres of it drawn as one walks (public/plain, docs/REALMS.md): its world
+// names its realm in `open`. The wide map, the world's limits, its own light, the curtain it opens behind and the supplies
+// that lie about all follow from that; cars and helicopters run where it says `drives`.
+const openLevel=()=>{const w=levelWorld();return w&&w.open?w:null;};
+const drives=()=>!!(vehicles&&openLevel()?.drives);
+// The level's own camera has the survivors: nobody moves, shoots or is struck.
+const cinematic=()=>!!levelWorld()?.cinematic;
+// Metres the ground a survivor sees underfoot lies above or below the flat one they walk on (a stair in an open world).
+const lift=(x,z)=>openLevel()?.floorAt?.(x,z)||0;
 const isHeart=()=>!!FLOOR().heart;
 const isCity=()=>!!FLOOR().city;
 // A level that is a world of its own: no ward rooms, fuses or chaos.
@@ -522,8 +532,8 @@ const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRROR
   areas:['THE SUN ALTAR','THE WEEPING AVENUE','THE SHADOW MARKET'],
   intro:'L3 · BLOOD ECLIPSE · Past The Eclipse, up the pilgrims\' stair: the moon is eating the sun. Turn the three sun mirrors, then burn the lens on the altar before totality. The Mourners move only when unseen. Shades fear light. Past the Sun Gate, the last train waits at the old Eclipse Siding.'});
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
-  areas:['THE NARTHEX','THE CLOISTERS','THE HEART'],
-  intro:'L5 · THE HOLLOW HEART · Open the cathedral door, ring the four tower bells, burn the heart at its altars, then run.'});
+  areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
+  intro:'L5 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
 const CITY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',wing:'WHO IS ALIVE?',
   areas:['THE STREETS','THE HOUSES','THE TUNNELS'],
   intro:'WHO IS ALIVE? · Find four fuses in the houses and the tunnels, power the radio mast, and get on the helicopter. When the siren sounds, get inside a lit house.'});
@@ -832,54 +842,69 @@ function buildMaze(){
 // laser charges, damage and armour, score, the map and the co-op wire).
 let eclipseWorld=null;
 function eclipseLevel(){
-  if(eclipseWorld)return eclipseWorld;
+  return eclipseWorld||(eclipseWorld=unseeded(()=>HollowEclipse.create(openHooks({onKit:takeEclipseKit,hurt:eclipseHurt}))));
+}
+// What every open world's module gets from the game (public/plain, docs/REALMS.md), with what is its own.
+function openHooks(own){
   const from=new THREE.Vector3();
-  eclipseWorld=HollowEclipse.create({
-    THREE,TSL:window.TSL,scene,camera,get renderer(){return renderer;},sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
+  return Object.assign({
+    get renderer(){return renderer;},   // (another one after a lost device)
+    THREE,TSL:window.TSL,scene,camera,sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
     quality:()=>qualityLevel,
     audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
     voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
-    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z}),
+    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
     banner:(title,options)=>hud.banner(title,options),
     msg:showMsg,
     shake:k=>{if(preferences.motion&&state==='play'&&k>0)camFX.addTrauma(Math.min(1,k)*.6);},
     flash:()=>{if(preferences.effects)fxFlash=Math.max(fxFlash,.9);},
     debris:(x,y,z)=>{if(atm)atm.debris(x,y,z,{dir:_atmNd.set(0,1,0),color:0x3a2a1c,sparks:0});},
     blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
-    onKit:takeEclipseKit,lightBodies:c=>{if(SURV)SURV.light(c);if(vehicles)vehicles.light(c);},
-    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
-    hurt:eclipseHurt
-  });
-  return eclipseWorld;
+    lightBodies:c=>{if(SURV)SURV.light(c);if(vehicles)vehicles.light(c);},   // the level's light on partners and cars
+    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));}
+  },own);
 }
 function buildEclipse(){
-  const E=HollowEclipse,world=eclipseLevel();
-  grid=Array.from({length:W},()=>new Array(W).fill(0));outdoorNow=true;specialRooms=[];ammoBoxes=[];
-  clearRooms();mazeNavigator=null;dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
-  world.build(worldSeed);
+  const E=HollowEclipse,world=eclipseLevel(),land=window.HollowPlain,C=E.CENTRE;
+  clearOpen();
+  unseeded(()=>world.build(worldSeed));
   // This floor's guns stand on their cases in a ring round the light, to be taken while it is still day.
   RULES.altarWeapons(FLOOR()).forEach((kind,i,list)=>{
     const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2,ring=Math.max(5.8,list.length*.62);
-    if(index>=0)roomLoot.push(makeWeaponLoot(index,E.CENTRE.x+Math.sin(a)*ring,E.CENTRE.z+Math.cos(a)*ring,{id:'eclipse'}));
+    if(index>=0)roomLoot.push(makeWeaponLoot(index,C.x+Math.sin(a)*ring,C.z+Math.cos(a)*ring,{id:'eclipse'}));
   });
   // Round the start: the cars and helicopters, the heavy guns on their cases and two grenade crates (vehicles.js). Out on
   // the plain a pickup stands at most of the landmarks, and there is fuel at two of them on the avenue (plain/landmarks.js).
-  const land=window.HollowPlain;eclipseCaches.clear();
-  if(vehicles)vehicles.spawn(VEH.PARKED.concat(land.PADS.map((p,i)=>({id:11+i,kind:'pickup',x:p.x,z:p.z,yaw:p.yaw}))));
-  if(VEH){
-    for(const a of VEH.ARMORY){const index=weaponDefs.findIndex(w=>w.id===a.gun);if(index>=0)roomLoot.push(makeWeaponLoot(index,a.x,a.z,{id:'armory'}));}
-    if(ORD)VEH.CRATES.forEach((c,i)=>roomLoot.push(makeGrenadeCrate(c,i)));
-    VEH.fuelStops(land.PUMPS);
-    for(const p of [...VEH.PUMPS,...land.PUMPS.filter((q,i)=>i%2===0)]){const g=new THREE.Group(),label=worldLabel('FUEL','#f0c27a',1.9);label.scale.y=.42;label.position.y=2.6;g.position.set(p.x,0,p.z);g.add(label);dynamicWorld.add(g);}
-  }
-  const box=(x,z)=>{const g=new THREE.Group(),at={x,z};world.resolve(at,.5);x=at.x;z=at.z;g.add(ammoCrate());
-    g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
-  for(let i=0;i<10;i++){const a=(i+.3)/10*Math.PI*2;box(E.CENTRE.x+Math.sin(a)*12.5,E.CENTRE.z+Math.cos(a)*12.5);}
-  for(const d of [28,48,70,96])box(E.CENTRE.x+(d%3-1),E.CENTRE.z+d);
-  for(const [dx,dz] of [[-30,0],[30,0],[0,-34],[-45,-43],[48,-43],[-45,47],[45,47]])box(E.CENTRE.x+dx,E.CENTRE.z+dz);
+  const ammo=[];
+  for(let i=0;i<10;i++){const a=(i+.3)/10*Math.PI*2;ammo.push([C.x+Math.sin(a)*12.5,C.z+Math.cos(a)*12.5]);}
+  for(const d of [28,48,70,96])ammo.push([C.x+(d%3-1),C.z+d]);
+  for(const [dx,dz] of [[-30,0],[30,0],[0,-34],[-45,-43],[48,-43],[-45,47],[45,47]])ammo.push([C.x+dx,C.z+dz]);
+  stockOpen({ammo,lasers:[[0,26],[-23,-2],[23,-2]].map(([dx,dz])=>[C.x+dx,C.z+dz]),
+    ...(VEH?{vehicles:VEH.PARKED.concat(land.PADS.map((p,i)=>({id:11+i,kind:'pickup',x:p.x,z:p.z,yaw:p.yaw}))),armory:VEH.ARMORY,crates:VEH.CRATES,
+      pumps:land.PUMPS,signs:[...VEH.PUMPS,...land.PUMPS.filter((q,i)=>i%2===0)]}:{})});
+}
+/* ---------- open worlds ---------- */
+// The game's own floor for a level that is an open world (openLevel): no ward, no maze and no paths of its own.
+// outdoor: whether it lies under the open sky (how steps sound, how far the Follower sees).
+function clearOpen(outdoor=true){
+  grid=Array.from({length:W},()=>new Array(W).fill(0));outdoorNow=outdoor;specialRooms=[];ammoBoxes=[];
+  clearRooms();mazeNavigator=null;dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;cachesTaken.clear();
+}
+// What lies about it when a run arrives, as the level laid it out: vehicles [{id,kind,x,z,yaw}], pumps [{x,z}] (signs: those
+// with a sign over them), armory [{gun,x,z}], crates [{kinds,x,z}] of grenades, ammo and lasers [[x,z]] (set clear of
+// anything solid). Call it once the world is built, from the same seed in the same order on every machine.
+function stockOpen({vehicles:cars=[],pumps=[],signs=pumps,armory=[],crates=[],ammo=[],lasers:charges=[]}){
+  const at=(x,z,r)=>{const p={x,z};resolve(p,r);return p;};
+  if(vehicles)vehicles.spawn(cars);
+  for(const a of armory){const index=weaponDefs.findIndex(w=>w.id===a.gun);if(index>=0)roomLoot.push(makeWeaponLoot(index,a.x,a.z,{id:'armory'}));}
+  if(ORD)crates.forEach((c,i)=>roomLoot.push(makeGrenadeCrate(c,i)));
+  if(VEH)VEH.fuelStops(pumps);
+  for(const p of signs){const g=new THREE.Group(),label=worldLabel('FUEL','#f0c27a',1.9);label.scale.y=.42;label.position.y=2.6;g.position.set(p.x,0,p.z);g.add(label);dynamicWorld.add(g);}
+  for(const [bx,bz] of ammo){const g=new THREE.Group(),{x,z}=at(bx,bz,.5);g.add(ammoCrate());
+    g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});}
   for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
-  laserPickups=[[0,26],[-23,-2],[23,-2]].map(([dx,dz],i)=>{
-    const at={x:E.CENTRE.x+dx,z:E.CENTRE.z+dz};world.resolve(at,.6);const {x,z}=at,g=laserFX.pickup();g.position.set(x,0,z);
+  laserPickups=charges.map(([lx,lz],i)=>{
+    const {x,z}=at(lx,lz,.6),g=laserFX.pickup();g.position.set(x,0,z);
     const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
     laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
   maze.updateMatrix();maze.matrixAutoUpdate=false;
@@ -909,7 +934,7 @@ function takeDamage(damage){
   }
 }
 function eclipseHurt(m,damage){
-  if(!localInDanger()||damageT>0||grace>0||eclipseWorld.cinematic)return;
+  if(!localInDanger()||damageT>0||grace>0||cinematic())return;
   // Inside a car or a helicopter the blows land on the hull first.
   if(ride&&vehicles){const v=vehicles.get(ride.id);if(v&&!v.wreck){damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}return;}}
   takeDamage(damage);damageT=1.05;
@@ -929,7 +954,6 @@ function eclipseStep(dt){
   // Inside a smoke cloud the dead lose the survivor.
   if(mine&&!P.hidden&&!(ordnance&&ordnance.smokeAt(P.pos.x,P.pos.z)))targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
-  eclipseCache(dt);
   world.update(dt,{viewer:camera.position,moving:!!(vehicles&&rolling()),targets,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z}:null,
     authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   const s=world.status(P.pos);nearestD=s.nearest;dramaEclipse(s);
@@ -945,66 +969,51 @@ function takeKit(){
   world.activate();
 }
 // Sideways limits of a survivor's position on this floor (what a partner's snapshot may say).
-const spanX=()=>isEclipse()?[window.HollowPlain.MIN.x,window.HollowPlain.MAX.x]:[-110,W*S+60],spanZ=()=>isEclipse()?[window.HollowPlain.MIN.z,window.HollowPlain.MAX.z]:[-70,W*S+70];
+const spanX=()=>{const o=openLevel();return o?[o.open.MIN.x,o.open.MAX.x]:[-110,W*S+60];},spanZ=()=>{const o=openLevel();return o?[o.open.MIN.z,o.open.MAX.z]:[-70,W*S+70];};
 // A vehicle turning its wheels near enough for its shadow to be seen moving.
 function rolling(){for(const v of vehicles.list())if((Math.abs(v.speed)>.05||v.y>.05)&&Math.hypot(v.x-P.pos.x,v.z-P.pos.z)<70)return true;return false;}
-// Caches lie out on the plain, one for every four or five blocks (128 m squares), a glint over each (plain/life.js):
-// ammunition, medicine or a laser charge. Walk over one. Each survivor finds their own; once taken they stay taken.
-const eclipseCaches=new Set();let eclipseCacheT=0;
-function eclipseCache(dt){
-  eclipseCacheT-=dt;if(eclipseCacheT>0)return;eclipseCacheT=.15;
-  const world=eclipseWorld;if(!world.world)return;
+// Caches lie about every open world, on the plain one for every four or five blocks (128 m squares) with a glint over
+// each (plain/life.js): ammunition, medicine or a laser charge. Walk over one. Each survivor finds their own; once taken
+// they stay taken. What the level laid out by hand is drawn only from near.
+const cachesTaken=new Set();let cacheT=0;
+function looseSupplies(dt){
+  cacheT-=dt;if(cacheT>0)return;cacheT=.15;
+  const world=openLevel();if(!world||!world.world)return;
   // Small things on the ground are not drawn from afar.
   const near=(g,o)=>{const on=!o.taken&&(o.x-camera.position.x)**2+(o.z-camera.position.z)**2<4900;if(g.visible!==on)g.visible=on;};
   for(const b of ammoBoxes)near(b.g,b);for(const l of roomLoot)near(l.g,l);for(const l of laserPickups)near(l.g,l);
   if(state!=='play'||P.pos.y>1.2||ride&&Math.abs(vehicles.get(ride.id)?.speed||0)>6)return;
   for(const c of world.world.spots('loot',P.pos.x,P.pos.z,4)){
-    if((c.x-P.pos.x)**2+(c.z-P.pos.z)**2>(ride?9:2.9))continue;const key=c.x.toFixed(1)+','+c.z.toFixed(1);if(eclipseCaches.has(key))continue;
+    if((c.x-P.pos.x)**2+(c.z-P.pos.z)**2>(ride?9:2.9))continue;const key=c.x.toFixed(1)+','+c.z.toFixed(1);if(cachesTaken.has(key))continue;
     if(c.kind==='cells'&&lasers>=LZ.max){if(laserFullT<=0){laserFullT=4;showMsg(`×${LZ.max}`,1.5);}continue;}
     if(c.kind==='med'&&P.health>=100)continue;
-    eclipseCaches.add(key);if(world.life)world.life.collected(c.x,c.z);
+    cachesTaken.add(key);world.life?.collected?.(c.x,c.z);
     const type=c.kind==='med'?'medical':c.kind==='cells'?'laser':'ammo';rewardLoot(type);sPickup(type==='ammo'?undefined:type);
     if(type==='ammo'&&ORD){const k=GKINDS[Math.floor(Math.random()*GKINDS.length)];grenades[k]=Math.min(ORD.GRENADES[k].max,(grenades[k]||0)+1);}
   }
 }
-// The map: the roads, the landmarks (named once the map is opened wide), the Crown. North is up.
+// The map of an open world: its roads, walls, places and border (plain/chart.js), what lies about, who is about, and the
+// level's own marks (mapMarks). North is up. mapNear, mapWide: metres from the middle to its edge, small and opened wide.
 const MAP_NEAR=120,MAP_WIDE=1150;
-function drawEclipseMap(){
-  const E=HollowEclipse,PL=window.HollowPlain,c=mapCtx,range=mapExpanded?MAP_WIDE:MAP_NEAR,k=75/range,at=(x,z)=>[75+(x-P.pos.x)*k,75+(z-P.pos.z)*k];
+let openChart=null;
+function drawOpenMap(){
+  const level=openLevel(),land=level.world,c=mapCtx;if(!land)return;
+  const range=mapExpanded?level.mapWide||MAP_WIDE:level.mapNear||MAP_NEAR,k=75/range,at=(x,z)=>[75+(x-P.pos.x)*k,75+(z-P.pos.z)*k];
   const dot=(x,z,r,color)=>{const [px,pz]=at(x,z);c.fillStyle=color;c.beginPath();c.arc(px,pz,r,0,7);c.fill();},inside=(x,z)=>Math.abs(x-P.pos.x)<range*1.05&&Math.abs(z-P.pos.z)<range*1.05;
+  if(!openChart||openChart.land!==land)openChart={land,chart:level.open.chart(land)};
   c.clearRect(0,0,150,150);c.fillStyle='rgba(20,16,12,.55)';c.fillRect(0,0,150,150);
-  // Roads bend: each is drawn point by point where it crosses the map.
-  const step=range/9;
-  for(const r of PL.ROADS){
-    const along=r.axis==='z'?P.pos.z:P.pos.x,across=r.axis==='z'?P.pos.x:P.pos.z;if(Math.abs(r.at-across)>range+80)continue;
-    c.strokeStyle=r.kind==='asphalt'?'rgba(216,208,194,.42)':'rgba(176,150,112,.3)';c.lineWidth=Math.max(r.kind==='asphalt'?1.6:1,r.half*2*k);c.beginPath();let on=false;
-    for(let t=Math.floor((along-range)/step)*step;t<=along+range+step;t+=step){const u=Math.max(r.from,Math.min(r.to,t)),[px,pz]=r.axis==='z'?at(r.c(u),u):at(u,r.c(u));if(on)c.lineTo(px,pz);else{c.moveTo(px,pz);on=true;}}
-    c.stroke();
-  }
-  // The Crown: nobody passes it but by the gate.
-  if(PL.crownDepth(P.pos.x,P.pos.z)<range*1.5){
-    c.strokeStyle='rgba(150,140,128,.85)';c.lineWidth=Math.max(2,9*k);c.beginPath();let on=false;const n=PL.CROWN_LENGTH/40;
-    for(let i=0;i<=n;i++){const q=PL.crownAt(i*40);if(Math.abs(q.x-P.pos.x)>range*1.3||Math.abs(q.z-P.pos.z)>range*1.3){on=false;continue;}const [px,pz]=at(q.x,q.z);if(on)c.lineTo(px,pz);else{c.moveTo(px,pz);on=true;}}
-    c.stroke();
-  }
+  openChart.chart.draw(c,{x:P.pos.x,z:P.pos.z,range,size:150,wide:mapExpanded});
   // The goal stays on the rim while it is out of range.
   const mark=(x,z,color,r)=>{let [px,pz]=at(x,z);const dx=px-75,dz=pz-75,d=Math.hypot(dx,dz);if(d>68){px=75+dx/d*68;pz=75+dz/d*68;}c.fillStyle=color;c.beginPath();c.moveTo(px,pz-r);c.lineTo(px+r,pz);c.lineTo(px,pz+r);c.lineTo(px-r,pz);c.fill();};
-  for(const p of PL.PLACES)if(inside(p.x,p.z)){
-    const [px,pz]=at(p.x,p.z),fuel=p.kind==='fuel';
-    if(!mapExpanded){c.strokeStyle='rgba(200,186,160,.35)';c.lineWidth=1;c.beginPath();c.arc(px,pz,Math.max(3,p.r*k),0,7);c.stroke();}
-    c.fillStyle=fuel?'#f0a24a':'rgba(214,202,180,.85)';c.beginPath();c.arc(px,pz,fuel?2.6:2,0,7);c.fill();
-  }
   if(!mapExpanded){
     for(const b of ammoBoxes)if(!b.taken&&inside(b.x,b.z)){const [px,pz]=at(b.x,b.z);c.fillStyle='#d8c35a';c.fillRect(px-1.5,pz-1.5,3,3);}
     for(const s of healthShown)dot(s.x,s.z,1.4,'#4be08c');
     for(const l of laserPickups)if(!l.taken&&inside(l.x,l.z)){const [px,pz]=at(l.x,l.z);laserGlyph(c,px,pz);}
     for(const l of roomLoot)if(!l.taken&&l.type==='weapon'&&inside(l.x,l.z))dot(l.x,l.z,2,'#e7d9a2');
-    if(eclipseWorld.life)for(const l of eclipseWorld.life.loot)if(inside(l.x,l.z))dot(l.x,l.z,1.8,'#fff0b0');
+    if(level.life)for(const l of level.life.loot||[])if(inside(l.x,l.z))dot(l.x,l.z,1.8,'#fff0b0');
   }
-  if(vehicles)for(const v of vehicles.list())if(!v.wreck&&inside(v.x,v.z)&&!(ride&&ride.id===v.id)){const [px,pz]=at(v.x,v.z);c.save();c.translate(px,pz);c.rotate(-v.yaw);c.fillStyle='#c9b28a';c.fillRect(-1.4,-2.4,2.8,4.8);c.restore();}
-  for(const e of eclipseWorld.enemies())if(!e.dead&&inside(e.pos.x,e.pos.z))dot(e.pos.x,e.pos.z,e.type==='colossus'?5:mapExpanded?1.3:2.2,e.K.fly?'#ff9a3a':'#ff3a2a');
-  if(eclipseWorld.phase==='day')mark(E.CENTRE.x,E.CENTRE.z,'#ffd36a',5);
-  else if(eclipseWorld.phase==='dawn')mark(E.GATE.x,E.GATE.z,'#96eac5',5);
+  if(drives())for(const v of vehicles.list())if(!v.wreck&&inside(v.x,v.z)&&!(ride&&ride.id===v.id)){const [px,pz]=at(v.x,v.z);c.save();c.translate(px,pz);c.rotate(-v.yaw);c.fillStyle='#c9b28a';c.fillRect(-1.4,-2.4,2.8,4.8);c.restore();}
+  level.mapMarks?.({ctx:c,mark,dot,inside,at,k,range,wide:mapExpanded});
   const a=Math.atan2(-Math.cos(P.yaw),-Math.sin(P.yaw));
   c.fillStyle='rgba(224,64,46,.55)';c.beginPath();c.moveTo(75,75);c.arc(75,75,13,a-.45,a+.45);c.closePath();c.fill();
   c.fillStyle='#fff';c.beginPath();c.arc(75,75,3.2,0,7);c.fill();
@@ -1044,7 +1053,7 @@ function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='hos
 function weatherArrive(){
   if(!weather)return;
   if(!ENV_MODS.includes(weather.modifier))ENV_MODS.push(weather.modifier);   // after Blood Moon's: a strike flashes white over it
-  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0});
+  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0,profile:openLevel()?.weather});_wxRoof=0;
   weatherSentAt=0;
 }
 function updateWeather(dt){
@@ -1053,6 +1062,12 @@ function updateWeather(dt){
   const live=state==='play'||state==='caught'||state==='spect'||state==='dead'&&NET.inGame;
   const I=_wxIn;I.anchor.x=P.pos.x;I.anchor.z=P.pos.z;I.authoritative=!NET.inGame||NET.role==='host';
   I.shelter=undefined;I.cover=1;I.wind.x=I.wind.z=0;
+  // Among houses: no rain falls through the roofs nearby, and it is heard through the one overhead.
+  const roofed=openLevel()?.world;
+  if(roofed?.roofs){
+    if((_wxRoof-=dt)<=0){_wxRoof=.25;weather.setDry(_wxDry,roofed.roofs(P.pos.x,P.pos.z,30,_wxDry));_wxUnder=roofed.under(P.pos.x,P.pos.z);}
+    if(_wxUnder>0)I.shelter=Math.max(.85,weather.shelter);
+  }
   _wxTorch.on=spot.userData.level>0;camera.getWorldPosition(_wxTorch.position);camera.getWorldDirection(_wxTorch.direction);
   I.ambient=Math.min(.45,.03+hemi.userData.level*.5);I.quiet=!live;
   weather.update(live?dt:0,I);
@@ -1140,7 +1155,7 @@ function ossuaryStep(dt){
   // (targets() lists the survivor first, then the live partners in REMOTES order.)
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
-  world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,
+  world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,moving:!!(vehicles&&rolling()),
     authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
@@ -1184,9 +1199,9 @@ function onOssuaryRelic(d,peer){const r=ossuaryPeer(d,peer),i=Array.isArray(d)?d
 function onOssuaryGate(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host'&&ossuaryWorld.canStart({x:r.raw.x,z:r.raw.z},3))ossuaryWorld.start();}
 function onOssuaryHits(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host')ossuaryWorld.applyHits(peer,d[1]);}
 /* ---------- L5 · The Hollow Heart ---------- */
-// The level itself is heart.js: the cathedral, its four bell towers, the ritual at the heart, the collapse and its
-// creatures. Here: what it needs from the game, and the pieces the game keeps (guns, ammunition, lasers, damage, score,
-// map, co-op). It is the last level: its way on is the top of the crumbling stair, out into the open air.
+// The level itself is heart.js (the story, its creatures) and public/abyss (ten kilometres of country round the Heart, as an
+// open world: docs/REALMS.md, docs/ABYSS.md). Here: what it needs from the game, and the pieces the game keeps (guns,
+// ammunition, lasers, damage, score, co-op). It is the last level: its way on is the top of the last stair, out into the air.
 // The creepier creatures' hooks for the levels that keep their own (L3, L5): whether disturbing motion is on, a line
 // of the captions, the torch's own stutter (the stop of a heart), and whether the scare director may act on its own.
 function dreadHooks(){return{
@@ -1198,50 +1213,20 @@ function dreadHooks(){return{
 };}
 let heartWorld=null,heartCause='';
 function heartLevel(){
-  if(heartWorld)return heartWorld;
-  const from=new THREE.Vector3();
-  heartWorld=HollowHeart.create({...dreadHooks(),
-    THREE,scene,setLight,physical,quality:()=>qualityLevel,
-    audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
-    voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
-    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
-    banner:(title,options)=>hud.banner(title,options),
-    msg:showMsg,
-    shake:k=>{if(preferences.motion&&state==='play'&&k>0)camFX.addTrauma(Math.min(1,k)*.6);},
-    debris:(x,y,z)=>{if(atm)atm.debris(x,y,z,{dir:_atmNd.set(0,1,0),color:0x9a8a78,sparks:0});},
-    blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
-    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
-    hurt:heartHurt,
-    harm:heartHarm,
-    // The north door tore open or the stair fell: the game's paths follow.
-    gridChanged:()=>{if(isHeart())heartNav();}
-  });
-  return heartWorld;
+  return heartWorld||(heartWorld=unseeded(()=>HollowHeart.create(openHooks({...dreadHooks(),hurt:heartHurt,harm:heartHarm}))));
 }
-function heartNav(){mazeNavigator=HollowNavigation.create({grid,cellSize:S,props:[],circles:[],doors:()=>[]});}
 function buildHeart(){
-  const world=heartLevel();
-  outdoorNow=false;specialRooms=[];ammoBoxes=[];
-  clearRooms();dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
+  const world=heartLevel(),L=HollowHeart;
+  clearOpen(false);heartCause='';
   world.guest(NET.inGame&&NET.role==='guest');
-  grid=world.build(worldSeed,'start');heartNav();heartCause='';
-  const cell=c=>(c+.5)*S,box=(cx,cz)=>{const g=new THREE.Group(),x=cell(cx)+rnd(-.6,.6),z=cell(cz)+rnd(-.6,.6);
-    const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
-    const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
-    g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
-  // Ammunition in the cloisters, the chapels and by each tower door; laser charges in the narthex and the far chapels.
-  for(const [cx,cz] of [[15,29],[19,29],[2,12],[32,12],[2,22],[32,22],[6,9],[28,9],[6,25],[28,25]].slice(0,FLOOR().ammo))box(cx,cz);
-  for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
-  laserPickups=[[17,26],[1,17],[33,17]].slice(0,FLOOR().lasers).map(([cx,cz],i)=>{
-    const x=cell(cx),z=cell(cz),g=laserFX.pickup();g.position.set(x,0,z);
-    const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
-    laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
-  maze.updateMatrix();maze.matrixAutoUpdate=false;
-  maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
+  unseeded(()=>world.build(worldSeed));
+  stockOpen({ammo:L.SUPPLIES.ammo.slice(0,FLOOR().ammo),lasers:L.SUPPLIES.lasers.slice(0,FLOOR().lasers),
+    vehicles:VEH?L.PADS.map((p,i)=>({id:11+i,kind:'pickup',x:p.x,z:p.z,yaw:p.yaw})):[]});
 }
 // A creature's blow: as in the Ossuary, face to face when it is the last one.
 function heartHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
+  if(heartHull(damage))return;
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
@@ -1249,14 +1234,20 @@ function heartHurt(m,damage){
   if(P.health<=0){killKind=m.type==='drowned'?'crawler':m.type==='mother'?'warden':m.type==='ashen'?'shrieker':'stalker';caught(m);killKind=null;return;}
   playerAudio?.hurt(damage);
 }
-// The level's own dangers (fire from the vents, stone from the roof, the fall, the last of the collapse): no creature
-// to take the survivor, so no kill camera; fire and stone hurt like a blow, the fall and the collapse end it.
-const HEART_DEATHS={fire:'The vents of the Belfry of Ash burned you where you stood.',rock:'The roof of the cathedral came down on you.',
-  fall:'The stair fell away under you, into the dark below the cathedral.',buried:'The cathedral fell in on the heart, and on you.'};
+// Inside a car it lands on the hull first.
+function heartHull(damage){
+  const v=ride&&vehicles?vehicles.get(ride.id):null;if(!v||v.wreck)return false;
+  damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}
+  return true;
+}
+// The level's own dangers (fire from the vents, stone from the vault, the last of the collapse): no creature to take the
+// survivor, so no kill camera; fire and stone hurt like a blow, the collapse ends it.
+const HEART_DEATHS={fire:'The vents of the Belfry of Ash burned you where you stood.',rock:'A piece of the vault came down on you.',
+  buried:'The vault came down on the Heart, and on you.'};
 function heartHarm(damage,cause,x,z){
   if(!localInDanger()||state!=='play')return;
-  const fatal=cause==='fall'||cause==='buried';
-  if(!fatal){if(damageT>0||grace>0)return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
+  const fatal=cause==='buried';
+  if(!fatal){if(damageT>0||grace>0||heartHull(damage))return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
     const dx=x-P.pos.x,dz=z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.4);
     if(P.health>0){playerAudio?.hurt(damage);return;}}
   P.health=0;heartCause=cause;heartDeath(cause);
@@ -1274,7 +1265,7 @@ function heartDeath(cause){
 function heartWin(){
   state='win';
   const own=runScore();clearCampaign();
-  $('winText').textContent=`The Hollow Heart is dead, and the cathedral lies under the hill. You came up the last step into cold air in ${fmtTime(elapsed)}.`;
+  $('winText').textContent=`The Hollow Heart has stopped. The hill has closed over it, and you came up the last stair into cold air in ${fmtTime(elapsed)}.`;
   $('winRank').textContent='';
   showScreen('win');recordRun({mode:'solo',escaped:true,time:elapsed,kills:own.kills,score:own.points},'winRank');try{document.exitPointerLock();}catch(e){}
   stopAudio();heartWorld?.stopSound();if(droneGain)fadeTo(droneGain,0,2);mouseDown=false;
@@ -1289,33 +1280,21 @@ function heartStep(dt){
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
 }
 // E at a bell, a winch, the sluice or a chime. A guest asks the host, who checks where they stand.
-const HEART_LOCKED={chains:'The bell hangs high on its chains. Wind the three winches to lower it.',water:'The bell lies under the water. Open the sluice by the door.'};
+const HEART_LOCKED={chains:'The bell hangs high on its chains. Wind the three winches to lower it.',water:'The bell lies under the lake. Open the sluice on the dam.'};
 function heartUse(id){
   if(NET.inGame&&NET.role==='guest'){NET.g?.emit('hu',[NET.gen,id]);return;}
   heartWorld.use(id);
 }
-const HEART_AREAS={narthex:'THE NARTHEX',processional:'THE PROCESSIONAL',westCloister:'THE WEST CLOISTER',eastCloister:'THE EAST CLOISTER',
-  ash:'THE BELFRY OF ASH',chains:'THE BELFRY OF CHAINS',whispers:'THE BELFRY OF WHISPERS',drowned:'THE DROWNED BELFRY',rotunda:'THE HEART',stair:'THE CRUMBLING STAIR'};
 function heartHUD(){
-  const s=heartWorld.status(),area=HollowHeart.areaOf(P.pos.x,P.pos.z);
-  put($('locationText'),'text',String(HEART_AREAS[area]||'THE HOLLOW HEART'));
-  const pips=$('objectivePips').children,towers=s.stage==='towers'&&s.door;
-  if(s.stage==='towers'&&!s.door){put($('objectivePips'),'hidden',true);put($('objectiveText'),'text',String(s.key?'DOOR':'KEY'));put($('escapeStatus'),'text',String(''));$('bossBar').hidden=true;return;}
-  for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',towers?i<s.towers:i<s.altars);
-  put($('objectivePips'),'hidden',!!(!(towers||s.stage==='ritual')));
-  const legend=towers?'bell':'altar';if($('legendObj').textContent!==legend)$('legendObj').textContent=legend;
-  put($('objectiveText'),'text',String(towers?`${s.towers} / 4`:s.stage==='ritual'?`${s.altars} / 4`:s.stage==='rupture'?'':`RUN · ${s.escapeLeft}s`));
-  put($('escapeStatus'),'text',String(''));
-  const mother=heartWorld.mother,bar=$('bossBar'),show=!!mother;if(bar.hidden===show)bar.hidden=!show;
+  const s=heartWorld.status(P.pos),pips=$('objectivePips').children;
+  put($('locationText'),'text',String(s.place||'THE HOLLOW HEART'));
+  for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<s.pips);
+  put($('objectivePips'),'hidden',s.pips<0);
+  const legend=s.stage==='ritual'?'altar':'bell';if($('legendObj').textContent!==legend)$('legendObj').textContent=legend;
+  put($('objectiveText'),'text',String(s.line));put($('escapeStatus'),'text',String(s.loaded?'':'…'));
+  const bar=$('bossBar'),show=s.mother!=='none';if(bar.hidden===show)bar.hidden=!show;
   if(show){const name=bar.querySelector('.boss-name');if(name.textContent!=='The Hollow Mother')name.textContent='The Hollow Mother';
-    $('bossFill').style.width=(Math.max(0,mother.hp)/mother.max*100).toFixed(1)+'%';bar.classList.toggle('enraged',mother.state==='hunt');}
-}
-function drawHeartMarks(c,k){
-  const L=HollowHeart,s=heartWorld.status(),dot=(x,z,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(x/S*k,z/S*k,r,0,7);c.fill();};
-  if(s.stage==='towers'){for(const t of L.TOWERS)dot(t.bell.x,t.bell.z,4.5,s.rung[t.id]?'#f3cf7a':'#df6f4d');}
-  else if(s.stage==='ritual'){for(const a of L.ALTARS)dot(a.x,a.z,4,s.burning[a.id]>0?'#f3cf7a':'#df6f4d');}
-  else{c.fillStyle='#96eac5';c.fillRect((L.EXIT.x/S-.5)*k,(L.EXIT.z/S-.5)*k,k,k);}
-  if(s.stage==='towers'&&s.water>0){const w=L.WATER;c.fillStyle='rgba(150,190,220,.18)';c.fillRect(w[0]*k,w[1]*k,(w[2]-w[0]+1)*k,(w[3]-w[1]+1)*k);}
+    $('bossFill').style.width=(Math.max(0,s.motherHp)*100).toFixed(1)+'%';bar.classList.toggle('enraged',s.mother==='hunt');}
 }
 let heartSentAt=0;
 function heartNet(){
@@ -1706,8 +1685,8 @@ function placeWeapons(){
 // Linear decay follows r128's (1-d/13)^2 pools within ~15% from 2 to 10 m without blowing out the ceiling.
 const practicalLights=Array.from({length:3},()=>{const l=physical(new THREE.PointLight(0xb4cadd,0,13),4.7,1);dynamicWorld.add(l);scene.add(l);return l;});
 if(realism)realism.setPracticals(practicalLights,maze);
-// The ward's ceiling lamps: one on low; none under the Eclipse's open sky.
-const practicalOn=i=>!(isEclipse()&&window.HollowEclipse)&&(qualityLevel!=='low'||i===0);
+// The ward's ceiling lamps: one on low; none in an open world, which brings its own.
+const practicalOn=i=>!openLevel()&&(qualityLevel!=='low'||i===0);
 const exitTint=lin(0xd09b62);
 function refreshRoomLights(){
   const viewer=state==='spect'||state==='pause'&&prevState==='spect'?watched().pos:P.pos;
@@ -1734,17 +1713,18 @@ function doorAction(d,action){
 }
 function findInteraction(){
   if(downRec&&downRec.down)return null;
-  if(carryPeer&&!carryVeh){const v=isEclipse()&&vehicles?vehicles.nearest(P.pos,VEH.ENTER):null;return {type:'carry',item:v&&!v.wreck&&DWN.stretcherSeat(VEH.KINDS[v.kind].seats)>0?v:null};}
+  if(carryPeer&&!carryVeh){const v=drives()?vehicles.nearest(P.pos,VEH.ENTER):null;return {type:'carry',item:v&&!v.wreck&&DWN.stretcherSeat(VEH.KINDS[v.kind].seats)>0?v:null};}
   if(ride)return {type:'leave'};
   let found=null,best=3.1;
   for(const d of roomDoors){const distance=Math.hypot(P.pos.x-d.box.x,P.pos.z-d.box.z);if(distance<best&&d.health>0){best=distance;found={type:'door',item:d};}}
   for(const l of roomLoot){const distance=Math.hypot(P.pos.x-l.x,P.pos.z-l.z);if(!l.taken&&!automaticLoot(l.type)&&distance<2.2&&distance<best&&los(P.pos.x,P.pos.z,l.x,l.z)){best=distance;found={type:'loot',item:l};}}
   for(const note of caseNotes){const distance=Math.hypot(P.pos.x-note.x,P.pos.z-note.z);if(distance<2.1&&distance<best&&los(P.pos.x,P.pos.z,note.x,note.z)){best=distance;found={type:'record',item:note};}}
-    if(isEclipse()){if(eclipseWorld.canTake(P.pos))found={type:'kit'};else if(!found&&vehicles){const v=vehicles.nearest(P.pos,VEH.ENTER);if(v)found={type:'vehicle',item:v};}}
+    if(isEclipse()){if(eclipseWorld.canTake(P.pos))found={type:'kit'};}
     else if(isCity()){const id=cityWorld.usable(P.pos);if(id)found={type:'cityuse',item:id};}
     else if(isHeart()){const w=heartWorld,id=w.usable(P.pos);if(id)found={type:'heartuse',item:id};else{const why=w.locked(P.pos);if(why)found={type:'heartlocked',item:why};}}
     else if(isOssuary()){const w=ossuaryWorld,i=w.relicAt(P.pos);if(i>=0)found={type:'relic',item:i};else if(w.atGate(P.pos)&&!w.gateOpen&&w.status().gate===0)found={type:'bonegate'};}
     else if(Math.hypot(P.pos.x-(W-1)*S,P.pos.z-((W-2)*S+S/2))<3&&!exitPowered)found={type:'exit'};
+  if(!found&&drives()){const v=vehicles.nearest(P.pos,VEH.ENTER);if(v)found={type:'vehicle',item:v};}
   // The way back: the double doors the survivor came in by, or the stair-head behind The Eclipse's start.
   if(!found&&prevFloor(floor)>=0&&!isOssuary()&&!isHeart()&&!isCity()&&(isEclipse()?eclipseLevel().atBack(P.pos):P.pos.x<2.6&&P.pos.z>DZ0+.2&&P.pos.z<DZ1-.2))found={type:'back'};
   const fallen=graveNear();if(fallen)found={type:'revive',item:fallen};
@@ -2036,7 +2016,7 @@ function selectWeapon(index,step,force){
 // On touch only, and only with Aim assist on: a drag over a creature turns more slowly, and firing or aiming eases
 // the view onto the nearest creature in a small cone that the survivor can see. Never on a mouse, never through walls.
 const AIM=window.HollowAimAssist||null,aimTargets=[],aimPool=[];let aimSel=null,aimScanT=0;
-function aimHelpOn(){return !!AIM&&preferences.aimAssist&&state==='play'&&!!(controls?controls.touch:IS_TOUCH)&&!P.hidden&&!(isEclipse()&&eclipseWorld?.cinematic);}
+function aimHelpOn(){return !!AIM&&preferences.aimAssist&&state==='play'&&!!(controls?controls.touch:IS_TOUCH)&&!P.hidden&&!cinematic();}
 function aimClear(x0,y0,z0,x1,y1,z1){
   const dx=x1-x0,dy=y1-y0,dz=z1-z0,d=Math.hypot(dx,dy,dz);
   for(let s=.35;s<d-.45;s+=.35){const k=s/d;if(blocksRay(x0+dx*k,y0+dy*k,z0+dz*k))return false;}
@@ -2091,7 +2071,7 @@ function updatePuffs(dt,sdt=dt){for(const sp of puffs){if(!sp.visible)continue;s
   if(arsenal){arsenal.setQuality(qualityLevel);arsenal.setEffects(preferences.effects);flareEvents(arsenal.update(sdt,camera.position));}
   if(ordnance){ordnance.setQuality(qualityLevel);ordnance.setEffects(preferences.effects);applyOrdnance(ordnance.update(sdt,ORDNANCE_CTX));}
   updateFoeBurn(sdt);
-  if(vehicles){vehicles.setQuality(qualityLevel);if(isEclipse()&&eclipseWorld)vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:eclipseWorld.darkness>.3,aimPitch:P.pitch,eye:camera.position});}
+  if(vehicles){vehicles.setQuality(qualityLevel);if(drives())vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:openLevel().darkness>.3,aimPitch:P.pitch,eye:camera.position});}
   if(ride)updateEngine(vehicles&&vehicles.get(ride.id));
   updateBurning(sdt);
   hurtFX.update(dt);
@@ -2354,20 +2334,26 @@ let aiFrozen=false;   // QA only (HollowTest.freezeAI): monsters hold still for 
 const MAG=30;let mag=MAG,reserve=weaponDefs[0].reserve,fireT=0,reloadT=0,mouseDown=false,gunKick=0,flashT=0,gunOut=false,nearestD=99,caughtBy=null,stingerCD=0,mapT=0;
 let visited=new Uint8Array(W*W),ammoBoxes=[];
 
+// An open world left behind gives its memory back (it is made again behind the curtain if a run returns to it).
+function leaveWorlds(){const here=levelWorld();for(const w of [eclipseWorld,ossuaryWorld,heartWorld,cityWorld])if(w&&w!==here&&w.free)w.free();}
+// The level after this one, while this one is played: an open world's files are only fetched (two of them do not fit on a
+// phone at once), any other level is made ready.
+function readyNext(){const next=FLOOR_LIST[nextFloor(floor)],w=!next?null:next.eclipse?eclipseLevel():next.ossuary?ossuaryLevel():next.heart?heartLevel():null;
+  if(w)(w.ahead||w.load)();}
 // The ward's look: the dark hemisphere/fog, the torch on and the rifle out.
 function setHell(){
   dynamicWorld.visible=true;
-  applyEnv(FLOOR().id==='b1'?window.HollowManor?ENV.manor:ENV.hell:ENV[FLOOR().id]||ENV.hell);document.body.dataset.floor=FLOOR().code;document.body.dataset.level=FLOOR().id;setOutdoor(!!FLOOR().outdoor&&!isEclipse());
-  document.body.classList.toggle('eclipse-floor',isEclipse());
+  applyEnv(FLOOR().id==='b1'?window.HollowManor?ENV.manor:ENV.hell:ENV[FLOOR().id]||ENV.hell);document.body.dataset.floor=FLOOR().code;document.body.dataset.level=FLOOR().id;setOutdoor(!!FLOOR().outdoor&&!openLevel());
+  document.body.classList.toggle('open-floor',!!openLevel());
   if(isEclipse()){eclipseLevel().show();eclipseWorld.keepSky();}else eclipseWorld?.hide();
   if(isOssuary()){ossuaryLevel().show();ossuaryWorld.keepSky();}else ossuaryWorld?.hide();
-  if(isHeart())heartLevel().show();else heartWorld?.hide();
+  if(isHeart()){heartLevel().show();heartWorld.keepSky();}else heartWorld?.hide();
   if(isCity())cityLevel().show();else cityWorld?.hide();
-  weatherArrive();
-  if(ownWorld()){levelWarmUntil=0;curtain=isEclipse();setTimeout(warmLevel,0);}else curtain=false;
+  leaveWorlds();weatherArrive();
+  if(ownWorld()){levelWarmUntil=0;curtain=!!openLevel();setTimeout(warmLevel,0);}else curtain=false;
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   if(blackout)blackout.reset();
-  torchOn=TORCH&&!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
+  torchOn=TORCH&&!openLevel();torch.visible=false;gunOut=true;gun.visible=true;
 }
 // count: creatures awake on arrival (slots [0,count)); sleepers: bodies on the floor in the slots after them.
 // from: the cell creatures keep their distance from (the lobby, or just inside the exit for a survivor coming back).
@@ -2552,9 +2538,7 @@ function startFloor(kit,arrive='start'){
   else{if(back){const at=arrivalPoint();P.pos.set(at.x,0,at.z);P.yaw=at.yaw;}spawnMonsters(counts.active,counts.sleepers,back?arrivalCell():[3,2]);}
   ossuaryArrive='start';
   // The graveyard's and the catacomb's models are fetched while the level before them is played.
-  if(FLOOR_LIST[nextFloor(floor)]?.eclipse)eclipseLevel().load();
-  if(FLOOR_LIST[nextFloor(floor)]?.ossuary)ossuaryLevel().load();
-  if(FLOOR_LIST[nextFloor(floor)]?.heart)heartLevel().load();
+  readyNext();
   grace=10;state='play';
   setupBoss();checkpointBanner=!!FLOOR().outdoor;showBackMark();
   restoreLevel(known,back);
@@ -3026,7 +3010,7 @@ function updatePlayer(dt){
   if(keys.ArrowLeft)P.yaw+=1.9*dt;if(keys.ArrowRight)P.yaw-=1.9*dt;
   if(keys.ArrowUp)P.pitch=Math.min(1.35,P.pitch+1.2*dt);if(keys.ArrowDown)P.pitch=Math.max(-1.35,P.pitch-1.2*dt);
   let ix=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,iz=(keys.KeyW?1:0)-(keys.KeyS?1:0)+touchMove.y;
-  if(isEclipse()&&eclipseWorld?.cinematic||dramaLocked()){ix=0;iz=0;}
+  if(cinematic()||dramaLocked()){ix=0;iz=0;}
   if(downRec&&downRec.down){downedMove(dt,ix,iz);return;}
   if(ride){rideStep(dt,Math.max(-1,Math.min(1,ix)),Math.max(-1,Math.min(1,iz)));return;}
   const inputLength=Math.hypot(ix,iz);if(inputLength>1){ix/=inputLength;iz/=inputLength;}
@@ -3058,13 +3042,13 @@ function updatePlayer(dt){
       if(!P.onGround&&P.velY<-1){camFX.land(-P.velY);sStep(Math.min(.4,-P.velY*.035),stepKind());}
       P.pos.y=ground;P.groundY=ground;P.velY=0;P.onGround=true;
     }else P.onGround=false;
-    if(!isEclipse()&&P.pos.x>0&&P.pos.x<W*S&&P.pos.z>0&&P.pos.z<W*S&&P.pos.y+P.eye+.16>H){
+    if(!openLevel()&&P.pos.x>0&&P.pos.x<W*S&&P.pos.z>0&&P.pos.z<W*S&&P.pos.y+P.eye+.16>H){
       P.pos.y=H-P.eye-.16;P.velY=Math.min(0,P.velY);
     }
   }
   P.noise=mouseDown&&mag>0?1:mv.noise;
 }
-function stepKind(){if(outdoorNow)return specialRooms.some(r=>HollowVisuals.OUTDOOR_LOOKS?.[r.look]?.clad&&RULES.insideRoom(r,P.pos.x,P.pos.z))?'wood':'grass';return specialRooms.some(r=>r.type==='lounge'&&RULES.insideRoom(r,P.pos.x,P.pos.z))?'carpet':'metal';}
+function stepKind(){const o=openLevel();if(o&&o.footing)return o.footing(P.pos.x,P.pos.z);if(outdoorNow)return specialRooms.some(r=>HollowVisuals.OUTDOOR_LOOKS?.[r.look]?.clad&&RULES.insideRoom(r,P.pos.x,P.pos.z))?'wood':'grass';return specialRooms.some(r=>r.type==='lounge'&&RULES.insideRoom(r,P.pos.x,P.pos.z))?'carpet':'metal';}
 // One camera-rig step per frame (loop and HollowTest.advance). Footsteps follow the rig's plant events.
 function updateCameraRig(dt){
   let dy=P.yaw-camPrevYaw;dy-=Math.round(dy/(2*Math.PI))*2*Math.PI;
@@ -3172,7 +3156,7 @@ function alertMonsters(radius,x,z,sleepers=Math.min(radius,18)){
 }
 // A gunshot wakes the sleepers in earshot: the nearest at once, the furthest about a second later.
 function rouseByShot(x,z,noise){
-  if(isEclipse()&&eclipseWorld)eclipseWorld.startle(x,z,noise*2);
+  openLevel()?.startle?.(x,z,noise*2);
   for(const m of monsters)if(m.dormant&&!m.dead){const delay=RULES.shotWakeDelay(layDistance(m,x,z),noise);if(delay>=0)rouse(m,delay,x,z);}
 }
 // Schedules a sleeper to wake in `delay` seconds (an earlier schedule wins), heading for (x, z) once up.
@@ -3544,6 +3528,7 @@ function updateMonster(m,dt){
 }
 function updateThreats(dt){
   grace=Math.max(0,grace-dt);stingerCD=Math.max(0,stingerCD-dt);
+  looseSupplies(dt);
   if(isEclipse()){eclipseStep(dt);return;}
   if(isOssuary()){ossuaryStep(dt);return;}
   if(isHeart()){heartStep(dt);return;}
@@ -3670,13 +3655,13 @@ function bulletHole(o,d,dist,w){
   gunFx.hole(_bhA.x,_bhA.y,_bhA.z,nx,ny,nz,size);
 }
 function fire(){
-  if(reloadT>0||P.hidden||isEclipse()&&eclipseWorld.cinematic)return;
+  if(reloadT>0||P.hidden||cinematic())return;
   fireQueued=false;
   const w=weaponDefs[weaponIndex];
   if(mag<=0){sDry();fireT=.3;semiFired=true;if(reserve>0||infiniteAmmo())startReload();else showMsg('0',1.5);return;}
   mag--;weapons[weaponIndex].mag=mag;fireT=w.interval;gunKick=1;flashT=w.bolt?0:.045;semiFired=true;sShot();NET.shots++;controls?.haptic(w.recoil>=.05||w.pellets>1?'heavy':'fire');
   if(!NET.inGame||NET.role==='host'){alertMonsters(w.noise,P.pos.x,P.pos.z,0);rouseByShot(P.pos.x,P.pos.z,w.noise);}
-  else if(isEclipse())eclipseWorld.startle(P.pos.x,P.pos.z,w.noise*2);
+  else openLevel()?.startle?.(P.pos.x,P.pos.z,w.noise*2);
   _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);
   _shotQuat.setFromEuler(_shotEuler.set(P.pitch,P.yaw,0,'YXZ'));_shotDir.set(0,0,-1).applyQuaternion(_shotQuat);
   const spread=(w.spread*(aiming?.4:1)*(P.crouching?.65:1)+(P.moving?.008:0))*(GFX?GFX.bloomSpread(spreadBloom):1);
@@ -3855,7 +3840,7 @@ function recoverBolts(n){
 const UPV=new THREE.Vector3(0,1,0),_bDir=new THREE.Vector3(),_ordEye=new THREE.Vector3(),_ordDir=new THREE.Vector3(),_aimPt=new THREE.Vector3();
 const r3=v=>Math.round(v*1000)/1000;
 const ORDNANCE_CTX={blocks:(x,y,z)=>blocksRay(x,y,z),body:ordnanceBody,viewer:null};
-const RIDE_WORLD={resolve:(p,r)=>{if(eclipseWorld)eclipseWorld.resolve(p,r);return p;},blocks:(x,y,z)=>!!(eclipseWorld&&eclipseWorld.blocks(x,y,z))};
+const RIDE_WORLD={resolve:(p,r)=>{levelWorld()?.resolve(p,r);return p;},blocks:(x,y,z)=>!!levelWorld()?.blocks(x,y,z)};
 function cleanGrenades(g){
   const out=freshGrenades();
   if(g&&typeof g==='object')for(const k of GKINDS)out[k]=Math.floor(finiteNumber(g[k],out[k],0,ORD?ORD.GRENADES[k].max:4));
@@ -3884,7 +3869,7 @@ function makeGrenadeCrate(c,i){
   return {id:'crate:'+i,type:'grenades',kinds:c.kinds.slice(),x:c.x,z:c.z,g:group,taken:false,room:{id:'crate'}};
 }
 function throwGrenade(){
-  if(!ordnance||state!=='play'||grenadeCD>0||P.hidden||ride&&ride.seat===0||isEclipse()&&eclipseWorld?.cinematic)return;
+  if(!ordnance||state!=='play'||grenadeCD>0||P.hidden||ride&&ride.seat===0||cinematic())return;
   if(!(grenades[grenadeKind]>0)){const next=GKINDS.find(k=>grenades[k]>0);if(!next){showMsg('×0',1.2);return;}grenadeKind=next;}
   grenades[grenadeKind]--;grenadeCD=ORD.THROW.cooldown;
   _ordEye.set(P.pos.x,P.pos.y+P.eye,P.pos.z);_ordDir.set(0,0,-1).applyEuler(_shotEuler.set(P.pitch,P.yaw,0,'YXZ'));
@@ -4150,7 +4135,7 @@ function wreckVehicle(v){
 }
 function rideStep(dt,ix,iz){
   const v=vehicles&&vehicles.get(ride.id);
-  if(!v||!isEclipse()){ride=null;stopEngine();return;}
+  if(!v||!drives()){ride=null;stopEngine();return;}
   if(v.wreck){wreckVehicle(v);return;}
   const K=VEH.KINDS[v.kind];
   // Two teammates took the same seat at once: the one with the lower id keeps it, the other moves (or gets out).
@@ -4180,16 +4165,17 @@ function rideStep(dt,ix,iz){
 }
 // A car (or a helicopter skimming the ground) knocks down the walking dead in its way; a big one hurts the car.
 function runOver(v){
-  const b=vehicles.bumper(v.id),world=eclipseWorld;if(!b||!world)return false;
+  const b=vehicles.bumper(v.id),world=levelWorld();if(!b||!world)return false;
   const speed=Math.abs(v.speed);
   for(const e of world.enemies()){
-    if(e.dead||e.K.fly&&e.pos.y>2.2||Math.hypot(e.pos.x-b.x,e.pos.z-b.z)>b.r+e.K.r)continue;
+    const boss=!!e.K?.boss;
+    if(e.dead||e.K?.fly&&e.pos.y>2.2||Math.hypot(e.pos.x-b.x,e.pos.z-b.z)>b.r+(e.K?.r||e.stats?.radius||.45))continue;
     if((runHits.get(e)||-9)>t-.6)continue;runHits.set(e,t);
     _bDir.set(-Math.sin(v.yaw),0,-Math.cos(v.yaw)).multiplyScalar(Math.sign(v.speed)||1);
-    world.hit(e,speed*.55*(e.K.boss?.35:1),_bDir.clone());
-    v.speed*=e.K.boss?.2:.92;
-    sThud(e.pos.x,1,e.pos.z,Math.min(1,speed/12),120);camFX.addTrauma(e.K.boss?.5:.15);hitMarkerT=.16;
-    if(vehicles.damage(v.id,e.K.boss?speed*4:speed*.5)){wreckVehicle(v);return true;}
+    world.hit(e,speed*.55*(boss?.35:1),_bDir.clone());
+    v.speed*=boss?.2:.92;
+    sThud(e.pos.x,1,e.pos.z,Math.min(1,speed/12),120);camFX.addTrauma(boss?.5:.15);hitMarkerT=.16;
+    if(vehicles.damage(v.id,boss?speed*4:speed*.5)){wreckVehicle(v);return true;}
   }
   return false;
 }
@@ -4202,13 +4188,13 @@ function gunshipFire(v,G){
   const K=VEH.KINDS[v.kind],fx=-Math.sin(v.yaw),fz=-Math.cos(v.yaw);
   if(G.mount){const m=VEH.pointAt(v,G.mount);_o.set(m.x,m.y,m.z);}else _o.set(v.x+fx*K.length*.47,v.y+.62,v.z+fz*K.length*.47);
   _shotDir.set(0,0,-1).applyQuaternion(camera.quaternion);
-  const look=eclipseWorld.trace(camera.position,_shotDir,G.range);
+  const world=levelWorld(),look=world.trace(camera.position,_shotDir,G.range);
   _aimPt.copy(camera.position).addScaledVector(_shotDir,look?look.distance:G.range*.5);
   _d.subVectors(_aimPt,_o).normalize();_d.x+=rnd(-G.spread,G.spread);_d.y+=rnd(-G.spread,G.spread);_d.z+=rnd(-G.spread,G.spread);_d.normalize();
-  let wall=G.range;for(let st=1;st<G.range;st+=.6){const y=_o.y+_d.y*st;if(y<=0||eclipseWorld.blocks(_o.x+_d.x*st,y,_o.z+_d.z*st)){wall=st;break;}}
-  const foe=eclipseWorld.trace(_o,_d,wall),end=foe?foe.distance:wall;
+  let wall=G.range;for(let st=1;st<G.range;st+=.6){const y=_o.y+_d.y*st;if(y<=0||world.blocks(_o.x+_d.x*st,y,_o.z+_d.z*st)){wall=st;break;}}
+  const foe=world.trace(_o,_d,wall),end=foe?foe.distance:wall;
   if(atm)atm.tracer(_o.x,_o.y,_o.z,_o.x+_d.x*end,_o.y+_d.y*end,_o.z+_d.z*end);
-  if(foe){eclipseWorld.hit(foe.e,G.damage*(foe.head?1.5:1),_d.clone());hitMarkerT=.16;audioHitTick();}
+  if(foe){world.hit(foe.e,G.damage*(foe.head?1.5:1),_d.clone());hitMarkerT=.16;audioHitTick();}
   else if(wall<G.range&&atm){_bDir.copy(_d).negate();atm.debris(_o.x+_d.x*wall,Math.max(.1,_o.y+_d.y*wall),_o.z+_d.z*wall,{dir:_bDir});}
   if(weaponAudio)weaponAudio.shot(G.sound||'minigun',{ammo:100,capacity:150,indoor:0,effects:preferences.effects});
   camFX.kick(.004,rnd(-1,1)*.002);NET.shots++;
@@ -4221,7 +4207,7 @@ function fireRocket(v,R){
   rocketT=R.interval;v.rockets--;
   const pod=VEH.pointAt(v,R.pods[v.rockets%R.pods.length]);_o.set(pod.x,pod.y,pod.z);
   _shotDir.set(0,0,-1).applyQuaternion(camera.quaternion);
-  const look=eclipseWorld.trace(camera.position,_shotDir,160);
+  const look=levelWorld().trace(camera.position,_shotDir,160);
   _aimPt.copy(camera.position).addScaledVector(_shotDir,look?look.distance:80);
   _d.subVectors(_aimPt,_o).normalize();
   ordnance.fire('rocket',_o,_d,{});ordnanceNet(1,'rocket',_o,_d);
@@ -4249,7 +4235,7 @@ function sendVehicle(v,left){
   NET.g.emit('vh',[NET.gen,v.id,r2(p.x),r2(p.y),r2(p.z),r3(p.yaw),r3(p.pitch),r3(p.roll),r2(p.speed),r2(p.rotor),r2(p.steer),Math.round(p.hp),Math.round(p.fuel),left?0:1]);
 }
 function onVehicle(d,peer){
-  if(!vehicles||!isEclipse()||!Array.isArray(d)||d.length!==14||d[0]!==NET.gen||!NET.inGame||!REMOTES.get(peer))return;
+  if(!drives()||!Array.isArray(d)||d.length!==14||d[0]!==NET.gen||!NET.inGame||!REMOTES.get(peer))return;
   if(!d.every(x=>Number.isFinite(x)&&Math.abs(x)<20000))return;
   const v=vehicles.get(d[1]);if(!v)return;
   // Two at the same wheel: the one already driving keeps it.
@@ -4294,14 +4280,14 @@ function chaseCamera(){
 
 // B: a gun-butt bash. Quiet and close: it finishes a sleeping creature outright, and staggers and shoves an awake one.
 function meleeBash(){
-  if(!AR||state!=='play'||!gunOut||meleeCD>0||reloadT>0||P.hidden||isEclipse()&&eclipseWorld.cinematic)return;
+  if(!AR||state!=='play'||!gunOut||meleeCD>0||reloadT>0||P.hidden||cinematic())return;
   const M=AR.MELEE;meleeCD=M.cooldown;meleeT=M.swing;if(gunRig)gunRig.melee(weaponDefs[weaponIndex].id,M.swing+.2);
   camFX.kick(.012,rnd(-1,1)*.006);
   const dir={x:-Math.sin(P.yaw),z:-Math.cos(P.yaw)};
-  if(isEclipse()){
+  if(openLevel()){
     _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);_d.set(dir.x*Math.cos(P.pitch),Math.sin(P.pitch),dir.z*Math.cos(P.pitch));
-    const foe=eclipseWorld.trace(_o,_d,M.range+.3);
-    if(foe){eclipseWorld.hit(foe.e,M.damage,_d.clone());hitMarkerT=.16;audioHitTick();}
+    const foe=levelWorld().trace(_o,_d,M.range+.3);
+    if(foe){levelWorld().hit(foe.e,M.damage,_d.clone());hitMarkerT=.16;audioHitTick();}
     return;
   }
   const bodies=monsters.map(m=>{
@@ -4727,7 +4713,7 @@ function drawGunIcons(c,css,size){
 }
 function drawMap(){
   const {css,size}=mapBacking();
-  if(isEclipse()){drawEclipseMap();return;}
+  if(openLevel()){drawOpenMap();return;}
   const c=mapCtx,sz=150,k=sz/W;c.clearRect(0,0,sz,sz);
   for(let z=0;z<W;z++)for(let x=0;x<W;x++){
     if(visited[z*W+x]){c.fillStyle='rgba(216,208,194,.42)';c.fillRect(x*k,z*k,k+0.5,k+0.5);continue;}
@@ -4745,8 +4731,7 @@ function drawMap(){
   // Guns not taken yet: a silhouette of each.
   drawGunIcons(c,css,size);
   if(isOssuary()&&ossuaryWorld)drawOssuaryMarks(c,k);
-  if(isHeart()&&heartWorld)drawHeartMarks(c,k);
-  else if(isCity()&&cityWorld)drawCityMarks(c,k);
+  if(isCity()&&cityWorld)drawCityMarks(c,k);
   else{c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
   if(visited[(W-2)*W+(W-1)]){c.fillStyle='#ff3322';c.fillRect((W-1)*k,(W-2)*k,k,k);}}
   const px=P.pos.x/S*k,pz=P.pos.z/S*k,fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
@@ -4997,7 +4982,7 @@ function killSkip(){if(state==='caught'&&kill.on&&killCam.skip())killEvents(kill
 addEventListener('pointerdown',()=>{if(state==='caught')killSkip();});
 addEventListener('keydown',e=>{if(state==='caught'&&!e.repeat&&['Space','Enter','Escape'].includes(e.code))killSkip();});
 // Enter cuts the eclipse short on a replay (not in co-op, where everyone watches it together).
-addEventListener('keydown',e=>{if(e.code==='Enter'&&!e.repeat&&state==='play'&&!NET.inGame&&isEclipse()&&eclipseWorld.cinematic)eclipseWorld.skip(100);});
+addEventListener('keydown',e=>{if(e.code==='Enter'&&!e.repeat&&state==='play'&&!NET.inGame&&cinematic())levelWorld().skip?.(100);});
 function killSnapshot(){
   const s=killCam.snapshot(),g=caughtBy&&caughtBy.g;
   return {...s,on:kill.on,hold:kill.hold,line:killCam.pose.line,face:kill.faceSeen?{x:kill.face.x,y:kill.face.y,f:kill.face.f}:null,
@@ -5137,13 +5122,19 @@ async function warmPlayPipelines(){
 let levelWarmToken=0,levelWarmUntil=0;
 // The Eclipse opens behind a curtain (#curtain, styles.css) until its world is there and two frames of everything it may
 // draw are done, so that no shape, shader or picture arrives late, in the middle of a fight.
-let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null;
+let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null,curtainBusy=false;
 function stepCurtain(){
   const down=curtain&&(state==='play'||state==='pause');
   if(down!==curtainDown){curtainDown=down;$('curtain')?.classList.toggle('down',down);}
   if(down)grace=Math.max(grace,1);
 }
-const behindCurtain=n=>new Promise(resolve=>{curtainFrames=n;curtainDone=resolve;setTimeout(resolve,20000);});
+// Behind it only the pictures asked for here are drawn, each once the graphics chip is done with the one before: drawn
+// all the time while the world loads, they pile up on a slow chip, which then shows nothing for minutes.
+const behindCurtain=n=>new Promise(resolve=>{const over=setTimeout(()=>{curtainDone=null;resolve();},20000);curtainFrames=n;curtainDone=()=>{clearTimeout(over);resolve();};});
+function curtainDrawn(){
+  const queue=renderer.backend?.device?.queue;curtainFrames--;
+  if(queue?.onSubmittedWorkDone){curtainBusy=true;Promise.resolve().then(()=>queue.onSubmittedWorkDone()).catch(()=>{}).then(()=>{curtainBusy=false;});}   // (asked once this picture is sent, right after this frame)
+}
 // Pictures reach the GPU when they are first drawn: hand them over now, a few milliseconds at a time.
 async function uploadPictures(token){
   if(typeof renderer.initTexture!=='function')return;
@@ -5159,8 +5150,8 @@ async function warmLevel(){
   const token=++levelWarmToken,world=levelWorld();
   if(!world||typeof renderer.compileAsync!=='function'||graphicsDown){levelWarmUntil=0;return;}
   try{
-    // The Eclipse's cars and helicopters are dressed in their models before the pass, so it compiles those too.
-    await Promise.all([typeof world.load==='function'?world.load():null,isEclipse()&&vehicles&&vehicles.load?vehicles.load():null]);
+    // The cars and helicopters of an open world are dressed in their models before the pass, so it compiles those too.
+    await Promise.all([typeof world.load==='function'?world.load():null,drives()&&vehicles.load?vehicles.load():null]);
     if(token!==levelWarmToken||world!==levelWorld())return;
     const undo=typeof world.prewarm==='function'?world.prewarm():null;
     if(weather)weather.prewarm(true);
@@ -5220,7 +5211,7 @@ function lookId(){
   const id=FLOOR().id;return id==='b1'?(window.HollowManor?'manor':'hell'):id;
 }
 function lookDepth(id){
-  if(id==='eclipse'&&eclipseWorld)return eclipseWorld.darkness||0;
+  const o=openLevel();if(o)return o.darkness||0;
   if(id==='bloodeclipse'&&ossuaryWorld){const s=ossuaryWorld.status();return s.stage===3?1:(s.eclipse||0)/100;}
   return 0;
 }
@@ -5362,7 +5353,8 @@ function nemTargets(){
   if(NET.inGame&&NET.role==='host')for(const R of REMOTES.values())if(liveRemote(R))out.push({id:R.peer,x:R.raw.x,z:R.raw.z,yaw:R.raw.yaw,torch:!!R.raw.torch,running:!!R.raw.run,crouching:!!R.raw.crouch,hidden:!!R.raw.hidden,vx:R.vx||0,vz:R.vz||0});
   return out;
 }
-const nemSightRange=t=>isEclipse()?44:t.torch?26:outdoorNow?22:15;
+const _nemWay={x:0,z:0,far:0};
+const nemSightRange=t=>openLevel()?openLevel().sight||44:t.torch?26:outdoorNow?22:15;
 // Sight and the beam are line-of-sight marches: each is worked out at most ten times a second for where it stands.
 const nemSense={seen:{t:-1,x:0,z:0,v:false},lit:{t:-1,x:0,z:0,v:false}};
 function nemCached(c,x,z,fn){if(simulationTime-c.t<.1&&simulationTime>=c.t&&Math.abs(c.x-x)+Math.abs(c.z-z)<.3)return c.v;c.t=simulationTime;c.x=x;c.z=z;return c.v=fn(x,z);}
@@ -5390,7 +5382,9 @@ function nemPlace(kind,t){
     if(shadow){if(!los(t.x,t.z,x,z))continue;}
     else if(nemWorld.targets.some(o=>Math.hypot(o.x-x,o.z-z)<10||!CAI.outOfView(o.x,o.z,o.yaw,x,z)&&los(o.x,o.z,x,z)))continue;
     // Reachable from there (at most a few path searches per appearance: they are the costly part).
-    if(mazeNavigator&&!isEclipse()){if(++searches>6)break;if(!mazeNavigator.path(x,z,t.x,t.z,.42).length)continue;}
+    const nav=openLevel()?.nav;
+    if(nav&&!(nav.steer({x,z},t,.42,_nemWay).far<90))continue;
+    if(mazeNavigator&&!openLevel()){if(++searches>6)break;if(!mazeNavigator.path(x,z,t.x,t.z,.42).length)continue;}
     return {x,z};
   }
   return null;
@@ -5399,7 +5393,9 @@ function nemPlace(kind,t){
 function nemMove(p,x,z,sp,dt){
   const m=nem;
   if(sp>8){const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz)||1,s=Math.min(d,sp*dt);p.x+=dx/d*s;p.z+=dz/d*s;resolve(p,m.stats.radius);return d-s;}
-  if(mazeNavigator&&!isEclipse()){
+  const nav=openLevel()?.nav;
+  if(nav){const to=nav.steer(p,{x,z},m.stats.radius,_nemWay);moveToward(m,to.x,to.z,sp,dt);}
+  else if(mazeNavigator&&!openLevel()){
     if((m.repath-=dt)<=0||Math.hypot(m.goalX-x,m.goalZ-z)>2){m.repath=.45;m.goalX=x;m.goalZ=z;
       m.path=mazeNavigator.path(p.x,p.z,Math.max(S+.65,Math.min((W-1)*S-.65,x)),Math.max(S+.65,Math.min((W-1)*S-.65,z)),m.stats.radius);}
     if(m.path.length)followPath(m,sp,dt,false);else moveToward(m,x,z,sp,dt);
@@ -5495,8 +5491,8 @@ function nemesisStep(dt){
   if(state==='caught'){if(caughtBy===nem){animateMonster(nem,dt);nem.skin?.step(dt,true);}return;}
   if(aiFrozen){if(nem.g.visible){animateMonster(nem,dt);nem.skin?.step(dt);}return;}
   const host=!NET.inGame||NET.role==='host';
-  // It keeps away while The Eclipse's camera has the survivors.
-  if(isEclipse()&&eclipseWorld?.cinematic&&nemBrain.state.visible)nemBrain.banish(20);
+  // It keeps away while the level's own camera has the survivors.
+  if(cinematic()&&nemBrain.state.visible)nemBrain.banish(20);
   if(host)nemesisThink(dt);else nemesisFollow(dt);
   const s=host?nemBrain.state:nemNet,phase=s?s.phase:'gone',visible=!!(s&&s.visible);
   nemesisStrikes(host?nemBrain.state.strikeN:(nemNet?nemNet.strikeN:nemStrikeSeen),visible);
@@ -5521,7 +5517,7 @@ function loop(){
   requestAnimationFrame(loop);
   envModsRestore();
   timer.update();const rawDt=timer.getDelta(),dt=Math.min(.05,rawDt);t+=dt;frame++;stepCurtain();
-  if(curtainDone&&curtainFrames--<=0){curtainDone();curtainDone=null;}
+  if(curtainDone&&curtainFrames<=0&&!curtainBusy){curtainDone();curtainDone=null;}
   const sdt=dopaFrame(rawDt,dt);
   if(rawDt>0&&!document.hidden)frameAverage=lerp(frameAverage,Math.min(rawDt*1000,1000),.065);
   autoQuality(rawDt);
@@ -5568,16 +5564,16 @@ function loop(){
   // camera
   const spectating=state==='spect'||(state==='pause'&&prevState==='spect'),cam=camFX.pose;
   if(spectating){
-    const R=watched();camera.position.set(R.pos.x,(R.py||0)+(R.raw.crouch?1:EYE),R.pos.z);camera.rotation.set(R.pitch,R.yaw,0);
+    const R=watched();camera.position.set(R.pos.x,(R.py||0)+(R.raw.crouch?1:EYE)+lift(R.pos.x,R.pos.z),R.pos.z);camera.rotation.set(R.pitch,R.yaw,0);
   }else{
     camera.rotation.set(P.pitch+cam.rot.pitch,P.yaw+cam.rot.yaw,cam.rot.roll);
-    camera.position.set(P.pos.x,P.pos.y+P.eye,P.pos.z);
+    camera.position.set(P.pos.x,P.pos.y+P.eye+lift(P.pos.x,P.pos.z),P.pos.z);
     camera.translateX(cam.pos.x);camera.translateY(cam.pos.y);camera.translateZ(cam.pos.z);
     if(ride&&ride.seat===0&&state==='play')chaseCamera();
     if(state==='caught'&&kill.on)killView(cam);
   }
-  // The eclipse takes the camera while the sun goes out.
-  const cine=state==='play'&&isEclipse()?eclipseWorld.camera():null;
+  // The level takes the camera now and then (The Eclipse, while the sun goes out).
+  const cine=state==='play'?openLevel()?.camera?.()||null:null;
   if(cine&&preferences.motion){camera.position.lerp(cine.position,cine.weight);camera.quaternion.slerp(cine.quaternion,cine.weight);}
   fpRig.visible=!(cine&&cine.weight>.05&&preferences.motion)&&!(ride&&ride.seat===0);
   {const bars=cine?cine.bars:0,el=$('cineBars');if(el&&el.dataset.k!==bars.toFixed(2)){el.dataset.k=bars.toFixed(2);el.style.setProperty('--bars',bars.toFixed(2));document.body.classList.toggle('cinematic',bars>.05);}}
@@ -5617,6 +5613,7 @@ function loop(){
   // without blocking (it then asks for one frame); an earlier frame would compile them all while the menu froze.
   if(state==='menu'&&(warming||!warmed))return;
   if(levelWarmUntil&&performance.now()<levelWarmUntil)return;
+  if(curtainDown){if(!curtainDone||curtainBusy||curtainFrames<=0)return;curtainDrawn();renderRequested=true;}
   if(['menu','pause','dead','win','coopEnd'].includes(state)&&!renderRequested&&lastRenderedState===state)return;
   renderRequested=false;lastRenderedState=state;
   HollowVisuals.settleSurfaces();
@@ -5657,6 +5654,10 @@ const NOBODY={nm:'Partner',pos:new THREE.Vector3(),raw:{},yaw:0,pitch:0,py:0,al:
 function watched(){return spectRemote()||NET.watched||NOBODY;}
 function cycleSpect(){const live=partners().filter(liveRemote);if(live.length<2)return;const i=live.findIndex(r=>r.peer===NET.spect);const r=live[(i+1)%live.length];NET.spect=r.peer;NET.watched=r;showMsg(r.nm,1.5);}
 function seeded(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+// Things of the engine's made while a level is built must not take their names (uuids) from its seed: a level built again
+// from the same seed would hand out the same names twice, to a lamp and to a picture. Open worlds are made in here.
+const trueRandom=Math.random;
+function unseeded(make){const o=Math.random;Math.random=trueRandom;try{return make();}finally{Math.random=o;}}
 function buildMazeSeeded(seed){worldSeed=seed;prebuiltSeed=0;const o=Math.random;Math.random=seeded(seed);try{buildMaze();}finally{Math.random=o;}}
 const r2=v=>Math.round(v*100)/100;
 // A partner's bullet hurts like a creature's bite: ~12 per rifle round, ~16 per pistol round, a close shotgun blast ~75.
@@ -5741,7 +5742,7 @@ function downUp(health,by){
   const v=downRec.vehicle&&vehicles?vehicles.get(downRec.vehicle):null;
   DWN.getUp(downRec);P.health=Math.max(P.health,health);damageT=0;grace=Math.max(grace,2.5);P.vel.set(0,0,0);P.velY=0;
   if(downWeapon>=0&&owned[downWeapon]&&downWeapon!==weaponIndex)selectWeapon(downWeapon,0,true);downWeapon=-1;
-  if(v&&!v.wreck&&isEclipse()){const K=VEH.KINDS[v.kind];ride={id:v.id,seat:Math.max(1,DWN.stretcherSeat(K.seats)),kind:v.kind};startEngine();}
+  if(v&&!v.wreck&&drives()){const K=VEH.KINDS[v.kind];ride={id:v.id,seat:Math.max(1,DWN.stretcherSeat(K.seats)),kind:v.kind};startEngine();}
   NET.rvSeen='';sPickup('medical');showMsg(`${Math.round(P.health)}%`,2);if(by)hud.banner('UP',{kicker:by,duration:1.6});
   sendNet(true);
 }
@@ -5759,7 +5760,7 @@ function downDie(){
 }
 // The level's safe ground: where the survivors came in.
 function safeZones(){
-  const s=isEclipse()?HollowEclipse.START:isOssuary()?HollowOssuary.START:isHeart()?HollowHeart.START:PED;
+  const s=isEclipse()?HollowEclipse.START:isOssuary()?HollowOssuary.START:isHeart()?HollowHeart.START:openLevel()?.open.START||PED;
   return s?[{x:s.x,z:s.z}]:[];
 }
 // Where the carried survivor's own eye rides: behind the carrier's shoulder, head down, facing back.
@@ -5815,7 +5816,7 @@ function placeDownBody(o,R){
   const a=o.avatar,rigged=rigDressed(o);
   if(!R.dn||R.out||!R.al){if(a.rotation.x!==0){a.rotation.x=0;o.label.position.set(0,2.12,0);}if(o.downRing)o.downRing.visible=false;return;}
   a.rotation.order='YXZ';
-  let x=R.pos.x,y=(R.py||0)+.1,z=R.pos.z,yaw=R.yaw,ground=true;
+  let x=R.pos.x,y=(R.py||0)+.1+lift(R.pos.x,R.pos.z),z=R.pos.z,yaw=R.yaw,ground=true;
   const cr=R.cb?(R.cb===NET.myPeer?{x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}:(q=>q&&q.seen?{x:q.pos.x,y:q.py||0,z:q.pos.z,yaw:q.yaw}:null)(REMOTES.get(R.cb))):null;
   const v=!cr&&R.iv&&vehicles?vehicles.get(R.iv):null;
   // The procedural body tips over from its feet; a rigged one lies in its own pose with its middle on the spot.
@@ -5825,7 +5826,7 @@ function placeDownBody(o,R){
   a.position.set(x,y,z);a.rotation.set(rigged?0:-Math.PI/2+.06,yaw,0);
   o.label.position.set(0,.9,.95*off);
   if(!o.downRing)o.downRing=downRing();
-  o.downRing.visible=ground;if(ground){const hx=-Math.sin(yaw)*.85*off,hz=-Math.cos(yaw)*.85*off;o.downRing.position.set(x+hx,(R.py||0)+.03,z+hz);}
+  o.downRing.visible=ground;if(ground){const hx=-Math.sin(yaw)*.85*off,hz=-Math.cos(yaw)*.85*off;o.downRing.position.set(x+hx,(R.py||0)+.03+lift(R.pos.x,R.pos.z),z+hz);}
 }
 function downTick(dt){
   if(!DWN||!downRec)return;
@@ -5860,7 +5861,7 @@ function downTick(dt){
       }
     }
     if(downRec.vehicle){const v=vehicles&&vehicles.get(downRec.vehicle);
-      if(!v||v.wreck||!isEclipse()){downRec.vehicle=0;if(v){const K=VEH.KINDS[v.kind],off=K.width/2+.75,p={x:v.x-Math.cos(v.yaw)*off,z:v.z+Math.sin(v.yaw)*off};RIDE_WORLD.resolve(p,.4);P.pos.set(p.x,0,p.z);}}}
+      if(!v||v.wreck||!drives()){downRec.vehicle=0;if(v){const K=VEH.KINDS[v.kind],off=K.width/2+.75,p={x:v.x-Math.cos(v.yaw)*off,z:v.z+Math.sin(v.yaw)*off};RIDE_WORLD.resolve(p,.4);P.pos.set(p.x,0,p.z);}}}
     const v=downRec.vehicle&&vehicles?vehicles.get(downRec.vehicle):null;
     const safe=!!(v&&DWN.safeVehicle(v.kind))||DWN.inSafeZone(P.pos.x,P.pos.z,safeZones());
     const r=DWN.step(downRec,dt,{safe,alone:standingPartners().length===0});
@@ -6268,9 +6269,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   else if(isHeart()){const to=HollowHeart.START;P.pos.set(to.x+at[1]*1.4,0,to.z+at[0]*.6);P.yaw=to.yaw;hideMonsters();monCount=0;}
   else if(isCity()){const to=cityWorld.layout().START;P.pos.set(to.x+at[1]*1.6,0,to.z+at[0]*.8);P.yaw=0;hideMonsters();monCount=0;}
   else if(NET.role==='host')spawnMonsters(hunters,sleepers,back?arrivalCell():[3,2]);else{hideMonsters();monCount=hunters;}
-  if(FLOOR_LIST[nextFloor(floor)]?.eclipse)eclipseLevel().load();
-  if(FLOOR_LIST[nextFloor(floor)]?.ossuary)ossuaryLevel().load();
-  if(FLOOR_LIST[nextFloor(floor)]?.heart)heartLevel().load();
+  readyNext();
   // This floor's checkpoint: if everyone falls on it, the group tries it again from here.
   NET.cp={floor,kit:currentKit(),score:{...scoreBase},elapsed,arrive:NET.arrive,levels:LEVELS.save()};NET.retry=null;rememberRoom(false);
   // The Gravekeeper fight is solo only: in co-op S2's gate opens on its crypt keys and release alone.
@@ -6485,7 +6484,7 @@ function netTick(dt){
     R.pos.x+=(tx-ox)*k;R.pos.z+=(tz-oz)*k;R.py+=((got?sm.y:R.raw.y||0)-R.py)*k;R.yaw=angLerp(R.yaw,got?sm.yaw:R.raw.yaw,k);R.pitch+=((got?sm.pitch:R.raw.pitch)-R.pitch)*k;
     // A teammate in a vehicle sits in its seat as this machine draws the vehicle, not where their last frame put
     // them, so the two move as one (no lag between body and car).
-    const rv=R.rd&&vehicles&&isEclipse()?vehicles.get(R.rd[0]):null,seated=!!rv&&!rv.wreck;
+    const rv=R.rd&&drives()?vehicles.get(R.rd[0]):null,seated=!!rv&&!rv.wreck;
     if(seated){const st=vehicles.seat(rv.id,R.rd[1]);R.pos.x=st.x;R.pos.z=st.z;R.py=st.y-SEAT_DROP;R.vx=R.vz=0;}
     const moved=far||seated?0:Math.hypot(R.pos.x-ox,R.pos.z-oz);
     // A rigged partner drops where they die (once seen alive) before the grave takes their place.
@@ -6493,8 +6492,8 @@ function netTick(dt){
     const dying=!R.al&&!R.out&&R.dieT!==undefined&&R.dieT<2.6&&rigDressed(o)&&state!=='coopEnd';
     // A spectator looks out through the watched partner's eyes, so that body is hidden; the others stay in view.
     const show=(R.al&&!R.out||dying)&&R!==seen;
-    o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py,R.pos.z);o.avatar.rotation.y=R.yaw;placeDownBody(o,R);
-    const down=!R.al&&!R.out&&state!=='coopEnd'&&!dying;o.grave.visible=down;if(down){o.grave.position.set(R.pos.x,R.py,R.pos.z);o.grave.rotation.y=R.yaw;}
+    o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py+lift(R.pos.x,R.pos.z),R.pos.z);o.avatar.rotation.y=R.yaw;placeDownBody(o,R);
+    const down=!R.al&&!R.out&&state!=='coopEnd'&&!dying;o.grave.visible=down;if(down){o.grave.position.set(R.pos.x,R.py+lift(R.pos.x,R.pos.z),R.pos.z);o.grave.rotation.y=R.yaw;}
     if(dt>0&&!far&&!seated){const kv=Math.min(1,dt*8);R.vx+=((R.pos.x-ox)/dt-R.vx)*kv;R.vz+=((R.pos.z-oz)/dt-R.vz)*kv;}
     if(show){setAvatarWeapon(o,R.raw.weapon||0);
       // A rigged body sits facing the way the vehicle points (the look turns its chest and head); bed riders turn whole.
@@ -6827,7 +6826,7 @@ function dramaIntro(arrive,force){
   drama.reset();dramaWasDown=!!(downRec&&downRec.down);dramaWave=0;dramaBoss=false;dramaScanT=1.5;
   if(!force&&(!dramaAuto||arrive==='back'||dramaSeen.has(floor)))return false;
   dramaSeen.add(floor);
-  if(isEclipse()&&eclipseWorld?.cinematic)return false;
+  if(cinematic())return false;
   const parts=String(TEXT().intro||'').split(' · '),rest=parts.slice(2).join(' · ');
   const code=parts.length>2?parts[0]:FLOOR().code,name=parts.length>2?parts[1]:FLOOR().name,sub=(rest.match(/^[^.!?]*[.!?]/)||[rest])[0].trim();
   const y=P.pos.y+(P.eye||EYE),shot=preferences.motion?dramaShot(P.pos.x,y,P.pos.z,P.yaw):{outdoor:false,back:0,up:0,side:1};

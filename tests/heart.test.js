@@ -4,157 +4,254 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const H = require('../public/heart.js');
+const P = require('../public/abyss/map.js');
 
-const cell = v => Math.floor(v / H.CELL);
-const steps = (g, from, to) => H.field(g, cell(to.x), cell(to.z))[cell(from.z) * H.N + cell(from.x)];
-const run = (st, seconds, targets = [], players = 1, dt = .1) => { const out = []; for (let t = 0; t < seconds; t += dt) out.push(...H.step(st, { dt, targets, players })); return out; };
-const types = list => list.map(e => e.type);
-const openDoor = st => { assert.deepEqual(types(H.use(st, 'key')), ['key']); assert.deepEqual(types(H.use(st, 'door')), ['door']); };
+const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const types = list => list.map(e => e.type), dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const run = (st, seconds, targets = [], players = 1, dt = .05) => { const out = []; for (let t = 0; t < seconds - 1e-6; t += dt) out.push(...H.step(st, { dt, targets, players })); return out; };
+const opened = seed => { const st = H.initialState(seed); H.use(st, 'key'); H.use(st, 'door'); return st; };
+const S = H.SITES, bell = k => S.bells[k];
 
-test('the narthex below the platform is shut off until the cathedral door opens', () => {
-  const g = H.grid();
-  const back = { x: H.at(17), z: H.at(33) };
-  assert.ok(steps(g, H.START, back) > 0, 'the way back up to the train is cut off');
-  assert.ok(steps(g, H.START, H.KEY_SPOT) > 0, 'the conductor cannot be reached');
-  assert.equal(steps(g, H.START, { x: H.at(17), z: H.at(20) }), -1, 'the processional is open with the door shut');
-  for (const [x, z] of H.DOOR_CELLS) g[z][x] = 0;
-  for (const t of H.TOWERS) assert.ok(steps(g, H.START, t.bell) > 0, `tower ${t.key} cut off`);
-  for (const a of H.ALTARS) assert.ok(steps(g, H.START, a) > 0, `altar ${a.id} cut off`);
-  // The stair north stays shut behind its gate until the escape.
-  assert.equal(steps(g, H.START, H.EXIT), -1, 'the way north is open before the escape');
-  for (const [x, z] of H.GATE_CELLS) g[z][x] = 0;
-  assert.ok(steps(g, H.START, H.EXIT) > 0, 'the open gate does not lead up the stair');
-});
+// Open ground with a few round pillars: all that play() asks of a world.
+function field(pillars = []) {
+  const hit = (x, z, r) => pillars.find(p => Math.hypot(x - p.x, z - p.z) < p.r + r - 1e-9);
+  const world = {
+    lamps: {}, doors: {}, gateOpen: false, setLamp(id, on) { this.lamps[id] = +on; }, door(id, how) { this.doors[id] = { ...this.doors[id], ...how }; },
+    resolve(p, r) { const o = hit(p.x, p.z, r); if (o) { const d = Math.hypot(p.x - o.x, p.z - o.z) || 1; p.x = o.x + (p.x - o.x) / d * (o.r + r); p.z = o.z + (p.z - o.z) / d * (o.r + r); } return p; },
+    clear: (x, z, r) => !hit(x, z, r), blocks: (x, y, z) => !!hit(x, z, 0), grave: (x, z) => [Math.round(x / 7) * 7, Math.round(z / 7) * 7]
+  };
+  // (its blocks, for the engine's nav.js: a block's solids are [x, z, radius, half sizes, turn, bottom, top] from its corner)
+  const made = new Map();
+  world.changes = 0; world.round = () => {}; world.at = (x, z) => world.block(Math.floor(x / 128), Math.floor(z / 128));
+  world.block = (bx, bz) => { const k = bx + ' ' + bz; if (!made.has(k)) made.set(k, { bx, bz, x0: bx * 128, z0: bz * 128, solids: pillars.flatMap(p => [p.x - bx * 128, p.z - bz * 128, p.r, 0, 0, 1, 0, 0, 9]) }); return made.get(k); };
+  return world;
+}
+const survivor = (x, z, more) => ({ x, z, yaw: 0, id: 'me', local: true, moving: false, ...more });
+// A level under way: the door open, everybody where they are said to be.
+function level(targets, { seed = 5, world = field(), ...hooks } = {}) {
+  const events = [], it = H.play({ moment: ev => events.push(ev), ...hooks }); it.build(seed, world); it.update(.01, { targets, players: targets.length }); it.use('key'); it.use('door');
+  const go = (seconds, ctx = {}, each) => { for (let t = 0; t < seconds; t += .05) { it.update(.05, { targets, players: targets.length, ...ctx }); if (each) each(t); } };
+  return { it, world, events, go, targets };
+}
+const upright = it => it.bodies.filter(e => e.state !== 'dead');
 
-test('the crumbling stair runs cell by cell from the gate to the top', () => {
-  for (let i = 1; i < H.STAIR.length; i++) {
-    const [ax, az] = H.STAIR[i - 1], [bx, bz] = H.STAIR[i];
-    assert.equal(Math.abs(ax - bx) + Math.abs(az - bz), 1, `stair breaks between ${i - 1} and ${i}`);
-  }
-  const top = H.STAIR[H.STAIR.length - 1];
-  assert.equal(cell(H.EXIT.x), top[0]); assert.equal(cell(H.EXIT.z), top[1]);
-  assert.ok(H.GATE_CELLS.some(([x, z]) => Math.abs(x - H.STAIR[0][0]) + Math.abs(z - H.STAIR[0][1]) <= 1));
-});
-
-test('the door wants the conductor\'s key, which lies with him in the narthex', () => {
+test('the key is in the dead conductor\'s hand, and nothing else can be done before the door is open', () => {
   const st = H.initialState(5);
-  assert.equal(H.usable(st, H.CATHEDRAL_DOOR), 'door');
-  assert.deepEqual(types(H.use(st, 'door')), ['locked']);
-  assert.equal(st.door, false);
-  assert.equal(H.usable(st, H.KEY_SPOT), 'key');
-  // Nothing beyond the door can be used while it is shut.
-  assert.equal(H.usable(st, H.TOWERS[0].bell), null);
-  openDoor(st);
-  assert.equal(st.key, true); assert.equal(st.door, true);
-  assert.equal(H.usable(st, H.CATHEDRAL_DOOR), null);
-  assert.equal(H.usable(st, H.TOWERS[0].bell), 'bell:0');
-  assert.deepEqual(H.use(st, 'door'), []);
+  assert.equal(H.areaOf(H.START.x, H.START.z), 'narthex'); assert.equal(H.areaOf(S.key.x, S.key.z), 'narthex');
+  assert.equal(H.usable(st, H.DOOR), 'door'); assert.deepEqual(types(H.use(st, 'door')), ['locked']); assert.equal(st.door, false);
+  assert.equal(H.usable(st, S.key), 'key'); assert.equal(H.usable(st, bell(0)), null);
+  assert.deepEqual(types(H.use(st, 'key')), ['key']); assert.deepEqual(types(H.use(st, 'door')), ['door']);
+  assert.equal(H.usable(st, H.DOOR), null); assert.equal(H.usable(st, bell(0)), 'bell:0'); assert.deepEqual(H.use(st, 'door'), []);
 });
 
-test('each tower has its own way to its bell', () => {
-  const st = H.initialState(9); openDoor(st);
-  const [ash, chains, drowned, whispers] = H.TOWERS;
-  // Ash: just reach it.
-  assert.equal(H.usable(st, ash.bell), 'bell:0');
-  // Chains: three winches, each wound by standing at it, then the bell comes down.
-  assert.notEqual(H.usable(st, chains.bell), 'bell:1');
-  assert.equal(H.locked(st, chains.bell), 'chains');
-  for (const w of H.WINCHES) { assert.equal(H.usable(st, w), `winch:${w.id}`); H.use(st, `winch:${w.id}`); run(st, H.WIND + .5, [{ x: w.x, z: w.z }]); }
-  assert.deepEqual(st.winches, [1, 1, 1]);
-  run(st, 4);
-  assert.equal(st.lowered, 1);
-  assert.equal(H.usable(st, chains.bell), 'bell:1');
-  // Drowned: open the sluice and wait for the water.
-  assert.equal(H.locked(st, drowned.bell), 'water');
-  assert.equal(H.usable(st, H.SLUICE), 'sluice'); H.use(st, 'sluice');
-  run(st, H.DRAIN + 1);
-  assert.equal(st.water, 0);
-  assert.equal(H.usable(st, drowned.bell), 'bell:2');
-  // Whispers: the chimes in the order on the wall; a wrong one starts them again.
-  const wrong = st.order[1];
-  assert.deepEqual(types(H.use(st, `chime:${wrong}`)), ['wrong']);
-  st.order.forEach((k, n) => assert.deepEqual(types(H.use(st, `chime:${k}`)), n < 3 ? ['chime'] : ['chime', 'bell']));
-  assert.equal(st.towers[whispers.id], true, 'the last chime does not ring the bell of whispers');
-  for (let i = 0; i < 3; i++) assert.deepEqual(types(H.use(st, `bell:${i}`)), ['bell']);
-  assert.deepEqual(types(run(st, .1)), ['ritual']);
-  assert.equal(st.stage, 'ritual');
+test('each belfry has its own way to its bell, in any order', () => {
+  const st = opened(9);
+  assert.equal(H.usable(st, bell(0)), 'bell:0');
+  // Chains: three winches, each wound by whoever stands at it; it keeps what it has when left; then the bell comes down.
+  assert.equal(H.locked(st, bell(1)), 'chains');
+  for (const w of S.winches) {
+    assert.equal(H.usable(st, w), 'winch:' + w.id); H.use(st, 'winch:' + w.id);
+    run(st, H.WIND / 2, [w]); const half = st.winches[w.id]; run(st, 5, [H.START]); assert.equal(st.winches[w.id], half);
+    assert.ok(types(run(st, H.WIND / 2 + .1, [w])).includes('winchDone'));
+  }
+  assert.ok(types(run(st, 4)).includes('lowered')); assert.equal(H.usable(st, bell(1)), 'bell:1'); assert.equal(H.locked(st, bell(1)), '');
+  // Drowned: the sluice, and the time the lake takes.
+  assert.equal(H.locked(st, bell(2)), 'water'); assert.ok(H.inWater(S.lake.x, S.lake.z, st.water));
+  assert.equal(H.usable(st, S.sluice), 'sluice'); H.use(st, 'sluice');
+  assert.ok(!types(run(st, H.DRAIN - 1)).includes('drained')); assert.ok(types(run(st, 1.2)).includes('drained'));
+  assert.equal(H.usable(st, bell(2)), 'bell:2'); assert.ok(!H.inWater(S.lake.x, S.lake.z, st.water));
+  // Whispers: the order of this night; a wrong one begins it again.
+  for (const c of S.chimes) assert.equal(H.usable(st, c), 'chime:' + c.id);
+  H.use(st, 'chime:' + st.order[0]); assert.deepEqual(types(H.use(st, 'chime:' + st.order[2])), ['wrong']); assert.deepEqual(st.chimes, []);
+  const ev = st.order.flatMap(i => H.use(st, 'chime:' + i)); assert.deepEqual(types(ev), ['chime', 'chime', 'chime', 'chime', 'bell']);
+  for (const k of [2, 0, 1]) assert.deepEqual(types(H.use(st, 'bell:' + k)), ['bell']);
+  assert.deepEqual(types(H.step(st, { dt: .1 })), ['ritual']);
 });
 
-test('the ritual: a survivor alone lights all four altars before the first burns out; together, they keep them lit', () => {
-  const ritual = () => { const st = H.initialState(1); openDoor(st); st.towers = [true, true, true, true]; run(st, .1); assert.equal(st.stage, 'ritual'); return st; };
-  // Solo: walk from altar to altar.
-  let st = ritual();
-  for (const a of H.ALTARS) run(st, H.RITUAL.kindle + .2, [{ x: a.x, z: a.z }]);
-  assert.equal(st.stage, 'rupture');
-  // Solo, too slow: the first one gutters.
-  st = ritual();
-  run(st, H.RITUAL.kindle + .2, [{ x: H.ALTARS[0].x, z: H.ALTARS[0].z }]);
-  const out = run(st, H.burnFor(1) + 1);
-  assert.ok(types(out).includes('gutter'));
-  assert.equal(st.altars[0], 0);
-  // Four together, one at each altar.
-  st = ritual();
-  const all = H.ALTARS.map(a => ({ x: a.x, z: a.z }));
-  run(st, H.RITUAL.kindle + .3, all, 4);
-  assert.equal(st.stage, 'rupture');
-  assert.ok(H.burnFor(4) < H.burnFor(1));
+test('the order of the chimes comes from the level\'s seed, and is not always the same', () => {
+  const orders = new Set();
+  for (let seed = 1; seed < 60; seed++) { const o = H.chimeOrder(seed); assert.deepEqual(o, H.chimeOrder(seed)); assert.deepEqual(o.slice().sort(), [0, 1, 2, 3]); orders.add(o.join()); }
+  assert.ok(orders.size > 12);
 });
 
-test('the heart bursts, the north door opens, and the stair falls behind whoever is still on it', () => {
-  const st = H.initialState(3); openDoor(st); st.towers = [true, true, true, true]; run(st, .1);
-  for (const a of H.ALTARS) run(st, H.RITUAL.kindle + .2, [{ x: a.x, z: a.z }]);
-  assert.equal(st.stage, 'rupture');
-  assert.deepEqual(types(run(st, H.ESCAPE.rupture + .2)).filter(t => t === 'escape'), ['escape']);
-  assert.equal(st.stage, 'escape');
-  const before = run(st, H.ESCAPE.frontDelay - .5);
-  assert.equal(types(before).filter(t => t === 'fall').length, 0, 'the stair falls before its delay');
-  const later = run(st, 20);
-  const falls = later.filter(e => e.type === 'fall').map(e => e.index);
-  assert.ok(falls.length > 5);
-  assert.deepEqual(falls, falls.slice().sort((a, b) => a - b));
-  assert.equal(falls[0], 0);
-  // Out of time: buried.
-  assert.ok(types(run(st, H.ESCAPE.time)).includes('buried'));
-  assert.equal(st.escapeLeft, 0);
+test('the vents never shut the hall: whenever one comes, one can walk through it unburnt', () => {
+  const v = S.vents, STEP = .5, dt = STEP / 3, ticks = Math.round(H.VENT.period / dt), HALF = 6.2, x0 = P.BELFRIES[0].x - HALF, W = Math.floor(HALF * 2 / STEP) + 1;
+  const zs = v.map(o => o.z), z0 = Math.min(...zs) - 5, D = Math.ceil((Math.max(...zs) - Math.min(...zs) + 10) / STEP);
+  const burns = Array.from({ length: ticks }, (_, t) => { const a = new Uint8Array(W * D), lit = v.filter(o => H.ventPhase(o, t * dt) === 2 || H.ventPhase(o, (t + 1) * dt) === 2); for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) if (lit.some(o => Math.hypot(x0 + i * STEP - o.x, z0 + j * STEP - o.z) < o.r + .1)) a[j * W + i] = 1; return a; });
+  for (let start = 0; start < ticks; start += 3) {
+    // Everywhere one can stand unburnt, a step (or a pause) at a time, from the hall's far end.
+    let here = new Uint8Array(W * D), through = false; here.fill(1, (D - 1) * W);
+    for (let t = 1; t < 60 / dt && !through; t++) {
+      const next = new Uint8Array(W * D), fire = burns[(start + t) % ticks];
+      for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) if (here[j * W + i]) for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = i + a, z = j + b; if (x >= 0 && z >= 0 && x < W && z < D && !fire[z * W + x]) next[z * W + x] = 1; }
+      here = next; through = here.subarray(0, W).some(Boolean);
+    }
+    assert.ok(through, 'no way through for one who comes at ' + (start * dt).toFixed(1) + ' s');
+  }
 });
 
-test('the level is left up the stair to the train (until the heart bursts) or out at the top of the north stair', () => {
-  const back = { x: H.at(17), z: 100 }, top = { x: H.EXIT.x, z: 4 };
-  assert.equal(H.leaving(back, 'towers'), 'back');
-  assert.equal(H.leaving(back, 'ritual'), 'back');
-  assert.equal(H.leaving(back, 'escape'), null);
-  assert.equal(H.leaving(top, 'towers'), null);
-  assert.equal(H.leaving(top, 'escape'), 'forward');
-  assert.equal(H.leaving(H.START, 'towers'), null);
+test('the ritual: alone, one walks round and lights all four before the first burns out; together they are held', () => {
+  const ready = () => { const st = opened(3); st.towers.fill(true); H.step(st, { dt: .1 }); assert.equal(st.stage, 'ritual'); return st; };
+  // At a walk, 3 m/s, from each altar to the next.
+  const st = ready(), me = { x: H.ALTARS[0].x, z: H.ALTARS[0].z }; let i = 0, t = 0;
+  for (; st.stage === 'ritual' && t < 60; t += .05) { const a = H.ALTARS[i], d = dist(me, a); if (d > 1.2) { me.x += (a.x - me.x) / d * .15; me.z += (a.z - me.z) / d * .15; } H.step(st, { dt: .05, targets: [me] }); if (st.altars[i] > 0 && i < 3) i++; }
+  assert.equal(st.stage, 'rupture'); assert.ok(t < H.RITUAL.burnSolo + H.RITUAL.kindle, `took ${t} s`);
+  // One alone who stays at the first never does it; the fire he left goes out.
+  const idle = ready(); assert.ok(!types(run(idle, 90, [H.ALTARS[0]])).includes('rupture')); assert.ok(types(run(idle, H.RITUAL.burnSolo + 1)).includes('gutter'));
+  // Two: each holds one while the other two burn.
+  const both = ready(); run(both, H.RITUAL.kindle + .1, [H.ALTARS[0], H.ALTARS[2]], 2); assert.equal(both.altars.filter(v => v > 0).length, 2);
+  assert.ok(types(run(both, 12, [H.ALTARS[1], H.ALTARS[3]], 2)).includes('rupture'));
+  assert.equal(H.burnFor(2), H.RITUAL.burnCoop); assert.equal(H.burnFor(1), H.RITUAL.burnSolo);
 });
 
-test('places the game stands people on are open ground', () => {
-  const g = H.grid();
-  for (const [x, z] of H.DOOR_CELLS) g[z][x] = 0;
-  for (const p of [H.START, H.KEY_SPOT, H.CATHEDRAL_DOOR, H.SLUICE, ...H.WINCHES, ...H.CHIMES, ...H.ALTARS, ...H.TOWERS.map(t => t.bell)])
-    assert.ok(!H.solidAt(g, p.x, p.z), `solid at ${p.x}, ${p.z}`);
-  assert.equal(H.areaOf(H.START.x, H.START.z), 'narthex');
+// Somebody running for the stair: speed(t) metres a second. Returns how it went.
+function flee(from, speed, others = []) {
+  const st = opened(2); st.stage = 'rupture'; const me = { ...from }; let least = Infinity, falls = 0, t = 0;
+  for (; t < 1200; t += .05) {
+    falls += types(H.step(st, { dt: .05, targets: [me, ...others], players: 1 + others.length })).filter(k => k === 'fall').length;
+    if (st.stage !== 'escape') continue;
+    const d = dist(me, H.EXIT), v = speed(t) * .05; if (d > v) { me.x += (H.EXIT.x - me.x) / d * v; me.z += (H.EXIT.z - me.z) / d * v; } else return { out: true, least, t: st.since, falls };
+    const gap = H.ahead(st, me); least = Math.min(least, gap); if (gap < -H.RUN.grace) return { out: false, least, t: st.since, falls };
+  }
+  return { out: false, least, t };
+}
+test('the run: honest on foot, generous by car, and nobody can stay', () => {
+  const heart = { x: 0, z: 14 };
+  const walk = flee(heart, () => 3), jog = flee(heart, () => 5), rests = flee(heart, t => t % 40 < 26 ? 6 : 0), car = flee(heart, () => 20), stands = flee(heart, () => 0);
+  assert.ok(walk.out && walk.least > 25, `a walker is caught (${walk.least.toFixed(0)} m)`); assert.ok(walk.falls > 20);
+  assert.ok(jog.out && jog.least > 45 && jog.t > 135 && jog.t < 180, `${jog.t.toFixed(0)} s`);
+  assert.ok(rests.out && rests.least > 15, 'no breath to be had'); assert.ok(car.out && car.least > 50);
+  assert.ok(!stands.out && stands.t < 60, 'one can stand still');
+});
+test('the run is fair to whoever is four kilometres away when the Heart bursts', () => {
+  const far = flee({ x: 2600, z: 3100 }, () => 5), near = flee({ x: 0, z: 14 }, () => 5, [{ x: 2600, z: 3100 }]);
+  assert.ok(far.out && far.least > 45); assert.ok(near.out && near.least > 45);
 });
 
-test('the game boots heart.js before game.js, checks it, and plays it as the last level in S2\'s place', () => {
-  const boot = fs.readFileSync(path.join(__dirname, '../public/boot.mjs'), 'utf8');
-  assert.ok(boot.indexOf("'heart.js'") > 0 && boot.indexOf("'heart.js'") < boot.indexOf("'game.js'"));
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'));
-  assert.ok(pkg.scripts.check.includes('public/heart.js'));
-  const game = fs.readFileSync(path.join(__dirname, '../public/game.js'), 'utf8');
-  assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR/);
-  assert.match(game, /code:'L5',name:'The Hollow Heart'/);
+test('the way out is up the last stair, and only once the vault has cracked', () => {
+  const top = { x: H.EXIT.x, z: H.EXIT.z - 1 };
+  assert.equal(H.leaving(top, 'towers'), null); assert.equal(H.leaving(top, 'escape'), 'forward'); assert.equal(H.leaving(P.STAIR, 'escape'), null); assert.equal(H.leaving({ x: 30, z: top.z }, 'escape'), null);
+  assert.equal(H.floorAt(0, 0), 0); let was = 0; for (let z = P.STAIR.z; z >= H.EXIT.z; z -= .25) { const y = H.floorAt(0, z); assert.ok(y >= was - 1e-6 && y - was < .6, `a step of ${y - was} m at ${z}`); was = y; } assert.ok(was > 8);
 });
 
-test('The Last Train is gone: Blood Eclipse leads straight on to The Hollow Heart, whose key lies inside it', () => {
-  const game = fs.readFileSync(path.join(__dirname, '../public/game.js'), 'utf8');
-  assert.ok(!fs.existsSync(path.join(__dirname, '../public/train.js')), 'train.js is removed');
-  assert.doesNotMatch(game, /HollowTrain|isTrain|code:'L4'/);
-  assert.doesNotMatch(game, /CONDUCTOR_KEY|giveKey/);
-  // The Hollow Heart takes S2's place; S1's slot on the route is Blood Eclipse's.
-  assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR:f/);
-  assert.match(game, /FLOOR_LIST\[i\]\.id==='garden'&&OSSUARY_INDEX>=0\?OSSUARY_INDEX:i/);
-  // The key is found on the fallen conductor, inside the level.
-  const w = H.initialState(1);
-  assert.equal(w.key, false);
+test('one alone plays it from the key to the stair', () => {
+  const me = survivor(H.START.x, H.START.z), { it, world, events, go } = level([me]); const stand = p => { me.x = p.x; me.z = p.z; }, use = id => { assert.equal(H.usable(it.st, me), id); assert.ok(it.use(id)); };
+  go(2); assert.equal(world.doors.narthexL.solid, false); assert.equal(world.doors.narthexR.solid, false);
+  stand(bell(0)); use('bell:0'); assert.equal(world.lamps.artery0, 0); assert.equal(world.lamps.bell0, 1); assert.equal(world.lamps.artery1, 1);
+  for (const w of S.winches) { stand(w); use('winch:' + w.id); go(H.WIND + .2); } go(4); stand(bell(1)); use('bell:1');
+  stand(S.sluice); use('sluice'); go(H.DRAIN + .2); stand(bell(2)); use('bell:2');
+  for (const i of it.st.order) { stand(S.chimes[i]); use('chime:' + i); }
+  go(.1); assert.equal(it.st.stage, 'ritual'); assert.equal(world.gateOpen, false);
+  for (const a of H.ALTARS) { stand(a); go(H.RITUAL.kindle + .1); go(2); } assert.equal(it.st.stage, 'rupture');
+  go(H.RUN.rupture + .2); assert.equal(it.st.stage, 'escape'); assert.equal(world.gateOpen, 'stair'); assert.equal(it.mother.type, 'mother');
+  for (let k = 0; k < 4; k++) assert.equal(world.lamps['artery' + k], 0);
+  stand(H.EXIT); me.z -= 1; assert.equal(H.leaving(me, it.st.stage), 'forward');
+  for (const t of ['key', 'door', 'bell', 'winch', 'winchDone', 'lowered', 'sluice', 'drained', 'chime', 'ritual', 'kindle', 'rupture', 'escape']) assert.ok(types(events).includes(t), t);
+});
+
+test('they come up near the survivors, never on top of them, never more than now, and more with every bell', () => {
+  const me = survivor(0, 170, { moving: true }), born = [], { it, go } = level([me], { born: e => { if (it0.on && !e.boss) born.push(dist(e.pos, me)); } }), it0 = { on: true };
+  go(2); assert.equal(it.bodies.length, 0, 'nobody comes before one has looked about');
+  let most = 0; const count = () => { most = Math.max(most, upright(it).length); }; it.st.towers.fill(true, 0, 3); go(240, {}, count);
+  assert.ok(born.length > 4); assert.ok(born.every(d => d > 13), `one came up ${Math.min(...born)} m away`); assert.ok(most <= it.cap() && it.cap() === 8 && most >= 3, most);
+});
+
+test('nobody sees a creature that is far from everybody: it is given up', () => {
+  const me = survivor(0, 170), { it, go } = level([me]); const e = it.spawn('ringer', 10, 150, 'roam');
+  me.x = 900; go(1); assert.ok(!it.bodies.includes(e));
+  // One who hunts gives up when the trail is cold.
+  const f = it.spawn('ringer', 925, 170, 'roam'); go(1); assert.equal(f.state, 'hunt'); me.hidden = true; me.x = 960; go(14); assert.notEqual(f.state, 'hunt');
+});
+
+test('a belfry whose bell still hangs has a Bellringer about it, who stays with it', () => {
+  const b = P.BELFRIES[1], me = survivor(b.x - 100, b.z, { hidden: true }), { it, go } = level([me]); go(4);
+  const e = it.bodies.find(q => q.home === 1); assert.ok(e && e.type === 'ringer'); let far = 0; go(120, {}, () => { if (it.bodies.includes(e)) far = Math.max(far, dist(e.pos, b)); }); assert.ok(far < b.r + 45, far);
+  me.x = b.x - 400; go(1); assert.ok(!it.bodies.includes(e));
+});
+
+test('they see and hear: past a pillar no, a shot yes; and they get round what is in the way', () => {
+  const world = field([{ x: 0, z: 80, r: 4 }]), me = survivor(0, 70), { it, go } = level([me], { world }), e = it.spawn('ringer', 0, 92, 'roam');
+  e.wander = { x: 0, z: 95 }; e.wanderT = 99; e.yaw = 0; go(.5); assert.equal(e.state, 'roam'); me.shots = 0; go(.1); me.shots = 1; go(.3); assert.equal(e.state, 'hunt'); go(12); assert.ok(dist(e.pos, me) < 3 && e.attackN > 0, `${dist(e.pos, me)} m`);
+});
+
+test('two survivors four kilometres apart both have company; the lake gives up its drowned', () => {
+  const a = survivor(0, 170), b = survivor(2400, 3300, { id: 'you', local: false }), { it, go } = level([a, b]); let nearA = 0, nearB = 0; it.st.towers.fill(true, 0, 2);
+  go(150, {}, () => { nearA += it.bodies.some(e => dist(e.pos, a) < 80); nearB += it.bodies.some(e => dist(e.pos, b) < 80); assert.ok(upright(it).length <= 9); }); assert.ok(nearA > 500 && nearB > 500, `${nearA} ${nearB}`);
+  Object.assign(a, { x: S.sluice.x, z: S.sluice.z }); it.use('sluice'); go(8); assert.ok(it.bodies.filter(e => e.type === 'drowned').length >= 2);
+});
+
+test('the Mother falls, rises again, and is never long behind', () => {
+  const me = survivor(0, -60), { it, go, events } = level([me]); it.st.towers.fill(true); go(.1); it.st.altars.fill(99); go(.1); go(H.RUN.rupture + .1); const m = it.mother; assert.ok(m.boss); go(3);
+  assert.equal(it.wound(m, 999), true); assert.equal(m.state, 'down'); assert.equal(it.hit(m, 5), false); go(m.boss && H.KINDS.mother.down + .2); assert.equal(m.state, 'rise'); assert.ok(m.hp > 50); assert.ok(types(events).includes('rises'));
+  go(3); me.z = -420; go(4); assert.ok(dist(m.pos, me) < 60, `${dist(m.pos, me)} m behind`);
+});
+
+test('a frame says all a partner needs, and goes through the wire unharmed', () => {
+  const me = survivor(150, 180), host = level([me], { seed: 77 }); host.it.st.towers[0] = true; host.it.use('sluice'); host.go(20); const e = host.it.spawn('ashen', 4321.4, 8765.6, 'hunt');
+  const guest = H.play({ moment: ev => heard.push(ev) }), heard = [], ground = field(); guest.build(77, ground); guest.guest(true); assert.equal(guest.use('key'), false);
+  const wire = JSON.stringify(host.it.frame()); assert.ok(wire.length < 900, `${wire.length} bytes`); guest.apply(JSON.parse(wire), 1);
+  assert.deepEqual(guest.st.towers, host.it.st.towers); assert.equal(guest.st.door, true); assert.ok(Math.abs(guest.st.water - host.it.st.water) < .01); assert.deepEqual(guest.st.order, host.it.st.order);
+  assert.equal(ground.lamps.artery0, 0); assert.equal(ground.lamps.bell0, 1); assert.deepEqual(guest.bodies.map(q => q.id), host.it.bodies.map(q => q.id));
+  const g = guest.bodies.find(q => q.id === e.id); assert.ok(dist(g.pos, { x: 4321.4, z: 8765.6 }) < .1);
+  // The run's front, a creature's way between two frames, and nonsense.
+  for (let t = 1.1; t < 2; t += .1) { host.go(.1); guest.apply(JSON.parse(JSON.stringify(host.it.frame())), t); for (let i = 0; i < 2; i++) guest.update(.05, { targets: [me], authoritative: false }); }
+  for (const q of guest.bodies) { const h = host.it.bodies.find(o => o.id === q.id); assert.ok(dist(q.pos, h.pos) < 1.2, `${dist(q.pos, h.pos)} m off`); }
+  const before = JSON.stringify(guest.st); for (const bad of [null, [], [1], Array(16).fill(null), [...JSON.parse(wire).slice(0, 13), NaN, 0, []]]) guest.apply(bad, 3); assert.equal(JSON.stringify(guest.st), before);
+  const st = host.it.st; st.stage = 'escape'; st.front = -123.4; guest.apply(host.it.frame(), 4); assert.equal(guest.st.front, -123.4); assert.equal(ground.gateOpen, 'stair'); assert.ok(types(heard).includes('escape'));
+});
+
+test('a guest\'s shots count on the host once, and a new host takes over what it saw', () => {
+  const me = survivor(0, 170), you = survivor(6, 170, { id: 'you', local: false }), host = level([me, you]), guest = H.play(), third = [], e = host.it.spawn('ringer', 0, 150, 'roam'); guest.build(5, field()); guest.guest(true); guest.apply(host.it.frame(), 1);
+  const g = guest.bodies.find(q => q.id === e.id); assert.equal(guest.hit(g, 2), false); const said = guest.report(); host.it.applyHits('you', said); host.it.applyHits('you', said); assert.equal(e.hp, H.KINDS.ringer.hp - 2);
+  guest.hit(g, 9); host.it.applyHits('you', guest.report()); assert.equal(e.state, 'dead');
+  // The host leaves: the guest runs the level on, with new numbers; what a partner had already done is not done again.
+  const f = host.it.spawn('ashen', 20, 150, 'roam'); guest.apply(host.it.frame(), 2); guest.adopt(); guest.update(.05, { targets: [you], players: 2 }); const h = guest.bodies.find(q => q.id === f.id);
+  guest.applyHits('new', [[f.id, 30]]); assert.equal(h.hp, h.max); guest.applyHits('new', [[f.id, 40]]); assert.equal(h.hp, h.max - 1);
+  assert.ok(guest.use('bell:0')); assert.ok(guest.spawn('ringer', 0, 100).id > f.id); assert.equal(third.length, 0);
+});
+
+test('a Bellringer may stand behind one; a Blood Moon hurries them', () => {
+  const me = survivor(0, 120), { it, go } = level([me]); go(.1); assert.ok(it.behindYou(0, true)); const e = it.bodies.find(q => q.lurkT > 0); assert.ok(e.pos.z > me.z + 4 && dist(e.pos, me) < 10); go(1); assert.ok(e.still); me.yaw = Math.PI; go(.8); assert.notEqual(e.state, 'roam');
+  const pace = by => { const l = level([survivor(0, 120)]), q = l.it.spawn('ashen', 0, 100, 'hunt'); l.go(1.5, { pace: by }); return q.pos.z - 100; }; assert.ok(pace(1.3) > pace(1) * 1.2);
+});
+
+// The real country: every page of it, as the game loads them.
+const country = () => { for (const f of fs.readdirSync(path.join(__dirname, '../public/abyss')).sort()) if (f.endsWith('.js')) require('../public/abyss/' + f); return P.world(7); };
+test('in the country itself one can stand at everything the story asks for, and the tower shows the chimes\' own signs', () => {
+  const world = country(), round = (o, r, ok) => { let n = 0; for (let a = 0; a < 6.28; a += .2) for (let d = .2; d < r; d += .2) n += ok(o.x + Math.sin(a) * d, o.z + Math.cos(a) * d); return n; };
+  for (const o of [S.key, S.door, S.sluice, ...S.winches, ...S.chimes, ...S.bells, ...H.ALTARS]) assert.ok(round(o, (o.r || H.RITUAL.reach) - .2, (x, z) => world.clear(x, z, .4)) > 20, `no room at ${o.x}, ${o.z}`);
+  assert.deepEqual(P.CHIMES.map(c => c.sign), [...P.SIGNS]); assert.equal(P.ORDER_SLOTS.length, 4); assert.equal(P.BELL_DROP.length, 4);
+  for (const v of S.vents) assert.equal(H.areaOf(v.x, v.z), 'ash');
+  world.gateOpen = 'stair'; const p = { x: 0, z: P.STAIR.z + 12 }; for (let i = 0; i < 600 && !H.leaving(p, 'escape'); i++) { p.z -= .1; world.resolve(p, .4); } assert.equal(H.leaving(p, 'escape'), 'forward', 'the Stair is climbed to its end'); assert.ok(H.floorAt(p.x, p.z) > 11);
+});
+test('the lake lets nobody in until it is shallow', () => {
+  const world = country(), l = S.lake, ways = () => { let n = 0, was = false; for (let a = 0; a < 360; a += .5) { let open = true; for (let d = l.r - 2.5; d < l.r + 3; d += .2) open = open && world.clear(l.x + Math.sin(a / 57.3) * d, l.z + Math.cos(a / 57.3) * d, .4); if (open && !was) n++; was = open; } return n; };
+  assert.equal(ways(), 0); const it = H.play(); it.build(5, world); it.update(.05, { targets: [], players: 1 }); it.use('key'); it.use('door'); it.use('sluice');
+  for (let t = 0; t < 9; t += .05) it.update(.05, { targets: [], players: 1 }); assert.equal(ways(), 0); for (let t = 0; t < 5; t += .05) it.update(.05, { targets: [], players: 1 }); assert.ok(ways() >= 2);
+});
+// Everywhere a survivor can walk to from the start, half a metre a cell, in the country round the Heart.
+function walked(world, nav) {
+  const X = -384, Z = -760, W = 768 * 2, D = 1160 * 2, seen = new Uint8Array(W * D), queue = new Int32Array(W * D); let from = 0, to = 0;
+  const put = (i, j) => { if (i < 0 || j < 0 || i >= W || j >= D || seen[j * W + i]) return; seen[j * W + i] = 1; if (nav.open(X + (i + .5) / 2, Z + (j + .5) / 2, .4)) { seen[j * W + i] = 2; queue[to++] = j * W + i; } };
+  put((H.START.x - X) * 2 | 0, (H.START.z - Z) * 2 | 0); while (from < to) { const k = queue[from++], i = k % W, j = k / W | 0; put(i + 1, j); put(i - 1, j); put(i, j + 1); put(i, j - 1); }
+  return (x, z) => seen[((z - Z) * 2 | 0) * W + ((x - X) * 2 | 0)] === 2;
+}
+test('in the country itself every place of the story is reached, by the living and by what hunts them', () => {
+  const world = country(), it = H.guide(world); for (const id of ['shore', 'narthexL', 'narthexR']) world.door(id, { solid: false }); world.gateOpen = 'stair';
+  const been = walked(world, it.nav), places = [S.key, S.sluice, ...S.winches, ...S.chimes, ...S.bells, ...H.ALTARS.map(a => ({ x: a.x, z: a.z, r: H.RITUAL.reach })), { ...H.EXIT, r: 1.5 }].map(p => ({ ...p }));
+  for (const p of places) { let room = 0; for (let x = -p.r; x <= p.r; x += .5) for (let z = -p.r; z <= p.r; z += .5) if (Math.hypot(x, z) < p.r && been(p.x + x, p.z + z)) { room++; p.at = { x: p.x + x, z: p.z + z }; } assert.ok(room > 12, `no way to ${p.x}, ${p.z}`); }
+  // whoever stands at a bell or an altar is come to from thirty metres off, on every side one can be on
+  for (const p of places.slice(1, -1)) for (let a = 0; a < 4; a++) {
+    const e = { pos: { x: p.x + Math.sin(a * 1.57 + .4) * 30, z: p.z + Math.cos(a * 1.57 + .4) * 30 } }; if (!been(e.pos.x, e.pos.z)) continue;
+    let near = false; it.steer(e, p.at.x, p.at.z, .4, true); it.nav.settle();
+    for (let t = 0; t < 90 && !near; t += .1) { const w = it.steer(e, p.at.x, p.at.z, .4, true), d = dist(e.pos, w) || 1, k = Math.min(d, .3); e.pos.x += (w.x - e.pos.x) / d * k; e.pos.z += (w.z - e.pos.z) / d * k; world.resolve(e.pos, H.girth(.4)); near = dist(e.pos, p.at) < 1.5; }
+    assert.ok(near, `it never comes to ${p.x}, ${p.z} from side ${a}: stands at ${e.pos.x.toFixed(1)}, ${e.pos.z.toFixed(1)}`);
+  }
+});
+
+test('nothing here reads the old grid, and the game plays it as the last level', () => {
+  const heart = read('public/heart.js'), game = read('public/game.js'), boot = read('public/boot.mjs');
+  assert.doesNotMatch(heart, /\bCELL\b|cellOf|\bgrid\b|gridChanged|solidCell|downhill/); assert.match(heart, /ctx\.pace/);
+  assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR:f/); assert.match(game, /code:'L5',name:'The Hollow Heart'/); assert.match(game, /FLOOR_LIST\[i\]\.id==='garden'&&OSSUARY_INDEX>=0\?OSSUARY_INDEX:i/);
+  assert.ok(!fs.existsSync(path.join(__dirname, '../public/train.js'))); assert.doesNotMatch(game, /HollowTrain|isTrain|code:'L4'|CONDUCTOR_KEY|giveKey/);
 });
