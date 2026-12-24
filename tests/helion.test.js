@@ -149,6 +149,6 @@ test('what is downloaded stays within its limits', () => {
   const root = path.join(__dirname, '../public'), size = f => fs.statSync(path.join(root, f)).size, K = 1024 * 1024;
   const all = d => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? all(path.join(d, e.name)) : [path.join(d, e.name)]);
   const total = [...all('models/helion'), ...all('textures/helion')].reduce((s, f) => s + size(f), 0);
-  assert.ok(size('models/helion/kit.glb') < 12 * K); assert.ok(size('models/helion/kit_lo.glb') < 5 * K); assert.ok(total < 40 * K, `${(total / K).toFixed(1)} MB in all`);
+  assert.ok(size('models/helion/kit.glb') < 12 * K); assert.ok(size('models/helion/kit_lo.glb') < 5 * K); assert.ok(total < 28 * K, `${(total / K).toFixed(1)} MB in all`);
   assert.ok(KIT.layers.tile.length <= 16, 'a sampler holds sixteen surfaces'); assert.equal(KIT.lo, true); assert.ok(fs.existsSync(path.join(root, 'textures/helion/CREDITS.md')));
 });
