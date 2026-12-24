@@ -28,7 +28,7 @@
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
   const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v, lerp = (a, b, k) => a + (b - a) * k;
-  P.scenery = ['vault', 'floor', 'heart', 'air'];
+  P.scenery = ['vault', 'floor', 'heart', 'air', 'glint'];
 
   /* ---------------------------------------------------------------- the light */
   // What arrives on a surface: from above and from below, and the vault's glow, which comes from high in the north, behind
@@ -289,6 +289,6 @@
       }
     };
   };
-  P.recipe = recipe;
+  P.recipe = recipe; P.vaultFiles = q => ['rock-' + (TIERS[q] || TIERS.high).rock, 'form-' + (TIERS[q] || TIERS.high).form];
   return P;
 });

@@ -13,6 +13,7 @@
   if (typeof module === 'object' && module.exports) {
     // (the pages that say where the story's things stand)
     for (const page of ['nave', 'belfry-fire', 'belfry-water', 'narthex', 'climb', 'stage']) require('./abyss/' + page + '.js');
+    require('./plain/nav.js');
     module.exports = factory(require('./abyss/map.js'), require('./creature-ai.js'));
   } else root.HollowHeart = factory(root.HollowAbyss, root.HollowCreatureAI);
 })(typeof self !== 'undefined' ? self : this, function (P, AI) {
@@ -204,14 +205,21 @@
   const POST = 150, POST_LOST = 205;     // a belfry's own Bellringer is there while somebody is this near, and gone beyond that
   const SIGHT = 1.75;                    // in the open they see so much further than in the corridors their eyes were made for
   const MOST = 14;                       // bodies a frame carries at most
-  // Their way over the ground and their sight are the engine's (P.nav, public/plain/nav.js); until it is there, this: straight
-  // on, and along whatever is met.
+  // Their way over the ground and their sight are the engine's (P.nav, public/plain/nav.js): whoever hunts somebody within its
+  // reach walks its field, round everything. A field is spread for the hunted, not for each hunter's whims; so one that only
+  // goes about, or is on its way from far off, feels its way: straight on, and along whatever is met.
+  // girth: how near a wall one of them comes. The field leads through whatever a man's hips pass, so shoulders may brush.
+  const girth = radius => radius > .5 ? .74 : .27;
   function guide(world) {
-    if (P.nav) return P.nav(world);
-    const way = { x: 0, z: 0 };
+    const nav = P.nav(world), way = { x: 0, z: 0, far: 0 };
     return {
-      steer(e, x, z, r) {
-        const d = Math.hypot(x - e.pos.x, z - e.pos.z), go = Math.min(d, 2.2), a = Math.atan2(x - e.pos.x, z - e.pos.z);
+      nav,
+      steer(e, x, z, r, hunting) {
+        const d = Math.hypot(x - e.pos.x, z - e.pos.z);
+        // (taken up well inside the field's edge and kept up to it: the way round a wall may first lead outward)
+        e.led = !!hunting && Math.max(Math.abs(x - e.pos.x), Math.abs(z - e.pos.z)) < nav.reach - (e.led ? 1 : 8);
+        if (e.led) { nav.steer(e.pos, { x, z }, r, way); if (way.far < Infinity) return way; }
+        const go = Math.min(d, 2.2), a = Math.atan2(x - e.pos.x, z - e.pos.z);
         for (let i = 0; i < 12; i++) {
           const turn = Math.ceil(i / 2) * .5 * (i % 2 === (e.side || 0) ? 1 : -1), nx = e.pos.x + Math.sin(a + turn) * go, nz = e.pos.z + Math.cos(a + turn) * go;
           if (!world.clear(nx, nz, r) || !world.clear((nx + e.pos.x) / 2, (nz + e.pos.z) / 2, r)) continue;
@@ -219,7 +227,7 @@
         }
         way.x = x; way.z = z; return way;
       },
-      sees(ax, az, bx, bz) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / .7); for (let i = 1; i < n; i++) if (world.blocks(ax + (bx - ax) * i / n, 1.35, az + (bz - az) * i / n)) return false; return true; }
+      sees: (ax, az, bx, bz) => nav.sees({ x: ax, z: az }, { x: bx, z: bz }, 1.35)
     };
   }
   function play(o = {}) {
@@ -363,14 +371,14 @@
         const z = b ? b.z + Math.cos(e.wanderA) * (b.r + rand(-4, 8)) : e.pos.z + rand(-15, 15) + (near ? (near.z - e.pos.z) * pull : 0);
         e.wander = goal = world.resolve({ x, z }, K.radius); e.wanderT = rand(9, 16);
       }
-      const way = nav.steer(e, goal.x, goal.z, K.radius, dt), dx = way.x - e.pos.x, dz = way.z - e.pos.z, d = Math.hypot(dx, dz); if (d < .05) return;
+      const way = nav.steer(e, goal.x, goal.z, K.radius, e.state === 'hunt'), dx = way.x - e.pos.x, dz = way.z - e.pos.z, d = Math.hypot(dx, dz); if (d < .05) return;
       const wading = e.type !== 'drowned' && inWater(e.pos.x, e.pos.z, st.water), speed = (e.state === 'hunt' ? K.chase : K.walk) * (wading ? .7 : 1) * (st.stage === 'escape' && !e.boss ? 1.08 : 1) * rush;
       const k = Math.min(d, speed * dt), ox = e.pos.x, oz = e.pos.z; e.pos.x += dx / d * k; e.pos.z += dz / d * k;
       for (const q of bodies) if (q !== e && q.state !== 'dead') {
         const ex = e.pos.x - q.pos.x, ez = e.pos.z - q.pos.z, gap = Math.hypot(ex, ez), min = (KINDS[q.type].radius + K.radius) * .9;
         if (gap < min && gap > 1e-4) { e.pos.x += ex / gap * (min - gap) * .5; e.pos.z += ez / gap * (min - gap) * .5; }
       }
-      world.resolve(e.pos, K.radius);
+      world.resolve(e.pos, girth(K.radius));
       e.stuck = Math.hypot(e.pos.x - ox, e.pos.z - oz) < k * .2 ? e.stuck + dt : 0; if (e.stuck > 2) { e.wander = null; e.stuck = 0; }
       face(e, way, dt * 8);
     }
@@ -551,7 +559,7 @@
       build, update, clear, spawn, noise, hit, wound, report, applyHits, frame, apply, adopt, sees, behindYou,
       use: id => host && happen(use(st, id)),
       guest(on) { host = !on; },         // (before the first step says who runs the level)
-      get st() { return st; }, get world() { return world; }, get bodies() { return bodies; }, get mother() { return mother; }, get host() { return host; }, get targets() { return targets; }, get clock() { return clock; }, cap
+      get st() { return st; }, get world() { return world; }, get bodies() { return bodies; }, get mother() { return mother; }, get host() { return host; }, get targets() { return targets; }, get clock() { return clock; }, get nav() { return nav && nav.nav; }, cap
     };
   }
 
@@ -785,7 +793,15 @@
       return [...BELFRIES.map((b, k) => at(b, st.towers[k] ? GOLD : RED, 5)), ...(st.towers[1] ? [] : s.winches.filter(w => st.winches[w.id] < 1).map(w => at(w, RED, 2.5))), ...(st.drain ? [] : [at(s.sluice, RED, 2.5)]), ...(st.towers[3] ? [] : s.chimes.map(c => at(c, RED, 2.5)))];
     }
 
+    // What a step sounds like: dry flesh, ash and earth are soft, the narthex has its boards; elsewhere stone.
+    const SOFT = { silk: 'carpet', broods: 'carpet', roots: 'grass', marsh: 'grass' };
     return {
+      // What the game asks of an open world (docs/REALMS.md).
+      open: P, drives: true, darkness: 1, sight: 44, weather: Object.freeze({ rain: false }), mapNear: 120, mapWide: 1150,
+      get nav() { return it.nav; }, startle: (x, z, r) => it.noise(x, z, r), footing: (x, z) => areaOf(x, z) ? 'metal' : SOFT[P.landAt(x, z)] || 'metal',
+      mapMarks({ mark }) { if (it.world) for (const m of marks()) mark(m.x, m.z, m.color, m.r); },
+      ahead: () => P.ahead(quality(), P.FILES ? P.FILES(quality()) : []),
+      get life() { return stage.pieces.glint || null; },
       load, build, update, trace, hit, laser, bodyBlocks, frameHead, prewarm, status, marks,
       frame: it.frame, apply: (data, ts) => it.apply(data, ts), report: it.report, applyHits: it.applyHits, noise: it.noise, use: it.use,
       adopt: it.adopt, clearEnemies: it.clear, stopSound() { if (sound) sound.stop(); },
@@ -814,6 +830,6 @@
 
   return Object.freeze({
     START, EXIT, DOOR, PADS, SUPPLIES, ALTARS, BELFRIES, get TOWERS() { return BELFRIES.map((b, id) => ({ id, key: b.id, name: b.name, bell: sites().bells[id] })); }, get SITES() { return sites(); },
-    VENT, WIND, DRAIN, RITUAL, RUN, STAGES, KINDS, KIND_IDS, STATES, NOISE, LOST, areaOf, ventPhase, chimeOrder, burnFor, paceOf, ahead, noiseOf, inWater, usable, locked, altarAt, leaving, floorAt, initialState, step, use, play, create
+    VENT, WIND, DRAIN, RITUAL, RUN, STAGES, KINDS, KIND_IDS, STATES, NOISE, LOST, areaOf, ventPhase, chimeOrder, burnFor, paceOf, ahead, noiseOf, inWater, usable, locked, altarAt, leaving, floorAt, initialState, step, use, guide, girth, play, create
   });
 });

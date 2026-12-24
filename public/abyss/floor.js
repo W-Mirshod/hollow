@@ -158,7 +158,9 @@
         const dry = one.sub(smoothstep(U.drain.z.mul(.82), U.drain.z, length(p.sub(U.drain.xy)))).mul(U.drain.w), wet = b.y.mul(one.sub(dry.mul(.62))).toVar();
         // what breaks every border: blotches of a metre or two and the lie of the ground
         const e = n.a.sub(.5).mul(.9).add(n.b.sub(.5).mul(.7)).toVar(), over = (v, by) => smoothstep(.10, .82, v.add(e.mul(by).mul(smoothstep(0, .16, v)).mul(one.sub(smoothstep(.75, 1, v)))));   // (a wide seam: the two reliefs settle in it who stands)
-        const water = pool(wet, n, far).toVar(), film = smoothstep(0, .02, water).toVar(), bloody = smoothstep(.5, .68, wet).toVar();
+        // Bones do not lie about evenly: they gather in drifts, and where a road is walked there are nearly none.
+        a.z.assign(a.z.mul(smoothstep(.36, .60, far.b.mul(.55).add(n.a.mul(.45))).mul(1.1).add(.06)).mul(one.sub(a.x.mul(.72))));
+        const water = pool(wet, n, far).toVar(), film = smoothstep(0, mix(.16, .02, near), water).toVar(), bloody = smoothstep(.5, .68, wet).toVar();
 
         // Shares, the upper surface first; each covers what lies under it.
         const top = vec4(0).toVar(), sec = vec4(0).toVar(), third = float(0).toVar(), left = float(1).toVar();
@@ -191,16 +193,18 @@
         If(part.greaterThan(.02).and(water.lessThan(.02)), () => {                     // (under a closed film nobody sees the bed)
           const q2 = lay(other, oturned), L2 = int(other.y.add(.5)), c2 = read(arrColor, q2, L2).toVar();
           // the higher texel of the two stands: slabs out of clay, bones on ash, wax in the joints, a broken edge instead of a soft one
-          k.assign(smoothstep(.40, .60, part.add(c2.a.sub(c.a).mul(min(part.mul(1.9), .85))))); c.assign(mix(c, c2, k));
+          const seam = mix(.34, .13, near); k.assign(smoothstep(float(.5).sub(seam), seam.add(.5), part.add(c2.a.sub(c.a).mul(min(part.mul(1.9), .85))))); c.assign(mix(c, c2, k));
           if (low) slope.mulAssign(one.sub(k)); else { const d2 = read(arrDetail, q2, L2).toVar(); slope.assign(mix(slope, slopeOf(d2, oturned, q2), k)); d.assign(mix(d, d2, k)); }
         });
         const is = i => mix(step(abs(top.y.sub(i)), .5), step(abs(other.y.sub(i)), .5), k), waxen = is(NTH.wax).toVar();
         const soaks = LAYERS.map((l, i) => is(i).mul(l.soaks)).reduce((s, v) => s.add(v)).toVar(), col = c.rgb.toVar(), rough = d.z.toVar();
 
+        // (old bone: brown and grey, never the brightest thing in sight)
+        col.mulAssign(one.sub(is(NTH.bone).mul(smoothstep(.10, .42, col.g)).mul(.62)));
         // Slow stains over everything, so that no field is one colour: light and dark, and between lime and rust.
         col.mulAssign(far.a.mul(.46).add(n.a.mul(.24)).add(.65)); col.mulAssign(mix(vec3(.88, 1.03, 1.06), vec3(1.13, .99, .84), smoothstep(.25, .75, far.b.mul(.6).add(n.a.mul(.4)))));
         // Damp: what is porous goes dark, and all of it shines. The bare rock of a cave is never quite dry.
-        const soak = max(smoothstep(.14, .5, wet.add(e.mul(.3))), smoothstep(-.42, -.04, water)).toVar();
+        const soak = max(smoothstep(.06, .66, wet.add(e.mul(.3))), smoothstep(-.62, -.02, water)).toVar();
         col.mulAssign(one.sub(soak.mul(soaks).mul(.55))); rough.assign(mix(rough, rough.mul(.5).add(.04), soak.mul(soaks.mul(.6).add(.25))));
         // Rims where it stood and drew back: salt round water, a brown line round blood.
         const rims = band(water, -.045, .013).add(band(water, -.105, .010).mul(.6)).add(band(water, -.175, .009).mul(.4)).mul(near).mul(n.a.mul(.9).add(.25)).mul(one.sub(waxen.mul(.5))).toVar();

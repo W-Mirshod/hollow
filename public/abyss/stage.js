@@ -40,6 +40,13 @@
     }
   });
 
+  // What the pieces beside the stream load, from the page's own folder: the game fetches it while the level before is played.
+  P.FILES = q => {
+    const lo = q === 'low', high = q === 'high', t = 'textures/abyss/', n = lo ? 512 : 1024, skin = lo ? ['lo-c-1024', 'lo-n-1024', 'lo-t-512'] : high ? ['c-2048', 'n-2048', 't-1024'] : ['c-1024', 'n-1024', 't-512'];
+    return ['models/abyss/heart' + (lo ? '_lo' : '') + '.glb', ...skin.map(f => t + 'heart/' + f + '.webp'), ...['c', 'n'].map(f => `${t}heart/wall-${f}-${n}.webp`), ...(lo ? [] : [t + 'heart/grain-512.webp']), ...P.vaultFiles(q).map(f => `${t}vault/${f}.webp`),
+      ...['wax', 'blood', 'ash', 'bone', 'flags', 'skin', 'loam', 'silt', 'rock'].flatMap(g => [`${t}g_${g}/c-${n}.webp`, `${t}g_${g}/n-512.webp`]), ...['ringer', 'drowned', 'ashen', 'mother'].map(f => `models/creatures/${f}${lo ? '_lo' : ''}.glb`)];
+  };
+
   P.stage = function stage(env) {
     const { THREE, TSL, scene } = env, group = new THREE.Group(), facing = new THREE.Vector3(0, 0, -1); group.name = 'abyss';
     const land = env.landscape || self.HollowLandscape && self.HollowLandscape.kit || null, body = new THREE.Color();

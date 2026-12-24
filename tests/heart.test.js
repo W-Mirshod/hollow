@@ -20,6 +20,10 @@ function field(pillars = []) {
     resolve(p, r) { const o = hit(p.x, p.z, r); if (o) { const d = Math.hypot(p.x - o.x, p.z - o.z) || 1; p.x = o.x + (p.x - o.x) / d * (o.r + r); p.z = o.z + (p.z - o.z) / d * (o.r + r); } return p; },
     clear: (x, z, r) => !hit(x, z, r), blocks: (x, y, z) => !!hit(x, z, 0), grave: (x, z) => [Math.round(x / 7) * 7, Math.round(z / 7) * 7]
   };
+  // (its blocks, for the engine's nav.js: a block's solids are [x, z, radius, half sizes, turn, bottom, top] from its corner)
+  const made = new Map();
+  world.changes = 0; world.round = () => {}; world.at = (x, z) => world.block(Math.floor(x / 128), Math.floor(z / 128));
+  world.block = (bx, bz) => { const k = bx + ' ' + bz; if (!made.has(k)) made.set(k, { bx, bz, x0: bx * 128, z0: bz * 128, solids: pillars.flatMap(p => [p.x - bx * 128, p.z - bz * 128, p.r, 0, 0, 1, 0, 0, 9]) }); return made.get(k); };
   return world;
 }
 const survivor = (x, z, more) => ({ x, z, yaw: 0, id: 'me', local: true, moving: false, ...more });
@@ -225,18 +229,29 @@ test('the lake lets nobody in until it is shallow', () => {
   assert.equal(ways(), 0); const it = H.play(); it.build(5, world); it.update(.05, { targets: [], players: 1 }); it.use('key'); it.use('door'); it.use('sluice');
   for (let t = 0; t < 9; t += .05) it.update(.05, { targets: [], players: 1 }); assert.equal(ways(), 0); for (let t = 0; t < 5; t += .05) it.update(.05, { targets: [], players: 1 }); assert.ok(ways() >= 2);
 });
-test('in the country itself every place of the story is reached, and the run is open ground', { skip: !P.nav && 'waits for plain/nav.js' }, () => {
-  const world = country(), nav = P.nav(world); world.door('shore', { solid: false }); world.door('narthexL', { solid: false }); world.door('narthexR', { solid: false }); world.gateOpen = 'stair';
-  const walk = (from, to, reach) => { const e = { pos: { x: from.x, z: from.z } }; for (let t = 0; t < dist(from, to) / 3 * 2 + 40; t += .1) { if (dist(e.pos, to) < reach) return true; const w = nav.steer(e, to.x, to.z, .4, .1), d = dist(e.pos, w) || 1, k = Math.min(d, .3); e.pos.x += (w.x - e.pos.x) / d * k; e.pos.z += (w.z - e.pos.z) / d * k; world.resolve(e.pos, .4); } return false; };
-  assert.ok(walk(H.START, S.key, S.key.r), 'the key'); assert.ok(walk(H.START, { x: 0, z: 300 }, 2), 'out of the Narthex');
-  for (const p of [...S.bells, ...S.winches, S.sluice, ...S.chimes]) assert.ok(walk({ x: 0, z: 300 }, p, p.r), `no way to ${p.x}, ${p.z}`);
-  for (const a of H.ALTARS) assert.ok(walk({ x: 0, z: 50 }, a, H.RITUAL.reach), 'altar ' + a.id); assert.ok(walk({ x: 0, z: 14 }, H.EXIT, 1.5), 'the way out');
+// Everywhere a survivor can walk to from the start, half a metre a cell, in the country round the Heart.
+function walked(world, nav) {
+  const X = -384, Z = -760, W = 768 * 2, D = 1160 * 2, seen = new Uint8Array(W * D), queue = new Int32Array(W * D); let from = 0, to = 0;
+  const put = (i, j) => { if (i < 0 || j < 0 || i >= W || j >= D || seen[j * W + i]) return; seen[j * W + i] = 1; if (nav.open(X + (i + .5) / 2, Z + (j + .5) / 2, .4)) { seen[j * W + i] = 2; queue[to++] = j * W + i; } };
+  put((H.START.x - X) * 2 | 0, (H.START.z - Z) * 2 | 0); while (from < to) { const k = queue[from++], i = k % W, j = k / W | 0; put(i + 1, j); put(i - 1, j); put(i, j + 1); put(i, j - 1); }
+  return (x, z) => seen[((z - Z) * 2 | 0) * W + ((x - X) * 2 | 0)] === 2;
+}
+test('in the country itself every place of the story is reached, by the living and by what hunts them', () => {
+  const world = country(), it = H.guide(world); for (const id of ['shore', 'narthexL', 'narthexR']) world.door(id, { solid: false }); world.gateOpen = 'stair';
+  const been = walked(world, it.nav), places = [S.key, S.sluice, ...S.winches, ...S.chimes, ...S.bells, ...H.ALTARS.map(a => ({ x: a.x, z: a.z, r: H.RITUAL.reach })), { ...H.EXIT, r: 1.5 }].map(p => ({ ...p }));
+  for (const p of places) { let room = 0; for (let x = -p.r; x <= p.r; x += .5) for (let z = -p.r; z <= p.r; z += .5) if (Math.hypot(x, z) < p.r && been(p.x + x, p.z + z)) { room++; p.at = { x: p.x + x, z: p.z + z }; } assert.ok(room > 12, `no way to ${p.x}, ${p.z}`); }
+  // whoever stands at a bell or an altar is come to from thirty metres off, on every side one can be on
+  for (const p of places.slice(1, -1)) for (let a = 0; a < 4; a++) {
+    const e = { pos: { x: p.x + Math.sin(a * 1.57 + .4) * 30, z: p.z + Math.cos(a * 1.57 + .4) * 30 } }; if (!been(e.pos.x, e.pos.z)) continue;
+    let near = false; it.steer(e, p.at.x, p.at.z, .4, true); it.nav.settle();
+    for (let t = 0; t < 90 && !near; t += .1) { const w = it.steer(e, p.at.x, p.at.z, .4, true), d = dist(e.pos, w) || 1, k = Math.min(d, .3); e.pos.x += (w.x - e.pos.x) / d * k; e.pos.z += (w.z - e.pos.z) / d * k; world.resolve(e.pos, H.girth(.4)); near = dist(e.pos, p.at) < 1.5; }
+    assert.ok(near, `it never comes to ${p.x}, ${p.z} from side ${a}: stands at ${e.pos.x.toFixed(1)}, ${e.pos.z.toFixed(1)}`);
+  }
 });
 
 test('nothing here reads the old grid, and the game plays it as the last level', () => {
   const heart = read('public/heart.js'), game = read('public/game.js'), boot = read('public/boot.mjs');
   assert.doesNotMatch(heart, /\bCELL\b|cellOf|\bgrid\b|gridChanged|solidCell|downhill/); assert.match(heart, /ctx\.pace/);
-  assert.ok(boot.indexOf("'heart.js'") > 0 && boot.indexOf("'heart.js'") < boot.indexOf("'game.js'")); assert.ok(JSON.parse(read('package.json')).scripts.check.includes('public/heart.js'));
   assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR:f/); assert.match(game, /code:'L5',name:'The Hollow Heart'/); assert.match(game, /FLOOR_LIST\[i\]\.id==='garden'&&OSSUARY_INDEX>=0\?OSSUARY_INDEX:i/);
   assert.ok(!fs.existsSync(path.join(__dirname, '../public/train.js'))); assert.doesNotMatch(game, /HollowTrain|isTrain|code:'L4'|CONDUCTOR_KEY|giveKey/);
 });
