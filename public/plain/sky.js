@@ -166,6 +166,7 @@
     const size = new THREE.Vector2();
     return {
       group, dome, sun: S, recipe, gone, get stats() { return { draws: line.count ? 2 : 1, horizon: line.count }; }, textures: { clouds: cloudTex, scud: scudTex, phone: phoneTex, corona: coronaTex },
+      free() { for (const t of [cloudTex, scudTex, phoneTex, coronaTex]) { t.dispose(); t.image?.close?.(); } dome.geometry.dispose(); for (const k in mats) mats[k].dispose(); line.free(); group.removeFromParent(); },   // everything back, when the level is left
       reset(seconds = 0) { clock = seconds; },                               // where the wind stands
       load: () => Promise.all([pictures(quality), line.load()]),
       use: line.use,

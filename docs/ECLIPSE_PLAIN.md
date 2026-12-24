@@ -20,6 +20,8 @@ The avenue (asphalt, 12 m wide) runs north and south through the altar to the ga
 
 ## Files and who owns them
 
+The engine under it (`world.js`, `stream.js`, `light.js`, `floor.js`, `horizon.js`, `nav.js`, `chart.js`) carries the other open worlds too: see [REALMS.md](REALMS.md).
+
 | File | What |
 |---|---|
 | `public/plain/world.js` | pure rules: the map, blocks, collision, ground masks. Runs in node |

@@ -2,7 +2,7 @@
 // kind of blade for everything that grows on it: dead grass, tussocks, sedge and rotten wheat.
 //
 //   HollowPlain.ground({ THREE, TSL, renderer, scene, camera, land, quality, plain })
-//     -> { group, load(), use(world), update(eye, dt, night), setQuality(q), press(i, x, z, r, strength), stats }
+//     -> { group, load(), use(world), update(eye, dt, night), setQuality(q), press(i, x, z, r, strength), free(), stats }
 //
 // How it stays cheap and steady (docs/ECLIPSE_PLAIN.md has the rules):
 //   - everything is measured from a corner near the eye, moved in whole steps of 4 m. What repeats in the world (masks,
@@ -450,7 +450,9 @@
       if (!ready) { quality = q; tier = TIERS[q]; return; }
       wear(q); corner.x = 1e9; cloth.get(q === 'low' ? 512 : 1024).then(arr => { if (quality === q) cloth.wear(arr); });
     }
-    return { group, load, use() { last.x = 1e9; }, update, setQuality, press, stats, uniforms: U, terrain, get rings() { return rings; } };
+    // Gives everything back, when the level is left.
+    function free() { ready = false; group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); for (const m of [...mats.ground, mats.blade]) if (m) m.dispose(); cloth.free(); NOISE.dispose(); ROADS.dispose(); group.removeFromParent(); }
+    return { group, load, use() { last.x = 1e9; }, update, setQuality, press, free, stats, uniforms: U, terrain, get rings() { return rings; } };
   }
   P.ground = ground; P.GROUND_TIERS = TIERS;
   return P;

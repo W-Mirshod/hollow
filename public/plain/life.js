@@ -957,7 +957,9 @@
       quality = q; tier = TIERS[q]; asked = true;
       if (loaded) { count(circle, tier.ring); heap.mesh.castShadow = tier.shadow; arrangeSoft(); arrangeMotes(); }
     }
-    self = { group, load, use, update, setQuality, stats, startle, burst, splash, collected, loot, heaps, ring, hear: null };
+    // Gives everything back, when the level is left.
+    function free() { loaded = false; group.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) m.dispose(); }); field.dispose(); group.removeFromParent(); }
+    self = { group, load, use, update, setQuality, stats, startle, burst, splash, collected, free, loot, heaps, ring, hear: null };
     return self;
   }
   P.life = life;

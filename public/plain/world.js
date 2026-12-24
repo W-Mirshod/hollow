@@ -666,7 +666,7 @@
   ];
   const plain = realm({
     id: 'plain', min: { x: -5120, z: -2048 }, max: { x: 5120, z: 8192 }, light: false,
-    edge: { depth: CROWN_RING.depth, normal: CROWN_RING.normal }, gates: [{ ...GATE, half: 3.4 }], regions: REGIONS,
+    edge: CROWN_RING, gates: [{ ...GATE, half: 3.4 }], regions: REGIONS,
     // The avenue runs the length of the world from the gate, straight through the camp and past the altar, and again before
     // the gate, swinging gently elsewhere. Country tracks cross it every kilometre or so.
     roads(road) {

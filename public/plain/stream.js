@@ -425,8 +425,8 @@
           gltf = await loader.loadAsync(stamped(new URL('kit.glb', base).href));
         } catch (error) { console.warn('[The Hollow] ' + NAME + ' has no shapes yet, plain blocks stand in:', error.message || error); }
         const sets = async (names, size) => {
-          const s = names && names.length && land ? await land.layers(names.map(n => n.includes('/') ? n : 'plain/' + n), size).catch(e => { console.warn('[The Hollow] surfaces unavailable:', NAME, e); return null; }) : null;
-          const r = s && await fold(s, tier === TIER.low); if (r) pictures.push(r.color, r.detail); return r;
+          const list = names && names.length && land ? names.map(setOf) : null, s = list ? await land.layers(list, size).catch(e => { console.warn('[The Hollow] surfaces unavailable:', NAME, e); return null; }) : null;
+          if (list) land.handOver?.(list, size); const r = s && await fold(s, tier === TIER.low); if (r) pictures.push(r.color, r.detail); return r;
         };
         const [tile, atlas] = await Promise.all([sets(info && info.layers.tile, tier.tile), sets(info && info.layers.atlas, tier.atlas)]);
         webgpu = renderer.backend.isWebGPUBackend === true; tell();
@@ -772,6 +772,16 @@
       get sun() { return sun; }
     };
   }
-  Plain.tool(P => ({ stream: env => typeof env === 'number' ? P.dice(env) : stream(P, env), TIERS: tiersOf(P), lister, packer }));
+  const setOf = n => n.includes('/') ? n : 'plain/' + n;                // (a surface by its bare name is one of the plain's)
+  // The files of a world only fetched, one after another behind everything else, for the level that comes next: they are
+  // then on the machine, and nothing of them is in memory. more: other files the level wants, from the page's own folder.
+  async function ahead(P, quality, more = []) {
+    const root = new URL('../', SCRIPT || location.href), T = tiersOf(P)[quality] || TIERS.high, get = async f => { const r = await fetch(stamped(new URL(f, root).href), { priority: 'low' }); return r.ok ? r : null; };
+    try {
+      const kit = await get(`models/${P.id}/kit.json`), info = kit && await kit.json(), sets = info ? [...info.layers.tile.map(n => [setOf(n), T.tile]), ...info.layers.atlas.map(n => [setOf(n), T.atlas])] : [];
+      for (const f of [`models/${P.id}/kit.glb`, ...sets.flatMap(([n, size]) => [`textures/${n}/c-${size}.webp`, `textures/${n}/n-${size}.webp`]), ...more]) await (await get(f))?.arrayBuffer();
+    } catch (e) { /* the level asks again itself */ }
+  }
+  Plain.tool(P => ({ ahead: (quality, more) => ahead(P, quality, more), stream: env => typeof env === 'number' ? P.dice(env) : stream(P, env), TIERS: tiersOf(P), lister, packer }));
   return Plain;
 });
