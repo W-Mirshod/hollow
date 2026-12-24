@@ -103,7 +103,7 @@
     const seen = d => { const k = d.mul(fogDensity).mul(THIN); return exp(k.mul(k).negate()); }, not = v => float(1).sub(v);
     // The towers' thin fog, and high up the dark, into which the great vessels and the chains go. `glow`: what shines comes farther.
     // (its light is held to what still reads as red: the brighter it is the more it is held, by a curve that keeps every vessel, or the film would turn it orange, yellow, then white. Flames may: `fire`)
-    const held = (c, fire) => { const k = c.r.sub(.55).max(0).toVar(), to = TSL.min(c.r, TSL.log2(k.add(1)).mul(.36).add(.55)); return mix(c.mul(to.div(c.r.max(.001))).mul(vec3(1, smoothstep(0, 1.6, k).mul(-.45).add(1), 1)), c, fire); };
+    const held = (c, fire) => { const k = c.r.sub(.55).max(0).toVar(), to = TSL.min(c.r, TSL.log2(k.add(1)).mul(.24).add(.55)); return mix(c.mul(to.div(c.r.max(.001))).mul(vec3(1, smoothstep(0, 1.2, k).mul(-.8).add(1), 1)), c, fire); };
     const air = (m, high, fire = float(0)) => { m.setupFog = (builder, out) => { TSL.output.assign(vec4(held(out.rgb, fire), out.a)); const c = TSL.output, clear = seen(length(TSL.positionView)).mul(high); return vec4(mix(fogColor, c.rgb, clear.max(.035)), c.a); }; return m; };
 
     /* ---------- how it moves ---------- */
