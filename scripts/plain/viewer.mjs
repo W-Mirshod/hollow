@@ -40,12 +40,13 @@ if (Q.get('parts')) {
   };
   // the packed kit: a node a level, cut up again by surface
   const kit = Q.has('kit') && { info: await (await fetch(`/models/${P.id}/kit.json`)).json(), scene: await (async () => { const l = new GLTFLoader(); l.setMeshoptDecoder((await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder); return (await l.loadAsync(`/models/${P.id}/kit.glb`)).scene; })() };
+  const grain = kit && kit.info.grain, whole = (a, g) => { if (!g) return a; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) f[i * a.itemSize + k] = a.getComponent(i, k) / g; return new THREE.BufferAttribute(f, a.itemSize); };   // (kit.json `grain`: whole numbers, so many to one)
   const packed = n => {
     const g = new THREE.Group(), l = Math.min(lod, (kit.info.parts[n] || []).length - 1); if (l < 0) { console.error('no part in the kit', n); return null; }
     kit.scene.traverse(o => {
       const m = /^(.+)@(\d)#(tile|atlas)/.exec(o.userData.name || o.name); if (!o.isMesh || !m || m[1] !== n || +m[2] !== l) return;
       const by = new Map(), a = o.geometry.attributes._layer, ix = o.geometry.index; for (let i = 0; i < ix.count; i += 3) { const k = a.getX(ix.getX(i)); if (!by.has(k)) by.set(k, []); by.get(k).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
-      for (const [k, list] of by) { const q = new THREE.BufferGeometry(); for (const name of ['position', 'normal', 'uv', 'color']) q.setAttribute(name, o.geometry.attributes[name]); q.setIndex(list); const mesh = new THREE.Mesh(q, new THREE.MeshStandardNodeMaterial()); mesh.material.name = kit.info.layers[m[3]][k]; mesh.scale.copy(o.scale); mesh.position.copy(o.position); g.add(mesh); }
+      for (const [k, list] of by) { const q = new THREE.BufferGeometry(); for (const name of ['position', 'normal', 'uv', 'color']) q.setAttribute(name, whole(o.geometry.attributes[name], name === 'uv' ? grain && grain[m[3]] : name === 'color' ? grain && grain.color : 0)); q.setIndex(list); const mesh = new THREE.Mesh(q, new THREE.MeshStandardNodeMaterial()); mesh.material.name = kit.info.layers[m[3]][k]; mesh.scale.copy(o.scale); mesh.position.copy(o.position); g.add(mesh); }
     }); return g;
   };
   const holder = new THREE.Group(); scene.add(holder); let x = 0, tall = 0, deep = 0;
