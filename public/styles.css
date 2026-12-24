@@ -621,7 +621,7 @@ body:has(#hud:not([hidden]) #armorRow:not([hidden])) #helmet { opacity: .9; }
 #cineBars::before { top: 0; }
 #cineBars::after { bottom: 0; }
 body.cinematic #hud, body.cinematic #ammo, body.cinematic .feedback-stack, body.cinematic #cross, body.cinematic #helmet, body.cinematic .touch-button { visibility: hidden; }
-body.eclipse-floor .map-legend, body.eclipse-floor #floorTint { display: none; }
+body.open-floor .map-legend, body.open-floor #floorTint { display: none; }
 @media (prefers-reduced-motion: reduce) { #armorBreak.go { animation: none; } }
 
 /* Co-op voice chat (voice.js): mic, speaker and each player's volume, over the game and over the screens. */

@@ -152,6 +152,8 @@ export function create(o = {}) {
     arrays.set(key, promise);
     return promise;
   }
+  // Whoever has taken such a pair over for good (and will dispose of it) says so: the next one to ask gets its own.
+  function handOver(list, size = sizeFor(quality)) { arrays.delete(list.join(',') + '@' + size); }
 
   /* ---------- cheap noise ---------- */
   // A tileable value-noise texture (128², four periods, one per channel: r 8 cells, g 16, b 32, a 4), shared by every
@@ -389,7 +391,7 @@ export function create(o = {}) {
     get size() { return sizeFor(quality); },
     get quality() { return quality; },
     setQuality(q) { if (SIZES[q]) quality = q; },
-    textures, surface, layers, untone: untoneLinear,
+    textures, surface, layers, handOver, untone: untoneLinear,
     preload(list, size) { for (const set of list) textures(set, size); },
     planeNormal, toView,
     sky, skyNode, untoneNode, skyEnvironment, sunShadow, grass, noise

@@ -134,5 +134,5 @@ test('game.js: the wire carries down, carried-by, in-vehicle and carrying', () =
 test('downed.js loads before game.js and is syntax-checked', () => {
   const boot = read('boot.mjs');
   assert.ok(boot.indexOf("'downed.js'") > 0 && boot.indexOf("'downed.js'") < boot.indexOf("'game.js'"));
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'), /node --check public\/downed\.js/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'), /node scripts\/check\.mjs/);   // it finds every script by itself
 });

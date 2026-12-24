@@ -136,7 +136,7 @@ test('the game boots survivors.js before game.js, preloads and checks it', () =>
   const order = JSON.parse(boot.match(/BOOT_ORDER = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
   assert.ok(order.includes('survivors.js') && order.indexOf('survivors.js') < order.indexOf('game.js'));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.match(pkg.scripts.check, /node --check public\/survivors\.js/);
+  assert.equal(pkg.scripts.check, 'node scripts/check.mjs');   // it finds every script by itself
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   assert.match(html, /<link rel="preload" href="survivors\.js" as="script">/);
 });

@@ -703,3 +703,20 @@ test('boot reports keep only known fields, are appended to boot-reports.jsonl an
   assert.equal((await f.request('/api/boot-report')).status, 405);
   assert.equal((await report({ reason: 'startup' })).status, 429);
 });
+
+test('the scripts of an open world travel as one, in the order its all.js names them, with a stamp of their own', async t => {
+  const f = await fixture(t), publicDir = f.configuration.publicDir, world = path.join(publicDir, 'world');
+  await fs.mkdir(world);
+  await Promise.all([fs.writeFile(path.join(publicDir, 'index.html'), '<!doctype html><title>Hollow fixture</title><script src="world/all.js"></script>'),
+    fs.writeFile(path.join(world, 'all.js'), "// what a world is made of\n//= map.js wax.js\n//= ../../private.txt deep/x.js air.js\nrequire('./map.js');\n"),
+    fs.writeFile(path.join(world, 'map.js'), 'window.order = ["map"]'), fs.writeFile(path.join(world, 'wax.js'), 'window.order.push("wax")'), fs.writeFile(path.join(world, 'air.js'), 'window.order.push("air")')]);
+  const got = await f.request('/world/all.js'); assert.equal(got.status, 200); assert.match(got.headers['content-type'], /^text\/javascript/);
+  const window = {}; new Function('window', 'require', got.body)(window, () => { throw new Error('the list itself is not sent'); });
+  assert.deepEqual(window.order, ['map', 'wax', 'air']); assert.ok(!got.body.includes('not a public asset'));
+  const stamps = async () => JSON.parse((await f.request('/')).body.match(/HollowAssets=(.*?);<\/script>/)[1]).f['world/all.js'], first = await stamps();
+  assert.ok(first); assert.match((await f.request('/world/all.js?v=' + first)).headers['cache-control'], /immutable/);
+  // Any of them changed: another stamp, and the new text.
+  await new Promise(resolve => setTimeout(resolve, 1100)); await fs.writeFile(path.join(world, 'wax.js'), 'window.order.push("melted")');
+  assert.notEqual(await stamps(), first); assert.ok((await f.request('/world/all.js')).body.includes('melted'));
+  assert.deepEqual(f.errors, []);
+});

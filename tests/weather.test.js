@@ -159,6 +159,9 @@ test('drawn layer: four draws at most, quality-scaled pools, dry boxes, and a lo
   // an indoor level draws no rain or cloud but still flashes a little
   w.setLevel('b1', 5); w.force('storm'); for (let i = 0; i < 40; i++) w.update(.05, { authoritative: false });
   snap = w.snapshot(); assert.equal(snap.drops, 0); assert.equal(snap.clouds, false);
+  // a level may say itself how it takes the weather
+  w.setLevel('city', 5, { profile: { start: 'drizzle', thunder: .5 } }); w.force('storm'); for (let i = 0; i < 40; i++) w.update(.05, { authoritative: false });
+  assert.ok(w.snapshot().drops > 0); assert.equal(w.shelter, 0);
   w.dispose(); assert.equal(scene.children.length, before);
 });
 

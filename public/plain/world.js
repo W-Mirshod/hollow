@@ -101,7 +101,7 @@
   //                   the way in, metres one may go beyond the foot (14), and how high it is (7)
   //   roads(road)     road(id, axis, at, half, kind, sway, from, to, bend): a curve along z (axis 'z': x at z) or x, `at` metres
   //                   off, `half` its half width, kind: the ground channel it paints, sway: metres it swings (times bend(t))
-  //   regions         [x, z, land, reach]: the lands' middles; a larger reach pushes a border out. warp: how far borders wander (1)
+  //   regions         [x, z, land, reach]: the lands' middles; a larger reach pushes a border out. warp: how far borders wander (1), or a function of the place (x, z)
   //   channels        the names of the ground's eight masks (default: the plain's). verge: the one a road's edge breaks into.
   //                   sets: those that paint sets rather than raises. ground: what a land has of each when it says nothing.
   //   ceiling         metres above which nothing solid stands (60), the border apart
@@ -192,8 +192,8 @@
     const _near = new Float64Array(RN), _share = new Float64Array(KINDS.length);
     // The nearest region's number; with `shares`, _share holds what part of the ground each kind of land has here.
     function region(x, z, shares) {
-      const u = x / 210, v = z / 210, p = x / 67, q = z / 67;
-      const wx = x + (noise(u, v, 501) - .5) * 260 * warp + (noise(p, q, 503) - .5) * 60 * warp, wz = z + (noise(u, v, 505) - .5) * 260 * warp + (noise(p, q, 507) - .5) * 60 * warp;
+      const u = x / 210, v = z / 210, p = x / 67, q = z / 67, bend = typeof warp === 'function' ? warp(x, z) : warp;
+      const wx = x + (noise(u, v, 501) - .5) * 260 * bend + (noise(p, q, 503) - .5) * 60 * bend, wz = z + (noise(u, v, 505) - .5) * 260 * bend + (noise(p, q, 507) - .5) * 60 * bend;
       let best = 1e9, at = 0;
       for (let i = 0; i < RN; i++) { const dx = wx - RX[i], dz = wz - RZ[i], d = _near[i] = Math.sqrt(dx * dx + dz * dz) - RR[i]; if (d < best) { best = d; at = i; } }
       if (shares) {
@@ -249,6 +249,7 @@
             grave: (x, z) => spot({ t: 'grave', x: L.x + x, z: L.z + z }), pyre: (x, z) => spot({ t: 'pyre', x: L.x + x, z: L.z + z }),
             lamp: (x, y, z, color = 0, size = 1, more) => spot({ t: 'lamp', ...at(x, z), y, color, size, ...more }),
             door: (id, part, x, z, yaw = 0, s = 1, y = 0) => spot({ t: 'door', id, part, ...at(x, z), yaw, s, y }),
+            whileLit: (id, part, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => spot({ t: 'tied', id, part, ...at(x, z), yaw, s, y, tx, tz }),
             roof: (x, z, hx, hz, yaw = 0, top = 3) => paintless(L.x + x, L.z + z, Math.hypot(hx, hz), { t: 'roof', ...at(x, z), hx, hz, yaw, top }),
             loot: (kind, x, z) => spot({ t: 'loot', kind, x: L.x + x, z: L.z + z })
           })));
@@ -288,6 +289,10 @@
           const p = PARTS.get(name); if (!p) throw new Error(realmId + ' has no part named ' + name);
           doors.push({ id, part: name, x: x0 + x, z: z0 + z, yaw, s, y, first: solids.length / SOLID, solids: p.solids.length }); solid(p, x, z, yaw, s, y);
         };
+        const whileLit = (id, name, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => {
+          if (!PARTS.has(name)) throw new Error(realmId + ' has no part named ' + name);
+          tied.push({ id, part: name, at: [x, y, z, s, yaw, tx, tz, hash(Math.round((x0 + x) * 10), Math.round((z0 + z) * 10), 41, 3)] });
+        };
         const roadGap = (x, z) => { let d = 1e9; for (const r of roads) d = Math.min(d, toRoad(r, x0 + x, z0 + z)); return d; };
         // Is a disc free: off the roads (by `verge` metres), the landmarks, the border and whatever was put before?
         const free = (x, z, r, verge = 1.2) => {
@@ -316,7 +321,7 @@
           lamp: (x, y, z, color = 0, size = 1, more) => { lamps.push({ x: x0 + x, y, z: z0 + z, color, size, ...more }); },
           door, roof,
           // a thing that shows only while a lamp burns (its id or its group): a lit window, a flame
-          whileLit: (id, name, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => { if (!PARTS.has(name)) throw new Error(realmId + ' has no part named ' + name); tied.push({ id, part: name, at: [x, y, z, s, yaw, tx, tz, hash(Math.round((x0 + x) * 10), Math.round((z0 + z) * 10), 41, 3)] }); },
+          whileLit,
           loot: (kind, x, z) => { loot.push({ kind, x: x0 + x, z: z0 + z }); }
         });
         const L = LANDS.get(id);
@@ -331,7 +336,7 @@
           let l = items.get(it.part); if (!l) items.set(it.part, l = []);
           l.push(lx, it.y, lz, it.s, it.yaw, it.tx, it.tz, it.seed); count++;
         }
-        for (const v of fixedSpots.get(k) || []) { if (v.t === 'grave') graves.push(v.x, v.z); else if (v.t === 'pyre') pyres.push(v.x, v.z); else if (v.t === 'lamp') lamps.push(v); else if (v.t === 'door') door(v.id, v.part, v.x - x0, v.z - z0, v.yaw, v.s, v.y); else if (v.t === 'roof') roof(v.x - x0, v.z - z0, v.hx, v.hz, v.yaw, v.top); else loot.push({ kind: v.kind, x: v.x, z: v.z, landmark: true }); }
+        for (const v of fixedSpots.get(k) || []) { if (v.t === 'grave') graves.push(v.x, v.z); else if (v.t === 'pyre') pyres.push(v.x, v.z); else if (v.t === 'lamp') lamps.push(v); else if (v.t === 'door') door(v.id, v.part, v.x - x0, v.z - z0, v.yaw, v.s, v.y); else if (v.t === 'tied') whileLit(v.id, v.part, v.x - x0, v.z - z0, v.yaw, v.s, v.y, v.tx, v.tz); else if (v.t === 'roof') roof(v.x - x0, v.z - z0, v.hx, v.hz, v.yaw, v.top); else loot.push({ kind: v.kind, x: v.x, z: v.z, landmark: true }); }
         // A heap of burning wood (life.js draws it) is walked round, not through.
         for (let i = 0; i < pyres.length; i += 2) solids.push(pyres[i] - x0, pyres[i + 1] - z0, 1.35, 0, 0, 1, 0, 0, 1.8);
         const open = roomy(graves, solids, x0, z0);
@@ -587,6 +592,29 @@
         return out;
       }
 
+      // The height of the roof over (x, z), 0 under the open sky.
+      function under(x, z) {
+        const r = block(Math.floor(x / BLOCK), Math.floor(z / BLOCK)).roofs; let top = 0;
+        for (let i = 0; i < r.length; i += 7) { const dx = x - r[i], dz = z - r[i + 1]; if (Math.abs(dx * r[i + 4] - dz * r[i + 5]) < r[i + 2] && Math.abs(dx * r[i + 5] + dz * r[i + 4]) < r[i + 3] && r[i + 6] > top) top = r[i + 6]; }
+        return top;
+      }
+      // The roofs nearest to (x, z) as boxes that lie along the axes: fills `out` ([{ x0, z0, x1, z1, roof, d }], used again),
+      // nearest first, and returns how many there are within `range`. Only of blocks that are made: it costs nothing to ask.
+      function roofs(x, z, range, out) {
+        let n = 0; const far = range * range;
+        for (let bx = Math.floor((x - range) / BLOCK); bx <= Math.floor((x + range) / BLOCK); bx++) for (let bz = Math.floor((z - range) / BLOCK); bz <= Math.floor((z + range) / BLOCK); bz++) {
+          const b = cache.get(key(bx, bz)); if (!b) continue; const r = b.roofs;
+          for (let i = 0; i < r.length; i += 7) {
+            const c = Math.abs(r[i + 4]), s = Math.abs(r[i + 5]), hx = r[i + 2] * c + r[i + 3] * s, hz = r[i + 2] * s + r[i + 3] * c;
+            const dx = Math.max(0, Math.abs(x - r[i]) - hx), dz = Math.max(0, Math.abs(z - r[i + 1]) - hz), d = dx * dx + dz * dz;
+            if (d > far || n === out.length && d >= out[n - 1].d) continue;
+            let k = n < out.length ? n++ : n - 1; const o = out[k]; for (; k > 0 && out[k - 1].d > d; k--) out[k] = out[k - 1];
+            out[k] = o; o.x0 = r[i] - hx; o.x1 = r[i] + hx; o.z0 = r[i + 1] - hz; o.z1 = r[i + 1] + hz; o.roof = r[i + 6]; o.d = d;
+          }
+        }
+        return n;
+      }
+
       /* ---------- carried between threads ---------- */
       // A block as plain numbers (typed arrays change hands without being copied), and the same block back from them. What
       // the maker made and what this side would have made are the same to the last bit: tests/plain.test.js holds them to it.
@@ -619,7 +647,7 @@
       function round(b, kind, fn) { for (let k = 0; k < 9; k++) { const n = k ? block(b.bx + (k < 5 ? k - 1 : k) % 3 - 1, b.bz + ((k < 5 ? k - 1 : k) / 3 | 0) - 1) : b; for (const v of n[kind]) fn(v, n); } }
 
       const self = {
-        seed, block, masks, glow, resolve, blocks, grave, spots, pack, adopt, round, gateOpen: false, setLamp, door, strength,
+        seed, block, masks, glow, resolve, blocks, grave, spots, under, roofs, pack, adopt, round, gateOpen: false, setLamp, door, strength,
         setSolid: (id, solid) => door(id, { solid }),
         // All of that as plain data, to send to a partner who joins, and to be told of it.
         story: () => ({ lamps: [...lit], doors: [...moved] }), tell(s) { for (const [name, on] of s.lamps) setLamp(name, on); for (const [id, how] of s.doors) door(id, how); },
@@ -666,7 +694,7 @@
   ];
   const plain = realm({
     id: 'plain', min: { x: -5120, z: -2048 }, max: { x: 5120, z: 8192 }, light: false,
-    edge: { depth: CROWN_RING.depth, normal: CROWN_RING.normal }, gates: [{ ...GATE, half: 3.4 }], regions: REGIONS,
+    edge: CROWN_RING, gates: [{ ...GATE, half: 3.4 }], regions: REGIONS,
     // The avenue runs the length of the world from the gate, straight through the camp and past the altar, and again before
     // the gate, swinging gently elsewhere. Country tracks cross it every kilometre or so.
     roads(road) {
@@ -676,7 +704,7 @@
     }
   });
   Object.assign(plain, {
-    realm, realms: REALMS, tool, SIZE: 10240, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
+    realm, realms: REALMS, tool, SIZE: 10240, CENTRE: Object.freeze({ x: 0, z: 0 }) /* the altar */, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
     crownDepth: CROWN_RING.depth, crownNormal: CROWN_RING.normal, crownAt: CROWN_RING.at
   });
 

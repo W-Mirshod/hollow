@@ -1336,6 +1336,15 @@
       load();
       return world;
     }
+    // The level is left: its shapes, ground, sky and air give their memory back; load() makes them again.
+    function free() {
+      if (!plain || shown) return;
+      if (!loaded) { loading?.then(() => free()); return; }
+      for (const part of [life, sky, ground, plain]) part.free();
+      plain = ground = sky = life = null; tier = ''; loading = null; loaded = false; loadedCount = 0; ajarWas = -1;
+    }
+    // Before that, for the level played before this one: only fetches the files.
+    const ahead = () => P.ahead(env.quality());
     function setShown(on) {
       if (on === shown) return;
       shown = on;
@@ -1344,7 +1353,7 @@
     }
 
     return {
-      load, build, update, camera, bodyBlocks, frameHead, trace, hit, laser, frame, apply, report, applyHits, adopt, activate, clearEnemies, prewarm,
+      load, free, ahead, build, update, camera, bodyBlocks, frameHead, trace, hit, laser, frame, apply, report, applyHits, adopt, activate, clearEnemies, prewarm,
       show: () => setShown(true), hide: () => setShown(false), stopSound,
       resolve: (p, r) => world && world.resolve(p, r),
       blocks: (x, y, z) => !!world && world.blocks(x, y, z),
@@ -1354,6 +1363,12 @@
       canTake(p, slack = 0) { return phase === 'day' && Math.hypot(p.x - CENTRE.x, p.z - CENTRE.z) < 4.4 + slack; },
       // Through the gate: past its doors, between its walls.
       escaped(p) { return gateOpen && Math.abs(p.x - GATE.x) < GATE_HALF + .5 && p.z < GATE.z - 5 && p.z > GATE.z - 30; },
+      // An open world, as the game knows one (game.js openLevel): its realm; cars and helicopters run here; its marks on the map.
+      open: P, drives: true,
+      mapMarks({ mark, dot, inside, wide }) {
+        for (const e of enemies.values()) if (!e.dead && inside(e.pos.x, e.pos.z)) dot(e.pos.x, e.pos.z, e.type === 'colossus' ? 5 : wide ? 1.3 : 2.2, e.K.fly ? '#ff9a3a' : '#ff3a2a');
+        if (phase === 'day') mark(CENTRE.x, CENTRE.z, '#ffd36a', 5); else if (phase === 'dawn') mark(GATE.x, GATE.z, '#96eac5', 5);
+      },
       get loaded() { return loaded; },
       get phase() { return phase; },
       // How far the light has gone (0 afternoon .. 1 totality): the art direction's look follows it (looks.js).
