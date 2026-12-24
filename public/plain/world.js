@@ -545,7 +545,7 @@
         if (d < 0) {
           // Through an open gate a survivor may step past the line (the story opens it), as far as its outer doors and
           // between its walls; elsewhere the border holds.
-          const g = GATES.find(g => open(g) && Math.abs(offGate(g, p.x, p.z)) < g.half + 1 && inGate(g, p.x, p.z) > -40);
+          const g = GATES.find(g => open(g) && Math.abs(offGate(g, p.x, p.z)) < g.half + 1 && inGate(g, p.x, p.z) > Math.min(-40, -g.deep - 2));
           if (g) {
             const off = clamp(offGate(g, p.x, p.z), r - g.half, g.half - r), along = Math.max(inGate(g, p.x, p.z), -g.deep);
             p.x = g.x + off * g.inZ + along * g.inX; p.z = g.z - off * g.inX + along * g.inZ;
