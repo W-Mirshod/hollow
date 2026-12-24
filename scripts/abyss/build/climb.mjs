@@ -334,7 +334,7 @@ function gate() {
   const skin = normals({ p: [...r.p, ...l.p], n: [...r.n, ...l.n], uv: [...r.uv, ...l.uv], i: [...r.i, ...l.i.map(v => v + k)] }, 180);
   return wall({
     seed, w, face, top, skin, clear: (x, y, h) => Math.abs(x) < gap(y) + h * .3, giants: [
-      ['arch', { x: -13.4, y: 40.5, z: -.9, h: 78, yaw: .1, n: 1500, pale: .8 }], ['arch', { x: 13.6, y: 41, z: -1.3, h: 79, yaw: -.12, flip: true, n: 1500, pale: .8 }],
+      ['arch', { x: -15.6, y: 44.5, z: -.9, h: 86, yaw: .16, n: 1500, pale: .42 }], ['arch', { x: 16.4, y: 35, z: -1.3, h: 67, yaw: -.24, flip: true, n: 1500, pale: .3 }],
       ['stretch', { x: 1, y: 103, h: 32, yaw: PI, out: .04 }], ['climb', { x: -10, y: 97, h: 30, yaw: PI + .3, roll: -.2, who: L }], ['climb', { x: 12, y: 98, h: 31, yaw: PI - .3, roll: .1 }], ['plead', { x: -19, y: 78, h: 30, yaw: .3, roll: -.2, who: L }], ['stretch', { x: 19.5, y: 74, h: 29, yaw: PI - .4, roll: .1, who: L }]],
     grown: y => 2.6 + y * .11 + (y / 23) ** 2, wide: y => 1 + y / 62, crest: [3, 18, 28, 200], more: [[8, 26, 84, 1.1, 240], [9, 13, 44, 1.2, 200], [16, 3, 16, 1.2, 120]], out: [.07, .2], thicket: 27, eyes: FAR_EYES, proud: (x, y, z) => .3 + (z - wave(y) * .7) * .09,
     rock: [900, 230, 70], keep: (f, led) => f.h > 60 ? [720, 150] : f.h > 24 ? [70, led ? 16 : 0] : f.h > 11 ? [30, 0] : [10, 0]

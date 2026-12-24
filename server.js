@@ -25,7 +25,7 @@ const CREATURES = path.join('models', 'creatures') + path.sep;
 const compressible = filename => COMPRESSIBLE.has(path.extname(filename).toLowerCase()) || /^kit(_lo)?\.glb$/.test(path.basename(filename))
   || filename.endsWith('.glb') && filename.includes(CREATURES);
 // Files above this size are streamed from disk as before, uncompressed and uncached.
-const MAX_CACHED_FILE = 12 * 1024 * 1024;
+const MAX_CACHED_FILE = 16 * 1024 * 1024;
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 const brotliParams = (quality, size) => ({ params: {

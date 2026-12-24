@@ -4730,11 +4730,14 @@ function updatePickups(){
 // Walk over one when hurt. A taken pack is back after HEALTH_BACK seconds, and all of them with each Eclipse wave.
 // They are each survivor's own (a partner taking one does not take yours), so co-op needs no messages for them.
 const HEALTH_BACK=20,HEALTH_MAX=40,HEALTH_GRID=14,HEALTH_RANGE=42;
-// Art direction: a chipped enamel field tin lit by the world (no more unlit mint boxes), its red cross faintly
-// self-lit so it still reads in the dark and stays saturated under every look (red is the one colour kept).
+// Art direction: a chipped enamel field tin lit by the world (no more unlit mint boxes), the red heart on its lid (the
+// one beside the health bar; no crosses in this game) faintly self-lit so it still reads in the dark and stays saturated under every look (red is the one colour kept).
 const healthTaken=new Map(),healthBody=new THREE.InstancedMesh(new THREE.BoxGeometry(.42,.22,.42),new THREE.MeshStandardMaterial({color:lin(0x6f6a60),roughness:.5,metalness:.35}),HEALTH_MAX),
-  healthCross=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.03,.09),new THREE.MeshStandardMaterial({color:lin(0xa3170f),emissive:lin(0x8a0d07),emissiveIntensity:.35,roughness:.6,metalness:0}),HEALTH_MAX*2);
-for(const mesh of [healthBody,healthCross]){mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);}
+  healthMark=new THREE.InstancedMesh((()=>{
+    const s=new THREE.Shape();s.moveTo(0,-.15);s.bezierCurveTo(-.04,-.1,-.16,-.02,-.16,.06);s.bezierCurveTo(-.16,.16,-.03,.17,0,.08);s.bezierCurveTo(.03,.17,.16,.16,.16,.06);s.bezierCurveTo(.16,-.02,.04,-.1,0,-.15);
+    return new THREE.ExtrudeGeometry(s,{depth:.02,bevelEnabled:false,curveSegments:5}).rotateX(-Math.PI/2);
+  })(),new THREE.MeshStandardMaterial({color:lin(0xa3170f),emissive:lin(0x8a0d07),emissiveIntensity:.35,roughness:.6,metalness:0}),HEALTH_MAX);
+for(const mesh of [healthBody,healthMark]){mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);}
 const healthDummy=new THREE.Object3D();
 let healthKey='',healthSpots=[],healthShown=[],healthWave=0,healthNext=0,healthLayout=null;
 // Fixed places for this floor: spread through the maze, or (Eclipse) one in every square of a grid round the survivor.
@@ -4760,6 +4763,7 @@ function healthPlaces(){
     if(key===healthKey)return;
     healthKey=key;healthSpots=[];
     for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
+      if(openLevel()&&E.hash(ix,iz,73,worldSeed)>.5)continue;   // (a country, not a corridor: every other square)
       const x=(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z=(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID,p={x,z};
       resolve(p,.6);
       if(Math.hypot(p.x-x,p.z-z)>HEALTH_GRID*.3||blocksRay(p.x,.3,p.z)||healthSpots.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<3))continue;
@@ -4791,10 +4795,10 @@ function updateHealthPacks(){
     .sort((a,b)=>Math.hypot(a.x-P.pos.x,a.z-P.pos.z)-Math.hypot(b.x-P.pos.x,b.z-P.pos.z)).slice(0,HEALTH_MAX);
   healthShown.forEach((s,i)=>{
     healthDummy.position.set(s.x,.13,s.z);healthDummy.rotation.set(0,0,0);healthDummy.updateMatrix();healthBody.setMatrixAt(i,healthDummy.matrix);
-    for(let k=0;k<2;k++){healthDummy.position.y=.255;healthDummy.rotation.y=k*Math.PI/2;healthDummy.updateMatrix();healthCross.setMatrixAt(i*2+k,healthDummy.matrix);}
+    healthDummy.position.y=.238;healthDummy.updateMatrix();healthMark.setMatrixAt(i,healthDummy.matrix);
   });
-  healthBody.count=healthShown.length;healthCross.count=healthShown.length*2;
-  healthBody.instanceMatrix.needsUpdate=healthCross.instanceMatrix.needsUpdate=true;
+  healthBody.count=healthShown.length;healthMark.count=healthShown.length;
+  healthBody.instanceMatrix.needsUpdate=healthMark.instanceMatrix.needsUpdate=true;
 }
 
 /* ---------- blackouts ---------- */

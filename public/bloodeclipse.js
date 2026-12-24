@@ -655,7 +655,7 @@
       figures.tick(); for (let i = 0; i < bodies.length; i++) figures.show(bodies[i], dt, eye, st.free); figures.stones(stones, eye, dt, null, it.sees);
       slipped = Math.max(0, slipped - dt / 3.2); torch += ((slipped > .5 ? .2 + .8 * Math.abs(Math.sin(frameN * .6)) : 1) - torch) * Math.min(1, dt * 10);
       if (stage) { stage.casting = ctx.moving ? 1 : figures.casts ? 2 : 0; stage.update(eye, null, dt, st); }
-      if (sound && sound.update) { const at = me || local() || eye; EAR.x = at.x; EAR.y = (at.y || 0) + 1.7; EAR.z = at.z; EAR.yaw = at.yaw || 0; EAR.wind = stage && stage.life ? stage.life.wind || null : null; sound.update(dt, st, EAR); }
+      if (sound && sound.update) { const at = me || local() || eye; EAR.x = at.x; EAR.y = (at.y || 0) + 1.7; EAR.z = at.z; EAR.yaw = at.yaw || 0; EAR.wind = stage && stage.life ? stage.life.wind || null : null; if (sound.setIndoors && it.world) sound.setIndoors(it.world.under(at.x, at.z) ? 1 : 0); sound.update(dt, st, EAR); }
     }
 
     /* ---------- the game's questions ---------- */
@@ -723,7 +723,7 @@
     const RELIC = [false, false, false];
     return {
       // What the game asks of an open world (docs/REALMS.md).
-      open: P, drives: true, sight: 60, weather: Object.freeze({ rain: false }), mapNear: 130, mapWide: 1150, get darkness() { const st = it.st; return st.free ? .3 * (1 - st.dawn) : .22 + .6 * st.k; },
+      open: P, drives: true, sight: 60, weather: Object.freeze({ rain: false, sky: false, shelter: 1, flash: 0, cloud: 0, thunder: 0, start: 'calm' }), mapNear: 130, mapWide: 1150, get darkness() { const st = it.st; return st.free ? .3 * (1 - st.dawn) : .22 + .6 * st.k; },
       get nav() { return it.nav; }, startle(x, z, r) { it.noise(x, z, r); if (stage) stage.startle(x, z, r); }, footing, mapMarks, ahead: () => stage ? stage.ahead() : Promise.resolve(), get life() { return stage && stage.life || null; },
       load, build, update, trace, hit, blocks, bodyBlocks, resolve, floorAt, prewarm, status, qa, qaSpawn, frameHead: e => { if (e && e.g) figures.frameHead(e); }, prepare: (x, z) => stage && stage.prepare(x, z),
       laser: (x, z, range) => it.laser(x, z, range), frame: it.frame, apply: it.apply, report: it.report, applyHits: it.applyHits, noise: it.noise, adopt: it.adopt, clearEnemies: it.clear, guest: it.guest, stopSound() { if (sound && sound.stop) sound.stop(); },

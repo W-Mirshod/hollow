@@ -296,7 +296,6 @@ const parts = {
       for (let i = 0; i < n; i++) {
         const a = at(i, .118, .04), b = at(i, .13, .338);
         if (l < 2) s.add(tube([[...a, .0085], [...b, .0085]], l ? 3 : 4, { cap: false }), 'iron', { tint: rust });
-        if (l === 0 && i !== 4) { const c = at(i + 1, .1265, .24), d = at(i, .1265, .24); s.add(tube([[...d, .0045], [...c, .0045]], 3, { cap: false }), 'iron', { tint: rust }); }
         if (i === 4 && l < 2) continue;
         const A = at(i, .113, .045), B = at(i + 1, .113, .045), C = at(i + 1, .124, .335), D = at(i, .124, .335), g = l ? 1 : 3, m = { p: [], n: [], uv: [], i: [] };
         for (let v = 0; v <= g; v++) for (let u = 0; u <= g; u++) { const e = mix(A, B, u / g), h = mix(D, C, u / g), q = mix(e, h, v / g), out = 1 + (l ? 0 : .05 * Math.sin(u / g * PI) * Math.sin(v / g * PI)); m.p.push(q[0] * out, q[1], q[2] * out); m.n.push(q[0], 0, q[2]); m.uv.push(u / g * .12, v / g * .3); }

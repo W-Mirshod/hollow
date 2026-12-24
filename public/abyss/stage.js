@@ -23,7 +23,7 @@
   const FAR = 2600;                                  // metres the eye reaches: the towers and the Climb stand in the haze to there
   const OPENS = 7;                                   // seconds the bronze door takes
   const TEARS = 2.5;                                 // seconds from the last altar to the moment the Heart gives
-  const SHADOW = { high: [2048, 62, 62], medium: [1024, 46, 46] };   // the shadow map, and metres to each side of the survivor it holds
+  const SHADOW = { high: [1536, 46, 46], medium: [1024, 38, 38] };   // the shadow map, and metres to each side of the survivor it holds
   const RED = ['heart', 'artery0', 'artery1', 'artery2', 'artery3'];   // the lamps that burn with its light
 
   // What the story sets about the country beside the doors its pages have: a flame on every altar ('flame0' ..), the two bells
@@ -51,7 +51,7 @@
     const { THREE, TSL, scene } = env, group = new THREE.Group(), facing = new THREE.Vector3(0, 0, -1); group.name = 'abyss';
     const land = env.landscape || self.HollowLandscape && self.HollowLandscape.kit || null, body = new THREE.Color();
     const state = { beat: undefined, red: 1, dead: 0, crack: 0 };
-    let plain = null, pieces = {}, world = null, tier = '', loading = null, loaded = false, shown = false, lake = null, clock = 0, ajar = 0, torn = false, gain = 1, lampT = 0, lamps = 0, strokes = 0, carved = '', stands = {};
+    let plain = null, pieces = {}, world = null, tier = '', loading = null, loaded = false, shown = false, lake = null, clock = 0, ajar = 0, torn = false, gain = 1, lampT = 0, lamps = 0, strokes = 0, carved = '', stands = {}, warm = false;
     const swings = new Map();
     const failed = what => error => console.warn('[The Hollow] heart:', what, 'skipped:', error);
     const each = fn => { for (const k in pieces) fn(pieces[k], k); };
@@ -161,9 +161,11 @@
     // The shadows are drawn anew when the survivor has moved on, and every frame while something near moves.
     function light(eye, now) {
       const r = pieces.vault ? pieces.vault.recipe(0) : P.recipe ? P.recipe(0, state, tier) : null, { hemi, sun } = env.lights; if (!r) return;
-      hemi.color.setRGB(...r.hemi.sky); hemi.groundColor.setRGB(...r.hemi.ground); env.setLight(hemi, r.hemi.intensity / (hemi.userData.scale || 1));
-      sun.color.setRGB(...r.sun.color); env.setLight(sun, r.sun.intensity / (sun.userData.scale || 1));
-      const choke = pieces.air && pieces.air.choke || 0; scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density * (1 + choke * 5); env.renderer.toneMappingExposure = r.exposure;
+      // Round the Heart and on the street that leads to it the cold light stands back a fifth, so that candles and flesh rule there.
+      const ax = Math.abs(eye.x), hush = Math.max(1 - ease(110, 190, Math.hypot(eye.x, eye.z)), (1 - ease(45, 110, ax)) * (1 - ease(290, 330, eye.z)) * ease(-200, -120, eye.z)), cold = 1 - .22 * hush;
+      hemi.color.setRGB(...r.hemi.sky); hemi.groundColor.setRGB(...r.hemi.ground); env.setLight(hemi, r.hemi.intensity * cold / (hemi.userData.scale || 1));
+      sun.color.setRGB(...r.sun.color); env.setLight(sun, r.sun.intensity * cold / (sun.userData.scale || 1));
+      const choke = pieces.air && pieces.air.choke || 0; scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density * (1 + choke * 5); env.renderer.toneMappingExposure = r.exposure * (1 - .1 * hush);
       if (env.lightBodies) env.lightBodies(body.setRGB(...r.body));
       // The wind that runs before the falling vault puts the candles out.
       if (plain && plain.lamps) plain.lamps.gain.value = (r.lamps || gain) * (.12 + .88 * ease(4, 75, now.run));
@@ -181,6 +183,9 @@
       if (pieces.air && pieces.air.moved) plain.move(pieces.air.movers);
       env.camera.getWorldDirection(facing); plain.night.value = 0; plain.update(eye, facing, dt);
       each((piece, name) => { if (piece.update) try { piece.update(eye, dt, 0, state); } catch (error) { failed(name)(error); if (piece.group) group.remove(piece.group); delete pieces[name]; } });
+      // In the Narthex, before the bronze door gives, nothing of the country outside can be seen: it is not drawn.
+      const open = !(warm && ajar === 0 && Math.abs(eye.x) < 8 && eye.z > P.DOOR.z + 1.6 && eye.z < 357);
+      for (const o of [pieces.vault && pieces.vault.group, pieces.heart && pieces.heart.group, pieces.floor && pieces.floor.group, lake]) if (o) o.visible = open;
     }
     // Flames within twelve metres (their crackle: sound.js), counted a few times a second.
     function lampsNear(x, z) {
@@ -191,7 +196,7 @@
     function prewarm() {
       const hidden = []; if (plain && loaded) plain.fill(env.camera.position, env.camera.getWorldDirection(facing));
       group.traverse(o => { if (o.visible === false) { o.visible = true; hidden.push(o); } }); shadeLists = -1;
-      return () => { for (const o of hidden) o.visible = false; };
+      warm = false; return () => { for (const o of hidden) o.visible = false; warm = true; };
     }
     function show(on) {
       if (on === shown) return; shown = on;
@@ -204,5 +209,7 @@
     }
     return { group, state, load, use, update, moment, show, keepSky, prewarm, prepare, lampsNear, drop, free, get strokes() { return strokes; }, get pieces() { return pieces; }, get plain() { return plain; }, get ajar() { return ajar; }, get stats() { return plain ? plain.stats : null; } };
   };
+  // For the map: every place that has a name.
+  let named = null; Object.defineProperty(P, 'PLACES', { get: () => named || (named = Object.freeze(P.LANDMARKS.filter(l => l.name && !l.quiet).map(l => Object.freeze({ id: l.id, name: l.name, x: l.x, z: l.z, r: l.r, kind: 'ruin' })))) });
   return P;
 });

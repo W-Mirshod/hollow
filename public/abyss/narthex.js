@@ -106,16 +106,16 @@
 
       // The conductor in the one warm corner.
       b.add('conductor', SEAT.x, SEAT.z, SEAT.yaw); b.door('narthexKey', 'door_key', PALM.x, PALM.z, SEAT.yaw + 1.9, 1, .405);
-      b.add('lantern', -4.75, 3.5, .5); lamp(-4.5, .6, 3.55, 0, { reach: 9, power: 1.5, id: 'narthexLantern' });
+      b.add('lantern', -4.75, 3.5, .5); lamp(-3.75, 1.5, 3.9, 0, { reach: 9, power: .62, id: 'narthexLantern' });
 
       // Pews, thrown about by those who built a wall of them and by those who tore it down.
       const pew = (...at) => b.add('narthex_pew', ...at);
       pew(-3.6, 7.9, 1.25); pew(3.3, 6.4, -1.9); pew(4.3, 4.35, .35, 1, 0, 0, .06); pew(-6.6, 6.7, .1, 1, .47); pew(-3.9, -1.4, .7); pew(-4.6, -3.6, 1.9, 1, .52, 1.35); pew(5.1, -8.9, -.5, 1, .05, .16); pew(6.2, .3, PI / 2 + .2, 1, .46, 0, .1);
 
       // The cold that falls in, and few flames: one on the font (it lights nothing), some among the dead.
-      lamp(.9, 2.9, -3, COLD, { reach: 9, power: 4 }); lamp(.9, 5.5, -3, COLD, { reach: 19, power: 8 }); lamp(1.8, 6, 6.4, COLD, { reach: 11, power: 2.6 });
-      b.add('candles_few', -1.95, NORTH - .75, .4); lamp(-1.9, .55, NORTH - .45, 0, { reach: 8, power: 1.4 }); b.add('candles_few', 2.1, NORTH - .7, 2.1, .9);
-      b.add('candles_few', 2.05, NORTH + 2.5, 1, 1.05); b.add('candle', 1.75, NORTH + 2.1, 0, 1.1); lamp(1.95, .5, NORTH + 2.5, 0, { reach: 9, power: 1.5 });
+      lamp(.9, 2.9, -3, COLD, { reach: 9, power: 1 }); lamp(.9, 5.5, -3, COLD, { reach: 19, power: 1.9 }); lamp(1.8, 6, 6.4, COLD, { reach: 13, power: .75 });
+      b.add('candles_few', -1.95, NORTH - .75, .4); lamp(-1.9, .55, NORTH - .45, 0, { reach: 7, power: .45 }); b.add('candles_few', 2.1, NORTH - .7, 2.1, .9);
+      b.add('candles_few', 2.05, NORTH + 2.5, 1, 1.05); b.add('candle', 1.75, NORTH + 2.1, 0, 1.1); lamp(1.95, .5, NORTH + 2.5, 0, { reach: 7, power: .45 });
       lamp(.3, 1.3, DOOR + .5, 0, { reach: 1.6, power: .25, id: 'narthexLock' });
     }
   });

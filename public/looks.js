@@ -56,10 +56,11 @@
     bloodeclipseDeep: look({ lift: [0.005, 0.007, 0.01], gamma: [1.04, 1.05, 1.06], gain: [1.0, 1.0, 0.99], shadow: [0.92, 0.98, 1.05],
       high: [1.03, 1.0, 0.95], balance: 0.04, saturation: 0.8, keepReds: 1, toe: 0, contrast: 0.16, bloom: 0.5, threshold: 1.15,
       vignette: 0.32, grain: 0.28, chromatic: 0.002 }),
-    // L5 The Hollow Heart: torch-lit stone the colour of old blood, highlights like bone.
-    heart: look({ lift: [0.012, 0.004, 0.002], gamma: [1.0, 0.98, 0.98], gain: [1.04, 0.96, 0.86], shadow: [0.98, 0.86, 0.82],
-      high: [1.08, 1.0, 0.86], balance: -0.04, saturation: 0.74, keepReds: 1, toe: 0.06, contrast: 0.38, bloom: 0.62, threshold: 0.95,
-      vignette: 0.66, grain: 0.4, fog: [1.0, 0.92, 0.9] }),
+    // L5 The Hollow Heart: the cold blue-green of glow-worms over everything, wax-yellow where a candle burns, and one red.
+    // Its own light does the work (abyss/vault.js); the film keeps the darks open, so that no place is ever black.
+    heart: look({ lift: [0.003, 0.009, 0.011], gamma: [1.02, 1.06, 1.06], gain: [1.03, 1.0, 0.95], shadow: [0.88, 1.0, 1.03],
+      high: [1.08, 1.0, 0.86], balance: 0.02, saturation: 0.85, keepReds: 1, toe: 0, contrast: 0.16, bloom: 0.55, threshold: 1.1,
+      vignette: 0.36, grain: 0.16 }),
     // "Who is alive?": a stylised night town, teal shadows and sodium-orange lamps, more colour than the rest.
     city: look({ lift: [0.004, 0.01, 0.018], gamma: [1.0, 1.0, 1.0], gain: [1.04, 0.99, 0.92], shadow: [0.78, 0.92, 1.08], high: [1.12, 1.0, 0.8],
       balance: 0.02, saturation: 0.85, keepReds: 0.8, toe: 0.05, contrast: 0.38, bloom: 0.6, threshold: 1.05, vignette: 0.6, grain: 0.3, fog: [0.9, 0.98, 1.1], exposure: 0.92 }),

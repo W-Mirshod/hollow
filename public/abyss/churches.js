@@ -35,7 +35,7 @@
   P.part('pulpit', { size: [2.4, 5.05, 2], solid: { r: .95, h: 3.1 }, far: 150 });
   P.part('font', { size: [1.55, 1.55, 1.5], solid: { r: .68, h: 1.2 }, far: 120 });
   P.part('organ_loft', { size: [6.4, 7.5, 2.3], solid: [post(-2.5, .55, .42, 3), post(2.5, .55, .42, 3), box(3.1, 1.05, 6.8, { y0: 3 })], roof: { hx: 3.1, hz: 1.05, h: 3 }, far: 200 });
-  P.part('cloister_bay', { size: [4.4, 4.7, 1.15], solid: [box(2.08, .34, .95), post(-2, 0, .28, 3.4), post(0, 0, .28, 3.4), box(2.08, .26, 4.5, { y0: 3.4 })], far: 180 });
+  P.part('cloister_bay', { size: [4.4, 4.7, 1.4], solid: [box(2.08, .34, .95), post(-2, 0, .28, 3.4), post(0, 0, .28, 3.4), box(2.08, .26, 4.5, { y0: 3.4 })], far: 180 });
   P.part('well_dry', { size: [2.7, 3.6, 2.6], solid: { r: 1.12, h: 1.05 }, far: 130 });
   P.part('church_shards', { size: [2.6, .3, 2.4], far: 70, keep: 1, shadow: false });           // underfoot: slates, paving, glass that still shines a little
   // The church that lies on its side: its west front (one goes in through the rose, toward -z), and six metres of its nave.
