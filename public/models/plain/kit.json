@@ -270,5 +270,7 @@
   "well": [11.5,22.5],
   "windpump": [9.9,43.8],
   "wire": [7.2,26]
- }
+ },
+ "grain": {"tile":256,"atlas":4096,"color":42},
+ "lo": true
 }

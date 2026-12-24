@@ -40,12 +40,13 @@ if (Q.get('parts')) {
   };
   // the packed kit: a node a level, cut up again by surface
   const kit = Q.has('kit') && { info: await (await fetch(`/models/${P.id}/kit.json`)).json(), scene: await (async () => { const l = new GLTFLoader(); l.setMeshoptDecoder((await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder); return (await l.loadAsync(`/models/${P.id}/kit.glb`)).scene; })() };
+  const grain = kit && kit.info.grain, whole = (a, g) => { if (!g) return a; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) f[i * a.itemSize + k] = a.getComponent(i, k) / g; return new THREE.BufferAttribute(f, a.itemSize); };   // (kit.json `grain`: whole numbers, so many to one)
   const packed = n => {
     const g = new THREE.Group(), l = Math.min(lod, (kit.info.parts[n] || []).length - 1); if (l < 0) { console.error('no part in the kit', n); return null; }
     kit.scene.traverse(o => {
       const m = /^(.+)@(\d)#(tile|atlas)/.exec(o.userData.name || o.name); if (!o.isMesh || !m || m[1] !== n || +m[2] !== l) return;
       const by = new Map(), a = o.geometry.attributes._layer, ix = o.geometry.index; for (let i = 0; i < ix.count; i += 3) { const k = a.getX(ix.getX(i)); if (!by.has(k)) by.set(k, []); by.get(k).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
-      for (const [k, list] of by) { const q = new THREE.BufferGeometry(); for (const name of ['position', 'normal', 'uv', 'color']) q.setAttribute(name, o.geometry.attributes[name]); q.setIndex(list); const mesh = new THREE.Mesh(q, new THREE.MeshStandardNodeMaterial()); mesh.material.name = kit.info.layers[m[3]][k]; mesh.scale.copy(o.scale); mesh.position.copy(o.position); g.add(mesh); }
+      for (const [k, list] of by) { const q = new THREE.BufferGeometry(); for (const name of ['position', 'normal', 'uv', 'color']) q.setAttribute(name, whole(o.geometry.attributes[name], name === 'uv' ? grain && grain[m[3]] : name === 'color' ? grain && grain.color : 0)); q.setIndex(list); const mesh = new THREE.Mesh(q, new THREE.MeshStandardNodeMaterial()); mesh.material.name = kit.info.layers[m[3]][k]; mesh.scale.copy(o.scale); mesh.position.copy(o.position); g.add(mesh); }
     }); return g;
   };
   const holder = new THREE.Group(); scene.add(holder); let x = 0, tall = 0, deep = 0;
@@ -77,8 +78,9 @@ if (Q.get('parts')) {
   // Each P.<name>(env) -> { load?(), use?(world), update?(eye, dt, night) }.
   const scenery = (P.scenery || ['sky', 'ground', 'life']).filter(k => P[k]);
   for (const k of scenery) { VIEW[k] = env[k] = P[k](env); jobs.push(VIEW[k].load?.()); }
-  VIEW.light = () => { const r = VIEW.sky?.recipe?.(VIEW.night); if (r) { hemi.color.setRGB(...r.hemi.sky); hemi.groundColor.setRGB(...r.hemi.ground); hemi.intensity = r.hemi.intensity; sun.color.setRGB(...r.sun.color); sun.intensity = r.sun.intensity; dir.set(...r.sun.dir).normalize(); scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density; renderer.toneMappingExposure = r.exposure; } shadow.follow(camera.position.x, 0, camera.position.z, dir); };
-  if (!VIEW.ground) {
+  const lit = VIEW.sky?.recipe ? VIEW.sky : scenery.map(k => VIEW[k]).find(v => v?.recipe);
+  VIEW.light = () => { const r = lit?.recipe(VIEW.night); if (r) { hemi.color.setRGB(...r.hemi.sky); hemi.groundColor.setRGB(...r.hemi.ground); hemi.intensity = r.hemi.intensity; sun.color.setRGB(...r.sun.color); sun.intensity = r.sun.intensity; dir.set(...r.sun.dir).normalize(); scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density; renderer.toneMappingExposure = r.exposure; } shadow.follow(camera.position.x, 0, camera.position.z, dir); };
+  if (!VIEW.ground && !VIEW.floor) {
     const size = plain.masks.size, w = TSL.positionWorld.xz.div(size), a = TSL.texture(plain.masks.a, w), b = TSL.texture(plain.masks.b, w), m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
     m.colorNode = TSL.mix(TSL.mix(TSL.mix(TSL.mix(TSL.vec3(.1, .11, .05), TSL.vec3(.2, .17, .08), b.r), TSL.vec3(.09, .065, .045), a.r.max(a.a)), TSL.vec3(.03, .028, .026), a.g), TSL.vec3(.055, .055, .055), a.b);
     // (rings that widen with distance: one huge triangle under the eye loses its precision when it is clipped)

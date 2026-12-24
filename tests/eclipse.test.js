@@ -81,7 +81,7 @@ test('the shapes, surfaces and skies the level draws ship with the game and are 
   const pub = path.join(__dirname, '..', 'public'), size = f => fs.statSync(path.join(pub, f)).size;
   const kit = JSON.parse(fs.readFileSync(path.join(pub, 'models/plain/kit.json'), 'utf8')), names = JSON.stringify(kit);
   for (const id of P.PARTS.keys()) assert.ok(names.includes(`"${id}"`), id + ' is not in the kit');
-  assert.ok(size('models/plain/kit.glb') < 10e6);
+  assert.ok(size('models/plain/kit.glb') < 6.5e6); assert.ok(size('models/plain/kit_lo.glb') < 2.2e6, 'what a phone downloads');
   const credits = fs.readFileSync(path.join(pub, 'models/plain/CREDITS.html'), 'utf8');
   assert.ok(credits.length > 4000); assert.ok(fs.readFileSync(path.join(pub, 'models/eclipse/CREDITS.html'), 'utf8').includes('../plain/CREDITS.html'));
   const skies = fs.readFileSync(path.join(pub, 'textures/CREDITS.md'), 'utf8');

@@ -166,8 +166,8 @@ const ENV={
   graveyard:{sky:lin(0x86a0ae),gnd:lin(0x1a1d1b),hi:0.27,fog:untone(0x0c1314),fd:0.025,moon:.42},
   // L3 Blood Eclipse: a red sky going black; bloodeclipse.js drives the light and fog from the eclipse each frame.
   bloodeclipse:{sky:lin(0x8a3a2a),gnd:lin(0x1a0503),hi:0.34,fog:untone(0x2a0503),fd:0.018},
-  // L5 under the hill: a red-black cathedral lit by its heart, its flames and the bells' beacons.
-  heart:{sky:lin(0x9a6a5c),gnd:lin(0x1a0c08),hi:0.16,fog:untone(0x0e0403),fd:0.02},
+  // L5 under the hill: for the first frame only; the vault says how its light stands (abyss/vault.js).
+  heart:{sky:lin(0x4a7f86),gnd:lin(0x14201f),hi:0.9,fog:untone(0x0d2a30),fd:0.004},
   // "Who is alive?": a blue night over the town, sodium lamps doing the rest (city.js).
   city:{sky:lin(0x3c4c7a),gnd:lin(0x120f0d),hi:0.75,fog:untone(0x0a111d),fd:0.03}
 };
@@ -234,6 +234,7 @@ function envModsPost(){
 // Weather (weather.mjs): drizzle, rain and storms on a seeded schedule; lightning that lights the clouds, throws the fog
 // back for a moment and thunders as late as its distance. Optional like the atmosphere. Its look goes through ENV_MODS.
 let weather=null,weatherSentAt=0;
+let _wxRoof=0,_wxUnder=0;const _wxDry=Array.from({length:4},()=>({x0:0,z0:0,x1:0,z1:0,roof:0,d:0}));   // the roofs that keep its rain out
 const _wxTorch={on:false,position:new THREE.Vector3(),direction:new THREE.Vector3()},_wxIn={anchor:{x:0,z:0},authoritative:true,shelter:0,cover:1,wind:{x:0,z:0},torch:_wxTorch,ambient:.05};
 try{weather=window.HollowWeather?.create({THREE,TSL:window.TSL,scene,camera,quality:qualityLevel,effects:preferences.effects,onStrike:weatherStrike})||null;}
 catch(e){console.warn('[The Hollow] weather disabled:',e);weather=null;}
@@ -440,10 +441,10 @@ const ECLIPSE_ON=!!window.HollowEclipse&&new URLSearchParams(location.search).ge
 // level list, so every other level keeps its index (saves, co-op, QA), and played after The Eclipse through ROUTE.
 const HollowOssuary=window.HollowBloodEclipse;
 const OSSUARY_ON=!!HollowOssuary&&new URLSearchParams(location.search).get('blood')!=='0';
-// L5 is The Hollow Heart (heart.js): the cathedral under the hill, below the last train's last stop. It takes S2's place
+// L5 is The Hollow Heart (heart.js, public/abyss): the dark country under the hill. It takes S2's place
 // (and index) in the level list, so saves and co-op keep their numbering. ?heart=0 brings back S2 Blackwater.
 const HEART_ON=!!window.HollowHeart&&new URLSearchParams(location.search).get('heart')!=='0';
-const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'crumbling stair',active:0,sleepers:0,ammo:10,lasers:3,release:25,heart:true,weapons:Object.freeze({})});
+const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'last stair',active:0,sleepers:0,ammo:17,lasers:5,release:25,heart:true,weapons:Object.freeze({})});
 const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f.id==='graveyard'&&HEART_ON?HEART_FLOOR:f)
   .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:8,lasers:3,release:50,ossuary:true,weapons:Object.freeze({})})]:[])
   // "Who is alive?" (city.js): the co-op town, off the campaign route. The menu's own button starts it.
@@ -531,8 +532,8 @@ const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRROR
   areas:['THE SUN ALTAR','THE WEEPING AVENUE','THE SHADOW MARKET'],
   intro:'L3 · BLOOD ECLIPSE · Past The Eclipse, up the pilgrims\' stair: the moon is eating the sun. Turn the three sun mirrors, then burn the lens on the altar before totality. The Mourners move only when unseen. Shades fear light. Past the Sun Gate, the last train waits at the old Eclipse Siding.'});
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
-  areas:['THE NARTHEX','THE CLOISTERS','THE HEART'],
-  intro:'L5 · THE HOLLOW HEART · Open the cathedral door, ring the four tower bells, burn the heart at its altars, then run.'});
+  areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
+  intro:'L5 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
 const CITY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',wing:'WHO IS ALIVE?',
   areas:['THE STREETS','THE HOUSES','THE TUNNELS'],
   intro:'WHO IS ALIVE? · Find four fuses in the houses and the tunnels, power the radio mast, and get on the helicopter. When the siren sounds, get inside a lit house.'});
@@ -1052,7 +1053,7 @@ function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='hos
 function weatherArrive(){
   if(!weather)return;
   if(!ENV_MODS.includes(weather.modifier))ENV_MODS.push(weather.modifier);   // after Blood Moon's: a strike flashes white over it
-  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0});
+  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0,profile:openLevel()?.weather});_wxRoof=0;
   weatherSentAt=0;
 }
 function updateWeather(dt){
@@ -1061,6 +1062,12 @@ function updateWeather(dt){
   const live=state==='play'||state==='caught'||state==='spect'||state==='dead'&&NET.inGame;
   const I=_wxIn;I.anchor.x=P.pos.x;I.anchor.z=P.pos.z;I.authoritative=!NET.inGame||NET.role==='host';
   I.shelter=undefined;I.cover=1;I.wind.x=I.wind.z=0;
+  // Among houses: no rain falls through the roofs nearby, and it is heard through the one overhead.
+  const roofed=openLevel()?.world;
+  if(roofed?.roofs){
+    if((_wxRoof-=dt)<=0){_wxRoof=.25;weather.setDry(_wxDry,roofed.roofs(P.pos.x,P.pos.z,30,_wxDry));_wxUnder=roofed.under(P.pos.x,P.pos.z);}
+    if(_wxUnder>0)I.shelter=Math.max(.85,weather.shelter);
+  }
   _wxTorch.on=spot.userData.level>0;camera.getWorldPosition(_wxTorch.position);camera.getWorldDirection(_wxTorch.direction);
   I.ambient=Math.min(.45,.03+hemi.userData.level*.5);I.quiet=!live;
   weather.update(live?dt:0,I);
@@ -1148,7 +1155,7 @@ function ossuaryStep(dt){
   // (targets() lists the survivor first, then the live partners in REMOTES order.)
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
-  world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,
+  world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,moving:!!(vehicles&&rolling()),
     authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
@@ -1192,9 +1199,9 @@ function onOssuaryRelic(d,peer){const r=ossuaryPeer(d,peer),i=Array.isArray(d)?d
 function onOssuaryGate(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host'&&ossuaryWorld.canStart({x:r.raw.x,z:r.raw.z},3))ossuaryWorld.start();}
 function onOssuaryHits(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host')ossuaryWorld.applyHits(peer,d[1]);}
 /* ---------- L5 · The Hollow Heart ---------- */
-// The level itself is heart.js: the cathedral, its four bell towers, the ritual at the heart, the collapse and its
-// creatures. Here: what it needs from the game, and the pieces the game keeps (guns, ammunition, lasers, damage, score,
-// map, co-op). It is the last level: its way on is the top of the crumbling stair, out into the open air.
+// The level itself is heart.js (the story, its creatures) and public/abyss (ten kilometres of country round the Heart, as an
+// open world: docs/REALMS.md, docs/ABYSS.md). Here: what it needs from the game, and the pieces the game keeps (guns,
+// ammunition, lasers, damage, score, co-op). It is the last level: its way on is the top of the last stair, out into the air.
 // The creepier creatures' hooks for the levels that keep their own (L3, L5): whether disturbing motion is on, a line
 // of the captions, the torch's own stutter (the stop of a heart), and whether the scare director may act on its own.
 function dreadHooks(){return{
@@ -1206,50 +1213,20 @@ function dreadHooks(){return{
 };}
 let heartWorld=null,heartCause='';
 function heartLevel(){
-  if(heartWorld)return heartWorld;
-  const from=new THREE.Vector3();
-  heartWorld=HollowHeart.create({...dreadHooks(),
-    THREE,scene,setLight,physical,quality:()=>qualityLevel,
-    audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
-    voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
-    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
-    banner:(title,options)=>hud.banner(title,options),
-    msg:showMsg,
-    shake:k=>{if(preferences.motion&&state==='play'&&k>0)camFX.addTrauma(Math.min(1,k)*.6);},
-    debris:(x,y,z)=>{if(atm)atm.debris(x,y,z,{dir:_atmNd.set(0,1,0),color:0x9a8a78,sparks:0});},
-    blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
-    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
-    hurt:heartHurt,
-    harm:heartHarm,
-    // The north door tore open or the stair fell: the game's paths follow.
-    gridChanged:()=>{if(isHeart())heartNav();}
-  });
-  return heartWorld;
+  return heartWorld||(heartWorld=unseeded(()=>HollowHeart.create(openHooks({...dreadHooks(),hurt:heartHurt,harm:heartHarm}))));
 }
-function heartNav(){mazeNavigator=HollowNavigation.create({grid,cellSize:S,props:[],circles:[],doors:()=>[]});}
 function buildHeart(){
-  const world=heartLevel();
-  outdoorNow=false;specialRooms=[];ammoBoxes=[];
-  clearRooms();dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
+  const world=heartLevel(),L=HollowHeart;
+  clearOpen(false);heartCause='';
   world.guest(NET.inGame&&NET.role==='guest');
-  grid=world.build(worldSeed,'start');heartNav();heartCause='';
-  const cell=c=>(c+.5)*S,box=(cx,cz)=>{const g=new THREE.Group(),x=cell(cx)+rnd(-.6,.6),z=cell(cz)+rnd(-.6,.6);
-    const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
-    const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
-    g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
-  // Ammunition in the cloisters, the chapels and by each tower door; laser charges in the narthex and the far chapels.
-  for(const [cx,cz] of [[15,29],[19,29],[2,12],[32,12],[2,22],[32,22],[6,9],[28,9],[6,25],[28,25]].slice(0,FLOOR().ammo))box(cx,cz);
-  for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
-  laserPickups=[[17,26],[1,17],[33,17]].slice(0,FLOOR().lasers).map(([cx,cz],i)=>{
-    const x=cell(cx),z=cell(cz),g=laserFX.pickup();g.position.set(x,0,z);
-    const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
-    laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
-  maze.updateMatrix();maze.matrixAutoUpdate=false;
-  maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
+  unseeded(()=>world.build(worldSeed));
+  stockOpen({ammo:L.SUPPLIES.ammo.slice(0,FLOOR().ammo),lasers:L.SUPPLIES.lasers.slice(0,FLOOR().lasers),
+    vehicles:VEH?L.PADS.map((p,i)=>({id:11+i,kind:'pickup',x:p.x,z:p.z,yaw:p.yaw})):[]});
 }
 // A creature's blow: as in the Ossuary, face to face when it is the last one.
 function heartHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
+  if(heartHull(damage))return;
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
@@ -1257,14 +1234,20 @@ function heartHurt(m,damage){
   if(P.health<=0){killKind=m.type==='drowned'?'crawler':m.type==='mother'?'warden':m.type==='ashen'?'shrieker':'stalker';caught(m);killKind=null;return;}
   playerAudio?.hurt(damage);
 }
-// The level's own dangers (fire from the vents, stone from the roof, the fall, the last of the collapse): no creature
-// to take the survivor, so no kill camera; fire and stone hurt like a blow, the fall and the collapse end it.
-const HEART_DEATHS={fire:'The vents of the Belfry of Ash burned you where you stood.',rock:'The roof of the cathedral came down on you.',
-  fall:'The stair fell away under you, into the dark below the cathedral.',buried:'The cathedral fell in on the heart, and on you.'};
+// Inside a car it lands on the hull first.
+function heartHull(damage){
+  const v=ride&&vehicles?vehicles.get(ride.id):null;if(!v||v.wreck)return false;
+  damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}
+  return true;
+}
+// The level's own dangers (fire from the vents, stone from the vault, the last of the collapse): no creature to take the
+// survivor, so no kill camera; fire and stone hurt like a blow, the collapse ends it.
+const HEART_DEATHS={fire:'The vents of the Belfry of Ash burned you where you stood.',rock:'A piece of the vault came down on you.',
+  buried:'The vault came down on the Heart, and on you.'};
 function heartHarm(damage,cause,x,z){
   if(!localInDanger()||state!=='play')return;
-  const fatal=cause==='fall'||cause==='buried';
-  if(!fatal){if(damageT>0||grace>0)return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
+  const fatal=cause==='buried';
+  if(!fatal){if(damageT>0||grace>0||heartHull(damage))return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
     const dx=x-P.pos.x,dz=z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.4);
     if(P.health>0){playerAudio?.hurt(damage);return;}}
   P.health=0;heartCause=cause;heartDeath(cause);
@@ -1282,7 +1265,7 @@ function heartDeath(cause){
 function heartWin(){
   state='win';
   const own=runScore();clearCampaign();
-  $('winText').textContent=`The Hollow Heart is dead, and the cathedral lies under the hill. You came up the last step into cold air in ${fmtTime(elapsed)}.`;
+  $('winText').textContent=`The Hollow Heart has stopped. The hill has closed over it, and you came up the last stair into cold air in ${fmtTime(elapsed)}.`;
   $('winRank').textContent='';
   showScreen('win');recordRun({mode:'solo',escaped:true,time:elapsed,kills:own.kills,score:own.points},'winRank');try{document.exitPointerLock();}catch(e){}
   stopAudio();heartWorld?.stopSound();if(droneGain)fadeTo(droneGain,0,2);mouseDown=false;
@@ -1297,33 +1280,21 @@ function heartStep(dt){
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
 }
 // E at a bell, a winch, the sluice or a chime. A guest asks the host, who checks where they stand.
-const HEART_LOCKED={chains:'The bell hangs high on its chains. Wind the three winches to lower it.',water:'The bell lies under the water. Open the sluice by the door.'};
+const HEART_LOCKED={chains:'The bell hangs high on its chains. Wind the three winches to lower it.',water:'The bell lies under the lake. Open the sluice on the dam.'};
 function heartUse(id){
   if(NET.inGame&&NET.role==='guest'){NET.g?.emit('hu',[NET.gen,id]);return;}
   heartWorld.use(id);
 }
-const HEART_AREAS={narthex:'THE NARTHEX',processional:'THE PROCESSIONAL',westCloister:'THE WEST CLOISTER',eastCloister:'THE EAST CLOISTER',
-  ash:'THE BELFRY OF ASH',chains:'THE BELFRY OF CHAINS',whispers:'THE BELFRY OF WHISPERS',drowned:'THE DROWNED BELFRY',rotunda:'THE HEART',stair:'THE CRUMBLING STAIR'};
 function heartHUD(){
-  const s=heartWorld.status(),area=HollowHeart.areaOf(P.pos.x,P.pos.z);
-  put($('locationText'),'text',String(HEART_AREAS[area]||'THE HOLLOW HEART'));
-  const pips=$('objectivePips').children,towers=s.stage==='towers'&&s.door;
-  if(s.stage==='towers'&&!s.door){put($('objectivePips'),'hidden',true);put($('objectiveText'),'text',String(s.key?'DOOR':'KEY'));put($('escapeStatus'),'text',String(''));$('bossBar').hidden=true;return;}
-  for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',towers?i<s.towers:i<s.altars);
-  put($('objectivePips'),'hidden',!!(!(towers||s.stage==='ritual')));
-  const legend=towers?'bell':'altar';if($('legendObj').textContent!==legend)$('legendObj').textContent=legend;
-  put($('objectiveText'),'text',String(towers?`${s.towers} / 4`:s.stage==='ritual'?`${s.altars} / 4`:s.stage==='rupture'?'':`RUN · ${s.escapeLeft}s`));
-  put($('escapeStatus'),'text',String(''));
-  const mother=heartWorld.mother,bar=$('bossBar'),show=!!mother;if(bar.hidden===show)bar.hidden=!show;
+  const s=heartWorld.status(P.pos),pips=$('objectivePips').children;
+  put($('locationText'),'text',String(s.place||'THE HOLLOW HEART'));
+  for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<s.pips);
+  put($('objectivePips'),'hidden',s.pips<0);
+  const legend=s.stage==='ritual'?'altar':'bell';if($('legendObj').textContent!==legend)$('legendObj').textContent=legend;
+  put($('objectiveText'),'text',String(s.line));put($('escapeStatus'),'text',String(s.loaded?'':'…'));
+  const bar=$('bossBar'),show=s.mother!=='none';if(bar.hidden===show)bar.hidden=!show;
   if(show){const name=bar.querySelector('.boss-name');if(name.textContent!=='The Hollow Mother')name.textContent='The Hollow Mother';
-    $('bossFill').style.width=(Math.max(0,mother.hp)/mother.max*100).toFixed(1)+'%';bar.classList.toggle('enraged',mother.state==='hunt');}
-}
-function drawHeartMarks(c,k){
-  const L=HollowHeart,s=heartWorld.status(),dot=(x,z,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(x/S*k,z/S*k,r,0,7);c.fill();};
-  if(s.stage==='towers'){for(const t of L.TOWERS)dot(t.bell.x,t.bell.z,4.5,s.rung[t.id]?'#f3cf7a':'#df6f4d');}
-  else if(s.stage==='ritual'){for(const a of L.ALTARS)dot(a.x,a.z,4,s.burning[a.id]>0?'#f3cf7a':'#df6f4d');}
-  else{c.fillStyle='#96eac5';c.fillRect((L.EXIT.x/S-.5)*k,(L.EXIT.z/S-.5)*k,k,k);}
-  if(s.stage==='towers'&&s.water>0){const w=L.WATER;c.fillStyle='rgba(150,190,220,.18)';c.fillRect(w[0]*k,w[1]*k,(w[2]-w[0]+1)*k,(w[3]-w[1]+1)*k);}
+    $('bossFill').style.width=(Math.max(0,s.motherHp)*100).toFixed(1)+'%';bar.classList.toggle('enraged',s.mother==='hunt');}
 }
 let heartSentAt=0;
 function heartNet(){
@@ -2356,7 +2327,7 @@ function setHell(){
   document.body.classList.toggle('open-floor',!!openLevel());
   if(isEclipse()){eclipseLevel().show();eclipseWorld.keepSky();}else eclipseWorld?.hide();
   if(isOssuary()){ossuaryLevel().show();ossuaryWorld.keepSky();}else ossuaryWorld?.hide();
-  if(isHeart())heartLevel().show();else heartWorld?.hide();
+  if(isHeart()){heartLevel().show();heartWorld.keepSky();}else heartWorld?.hide();
   if(isCity())cityLevel().show();else cityWorld?.hide();
   leaveWorlds();weatherArrive();
   if(ownWorld()){levelWarmUntil=0;curtain=!!openLevel();setTimeout(warmLevel,0);}else curtain=false;
@@ -4740,7 +4711,6 @@ function drawMap(){
   // Guns not taken yet: a silhouette of each.
   drawGunIcons(c,css,size);
   if(isOssuary()&&ossuaryWorld)drawOssuaryMarks(c,k);
-  if(isHeart()&&heartWorld)drawHeartMarks(c,k);
   else{c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
   if(visited[(W-2)*W+(W-1)]){c.fillStyle='#ff3322';c.fillRect((W-1)*k,(W-2)*k,k,k);}}
   const px=P.pos.x/S*k,pz=P.pos.z/S*k,fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
@@ -5131,13 +5101,19 @@ async function warmPlayPipelines(){
 let levelWarmToken=0,levelWarmUntil=0;
 // The Eclipse opens behind a curtain (#curtain, styles.css) until its world is there and two frames of everything it may
 // draw are done, so that no shape, shader or picture arrives late, in the middle of a fight.
-let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null;
+let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null,curtainBusy=false;
 function stepCurtain(){
   const down=curtain&&(state==='play'||state==='pause');
   if(down!==curtainDown){curtainDown=down;$('curtain')?.classList.toggle('down',down);}
   if(down)grace=Math.max(grace,1);
 }
-const behindCurtain=n=>new Promise(resolve=>{curtainFrames=n;curtainDone=resolve;setTimeout(resolve,20000);});
+// Behind it only the pictures asked for here are drawn, each once the graphics chip is done with the one before: drawn
+// all the time while the world loads, they pile up on a slow chip, which then shows nothing for minutes.
+const behindCurtain=n=>new Promise(resolve=>{const over=setTimeout(()=>{curtainDone=null;resolve();},20000);curtainFrames=n;curtainDone=()=>{clearTimeout(over);resolve();};});
+function curtainDrawn(){
+  const queue=renderer.backend?.device?.queue;curtainFrames--;
+  if(queue?.onSubmittedWorkDone){curtainBusy=true;Promise.resolve().then(()=>queue.onSubmittedWorkDone()).catch(()=>{}).then(()=>{curtainBusy=false;});}   // (asked once this picture is sent, right after this frame)
+}
 // Pictures reach the GPU when they are first drawn: hand them over now, a few milliseconds at a time.
 async function uploadPictures(token){
   if(typeof renderer.initTexture!=='function')return;
@@ -5520,7 +5496,7 @@ function loop(){
   requestAnimationFrame(loop);
   envModsRestore();
   timer.update();const rawDt=timer.getDelta(),dt=Math.min(.05,rawDt);t+=dt;frame++;stepCurtain();
-  if(curtainDone&&curtainFrames--<=0){curtainDone();curtainDone=null;}
+  if(curtainDone&&curtainFrames<=0&&!curtainBusy){curtainDone();curtainDone=null;}
   const sdt=dopaFrame(rawDt,dt);
   if(rawDt>0&&!document.hidden)frameAverage=lerp(frameAverage,Math.min(rawDt*1000,1000),.065);
   autoQuality(rawDt);
@@ -5616,6 +5592,7 @@ function loop(){
   // without blocking (it then asks for one frame); an earlier frame would compile them all while the menu froze.
   if(state==='menu'&&(warming||!warmed))return;
   if(levelWarmUntil&&performance.now()<levelWarmUntil)return;
+  if(curtainDown){if(!curtainDone||curtainBusy||curtainFrames<=0)return;curtainDrawn();renderRequested=true;}
   if(['menu','pause','dead','win','coopEnd'].includes(state)&&!renderRequested&&lastRenderedState===state)return;
   renderRequested=false;lastRenderedState=state;
   HollowVisuals.settleSurfaces();

@@ -458,19 +458,19 @@ function create(options) {
 
   const api = {
     PROFILES, PHASES,
-    get director() { return director; },
+    get director() { return director; }, get shelter() { return profile.shelter; },
     // A new level: its profile and seed; dry boxes [{x0,z0,x1,z1,roof}] where rain never falls (car interiors);
-    // ground: the rain's floor height.
+    // ground: the rain's floor height; profile: the level's own word on its weather, over the open sky's (see PROFILES).
     setLevel(id, seed, opts = {}) {
-      levelId = String(id || ''); profile = profileFor(levelId);
+      levelId = String(id || ''); profile = opts.profile ? { ...OUTDOOR, ...opts.profile } : profileFor(levelId);
       director = createDirector({ seed: finite(seed, 1), profile, start: opts.start });
       strikeNow = null; live.age = 9; live.flash = 0; boltMesh.visible = false; boltGeo.setDrawRange(0, 0);
       api.setDry(opts.dry || []); U.ground.value = finite(opts.ground, 0);
       if (profile.clear) { U.clear.value.set(...profile.clear).normalize(); U.clearOn.value = 1; } else U.clearOn.value = 0;
       return director;
     },
-    setDry(list) {
-      const n = Math.min(MAX_DRY, Array.isArray(list) ? list.length : 0);
+    setDry(list, many = Array.isArray(list) ? list.length : 0) {
+      const n = Math.min(MAX_DRY, many);
       for (let i = 0; i < MAX_DRY; i++) {
         const b = i < n ? list[i] : null;
         if (b) { dryA[i].set(b.x0, b.z0, b.x1, b.z1); dryB[i].x = finite(b.roof, 1e6); } else { dryA[i].set(1e6, 1e6, -1e6, -1e6); dryB[i].x = -1e6; }
