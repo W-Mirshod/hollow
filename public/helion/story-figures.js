@@ -215,15 +215,16 @@
       } else e.inner.rotation.x = st === 'down' ? -1.3 * clamp01(e.t * 2) : 0;
       if ((st === 'burn' || sunny) && off < 45 && Math.random() < dt * 9 && env.debris) env.debris(e.pos.x + rand(-.3, .3), (e.pos.y || 0) + rand(.6, 2), e.pos.z + rand(-.3, .3));
     }
-    // It comes down out of the sun and never quite stands on the ground.
+    // It comes down out of the sun, folded up, opens on the way (spread out against the light it would look like a cross) and
+    // never quite stands on the ground.
     function flight(e, dt, st, has, off) {
       const t = e.t, k = clamp01(t / FALLS), own = !!e.mixer; e.phase = (e.phase || 0) + dt;
       e.inner.position.y = st === 'descend' ? 34 * (1 - k) * (1 - k) + .4 : st === 'down' ? own ? .45 * (1 - clamp01(t / .3)) : -.9 : st === 'rise' && own ? .45 * clamp01((t - 1.6) / .9) : st === 'gone' ? -t * 1.2 : .45 + Math.sin(e.phase * 1.7) * .18;
       e.halo.visible = st !== 'down' && st !== 'gone' && !(st === 'rise' && t < 1.6); e.halo.scale.setScalar(3 + Math.sin(e.phase * 6) * .12 + (st === 'descend' ? 5 * (1 - k) : 0));
       if (!own) { e.inner.rotation.x = st === 'down' ? -.5 : 0; return; }
       if (st === 'attack' && !/^attack/.test(e.current)) e.blow = (e.blow || 0) + 1;
-      pose(e, st === 'down' ? 'death' : st === 'attack' ? e.blow % 2 === 0 && has('attack2') ? 'attack2' : 'attack' : st === 'rise' && has('rise') ? 'rise' : st === 'gone' && has('hit') ? 'hit' : has('idle2') ? 'idle2' : 'idle', st === 'down' || st === 'attack' || st === 'rise');
-      const now = e.actions[e.current]; if (now) now.timeScale = st === 'rise' ? now.getClip().duration / UP : st === 'attack' ? now.getClip().duration / 1.6 : 1; e.mixer.update(dt);
+      pose(e, st === 'down' ? 'death' : st === 'attack' ? e.blow % 2 === 0 && has('attack2') ? 'attack2' : 'attack' : (st === 'rise' || st === 'descend') && has('rise') ? 'rise' : st === 'gone' && has('hit') ? 'hit' : has('idle2') ? 'idle2' : 'idle', st === 'down' || st === 'attack' || st === 'rise' || st === 'descend');
+      const now = e.actions[e.current]; if (now) now.timeScale = st === 'rise' ? now.getClip().duration / UP : st === 'descend' ? now.getClip().duration / FALLS : st === 'attack' ? now.getClip().duration / 1.6 : 1; e.mixer.update(dt);
     }
     function frameHead(e) {
       const head = e && e.g && e.g.userData.head; if (!head || !e.headBone || head.parent !== e.g) return;         // (it rides on the head bone already)
