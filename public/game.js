@@ -5133,7 +5133,7 @@ function stepCurtain(){
 const behindCurtain=n=>new Promise(resolve=>{const over=setTimeout(()=>{curtainDone=null;resolve();},20000);curtainFrames=n;curtainDone=()=>{clearTimeout(over);resolve();};});
 function curtainDrawn(){
   const queue=renderer.backend?.device?.queue;curtainFrames--;
-  if(queue?.onSubmittedWorkDone){curtainBusy=true;queue.onSubmittedWorkDone().catch(()=>{}).then(()=>{curtainBusy=false;});}
+  if(queue?.onSubmittedWorkDone){curtainBusy=true;Promise.resolve().then(()=>queue.onSubmittedWorkDone()).catch(()=>{}).then(()=>{curtainBusy=false;});}   // (asked once this picture is sent, right after this frame)
 }
 // Pictures reach the GPU when they are first drawn: hand them over now, a few milliseconds at a time.
 async function uploadPictures(token){
