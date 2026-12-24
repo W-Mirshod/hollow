@@ -42,8 +42,8 @@
   const TILE = LENGTH / 320, FINE = LENGTH / 2560, NEAR_LIFE = LENGTH / 40, DEEP_LIFE = LENGTH / 52, TALL = 140;
   const CLUSTERS = 1010, CLAW = LENGTH / CLUSTERS;   // one cluster of claws every 35 m of lip
   const TIERS = Object.freeze({
-    high: Object.freeze({ columns: 800, rows: 1, claws: 16, far: 56, thorns: 12, spray: 240, full: true }),
-    medium: Object.freeze({ columns: 600, rows: 1, claws: 10, far: 50, thorns: 10, spray: 160, full: true }),
+    high: Object.freeze({ columns: 800, rows: 1, claws: 16, far: 56, thorns: 12, spray: 200, full: true }),
+    medium: Object.freeze({ columns: 600, rows: 1, claws: 10, far: 50, thorns: 10, spray: 130, full: true }),
     low: Object.freeze({ columns: 368, rows: 2, claws: 0, far: 29, thorns: 0, spray: 0, full: false })
   });
   // Without a sky: a low red sun in the north and bone grey shade.
@@ -333,6 +333,14 @@
       return hazed(c, vB.w);
     })();
 
+    // Drops of it, shaken off the lip: dark red glass, clear against the sun, with a thin bright rim.
+    const dropLook = () => Fn(() => {
+      const V = normalize(vPlace).toVar(), N = normalize(vNormal).toVar(), face = abs(dot(N, V)), rim = face.oneMinus().pow(5), back = behind(V, vIn.y).toVar();
+      const c = vec3(.2, .008, .01).mul(back.mul(2.2).add(skyOn(N).mul(.5)).add(.12)).mul(face.mul(.8).add(.35)).toVar();
+      c.addAssign(rim.mul(vec3(.75, .22, .15)).mul(back.add(.25))); c.addAssign(U.sun.mul(max(dot(reflect(V, N), SUN), 0).pow(40)).mul(.1));
+      return hazed(c, vB.w);
+    })();
+
     // The parted sea: the section itself, cut through, its edge drawn back into the north.
     const cleftPlace = () => Fn(() => {
       const hand = positionGeometry.z.toVar(), k = positionGeometry.x.toVar(), row = int(positionGeometry.y.add(.5)), s = mix(float(LENGTH - GAP), float(GAP), hand.mul(.5).add(.5));
@@ -393,7 +401,7 @@
     function materials() {
       const out = {}; for (const full of [true, false]) {
         const of = (name, where, look) => { const m = precise(new THREE.MeshBasicNodeMaterial()); m.name = 'sea-' + name + (full ? '' : '-low'); m.positionNode = where(); m.colorNode = look; return m; };
-        out[full] = { ribbon: of('ribbon', ribbonPlace, ribbonLook(full)), grown: of('grown', grownPlace, grownLook(full)), cleft: of('cleft', cleftPlace, cleftLook(full)), spray: of('spray', sprayPlace, grownLook(false)) };
+        out[full] = { ribbon: of('ribbon', ribbonPlace, ribbonLook(full)), grown: of('grown', grownPlace, grownLook(full)), cleft: of('cleft', cleftPlace, cleftLook(full)), spray: of('spray', sprayPlace, dropLook()) };
       }
       return out;
     }
@@ -453,7 +461,7 @@
       shiver(k = 1) {
         joltAt = clock; joltK = clamp(k, 0, 2); if (!spray) return;
         const a = spray.geometry.attributes.iA.array, b = spray.geometry.attributes.iB.array, R = (x, y) => x + Math.random() * (y - x), n = Math.min(drops, Math.round(tier.spray * Math.min(1, .4 + joltK * .6)));
-        for (let i = 0; i < n; i++) { const q = i * 4, ds = R(-1, 1) * R(30, 420); a[q] = ds; a[q + 1] = R(.25, 1) * R(.5, 1.5); a[q + 3] = Math.abs(ds) / 260 + R(0, 1.6); b[q] = round(s0 + ds); b[q + 1] = R(-1, 5); b[q + 2] = R(-1.5, 1.5); b[q + 3] = R(-1.5, 1.5); }
+        for (let i = 0; i < n; i++) { const q = i * 4, ds = R(-1, 1) * R(30, 420); a[q] = ds; a[q + 1] = R(.3, .55) + 1.1 * R(0, 1) ** 5; a[q + 3] = Math.abs(ds) / 260 + R(0, 1.6); b[q] = round(s0 + ds); b[q + 1] = R(-1, 5); b[q + 2] = R(-1.5, 1.5); b[q + 3] = R(-1.5, 1.5); }
         for (const k of ['iA', 'iB']) { const at = spray.geometry.attributes[k]; at.clearUpdateRanges(); at.addUpdateRange(0, n * 4); at.needsUpdate = true; } spray.geometry.instanceCount = n;
       }
     };
@@ -477,7 +485,9 @@
         for (const [k, t] of Object.entries(TIERS)) if (k === quality) ribbons[k] = ribbonShape(t);
         ribbon = mesh('ribbon', ribbons[quality], m.ribbon, 820); cleft = mesh('cleft', cleftShape(), m.cleft, 815);
         near = mesh('claws', slots(claws(true).done(THREE), 40), m.grown, 810); far = mesh('claws-far', slots(claws(false).done(THREE), 128), m.grown, 812); spikes = mesh('thorns', slots(thorns().done(THREE), 32), m.grown, 805);
-        const drop = new THREE.OctahedronGeometry(1, 0), g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', drop.attributes.position); g.instanceCount = 1; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); spray = mesh('spray', slots(g, drops), m.spray, 806);
+        const drop = new THREE.IcosahedronGeometry(1, 1), at = drop.attributes.position, g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', at);
+        for (let i = 0; i < at.count; i++) { const y = at.getY(i); if (y > 0) { const k = Math.pow(1 - y * .96, .8); at.setXYZ(i, at.getX(i) * k, y * 2.1, at.getZ(i) * k); } }   // (a falling drop, its tail up)
+         g.instanceCount = 1; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); spray = mesh('spray', slots(g, drops), m.spray, 806);
         spray.visible = tier.spray > 0; warm = 3; loaded = true; s0 = -1;
       })();
     }
