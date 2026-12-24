@@ -300,14 +300,18 @@
         try { const s = it[name] = scenery[name] = P[name](it); parts.push(s); if (s.group) group.add(s.group); } catch (error) { console.warn('[The Hollow] city:', name, 'skipped:', error); }
       }
       if (typeof P.sound === 'function') try { sound = P.sound({ ...it, audio: env.audio, local: env.local }); } catch (error) { console.warn('[The Hollow] city: sound skipped:', error); }
+      // (what life does by itself is heard too: a lamp that goes out behind a window, a door that falls to)
+      if (scenery.life) scenery.life.hear = (what, x, y, z) => { const name = what === 'light' ? 'relay' : what === 'shut' ? 'doorShut' : ''; if (name && sound) sound.play?.(name, x, y, z, { gain: .5 }); };
       if (world) for (const p of parts) p.use?.(world);
     }
     function townStep(dt, eye) {
       if (!plain) return;
-      const q = quality(); if (q !== tier) { tier = q; for (const p of parts) p.setQuality?.(q); useShadow(true); }
+      const q = quality(); if (q !== tier) { tier = q; for (const p of parts) p.setQuality?.(q); sound?.setQuality?.(q); useShadow(true); }
       // (from the helicopter it is the picture's eye that counts, not the survivor's)
       if (shot.weight > 0 && riding()) { eye = shot.position; facing.set(0, 0, -1).applyQuaternion(shot.quaternion); } else env.camera.getWorldDirection(facing);
       plain.update(eye, facing, dt);
+      // (the town plays none of its tricks while somebody near by is being hunted)
+      for (let i = 0; i < bodies.length; i++) { const e = bodies[i]; if ((e.state === 'hunt' || e.state === 'attack' || e.state === 'bash') && Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z) < 60) { scenery.life?.busy?.(12); break; } }
       for (let i = 1; i < parts.length; i++) parts[i].update?.(eye, dt, 1);
     }
 
@@ -460,7 +464,7 @@
       aim.x += ((look && st.flares[look.id] ? look.x : S.pad.x + Math.sin(vis * .5) * 34 * w) - aim.x) * Math.min(1, dt * 1.6); aim.z += ((look && st.flares[look.id] ? look.z : S.pad.z + Math.cos(vis * .37) * 30 * w) - aim.z) * Math.min(1, dt * 1.6); aim.y = 0;
       beam.position.copy(lampAt); beam.target.position.copy(aim); beam.target.updateMatrixWorld(); const far = lampAt.distanceTo(aim); env.setLight(beam, far < 4 ? .02 : Math.min(1, far * far / 9000 + .05));
       cone.position.copy(lampAt); cone.scale.set(far * .172, far, far * .172); cone.quaternion.setFromUnitVectors(UP, _v.copy(lampAt).sub(aim).normalize()); coneLevel.value = Math.min(1, far / 26);
-      rotorT -= dt; if (rotorT <= 0) { rotorT = .085; const [v] = place(heli.position.x, heli.position.z, 420); whoosh(170, .12, .11 * v * (1 - Math.min(.75, y / 220)), 0, 1.3, 105); }
+      if (!sound && (rotorT -= dt) <= 0) { rotorT = .085; const [v] = place(heli.position.x, heli.position.z, 420); whoosh(170, .12, .11 * v * (1 - Math.min(.75, y / 220)), 0, 1.3, 105); }
       // Its wind over the square: whatever stands near feels it.
       if (y < 14 && gap3(eye) < 26 && env.shake && frameN % 20 === 0) env.shake(.05);
     }
@@ -500,20 +504,21 @@
       heardAt[0] = v * v; heardAt[1] = d < .1 ? 0 : Math.max(-1, Math.min(1, (dx * Math.cos(m.yaw) - dz * Math.sin(m.yaw)) / d)); return heardAt;
     }
     // The town's own sounds (town/sound.js) where it has them, else one made here. cry(name, x, z) -> whether it was played.
-    const cry = (name, x, z, more) => { if (!sound || !sound.play) return false; try { return sound.play(name, x === undefined ? null : { x, z, ...more }) !== false; } catch (error) { console.warn('[The Hollow] city: sound', name, error); sound = null; return false; } };
-    function siren() { if (cry('siren')) return; for (let i = 0; i < 5; i++) { tone('sawtooth', 420, 820, 1.6, .05, i * 3.2); tone('sawtooth', 820, 420, 1.6, .05, i * 3.2 + 1.6); tone('sine', 210, 410, 1.6, .05, i * 3.2); } }
+    const cry = (name, x, z, more) => { if (!sound || !sound.play) return false; try { return sound.play(name, x, more && more.y, z, more) !== false; } catch (error) { console.warn('[The Hollow] city: sound', name, error); sound = null; return false; } };
+    function siren(seconds) { if (cry('siren', undefined, undefined, { seconds })) return; for (let i = 0; i < 5; i++) { tone('sawtooth', 420, 820, 1.6, .05, i * 3.2); tone('sawtooth', 820, 420, 1.6, .05, i * 3.2 + 1.6); tone('sine', 210, 410, 1.6, .05, i * 3.2); } }
     function radio() { if (cry('radio', S.mast.x, S.mast.z)) return; for (let i = 0; i < 6; i++) { whoosh(1800, .4, .05, i * .5, 3); tone('square', 880, 880, .12, .03, i * .5 + .2); } }
     function pop(x, z) { if (cry('pop', x, z)) return; const [v, p] = place(x, z, 45); tone('square', 2400, 300, .08, .12 * v, 0, p); whoosh(4000, .3, .08 * v, 0, 2, 900, p); }
     function creak(x, z, shut) { if (cry(shut ? 'doorShut' : 'doorOpen', x, z)) return; const [v, p] = place(x, z, 25); tone('sawtooth', shut ? 160 : 220, shut ? 90 : 340, .45, .03 * v, 0, p); if (shut) { tone('square', 90, 50, .18, .08 * v, .3, p); whoosh(300, .25, .08 * v, .3, 1, 120, p); } }
     function crash(x, z) { if (cry('doorBreak', x, z)) return; const [v, p] = place(x, z, 60); tone('square', 120, 40, .5, .14 * (.1 + v), 0, p); whoosh(900, .8, .16 * (.1 + v), 0, .8, 200, p); for (let i = 0; i < 5; i++) whoosh(rand(1500, 3000), .08, .06 * v, rand(0, .3), 4, 800, p); }
     function bang(x, z) { if (cry('doorBang', x, z)) return; const [v, p] = place(x, z, 45); tone('square', 100, 55, .25, .14 * v, 0, p); whoosh(500, .3, .11 * v, 0, 1, 150, p); }
     function knock(x, z) { if (cry('knock', x, z)) return; const [v, p] = place(x, z, 34); for (let i = 0; i < 3; i++) { tone('sine', 190, 120, .09, .2 * v, i * .34, p); whoosh(700, .06, .1 * v, i * .34, 2, 300, p); } }
-    function clank(x, z) { if (cry('pick', x, z)) return; const [v, p] = place(x, z, 30); tone('triangle', 1200, 900, .2, .05 * (.3 + v), 0, p); }
+    function clank(x, z, what = 'pick') { if (cry(what, x, z)) return; const [v, p] = place(x, z, 30); tone('triangle', 1200, 900, .2, .05 * (.3 + v), 0, p); }
     function hiss(x, z) { if (cry('flare', x, z)) return; const [v, p] = place(x, z, 50); whoosh(3200, 2.6, .12 * v, 0, .8, 2100, p); }
     function lid(x, z) { if (cry('hatch', x, z)) return; tone('triangle', 420, 160, .5, .07); whoosh(260, .9, .1, .1, 1, 90); }
     function shriek(x, z) { if (cry('reveal', x, z)) return; const [v, p] = place(x, z, 60); for (const f of [700, 1050, 1320]) tone('sawtooth', f, f * .5, 1.1, .05 * (.3 + v), 0, p); whoosh(2400, 1.2, .1 * (.3 + v), 0, 3, 600, p); }
     function tread(x, z) { if (cry('tread', x, z)) return; const [v, p] = place(x, z, 70); tone('sine', 62, 30, .34, .3 * v, 0, p); whoosh(140, .3, .16 * v, 0, 1, 60, p); }
-    function breakers() { if (cry('power')) return; for (let i = 0; i < 5; i++) { tone('square', 70, 45, .2, .12, i * .42); whoosh(900 - i * 90, .3, .07, i * .42, 1, 200); } tone('sawtooth', 48, 50, 4, .03, .4); }
+    // The lever and what it wakes (at the breaker), or everything running down.
+    function breakers(on) { if (on ? cry('power', S.breaker.x, S.breaker.z) : cry('blackout')) return; for (let i = 0; i < 5; i++) { tone('square', 70, 45, .2, .12, i * .42); whoosh(900 - i * 90, .3, .07, i * .42, 1, 200); } tone('sawtooth', 48, 50, 4, .03, .4); }
     // The quarter that folded first settles a little further. The whole town hears it.
     function groan(k = 1) {
       if (!cry('groan', P.SPOTS.firstFold.x, P.SPOTS.firstFold.z, { power: k })) { tone('sawtooth', 44, 23, 6.5, .09 * k); tone('sine', 31, 19, 8, .22 * k); tone('sawtooth', 67, 38, 5, .035 * k, .7); whoosh(210, 7, .1 * k, 0, 4, 55); for (let i = 0; i < 6; i++) whoosh(rand(300, 900), .5, .05 * k, rand(1, 6), 3, 120, rand(-.7, .7)); }
@@ -760,18 +765,18 @@
     const wave = (n, type, from, to) => { for (let i = 0; i < n; i++) { const e = emerge(typeof type === 'function' ? type(i) : type, lastTargets, from, to); if (e) { const t = lastTargets[i % Math.max(1, lastTargets.length)]; e.state = 'rise'; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; } } } };
     function present(ev, host) {
       const t = ev.type;
-      if (t === 'map') { announce('THE TOWN MAP', 'Your next errand is marked on it', 'objective', 3); clank(S.map.x, S.map.z); later(2.4, () => cry('bell', 0, -40)); }
-      else if (t === 'key') { announce('A HOUSE KEY', 'It opens the boarded house', 'objective', 2.8); clank(S.key.x, S.key.z); if (host) { hear(S.key.x, S.key.z, NOISE.fuse * 2); later(1.6, () => wave(1, 'grinner', 16, 30)); } }
-      else if (t === 'locked') { const d = doorAt(ev.id); say('Locked. The key is somewhere else in town'); if (d) clank(d.x, d.z); }
+      if (t === 'map') { announce('THE TOWN MAP', 'Your next errand is marked on it', 'objective', 3); clank(S.map.x, S.map.z, 'paper'); later(2.4, () => cry('bell', P.SPOTS.hall.x, P.SPOTS.hall.z)); }
+      else if (t === 'key') { announce('A HOUSE KEY', 'It opens the boarded house', 'objective', 2.8); clank(S.key.x, S.key.z, 'key'); if (host) { hear(S.key.x, S.key.z, NOISE.fuse * 2); later(1.6, () => wave(1, 'grinner', 16, 30)); } }
+      else if (t === 'locked') { const d = doorAt(ev.id); say('Locked. The key is somewhere else in town'); if (d) clank(d.x, d.z, 'locked'); }
       else if (t === 'sealed') say('Sealed. No power down here: find the breaker');
       else if (t === 'fuse') {
-        const f = S.fuses[ev.id]; clank(f.x, f.z); announce(`FUSE ${ev.n} / ${FUSES}`, ev.n < FUSES ? ev.n === 1 ? 'Something heard you take it' : 'They are closer now' : 'All four. Get them to the radio mast', ev.n < FUSES ? 'warn' : 'objective', 2.6);
+        const f = S.fuses[ev.id]; clank(f.x, f.z, 'fuse'); announce(`FUSE ${ev.n} / ${FUSES}`, ev.n < FUSES ? ev.n === 1 ? 'Something heard you take it' : 'They are closer now' : 'All four. Get them to the radio mast', ev.n < FUSES ? 'warn' : 'objective', 2.6);
         if (host) { hear(f.x, f.z, NOISE.fuse * 3); if (ev.id > 1) later(2, () => wave(ev.n > 3 ? 2 : 1, 'hound', 14, 30)); else if (!ev.id) later(1.3, slam); if (ev.id < 2 && ev.n > 1) later(2.5, () => wave(2, i => i ? 'lurker' : 'grinner', 18, 34)); }
         // Pulled out of the mains, it takes the light down there with it: three seconds of nothing at all.
         if (ev.id > 1) { st.dip = 3.2; power(st, world); breakers(); env.shake(.2); }
         if (ev.n === FUSES) later(3.2, () => groan(1));
       }
-      else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(); env.shake(.3); later(2.4, siren); later(6, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(3, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
+      else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(true); env.shake(.3); later(2.4, siren); later(6, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(3, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
       else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${holdFor(st)} seconds to find you`, 'danger', 4); radio(); later(5, () => groan(1)); if (host) { hear(S.mast.x, S.mast.z, NOISE.mast); waveT = 6; } }
       else if (t === 'butcher') { announce('THE BUTCHER', 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1); }
       else if (t === 'evac') { announce('THE LAMPS ARE OUT', `It cannot see the pad. Light the ${FLARES} flares`, 'objective', 4); breakers(); }
@@ -780,7 +785,7 @@
       else if (t === 'gone') { if (!ev.aboard || !ev.aboard.includes(String(me()))) announce('IT LEFT WITHOUT YOU', 'The mast can call it back', 'danger', 4); else later(2.4, () => groan(1)); }
       else if (t === 'dark') breakers();
       else if (t === 'again') say('Power the mast again');
-      else if (t === 'roll') { announce('WHO IS ALIVE?', `Get inside a lit house. ${ROLL.window} seconds`, 'danger', 3.6); siren(); if (host && ev.n > 1) later(5, () => mimicWaits(lastTargets)); }
+      else if (t === 'roll') { announce('WHO IS ALIVE?', `Get inside a lit house. ${ROLL.window} seconds`, 'danger', 3.6); siren(ROLL.window); if (host && ev.n > 1) later(5, () => mimicWaits(lastTargets)); }
       else if (t === 'rollEnd') {
         const out = ev.out.includes(String(me())); if (out) { announce('YOU DID NOT ANSWER', 'They know where you are now. Run', 'danger', 3.2); later(.5, () => env.shake(.3)); } else announce('ANSWERED', ev.out.length ? `${ev.out.length} of you stayed in the dark` : 'Everyone is in the light. For now', 'objective', 2.4);
         if (host && ev.out.length) later(1, () => wave(1 + Math.min(2, st.roll.n), i => i === 1 ? 'lurker' : 'grinner', 20, 36));
@@ -859,16 +864,22 @@
       for (const e of bodies) if (e.attackN !== e.seenAttack) {
         e.seenAttack = e.attackN; const K = KINDS[e.type]; if (e.type === 'mimic') { knock(e.pos.x, e.pos.z); continue; } if (e.state === 'bash') { bang(e.pos.x, e.pos.z); continue; }
         if (mine && e.state === 'attack' && isUnder(mine.z) === isUnder(e.pos.z) && gap(mine, e.pos) < K.reach + .55) env.hurt(e, K.damage / ((K.blows || BLOWS).length - 1));   // (two chops share it)
-        whoosh(e.boss ? 300 : 700, .35, .05, 0, 2, 150);
+        if (!cry(e.boss ? 'cleave' : 'swing', e.pos.x, e.pos.z)) whoosh(e.boss ? 300 : 700, .35, .05, 0, 2, 150);
       }
       show(dt, eye, mine);
       storyStep(dt, mine, eye); fly(dt, eye); lightStep(eye); townStep(dt, eye);
-      if (sound && sound.update) sound.update(eye, dt); else ambience(dt, eye);
+      if (sound && sound.update) sound.update(eye, dt, ears()); else ambience(dt, eye);
       if ((hereT -= dt) <= 0) { hereT = .2; arrive(mine || eye); } if (authoritative && frameN % 9 === 0) ways(mine || eye);
     }
     // Where creatures can walk in the nine blocks round a survivor, drawn a block at a time before anything hunts there.
     let wayN = 0;
     function ways(at) { const k = wayN++ % 9, bx = Math.floor(at.x / BLOCK) + k % 3 - 1, bz = Math.floor(at.z / BLOCK) + (k / 3 | 0) - 1; if (world.has(bx, bz) && !world.block(bx, bz).walk) nav.open((bx + .5) * BLOCK, (bz + .5) * BLOCK); }
+    // What goes on sounding while it lasts (town/sound.js): the siren, the mast, the flares, the helicopter.
+    const _ears = { roll: 0, dip: 0, call: 0, mast: null, flares: null, lit: null, heli: null, quiet: false };
+    function ears() {
+      const call = st.stage === 'call', fire = st.stage === 'evac' || st.stage === 'gone'; _ears.roll = st.roll.open > .02 ? st.roll.open : 0; _ears.dip = st.dip; _ears.call = call ? Math.min(1, st.hold / holdFor(st)) : 0; _ears.mast = call ? S.mast : null; _ears.flares = fire ? S.flares : null; _ears.lit = st.flares;
+      _ears.heli = st.stage === 'evac' || st.stage === 'gone' && st.goneT < RIDE + 3 ? heli.position : null; _ears.quiet = riding(); return _ears;
+    }
     let ambT = 3;
     function ambience(dt, eye) {
       ambT -= dt; if (ambT > 0) return; ambT = rand(5, 11);
@@ -1096,7 +1107,7 @@
       // An open world, as the game knows one (docs/REALMS.md).
       open: P, drives: true, get world() { return world; }, get nav() { return nav; }, sight: 34, mapNear: 95, mapWide: 520, mapMarks, camera, get cinematic() { return riding(); }, skip() { if (riding() && authoritative) st.goneT = RIDE; },
       get darkness() { return .92; }, get life() { return scenery.life || null; }, get sky() { return scenery.sky || null; }, get plain() { return plain; }, get ground() { return scenery.ground || null; }, get sound() { return sound; },
-      startle(x, z, r) { scenery.life?.startle?.(x, z, r); }, footing: (x, z) => P.footing ? P.footing(world, x, z) : here.house ? 'wood' : undefined,
+      startle(x, z, r) { scenery.life?.startle?.(x, z, r); }, footing(x, z) { sound?.step?.(x, z); return P.footing ? P.footing(world, x, z) : here.house ? 'wood' : undefined; },
       resolve: (p, r) => world && world.resolve(p, r), blocks: (x, y, z) => !!world && world.blocks(x, y, z), clear: (ax, az, bx, bz) => eyesMeet(ax, az, bx, bz), prepare: (x, z) => plain && loaded ? plain.prepare(x, z) : Promise.resolve(),
       usable: usableHere, reaches: (id, p, slack = 1.5) => usable(S, st, world, p, null, String(id), slack) === String(id), use: useNow, label, passing,
       objective: () => objective(S, st), leaving: () => leaving(st, me()), inLight: () => here.lit, area: () => here, status, layout: () => S, quest: () => S, fuseList: () => S.fuses.map(f => ({ ...f, taken: !!st.fuses[f.id] })),

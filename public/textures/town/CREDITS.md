@@ -2,8 +2,8 @@
 
 Every source here is a PBR texture set from [Poly Haven](https://polyhaven.com) or [ambientCG](https://ambientcg.com),
 released under **CC0** (public domain), unless its line says otherwise. `scripts/town/surfaces.mjs` mixes, flattens and grades
-them; the cracks, runs of rain, algae, flakes of paint, the print of the wallpaper, the drops on the glass and the way the
-leaves of the hedge are laid are its own. Format: `c-<size>.webp` colour with AO folded in, `n-<size>.webp` normal X/Y and
+them; the cracks, runs of rain, algae, flakes of paint, the print of the wallpaper, the drops on the glass, the bond of the
+bricks, the courses of slates and boards and the way the leaves of the hedge are laid are its own. Format: `c-<size>.webp` colour with AO folded in, `n-<size>.webp` normal X/Y and
 roughness. One line per source: `<folder>: <id>, <author>, CC0, <link>`. Append yours below.
 
 ## Shapes
@@ -24,6 +24,11 @@ roughness. One line per source: `<folder>: <id>, <author>, CC0, <link>`. Append 
 - hedge: LeafSet022, Lennart Demes (ambientCG), CC0, https://ambientcg.com/a/LeafSet022
 - carpet: Carpet016, Lennart Demes (ambientCG), CC0, https://ambientcg.com/a/Carpet016
 - carpet: Fabric030, Lennart Demes (ambientCG), CC0, https://ambientcg.com/a/Fabric030
+- brick: red_brick, Rob Tuytel, CC0, https://polyhaven.com/a/red_brick
+- brick: brick_wall_001, Rob Tuytel and Dimitrios Savva, CC0, https://polyhaven.com/a/brick_wall_001
+- brick: white_plaster_rough_01, Rob Tuytel, CC0, https://polyhaven.com/a/white_plaster_rough_01
+- slate: grey_roof_tiles_02, Rob Tuytel, CC0, https://polyhaven.com/a/grey_roof_tiles_02
+- planks: wood_floor_worn, Dimitrios Savva, CC0, https://polyhaven.com/a/wood_floor_worn
 
 ## Ground
 

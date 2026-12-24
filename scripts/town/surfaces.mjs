@@ -4,6 +4,8 @@
 //   public/textures/town/<name>/c-<size>.webp   base colour (sRGB), ambient occlusion folded in
 //   public/textures/town/<name>/n-<size>.webp   normal X (R) and Y (G, +Y up), roughness (B)
 // Sizes 1024 and 512. <name>: those of tiles.mjs, which also says how many metres a repeat covers. Tint them freely (.4 to 1.4).
+// brick, slate and planks stand in for the plain's of that name (stream.js and pack.mjs take the town's folder first): the same
+// two metres a repeat and nearly the same mean colour, so tints chosen against the plain's stay right.
 //
 //   node scripts/town/surfaces.mjs [name ...]          all without names; TOWN_SURFACES=<dir> writes elsewhere
 //
@@ -113,6 +115,48 @@ function flakes(across, down, seed, crook = 5) {
   }
   return { id, rim, across, down };
 }
+
+/* ---------------------------------------------------------------- built by hand: every brick, slate and board a face out of a photograph */
+// Cuts pieces out of a scan, each to w x h pixels. rects: [x0, y0, x1, y1] in thousandths of the scan (turned: of the scan
+// after a quarter turn). A piece: { c, n, r } as a surface has them, colour divided by the piece's own mean (kept in `own`).
+async function cut(id, rects, w, h, { turned = false, ao = .5 } = {}) {
+  const f = await source(id), raw = async p => { const q = sharp(p).removeAlpha().toColourspace('srgb'), { data, info } = await (turned ? q.rotate(90) : q).raw().toBuffer({ resolveWithObject: true }); return { data, info }; };
+  const maps = { c: await raw(f.diff), n: await raw(f.nor), a: f.arm ? await raw(f.arm) : null }, out = [];
+  for (const [x0, y0, x1, y1] of rects) {
+    const get = async m => { const W0 = m.info.width, H0 = m.info.height, left = Math.round(x0 / 1000 * W0), top = Math.round(y0 / 1000 * H0); return sharp(m.data, { raw: { width: W0, height: H0, channels: m.info.channels } }).extract({ left, top, width: Math.min(W0, Math.round(x1 / 1000 * W0)) - left, height: Math.min(H0, Math.round(y1 / 1000 * H0)) - top }).resize(w, h, { kernel: 'lanczos3', fit: 'fill' }).raw().toBuffer(); };
+    const [c, n, a] = [await get(maps.c), await get(maps.n), maps.a && await get(maps.a)], o = { c: new Float32Array(w * h * 3), n: new Float32Array(w * h * 2), r: new Float32Array(w * h), own: [0, 0, 0], w, h };
+    for (let i = 0; i < w * h; i++) { const k = a ? 1 - ao + ao * a[i * 3] / 255 : 1; for (let q = 0; q < 3; q++) o.own[q] += (o.c[i * 3 + q] = lin(c[i * 3 + q]) * k) / (w * h); const x = n[i * 3] / 127.5 - 1, y = n[i * 3 + 1] / 127.5 - 1; o.n[i * 2] = turned ? y : x; o.n[i * 2 + 1] = turned ? -x : y; o.r[i] = a ? a[i * 3 + 1] / 255 : .8; }
+    for (let i = 0; i < w * h * 3; i++) o.c[i] /= Math.max(1e-4, o.own[i % 3]);
+    out.push(o);
+  }
+  return out;
+}
+// Lays one piece: its middle at (cx, cy), w x h pixels, its corners round by `round`, its edge crooked by `crook` (pictures of
+// noise), turned by `lean`. put(i, a, k, u, v, sd): what it does to pixel i: a, the place in the piece's pictures; k, how much it covers it.
+function lay1({ w: pw, h: ph }, { cx, cy, w, h, lean = 0, round = 2, crook = null, way = 1, soft = .7, flip = 1, tall = 1 }, put) {
+  const X = Math.ceil(w / 2 + 3), Y = Math.ceil(h / 2 + 3), c = Math.cos(lean), s = Math.sin(lean), x0 = Math.round(cx), y0 = Math.round(cy);
+  for (let b = -Y; b <= Y; b++) for (let a = -X; a <= X; a++) {
+    const i = wrap(y0 + b) * W + wrap(x0 + a), dx = x0 + a - cx, dy = y0 + b - cy, ox = crook ? crook[0][i] * way : 0, oy = crook ? crook[1][i] * way : 0, u = dx * c + dy * s + ox, v = dy * c - dx * s + oy;
+    const qx = Math.abs(u) - w / 2 + round, qy = Math.abs(v) - h / 2 + round, sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - round, k = smooth(soft, -soft, sd); if (k <= 0) continue;
+    const px = clamp(Math.round((u * flip / w + .5) * (pw - 1)), 0, pw - 1), py = clamp(Math.round((v * tall / h + .5) * (ph - 1)), 0, ph - 1); put(i, py * pw + px, k, u / w, v / h, sd);
+  }
+}
+// Each channel brought to its own mean, so that a tint chosen against the plain's surface of this name stays right.
+function cast(a, want) { for (let turn = 0; turn < 4; turn++) for (let q = 0; q < 3; q++) { let m = 0; for (let i = 0; i < N; i++) m += a.c[i * 3 + q] / N; const k = want[q] / m; for (let i = 0; i < N; i++) a.c[i * 3 + q] = Math.min(TOP, a.c[i * 3 + q] * k); } return a; }
+// Rows (or columns) all of one mean brightness: a course a shade darker than its neighbours is a stripe a street away.
+function rows(a, count, k = .85, columns = false) { const l = luma(a), m = mean(l), H = W / count; const s = new Float32Array(count), n = new Float32Array(count), of = (x, y) => Math.min(count - 1, Math.floor((columns ? x : y) / H)); for (let y = 0, i = 0; y < W; y++) for (let x = 0; x < W; x++, i++) { s[of(x, y)] += l[i]; n[of(x, y)]++; } for (let y = 0, i = 0; y < W; y++) for (let x = 0; x < W; x++, i++) { const g = (m * n[of(x, y)] / s[of(x, y)]) ** k; for (let q = 0; q < 3; q++) a.c[i * 3 + q] *= g; } return a; }
+const gauss = r => { let s = -3; for (let k = 0; k < 6; k++) s += r(); return s / .7; };
+// (boards of wood_floor_worn, a quarter turned: between its seams)
+const BOARDS = [40, 118, 194, 272, 348, 425, 502, 585, 655, 734, 810, 892, 964].slice(0, -1).map((x, i, l) => [x + 8, 0, [118, 194, 272, 348, 425, 502, 585, 655, 734, 810, 892, 964][i] - 8, 1000]);
+// The faces in the scans, measured in their pictures (thousandths).
+const FACES = {
+  // red_brick: twenty courses of six; the joints of the even ones and of the odd ones
+  red: Array.from({ length: 19 }, (_, k) => (k & 1 ? [118, 286, 452, 612, 780, 949] : [36, 204, 368, 529, 699, 867]).slice(0, 5).map((x, i, l) => { const to = (k & 1 ? [286, 452, 612, 780, 949] : [204, 368, 529, 699, 867])[i]; return [x + 14, 26 + k * 50 - 13, to - 10, 26 + k * 50 + 13]; })).flat(),
+  // brick_wall_001: clamp-fired, kissed black where they touched
+  burnt: [[48, [[95, 275], [285, 470], [480, 672], [688, 878]]], [118, [[0, 186], [203, 381], [400, 577], [596, 778], [794, 981]]], [188, [[101, 280], [291, 482], [492, 686], [706, 880]]], [261, [[1, 185], [195, 380], [386, 585], [601, 786], [806, 991]]], [331, [[70, 250], [267, 450], [471, 665], [677, 853]]], [402, [[0, 178], [189, 378], [389, 573], [588, 774], [790, 978]]], [474, [[84, 267], [281, 461], [481, 682], [687, 875]]], [547, [[158, 343], [364, 542], [559, 746], [764, 947]]], [616, [[64, 246], [265, 446], [472, 664], [674, 854]]], [690, [[162, 348], [362, 543], [557, 754], [766, 946]]], [762, [[75, 261], [272, 462], [475, 658], [672, 859]]], [833, [[185, 378], [393, 573], [580, 766], [778, 965]]], [903, [[72, 254], [267, 450], [467, 669], [683, 870]]]].flatMap(([y, l]) => l.map(([a, b]) => [a + 9, y - 21, b - 9, y + 21])),
+  // grey_roof_tiles_02: Welsh slates, eleven courses
+  slate: [[53, [[64, 168], [172, 278], [284, 388], [391, 520], [526, 626], [628, 733], [735, 840], [845, 950]]], [143, [[14, 118], [125, 227], [232, 337], [341, 444], [450, 573], [578, 683], [686, 790], [796, 900]]], [234, [[74, 180], [185, 286], [290, 395], [400, 527], [531, 633], [638, 743], [748, 853], [858, 962]]], [322, [[90, 193], [197, 290], [293, 422], [428, 536], [541, 643], [649, 754], [758, 862], [867, 973]]], [416, [[12, 116], [121, 225], [230, 338], [344, 446], [452, 580], [585, 687], [690, 793], [798, 901]]], [505, [[73, 176], [181, 286], [291, 394], [402, 525], [530, 634], [638, 740], [745, 850], [854, 960]]], [595, [[12, 119], [124, 226], [231, 336], [340, 445], [450, 578], [584, 686], [691, 790], [795, 897]]], [684, [[68, 176], [181, 289], [293, 397], [402, 519], [523, 627], [631, 733], [738, 842], [847, 955]]], [775, [[22, 130], [134, 236], [241, 333], [338, 443], [448, 577], [583, 692], [696, 799], [804, 908]]], [868, [[76, 175], [180, 284], [289, 384], [390, 528], [533, 635], [640, 745], [750, 858], [863, 965]]]].flatMap(([y, l]) => l.map(([a, b]) => [a + 4, y - 38, b - 4, y + 36]))
+};
 
 /* ---------------------------------------------------------------- the file */
 // Softens what is only a texel wide: it shimmers in motion, is gone one mip down, and is most of a file's weight.
@@ -232,6 +276,78 @@ export const LAYERS = {
     stain(o, mask(slow, -.4, .8), [.82, .86, .84]);
     return level(grade(even(o, 60, .5), { lum: .06, keep: .6, hue: [.82, 1.05, .66], contrast: 1, rough: [.45, 1], floor: .10, steep: .95 }), .06);
   },
+  // Machine-made brick of the eighties of the last century but one, English garden-wall bond: a course of headers after every
+  // five or six of stretchers. 27 courses and nine stretchers in two metres: 212 x 65 mm and joints of 9, as it was laid.
+  async brick() {
+    const red = await cut('red_brick', FACES.red, 110, 34), burnt = await cut('brick_wall_001', FACES.burnt, 110, 34), lime = flatten(await lay('white_plaster_rough_01', { ao: .5 }), 30, .95, .5), o = blank(), h = new Float32Array(N), r = random(131), CH = W / 27, CW = W / 9, HEAD = new Set([6, 13, 20, 26]);
+    const crook = [noise(28, 132, 4).map(v => v * 1.0), noise(28, 133, 4).map(v => v * .8)], pit = noise(60, 134, 4), slow = noise(5, 135, 4), ll = luma(lime), lm = mean(ll);
+    for (let i = 0; i < N; i++) { const k = clamp((ll[i] / lm) ** .8, .5, 1.6) * (1 + slow[i] * .22); for (let q = 0; q < 3; q++) o.c[i * 3 + q] = [.090, .106, .098][q] * k; o.r[i] = .66 + pit[i] * .05; o.n[i * 2] = lime.n[i * 2] * .3; o.n[i * 2 + 1] = lime.n[i * 2 + 1] * .3; h[i] = -1.55 + pit[i] * .35 + slow[i] * .35; }
+    let odd = 0;
+    for (let row = 0; row < 27; row++) {
+      const head = HEAD.has(row), many = head ? 18 : 9, pitch = W / many, start = head ? CW * .25 : (odd++ % 2) * CW * .5, bag = [];
+      for (let k = 0; k < many; k++) {
+        // (no two dark ones side by side in a course: a cluster is known again two metres on)
+        const pick = r(), f = pick < .62 ? red[Math.floor(r() * red.length)] : burnt[Math.floor(r() * burnt.length)], own = lum(...f.own), last = bag[bag.length - 1] || 1; let t = Math.exp(gauss(r) * .20) * (pick < .62 ? 1 : clamp((own / .085) ** .45, .62, 1.3)); if (r() < (head ? .2 : .11)) t *= .56; if (last < .75 && t < .75) t += .3; bag.push(t);
+        const hue = gauss(r), base = [.188 * t, .128 * t * (1 + hue * .11), .086 * t * (1 + hue * .15)], cool = clamp((.8 - t) * 1.6); base[0] *= 1 - cool * .22; base[2] *= 1 + cool * .16;
+        const half = head && r() < .5 ? 1 : 0, out = gauss(r) * .22, tx = gauss(r) * .022, ty = gauss(r) * .03, wet = r(), keep = pick < .62 ? 1.05 : .72, w = pitch - 5 + gauss(r) * .55, sh = 33.2 + gauss(r) * .4;
+        lay1(f, { cx: start + (k + .5) * pitch + gauss(r) * .55, cy: (row + .5) * CH + gauss(r) * .35, w: head ? w : w, h: sh, lean: gauss(r) * .003, round: 2.2, crook, way: 1, flip: r() < .5 ? -1 : 1, tall: r() < .5 ? -1 : 1 }, (i, a, cover, u, v, sd) => {
+          if (head) { const px = a % f.w, py = (a - px) / f.w; a = py * f.w + Math.floor(px * .48) + half * Math.floor(f.w * .5); }
+          const rim = smooth(-3.6, -.2, sd); const g = clamp(lum(f.c[a * 3], f.c[a * 3 + 1], f.c[a * 3 + 2]), .2, 1.35); for (let q = 0; q < 3; q++) o.c[i * 3 + q] = lerp(o.c[i * 3 + q], base[q] * lerp(g, clamp(f.c[a * 3 + q], .2, 1.5), .45) ** keep * (1 - rim * .26), cover);
+          o.n[i * 2] = lerp(o.n[i * 2], clamp(f.n[a * 2] * .55, -.4, .4) + tx, cover); o.n[i * 2 + 1] = lerp(o.n[i * 2 + 1], clamp(f.n[a * 2 + 1] * .55, -.4, .4) + ty, cover); o.r[i] = lerp(o.r[i], .57 + (f.r[a] - .8) * .35 + (wet - .5) * .09, cover); h[i] = lerp(h[i], out - Math.exp(clamp(sd, -9, 0) / 1.5) * .8, cover);
+        });
+      }
+    }
+    // Eighty years of chimneys: soot in the pores and on every upper edge, rain that washed it down, a little bloom of lime.
+    const soot = noise(8, 136, 5), grime = noise(22, 141, 4), fine = noise(70, 137, 3), rain = runs(120, 138, { long: [60, 260], wide: [1.6, 7] }), damp = noise(7, 139, 5), bloom = times(mask(noise(11, 140, 5), .42, .8), mask(fine, -.3, .5));
+    const skin = plane((x, y, i) => smooth(-.35, .75, soot[i] * .75 + grime[i] * .55 + fine[i] * .22)); coat(o, skin, [.056, .060, .060], .50); stain(o, mask(fine, .0, .8), [.80, .80, .81], .8); stain(o, rain, [.80, .81, .82], .55); coat(o, bloom, [.24, .235, .215], .20);
+    emboss(o, blur(h, .6), .85); gloss(o, mask(damp, -.1, .7), .43, .8); gloss(o, rain, .36, .75);
+    return cast(rows(even(o, 40, .82), 27, .9), [.160, .1385, .1015]);
+  },
+  // Welsh slates, ten inches by eight showing: ten courses of eight in two metres. Each hangs a little its own way, and one in
+  // fifteen shines more than the rest, but only just: slates that throw the moon back lie on a roof like snow. Darker than the plain's
+  // for the same reason. Two have slipped, moss sits along the lower edges.
+  async slate() {
+    const faces = await cut('grey_roof_tiles_02', FACES.slate, 124, 104, { ao: .3 }), o = blank(), h = new Float32Array(N).fill(-3.4), r = random(151), CH = W / 10, CW = W / 8, crook = [noise(24, 152, 4).map(v => v * 1.1), noise(30, 153, 5).map(v => v * 1.5)], damp = noise(6, 154, 5), riven = noise(18, 155, 5);
+    for (let i = 0; i < N; i++) { for (let q = 0; q < 3; q++) o.c[i * 3 + q] = [.022, .024, .022][q]; o.r[i] = .6; }
+    const SLIP = { 27: [13, .035], 62: [9, -.028] }, order = Array.from({ length: faces.length }, (_, k) => k).sort(() => r() - .5);
+    // (from the eaves up: every course lies on the one below it)
+    for (let row = 9; row >= 0; row--) for (let k = 0; k < 8; k++) {
+      const id = row * 8 + k, f = faces[order[id % faces.length]], [down, lean] = SLIP[id] || [0, 0], g = gauss(r), t = Math.exp(g * .16), kind = r(), hue = kind < .22 ? [1.05, .975, 1.04] : kind < .34 ? [.975, 1.015, .975] : [1, 1, 1.01], tx = gauss(r) * .012, ty = gauss(r) * .016, wet = r() < .07 ? -.12 : r() * .16, broken = r() < .06 ? (r() < .5 ? -1 : 1) : 0;
+      lay1(f, { cx: (k + .5 + (row & 1) * .5) * CW + gauss(r) * .8, cy: (row + .5) * CH + down - 5, w: CW - 2.6 + gauss(r) * .5, h: CH + 10, lean: lean + gauss(r) * .0025, round: 1.4, crook, soft: .6, flip: r() < .5 ? -1 : 1 }, (i, a, cover, u, v, sd) => {
+        if (broken && u * broken + v > .78 + crook[0][i] * .05) return; const low = smooth(.40, .5, v), under = smooth(-.40, -.47, v);
+        for (let q = 0; q < 3; q++) o.c[i * 3 + q] = lerp(o.c[i * 3 + q], [.112, .1125, .108][q] * t * hue[q] * clamp(lerp(lum(f.c[a * 3], f.c[a * 3 + 1], f.c[a * 3 + 2]), f.c[a * 3 + q], .5), .35, 1.35) ** .9 * (1 - low * .18), cover);
+        o.n[i * 2] = lerp(o.n[i * 2], clamp(f.n[a * 2] * .5, -.3, .3) + tx, cover); o.n[i * 2 + 1] = lerp(o.n[i * 2 + 1], clamp(f.n[a * 2 + 1] * .5, -.3, .3) + ty, cover); o.r[i] = lerp(o.r[i], .70 + wet + (f.r[a] - .7) * .2, cover);
+        h[i] = lerp(h[i], (v + .5) * 2.6 - Math.exp(clamp(sd, -9, 0) / .9) * .5 - under * 1.2, cover);
+      });
+    }
+    // The shade each slate throws on the next, moss and dirt that settled there, damp in broad drifts.
+    const lie = blur(h, 1, 3), shade = plane((x, y, i) => smooth(.15, 1.3, lie[wrap(y - 3) * W + x] - h[i])), moss = times(mask(noise(26, 156, 5), .12, .5), blur(shade, 5, 4).map(v => smooth(.10, .5, v))), crust = times(mask(noise(40, 157, 4), .46, .6), mask(noise(5, 158, 4), -.2, .5));
+    stain(o, shade, [.34, .35, .35], .9); stain(o, mask(riven, -.4, .8), [.86, .87, .88]); coat(o, crust, [.17, .175, .15], .35); coat(o, moss, [.042, .054, .020], .8); emboss(o, blur(h, .7), .62); stain(o, mask(damp, -.3, .9), [.84, .86, .88]);
+    gloss(o, mask(damp, .1, .8), .62, .5); gloss(o, moss, .92, .9); gloss(o, crust, .6, .6); gloss(o, shade, .6, .6);
+    return cast(rows(even(o, 50, .8), 10, .85), [.0635, .067, .0665]);
+  },
+  // Deal boards of fourteen centimetres, tongued and grooved, straight as the mill cut them, nailed to a joist every forty; what
+  // is left of varnish and lampblack on them, worn to the grain where feet and hands went. Neutral: the tint says tarred, scrubbed or painted.
+  async planks() {
+    const PITCH = W / 14, faces = await cut('wood_floor_worn', BOARDS, 72, W, { turned: true, ao: .4 }), o = blank(), h = new Float32Array(N), r = random(171), worn = noise(5, 172, 5), film = drawn(20, 60, 173, 4), fine = drawn(56, 40, 174, 3), order = Array.from({ length: faces.length }, (_, k) => k).sort(() => r() - .5);
+    for (let k = 0; k < 14; k++) {
+      const f = faces[order[k % faces.length]], off = Math.floor(r() * W), t = Math.exp(gauss(r) * .13), half = r() < .5, hue = gauss(r) * .05, tx = gauss(r) * .02, up = gauss(r) * .25, x0 = k * PITCH;
+      for (let x = Math.floor(x0); x < x0 + PITCH; x++) for (let y = 0; y < W; y++) {
+        const i = y * W + wrap(x), u = (x + .5 - x0) / PITCH, e = Math.min(u, 1 - u) * PITCH, px = clamp(Math.floor((half ? 1 - u : u) * 72), 0, 71), a = wrap(half ? off - y : y + off) * 72 + px, seam = smooth(1.5, .5, e);
+        for (let q = 0; q < 3; q++) { const own = f.c[a * 3 + q], grey = lum(f.c[a * 3], f.c[a * 3 + 1], f.c[a * 3 + 2]); o.c[i * 3 + q] = [.176, .163, .141][q] * t * (1 + [hue, 0, -hue][q]) * clamp(lerp(grey, own, .22), .46, 1.4) ** .95; }
+        o.n[i * 2] = (half ? -1 : 1) * clamp(f.n[a * 2], -.3, .3) * .8 + tx; o.n[i * 2 + 1] = (half ? -1 : 1) * clamp(f.n[a * 2 + 1], -.3, .3) * .8; o.r[i] = .55 + film[i] * .05; h[i] = up - Math.exp(-e / 1.1) * 1.3 - seam * 1.6;
+        const j = Math.abs(((y + 102) % 204.8) - 102.4), n = Math.min(Math.abs(u - .22), Math.abs(u - .78)) * PITCH, nail = smooth(2.1, 1.1, Math.hypot(j - 2 * Math.sin(k * 5 + (u > .5 ? 2 : 0)), n)); if (nail) { for (let q = 0; q < 3; q++) o.c[i * 3 + q] *= 1 - nail * .5; h[i] -= nail * .8; o.r[i] += nail * .1; }
+        for (let q = 0; q < 3; q++) o.c[i * 3 + q] *= 1 - seam * .80;
+      }
+    }
+    // (the ends of boards: half of them are joined somewhere in the picture, over a joist)
+    for (let k = 0; k < 14; k++) if (r() < .5) { const y0 = Math.round((Math.floor(r() * 5) + .5) * 204.8 + .5), x0 = Math.ceil(k * PITCH + 1), x1 = Math.floor((k + 1) * PITCH - 1); for (let x = x0; x < x1; x++) for (let b = -1; b <= 1; b++) { const i = wrap(y0 + b) * W + x; for (let q = 0; q < 3; q++) o.c[i * 3 + q] *= b ? .75 : .3; h[i] -= b ? .4 : 1.2; } }
+    const rim = plane((x, y, i) => { const u = (x + .5) % PITCH, e = Math.min(u, PITCH - u); return smooth(13 + fine[i] * 8, 1, e); }), old = drawn(9, 90, 175, 5), foot = noise(7, 176, 5); stain(o, rim, [.70, .69, .68], .75); stain(o, mask(old, -.3, .7), [.72, .71, .70]);
+    const scuff = mask(worn, -.1, .7), black = mask(film, .05, .8);
+    stain(o, black, [.76, .76, .78]); coat(o, times(scuff, mask(foot, -.3, .5)), [.23, .215, .19], .34); stain(o, mask(fine, .1, .9), [.80, .80, .80]); emboss(o, h, .8); emboss(o, fine, .5);
+    gloss(o, scuff, .66, .7); gloss(o, black, .44, .7);
+    return cast(rows(even(o, 60, .7), 14, .5, true), [.170, .160, .1395]);
+  },
   // Woven pile with thirty years of feet on it: napped this way and that, thin where it was walked.
   async carpet() {
     const a = mingle(flatten(await lay('acg:Carpet016', { repeat: 2, bump: 1.3 }), 30, .97, .7), { f: 4 }), f = flatten(await lay('acg:Fabric030', { repeat: 2, bump: 1.2 }), 30, .97, .6), o = grade(even(grain(a, f, .8, .6), 24, .9), { lum: .34, keep: .1, hue: [1.04, 1, .92], contrast: 1.2, rough: [.93, .4], floor: .4 });
@@ -264,7 +380,7 @@ function unzip(b, tail) {
   throw new Error('no ' + tail + ' in the zip');
 }
 // How a surface is packed, where the usual is not right: webp quality of [colour, normal], and how much texel-wide detail goes.
-const PACK = { render: { q: [80, 74], relief: .5 }, concrete: { q: [84, 84], relief: .3 }, paint: { q: [86, 86], relief: .2 }, paper: { q: [84, 74], relief: .5 }, lino: { q: [88, 88], relief: .2 }, glass: { q: [80, 94], relief: 0 }, hedge: { q: [78, 74], relief: .3, colour: .1 }, carpet: { q: [70, 64], relief: .8, colour: .4 } };
+const PACK = { brick: { q: [82, 78], relief: .35, colour: .12 }, slate: { q: [82, 80], relief: .3, colour: .1 }, planks: { q: [80, 74], relief: .4, colour: .15 }, render: { q: [80, 74], relief: .5 }, concrete: { q: [84, 84], relief: .3 }, paint: { q: [86, 86], relief: .2 }, paper: { q: [84, 74], relief: .5 }, lino: { q: [88, 88], relief: .2 }, glass: { q: [80, 94], relief: 0 }, hedge: { q: [78, 74], relief: .3, colour: .1 }, carpet: { q: [70, 64], relief: .8, colour: .4 } };
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(LAYERS); let big = 0, small = 0;

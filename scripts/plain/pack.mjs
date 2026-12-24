@@ -23,6 +23,9 @@ const ROWS = country().PARTS, PLAIN = REALM === 'plain';
 const LODS = [[.26, .03, 40], [.06, .12, 12]];      // the second and third level: share of the triangles, error allowed (of its size), at least so many
 const MOST = p => p.macro || Math.max(...p.size) > 12 ? 12000 : Math.max(...p.size) > 5.5 ? 6000 : Math.max(...p.size) > 1.5 ? 2500 : 700;
 const again = process.argv.includes('--again');
+// A world may say which of a part's levels it keeps, given how many triangles each has: LEVELS(name, triangles) => [numbers] in
+// scripts/<realm>/slim-tables.mjs. Every level of every kind in view is a draw of its own.
+const { LEVELS } = again ? {} : await import(new URL(`../${REALM}/slim-tables.mjs`, import.meta.url)).catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
 const files = again ? [] : fs.readdirSync(PARTS_DIR).filter(f => f.endsWith('.glb') && (!only.length || only.includes(f.slice(0, -4)))).sort();
 const HANGS = new Set([...ROWS.values()].filter(p => p.hangs).map(p => p.name)), SETS = ['tile', 'atlas'], warnings = [], warn = (name, text) => warnings.push(name.padEnd(20) + ' ' + text);
 
@@ -154,6 +157,11 @@ for (const f of files) {
     last = now; lastTris = tris;
     for (const set of SETS) if (now[set].i.length) shapes.push({ name, lod: report[name].length, set, size, g: now[set] });
     report[name].push(tris);
+  }
+  const stay = LEVELS && LEVELS(name, report[name]);
+  if (stay && stay.length < report[name].length) {
+    for (let k = shapes.length - 1; k >= 0 && shapes[k].name === name; k--) { const to = stay.indexOf(shapes[k].lod); if (to < 0) shapes.splice(k, 1); else shapes[k].lod = to; }
+    off[name] = stay.slice(1).map(l => off[name][l - 1]); report[name] = stay.map(l => report[name][l]);
   }
 }
 if (again) {

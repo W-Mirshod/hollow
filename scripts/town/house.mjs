@@ -36,6 +36,8 @@ export const LOOK = {
   bars: 1,                                                   // bars in a window, all upright (or all level: bars: -2)
   sash: false,                                               // true: an upper sash and a lower one set back, a rail where they meet (then no bars)
   lintel: null,                                              // { layer, tint, h, kind }: 'stone' (default), 'bricks' (a course stood on end), 'wedge' (cut stone, wider at its top)
+  crisp: false,                                              // sills without a rounded edge: a fifth of their triangles
+  deep: .1,                                                  // how far back in its wall a window stands (metres from the outer face)
   papers: null,                                              // what each of the plan's zones wears (see above)
   core: [.2, .17, .13],                                      // the dark one sees through a door from too far off for its rooms to be drawn
   seed: 1
@@ -65,9 +67,9 @@ export function framed(w, h, f, d, back = false) {
 // The same picture turned a quarter: bricks stood on end, boards laid flat.
 export const turned = m => ({ ...m, uv: m.uv.map((v, i) => i % 2 ? m.uv[i - 1] : m.uv[i + 1]) });
 // One board lying along x (a slat or a box), cut out of a single plank of the picture: its seams run across a board otherwise.
-const SEAMS = [.005, .2475, .485, .7, .92, 1.125, 1.33, 1.55, 1.765, 2];
+const BOARD = 2 / 14;                    // (metres: fourteen boards a repeat, see planks in surfaces.mjs)
 export function plank(m, k = 0) {
-  let h = 0; for (let i = 1; i < m.p.length; i += 3) h = Math.max(h, m.p[i]); const n = Math.floor(Math.abs(k * 97)) % 9, a = SEAMS[n] + .014, b = SEAMS[n + 1] - .014;
+  let h = 0; for (let i = 1; i < m.p.length; i += 3) h = Math.max(h, m.p[i]); const n = Math.floor(Math.abs(k * 97)) % 14, a = n * BOARD + .007, b = (n + 1) * BOARD - .007;
   return { ...m, uv: m.uv.map((v, i) => i % 2 ? m.p[(i >> 1) * 3] + k * 7 : a + (b - a) * (m.p[(i >> 1) * 3 + 1] / h + m.p[(i >> 1) * 3 + 2]) / (1 + .04)) };
 }
 // A moulding along x: a profile [[z, y], ...] from its back over the top to its front, drawn from x0 to x1 in n pieces. bend(x) -> metres lower there.
@@ -81,7 +83,18 @@ export function rail(profile, x0, x1, n = 1, bend = null) {
 // The skin of a wall on one side, cut round its holes. The wall runs along `axis` at `at`, from a to b, from y0 to y1; side
 // +1: the face that looks to the larger x or z. off: metres from its middle line. cell: the longest edge (for paint and shade).
 // cuts: { u: [...], y: [...] }: more lines to cut it along, where its paint changes quickly.
+// A cell below 0: floor by floor, each cut only by its own windows, not every wall by all of them (a third of the triangles);
+// what lies between two floors is sewn to both, corner to corner, so that nothing shows through.
 export function skin(axis, at, a, b, y0, y1, side, off, holes = [], cell = 1.5, cuts = {}) {
+  if (cell < 0) {
+    const m = blank(), rows = [], flip = (axis === 'x') !== (side > 0), W = at + side * off, tri = (p, q, r) => flip ? m.i.push(p, r, q) : m.i.push(p, q, r);
+    const cols = l => { const v = [...new Set([a, b, ...l.flatMap(h => [h[0] - h[1] / 2, h[0] + h[1] / 2]).filter(q => q > a + .01 && q < b - .01)].map(q => +q.toFixed(4)))].sort((p, q) => p - q), o = [v[0]]; for (let k = 1; k < v.length; k++) { const n = Math.max(1, Math.ceil((v[k] - v[k - 1]) / -cell)); for (let c = 1; c <= n; c++) o.push(v[k - 1] + (v[k] - v[k - 1]) * c / n); } return o; };
+    const line = (us, y) => { const k = m.p.length / 3; for (const u of us) { if (axis === 'x') { m.p.push(u, y, W); m.n.push(0, 0, side); } else { m.p.push(W, y, u); m.n.push(side, 0, 0); } m.uv.push((axis === 'x') === (side > 0) ? u : -u, y); } return k; };
+    const sew = (p, q, U, V) => { const k = line(U, p), g = line(V, q); for (let i = 0, j = 0; i < U.length - 1 || j < V.length - 1;) if (j === V.length - 1 || i < U.length - 1 && U[i + 1] <= V[j + 1]) { tri(k + i, k + i + 1, g + j); i++; } else { tri(k + i, g + j + 1, g + j); j++; } };
+    for (const o of holes.filter(h => h[0] + h[1] / 2 > a && h[0] - h[1] / 2 < b).sort((p, q) => p[2] - q[2])) { const w = rows[rows.length - 1], q = Math.min(o[3], y1), p = Math.max(o[2], y0); if (q <= p) continue; if (w && p < w[1] + .05) { w[1] = Math.max(w[1], q); w[2].push(o); } else rows.push([p, q, [o]]); }
+    let y = y0, U = cols([]); for (const [p, q, l] of rows) { const V = cols(l); if (p > y + .01) sew(y, p, U, V); const g = skin(axis, at, a, b, p > y + .01 ? p : y, q, side, off, l, -cell), k = m.p.length / 3; for (const f of ['p', 'n', 'uv']) for (const v of g[f]) m[f].push(v); for (const v of g.i) m.i.push(v + k); y = q; U = V; }
+    if (y < y1 - .01) sew(y, y1, U, cols([])); return m;
+  }
   const m = blank(), cut = (lo, hi, list) => { const v = [...new Set([lo, hi, ...list.filter(q => q > lo + .01 && q < hi - .01)].map(q => +q.toFixed(4)))].sort((p, q) => p - q), o = [v[0]]; for (let k = 1; k < v.length; k++) { const n = Math.max(1, Math.ceil((v[k] - v[k - 1]) / cell)); for (let j = 1; j <= n; j++) o.push(v[k - 1] + (v[k] - v[k - 1]) * j / n); } return o; };
   const us = cut(a, b, [...holes.flatMap(h => [h[0] - h[1] / 2, h[0] + h[1] / 2]), ...(cuts.u || [])]), vs = cut(y0, y1, [...holes.flatMap(h => [h[2], h[3]]), ...(cuts.y || [])]), W = at + side * off, id = new Map();
   const vert = (i, j) => { const k = i * 1000 + j; let v = id.get(k); if (v === undefined) { id.set(k, v = m.p.length / 3); const u = us[i], y = vs[j]; if (axis === 'x') { m.p.push(u, y, W); m.n.push(0, 0, side); } else { m.p.push(W, y, u); m.n.push(side, 0, 0); } m.uv.push((axis === 'x') === (side > 0) ? u : -u, y); } return v; };
@@ -134,12 +147,12 @@ function lintel(s, look, on, w, head, t, q) {
 // side: +1 when the outside is toward larger x or z.
 function window3(s, look, axis, at, side, t, hole, q, r) {
   if (hole[5]) look = { ...look, ...hole[5] };
-  const [mid, w, sill, head, kind] = hole, H = head - sill, deep = t / 2 - .1, T = look.trim, G = look.glass, on = (u, y, o) => onWall(axis, at, mid + u, y, side, o), frame = (u, y, o) => on(u, y, deep + o);
+  const [mid, w, sill, head, kind] = hole, H = head - sill, deep = t / 2 - (look.deep || .1), T = look.trim, G = look.glass, on = (u, y, o) => onWall(axis, at, mid + u, y, side, o), frame = (u, y, o) => on(u, y, deep + o);
   const open = kind === 'open' || kind === 'broken';
   if (look.bare) { if (q < 2) s.add(reveal(axis, at, hole, -t / 2, t / 2, false), look.trim.layer, { tint: times(look.trim.tint, .8) }); return; }          // (only the opening: a bay stands before it)
   if (q === 2) { s.add(pane(w + .16, H + .16), G.layer, { ...on(0, sill - .08, deep - .02), tint: G.tint }); return; }
   if (look.lintel) lintel(s, look, on, w, head, t, q);
-  s.add(q ? slat(w + .16, .07, .1) : box(w + .16, .07, .16, .012), look.sill.layer, { ...on(0, sill - .06, t / 2 + .03), tint: look.sill.tint });
+  s.add(q ? slat(w + .16, .07, .1) : (look.crisp ? slat : box)(w + .16, .07, .16, look.crisp ? false : .012), look.sill.layer, { ...on(0, sill - .06, t / 2 + .03), tint: look.sill.tint });
   s.add(reveal(axis, at, hole, side > 0 ? deep - .05 : -t / 2, side > 0 ? t / 2 : -deep + .05), look.wall.layer, { tint: times(look.wall.tint, .8) });
   if (kind === 'boards') {
     const n = Math.max(3, Math.round(H / .22)), B = look.boards, turn = on(0, 0, 0).rot[1];
@@ -157,7 +170,7 @@ function doorway(s, look, axis, at, side, t, hole, q) {
   s.add(reveal(axis, at, hole, -t / 2, t / 2), look.wall.layer, { tint: times(look.wall.tint, .75) });
   if (look.lintel && look.lintel.doors !== false) lintel(s, look, on, w, head, t, q);
   if (kind === 'door') { const F = look.frame || look.trim; for (const e of [-1, 1]) s.add(slat(.07, head, .12, true), F.layer, { ...on(e * (w / 2 - .035), 0, t / 2 - .08), tint: F.tint }); s.add(slat(w, .08, .12, true), F.layer, { ...on(0, head - .08, t / 2 - .08), tint: F.tint }); }
-  s.add(q ? slat(w + .1, .045, t + .24) : box(w + .1, .045, t + .24, .01), look.sill.layer, { ...on(0, 0, .06), tint: look.sill.tint });
+  s.add(q ? slat(w + .1, .045, t + .24) : (look.crisp ? slat : box)(w + .1, .045, t + .24, look.crisp ? false : .01), look.sill.layer, { ...on(0, 0, .06), tint: look.sill.tint });
 }
 
 /* ---------------------------------------------------------------- what hangs on a wall */
@@ -268,7 +281,7 @@ export function shell(plan, own = {}) {
       const [axis, at, , , t, holes = [], more = {}] = w, side = outward(w), [a, b] = ends(plan, w), high = (more.top ?? top) - (axis === 'x' && !more.top && look.roof.kind !== 'none' ? .04 : 0),      // (a wall under eaves ends a hand below the slates, or its edge shows through a roof that sags)
          up = (plan.up || []).filter(u => u[0] === i).map(u => [u[1], u[2], u[3], u[4], u[5] || 'pane', u[6]]), all = [...holes, ...up];
       const wall = asList(look.walls ? look.walls[i] || look.wall : look.wall)[0], paint = wall.paint || weathered(wall.tint, { h: high, seed: look.seed + i, holes: all, axis }); if (axis === 'z') gables[side] = paint;
-      s.add(skin(axis, at, a, b, 0, high, side, t / 2, all, q === 0 ? 1.4 : 9, q === 0 ? streakCuts(all) : {}), wall.layer, { tint: q === 2 ? times(wall.tint, .82) : paint });
+      s.add(skin(axis, at, a, b, 0, high, side, t / 2, all, q === 0 ? plan.cell ?? 1.4 : plan.cell < 0 ? -9 : 9, q === 0 && !plan.cell ? streakCuts(all) : {}), wall.layer, { tint: q === 2 ? times(wall.tint, .82) : paint });
       if (q === 0) { const f = look.foot; if (f) for (const [u0, u1] of between(a, b, holes.filter(o => o[2] < f.h))) s.add(slat(u1 - u0, f.h, .04), f.layer, { ...onWall(axis, at, (u0 + u1) / 2, 0, side, t / 2 + .02), tint: f.tint }); }
       // (what stands behind an open door when its rooms are too far off to be drawn: the walls' other side, plain and dark)
       if (q < 2 && C) s.add(skin(axis, at, a, b, 0, h, -side, 0, holes.filter(o => !SHUT[o[4]]), 99), 'render', { tint: C });
@@ -293,7 +306,7 @@ export function rooms(plan, own = {}, furnish = null) {
   const look = lookOf(own), h = plan.h ?? 2.6, linings = asList(look.lining); let n = 0;
   const zones = plan.zones || [['', -plan.w / 2, -plan.d / 2, plan.w / 2, plan.d / 2]], zoned = !!plan.zones, wear = id => ({ dado: look.dado, floor: look.floor, ceiling: look.ceiling, skirting: look.skirting, ...(look.papers && look.papers[id]) });
   return [0, 1, 2].map(q => {
-    const s = new Shape(); n = 0; const cell = q ? 9 : 1.25, X = plan.w / 2 - .02, Z = plan.d / 2 - .02;
+    const s = new Shape(); n = 0; const cell = q ? 9 : plan.cell ?? 1.25, X = plan.w / 2 - .02, Z = plan.d / 2 - .02;
     // One face of a wall, room by room.
     const line = (axis, at, a, b, t, holes, side) => {
       const fallback = linings[n++ % linings.length], W = at + side * (t / 2 + .05), edge = zoned ? zones.filter(([, x0, z0, x1, z1]) => axis === 'x' ? W > z0 && W < z1 : W > x0 && W < x1).map(z => axis === 'x' ? [z[1], z[3], z[0]] : [z[2], z[4], z[0]]) : [[a, b, '']];
@@ -306,7 +319,7 @@ export function rooms(plan, own = {}, furnish = null) {
       }
     };
     for (const w of plan.out) {
-      const [axis, at, a, b, t, holes = []] = w, out = outward(w), side = -out, deep = t / 2 - .1; line(axis, at, a, b, t, holes, side);
+      const [axis, at, a, b, t, holes = []] = w, out = outward(w), side = -out, deep = t / 2 - (look.deep || .1); line(axis, at, a, b, t, holes, side);
       for (const o of holes) {
         const [mid, ow, sill, head, kind] = o, H = head - sill, on = (u, y, d) => onWall(axis, at, mid + u, y, side, d - deep);
         if (WAY[kind]) continue;
@@ -323,7 +336,7 @@ export function rooms(plan, own = {}, furnish = null) {
       // (an end that meets no wall is closed)
       for (const u of [a, b]) if (!plan.out.concat(plan.in).some(v => v[0] !== axis && Math.abs(v[1] - u) <= v[4] / 2 + .03 && at > v[2] - .1 && at < v[3] + .1)) s.add(put(pane(t, h), {}), linings[0].layer, { at: axis === 'x' ? [u, 0, at] : [at, 0, u], rot: [0, axis === 'x' ? (u === a ? -1 : 1) * Math.PI / 2 : u === a ? Math.PI : 0, 0], tint: linings[0].tint });
     }
-    const flat = (r, y, up, L, c) => { const m = blank(), [x0, z0, x1, z1] = [Math.max(-X, r[1]), Math.max(-Z, r[2]), Math.min(X, r[3]), Math.min(Z, r[4])], nx = q ? 1 : Math.ceil((x1 - x0) / 1.7), nz = q ? 1 : Math.ceil((z1 - z0) / 1.7); for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const a = lerp(x0, x1, i / nx), b = lerp(x0, x1, (i + 1) / nx), e = lerp(z0, z1, j / nz), g = lerp(z0, z1, (j + 1) / nz), f = [[a, y, g], [b, y, g], [b, y, e], [a, y, e]]; face(m, up ? f : f.reverse(), [0, 0, 1]); } if (L.scale) m.uv = m.uv.map(v => v * L.scale); s.add(L.across ? turned(m) : m, L.layer, { tint: c }); };
+    const flat = (r, y, up, L, c) => { const m = blank(), [x0, z0, x1, z1] = [Math.max(-X, r[1]), Math.max(-Z, r[2]), Math.min(X, r[3]), Math.min(Z, r[4])], nx = q ? 1 : Math.ceil((x1 - x0) / Math.abs(plan.cell ?? 1.7)), nz = q ? 1 : Math.ceil((z1 - z0) / Math.abs(plan.cell ?? 1.7)); for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const a = lerp(x0, x1, i / nx), b = lerp(x0, x1, (i + 1) / nx), e = lerp(z0, z1, j / nz), g = lerp(z0, z1, (j + 1) / nz), f = [[a, y, g], [b, y, g], [b, y, e], [a, y, e]]; face(m, up ? f : f.reverse(), [0, 0, 1]); } if (L.scale) m.uv = m.uv.map(v => v * L.scale); s.add(L.across ? turned(m) : m, L.layer, { tint: c }); };
     if (plan.floor !== false) for (const r of zones) { const R = wear(r[0]), F = R.floor, C = R.ceiling; flat(r, .03, true, F, (x, y, z) => times(F.tint, .85 + fbm(x * .9, 0, z * .9, 5, 2) * .3)); flat(r, h, false, C, C.paint || ((x, y, z) => { const v = fbm(x * .7, 3, z * .7, 8 + look.seed, 3), d = smooth(.1, .4, fbm(x * .5, 9, z * .5, 31 + look.seed, 2)) * .5; return mul(times(C.tint, .9 + v * .4), [1 - d * .35, 1 - d * .5, 1 - d * .7]); })); }
     if (furnish) furnish(s, plan, q); return s;
   });
@@ -336,7 +349,7 @@ export function lit(plan, own = {}, { which = null, tint = [1, .62, .26], stands
   const r = rng(seed * 31 + 7), near = new Shape(), far = new Shape(); let i = 0;
   const CLOTH = [[1, .95, .8], [1, .7, .45], [1, .5, .34], [.85, .9, .5], [1, .82, .5]];
   const one = (w, o, up) => {
-    const [axis, at, , , t] = w, side = outward(w), [mid, ow, sill, head, kind] = o, H = head - sill, on = (u, y, d) => onWall(axis, at, mid + u, y, side, t / 2 - .085 + d), k = i++, dice = [r(), r(), r(), r(), r(), r()]; if (WAY[kind] || kind === 'boards') return;
+    const [axis, at, , , t] = w, side = outward(w), [mid, ow, sill, head, kind] = o, H = head - sill, on = (u, y, d) => onWall(axis, at, mid + u, y, side, t / 2 - (own.deep || .1) + .015 + d), k = i++, dice = [r(), r(), r(), r(), r(), r()]; if (WAY[kind] || kind === 'boards') return;
     let how = which ? which(k, o, up) : !(up && dice[0] < .45); if (!how) return; const c = times(tint, .8 + dice[1] * .4), W = ow - .06;
     if (how === true) how = H < .55 ? 'bare' : dice[2] < tv ? 'tv' : dice[2] < .5 ? 'curtains' : dice[2] < .72 ? 'blind' : dice[2] < .9 ? 'net' : 'bare';
     // cloth in folds, brighter where the lamp is behind it and where the light shines through between two folds

@@ -145,7 +145,7 @@
     const cloud = sheet(CLOUDS, 3, {}), drift = sin(clock.mul(.05).add(B.z)).mul(7);
     cloud.m.setupPositionView = () => view.mul(from.add(vec3(drift, 0, drift.mul(.6)))).add(vec3(positionGeometry.x.mul(A.w), positionGeometry.y.mul(B.x), 0));
     const w = uv().sub(.5).mul(2), torn = sin(w.x.mul(5).add(B.z)).mul(sin(w.y.mul(4).add(B.z.mul(1.7)).add(w.x.mul(2)))).mul(.16), body = smoothstep(float(0), float(1), float(1).sub(length(vec2(w.x, w.y.mul(1.05))).add(torn)));
-    cloud.m.colorNode = vec4(mix(vec3(.052, .069, .072), vec3(.096, .079, .056), varying(B.w)).mul(uv().y.mul(.5).add(.72)), 1); cloud.m.opacityNode = body.mul(varying(B.y.mul(smoothstep(18, 90, D)).mul(smoothstep(1150, 820, D)), 'vFoldCloud'));
+    cloud.m.colorNode = vec4(mix(vec3(.044, .064, .073), vec3(.086, .074, .058), varying(B.w)).mul(uv().y.mul(.5).add(.72)), 1); cloud.m.opacityNode = body.mul(varying(B.y.mul(smoothstep(18, 90, D)).mul(smoothstep(1150, 820, D)), 'vFoldCloud'));
     const put = (s, a, b, c, d, e, f, g, h) => { if (s.n >= s.max) return; const o = s.n++ * 8, l = s.a; l[o] = a; l[o + 1] = b; l[o + 2] = c; l[o + 3] = d; l[o + 4] = e; l[o + 5] = f; l[o + 6] = g; l[o + 7] = h; };
     // The lamps of the part `name` that stands at (x, z) turned by yaw.
     function light(name, x, z, yaw, gain, goes) { const l = P.FOLDING.LAMPS[name], c = Math.cos(yaw), n = Math.sin(yaw), broad = name === 'fold_main' || name === 'fold_motorway'; if (l) for (let i = 0; i < l.length; i += 5) { const px = l[i] / 10, pz = l[i + 2] / 10, k = COLORS[l[i + 3]], v = gain * (goes ? Math.min(1, Math.max(.12, (150 - l[i + 1] / 10) / 70)) : 1), X = x + px * c + pz * n, Y = l[i + 1] / 10, Z = z + pz * c - px * n;

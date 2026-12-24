@@ -4,11 +4,12 @@
 // trodden grass, laid by the blocks' masks; what is man-made in it (courses of setts, joints and broken corners of flags,
 // trench repairs, tar, worn paint) is drawn here by arithmetic along the nearest street, so it follows every kerb, never
 // repeats and costs no texture. And the smears: every burning lamp lies in the wet as a long streak toward the eye. No
-// light of the engine's does that: a streak is a strip of ground from the lamp to one's feet, one instance a lamp, and on
-// it the lamp's own reflection is worked out on the same stones, joints and puddles the floor shows.
+// light of the engine's does that. The ground's own shader ends with a short row of the strongest lamps there are to see from
+// here and works out for each how brightly this stone, joint or puddle throws it into the eye: some eighty sums a lamp and
+// not one picture read, for all that the ground knows of itself it has already read.
 //
 //   P.ground(env) -> what P.floor returns, and
-//     smears    { mesh, gain (uniform: how strong they are), stats { lamps }, guests }
+//     smears    { gain (uniform: how strong they are), stats { lamps }, guests }
 //               guests: a list for lights that are no lamps of the world (flares, a car's, the helicopter's): push
 //               { x, y, z, r, g, b (a street lamp is 25, 9, 2), soft (.01: a point, .06: a window) }, move it, take it out again
 //     rain      uniform 0..1: how thick the drops fall that ring the puddles
@@ -19,24 +20,23 @@
 })(typeof self !== 'undefined' ? self : this, function (P) {
   'use strict';
   const { BLOCK } = P, WINDOW = 1024, SMALL = 64, wrap = (v, n) => ((v % n) + n) % n;
-  const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
-  const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '', stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
 
-  // The upper ones first. Colours are dirty and drained; what shines is their roughness, not their light.
+  // The upper ones first. Colours are dirty and drained; what shines is their roughness, not their light. Turf and turned earth
+  // hardly shine at all: smooth, they throw the moon back over a whole field, and it lies there like snow.
   const ASPHALT = 0, COBBLE = 1, PAVE = 3, YARD = 4, MUD = 5, GRASS = 6;     // (2: ballast)
   const LAYERS = [
     { set: 'town/g_asphalt', stand: 'plain/g_asphalt', mask: 'asphalt', at: [.4, .6], sharp: true, tile: 4, turned: 5, mean: [.0175, .0160, .0145], pull: .95, bump: 1, rough: [.3, .76], lie: .16, soaks: .4 },
     { set: 'town/g_cobble', stand: 'plain/stone', mask: 'cobble', at: [.4, .6], sharp: true, tile: 1.8, turned: 2.2, mean: [.040, .041, .043], pull: .95, bump: .8, rough: [.26, .6], lie: .3 },
     { set: 'town/g_gravel', stand: 'plain/g_track', mask: 'gravel', at: [.3, .6], rag: .25, tile: 3.2, turned: 4, mean: [.036, .032, .028], pull: .85, bump: 1.6, rough: [.4, .9], lie: .8 },
-    { set: 'town/g_pave', stand: 'pavers', mask: 'pave', at: [.27, .47], sharp: true, tile: 3, turned: 3.6, mean: [.040, .0385, .035], pull: .95, bump: .9, rough: [.34, .8], lie: .14, soaks: .6 },
-    { set: 'town/g_yard', stand: 'plain/wall', mask: 'yard', at: [.3, .5], sharp: true, tile: 4, turned: 5, mean: [.027, .026, .0235], pull: .95, bump: 1, rough: [.32, .8], lie: .2, soaks: .5 },
-    { set: 'town/g_mud', stand: 'plain/g_mud', mask: 'mud', at: [.35, .65], rag: .6, tile: 2.5, mean: [.020, .016, .012], pull: .8, bump: 1.3, rough: [.22, .8] },
-    { set: 'town/g_grass', stand: 'plain/g_litter', mask: 'grass', at: [.34, .74], rag: .8, tile: 2.4, mean: [.026, .024, .011], pull: .9, bump: 1.4, rough: [.45, 1], soaks: .7 },
-    { set: 'town/g_earth', stand: 'plain/g_soil', tile: 2.6, mean: [.019, .016, .0125], pull: .85, bump: 1.3, rough: [.35, .95] }
+    { set: 'town/g_pave', stand: 'pavers', mask: 'pave', at: [.27, .47], sharp: true, tile: 3, turned: 3.6, mean: [.036, .0347, .0315], pull: .95, bump: .9, rough: [.34, .8], lie: .14, soaks: .6 },
+    { set: 'town/g_yard', stand: 'plain/wall', mask: 'yard', at: [.3, .5], sharp: true, tile: 4, turned: 5, mean: [.025, .0242, .0222], pull: .95, bump: 1, rough: [.56, .9], lie: .2, soaks: .45 },
+    { set: 'town/g_mud', stand: 'plain/g_mud', mask: 'mud', at: [.35, .65], rag: .6, tile: 2.5, mean: [.018, .0145, .011], pull: .8, bump: 1.3, rough: [.6, .95], soaks: .8 },
+    { set: 'town/g_grass', stand: 'plain/g_litter', mask: 'grass', at: [.34, .74], rag: .8, tile: 2.4, mean: [.022, .0225, .0095], pull: .92, bump: 1.5, rough: [.8, 1], soaks: .25 },
+    { set: 'town/g_earth', stand: 'plain/g_soil', tile: 2.6, mean: [.018, .0152, .0118], pull: .85, bump: 1.3, rough: [.55, .98], soaks: .7 }
   ];
-  // How much of the smears each quality can have: lamps drawn at once, lamps watched (many of them are behind houses), metres,
-  // how far a facet may lean across and along the way to the eye and still be drawn.
-  const SMEARS = { high: { lamps: 64, pool: 160, far: 230, wide: .3, long: .52 }, medium: { lamps: 44, pool: 120, far: 190, wide: .27, long: .47 }, low: { lamps: 18, pool: 56, far: 120, wide: .21, long: .42 } };
+  // How much of the smears each quality can have: lamps worked out for a pixel, lamps watched (many of them are behind
+  // houses), metres. LONG, WIDE: how far a facet may lean along and across the way to the eye and still be drawn.
+  const SMEARS = { high: { lamps: 30, pool: 160, far: 230 }, medium: { lamps: 22, pool: 120, far: 190 }, low: { lamps: 14, pool: 56, far: 150 } }, LONG = .52, WIDE = .3;
 
   /* ================================================================ what is drawn by arithmetic */
   // The nearest street each way as the shader knows it: its middle as a curve round the corner everything is measured from,
@@ -62,7 +62,7 @@
     };
   }
   function masonry(TSL) {
-    const { vec2, vec3, float, fract, floor, dot, abs, max, min, length, smoothstep, select, clamp, step, sign, mix } = TSL, one = float(1);
+    const { vec2, vec3, float, fract, floor, dot, abs, max, min, length, smoothstep, select, clamp, step, sign, mix, If } = TSL, one = float(1);
     const hash = c => { const q = fract(vec3(c.x, c.y, c.x).mul(vec3(.1031, .1030, .0973))).toVar(); q.addAssign(dot(q, q.yxz.add(33.33))); return fract(q.xxy.add(q.yzz).mul(q.zyx)).toVar(); };
     // A stone of w x d metres about (0, 0) with round corners: how far f is from its edge (inside: below 0), and which way out.
     const stone = (f, w, d, r) => {
@@ -77,11 +77,15 @@
       hash,
       // Granite setts, a hand wide and two long, in courses across the way, worn round; each lies a little its own way.
       setts(u, v, n, pu, pv) {
-        const D = .128, y = v.add(n.b.sub(.5).mul(.12)).div(D).toVar(), row = floor(y).toVar(), h = hash(vec2(row, 7)), L = h.x.mul(.05).add(.17).toVar(), x = u.add(20).div(L).add(h.y).toVar(), col = floor(x), g = hash(vec2(col, row));
-        const f = vec2(fract(x).sub(.5).mul(L), fract(y).sub(.5).mul(D)).toVar(), s = stone(f, L.sub(g.z.mul(.016).add(.012)), D - .016, .03);
-        const fine = one.sub(smoothstep(.3, .75, max(pv.div(D), pu.div(L)))).toVar(), px = across(s.out, pu, pv), gap = joint(s.e, .004, .008, .02, px).mul(fine).toVar(), round = smoothstep(-.036, .002, s.e).toVar();
-        const lean = g.xy.sub(.5).mul(.2).mul(one.sub(gap)), far = one.sub(fine);
-        return { tilt: s.out.mul(round.mul(round).mul(.75)).mul(one.sub(gap)).add(lean).mul(fine), tone: mix(mix(g.z.mul(.7).add(.65), float(.3), gap), float(.86), far), shine: mix(mix(g.x.mul(.16).add(.2).add(round.mul(.1)), float(.6), gap), float(.36), far), gap, one: g };
+        const out = { tilt: vec2(0).toVar(), tone: float(.86).toVar(), shine: float(.72).toVar(), gap: float(0).toVar(), far: one.toVar() };
+        If(max(pv.div(.128), pu.div(.17)).lessThan(.96), () => {     // (.75 of a sett and more to a pixel: only their mean is left)
+          const D = .128, y = v.add(n.b.sub(.5).mul(.12)).div(D).toVar(), row = floor(y).toVar(), h = hash(vec2(row, 7)), L = h.x.mul(.05).add(.17).toVar(), x = u.add(20).div(L).add(h.y).toVar(), col = floor(x), g = hash(vec2(col, row));
+          const f = vec2(fract(x).sub(.5).mul(L), fract(y).sub(.5).mul(D)).toVar(), s = stone(f, L.sub(g.z.mul(.016).add(.012)), D - .016, .03);
+          const fine = one.sub(smoothstep(.3, .75, max(pv.div(D), pu.div(L)))).toVar(), px = across(s.out, pu, pv), gap = joint(s.e, .004, .008, .02, px).mul(fine).toVar(), round = smoothstep(-.036, .002, s.e).toVar();
+          const lean = g.xy.sub(.5).mul(.2).mul(one.sub(gap)), far = one.sub(fine);
+          out.tilt.assign(s.out.mul(round.mul(round).mul(.75)).mul(one.sub(gap)).add(lean).mul(fine)); out.tone.assign(mix(mix(g.z.mul(.7).add(.65), float(.3), gap), float(.86), far)); out.shine.assign(mix(mix(g.x.mul(.16).add(.2).add(round.mul(.1)), float(.6), gap), float(.72), far)); out.gap.assign(gap); out.far.assign(far);      // (from too far off to see their round heads they are a rough floor, not a smooth one)
+        });
+        return out;
       },
       // Concrete flags, two feet by three, in courses from the kerb; sunken joints, some rocked, some with a corner broken off.
       flags(u, v, n, pu, pv) {
@@ -104,7 +108,7 @@
   // What a street of asphalt has been through: worn lanes, squares cut out and filled again, trenches dug across it that
   // have sunk since, cracks run with tar. n: the lie of the ground (its height gives the crooked lines).
   function mended(TSL, M, s, n, pu, pv) {
-    const { vec2, float, floor, fract, abs, max, min, smoothstep, step, sign, length, clamp } = TSL, one = float(1), wide = max(pu, pv);
+    const { vec2, float, floor, fract, abs, max, min, smoothstep, step, sign, length, clamp, If } = TSL, one = float(1), wide = max(pu, pv).toVar();
     const lane = abs(abs(s.u).sub(s.half.mul(.48))), worn = one.sub(smoothstep(.15, .55, abs(lane.sub(.75)))).toVar();
     // squares: one in four of the cells along each half
     const c = floor(vec2(s.v.div(9), s.u.add(20).div(3))).toVar(), h = M.hash(c), g = M.hash(c.add(77)), fx = abs(s.v.sub(c.x.add(.5).mul(9)).sub(h.x.sub(.5).mul(4))).sub(h.y.mul(1.4).add(.5)), fy = abs(s.u.add(20).sub(c.y.add(.5).mul(3)).sub(h.z.sub(.5))).sub(g.y.mul(.55).add(.35));
@@ -112,10 +116,12 @@
     // trenches, right across or to the middle
     const t = floor(s.v.div(21)).toVar(), k = M.hash(vec2(t, 41)), mid = s.v.sub(t.add(.5).mul(21)).sub(k.x.sub(.5).mul(12)).add(n.a.sub(.5).mul(.1)).toVar(), half = k.y.mul(.25).add(.24), goes = step(.45, k.z).mul(step(s.u.mul(sign(k.x.sub(.5))), k.y.mul(4).sub(.6))).toVar(), dug = one.sub(smoothstep(-.02, .02, abs(mid).sub(half))).mul(goes).toVar(), rim = one.sub(smoothstep(.02, .045, abs(abs(mid).sub(half)))).mul(goes);
     // cracks that ran along the way and across it, filled from a can: a crooked shining band two fingers wide
-    const bend = n.b.sub(.5).mul(1.3).add(n.a.sub(.5).mul(.7)).toVar(), l = floor(s.v.div(17)).toVar(), q = M.hash(vec2(l, 91)), run = abs(s.u.sub(q.x.sub(.5).mul(s.half).mul(1.5)).add(bend)).sub(q.y.mul(.012).add(.014)), ends = smoothstep(.02, .12, fract(s.v.div(17)).sub(q.y.mul(.3))).mul(smoothstep(.02, .12, q.z.mul(.5).add(.5).sub(fract(s.v.div(17))))).mul(step(.4, q.z)), over = abs(s.v.sub(l.add(q.z).mul(17)).add(bend.mul(1.4))).sub(q.y.mul(.01).add(.012));
-    const crack = one.sub(smoothstep(.002, .007, abs(s.u.sub(q.z.sub(.5).mul(s.half).mul(1.7)).sub(n.a.sub(.5).mul(1.9)).add(n.b.sub(.5).mul(.6))))).mul(smoothstep(.1, .3, fract(s.v.div(17).add(q.x)))).mul(one.sub(smoothstep(.6, .8, fract(s.v.div(17).add(q.x))))).mul(one.sub(max(patch, dug))).mul(one.sub(smoothstep(.006, .035, wide))).toVar(), snake = max(one.sub(smoothstep(0, .012, run)).mul(ends), one.sub(smoothstep(0, .012, over)).mul(step(q.x, .5)).mul(smoothstep(-.4, .1, s.u.mul(sign(q.y.sub(.5)))))).toVar(), fade = one.sub(smoothstep(.02, .14, wide)).toVar();
-    const tar = max(max(seam, rim), snake).mul(fade).toVar();
-    return { worn, patch: max(patch, dug.mul(.8)).toVar(), tar, crack: crack.mul(fade).toVar(), tilt: vec2(0, clamp(mid.div(half), -1, 1).mul(dug).mul(.09)) };
+    const tar = float(0).toVar(), broken = float(0).toVar(); If(wide.lessThan(.14), () => {      // (from farther off a pixel is too wide for any of it)
+      const bend = n.b.sub(.5).mul(1.3).add(n.a.sub(.5).mul(.7)).toVar(), l = floor(s.v.div(17)).toVar(), q = M.hash(vec2(l, 91)), run = abs(s.u.sub(q.x.sub(.5).mul(s.half).mul(1.5)).add(bend)).sub(q.y.mul(.012).add(.014)), ends = smoothstep(.02, .12, fract(s.v.div(17)).sub(q.y.mul(.3))).mul(smoothstep(.02, .12, q.z.mul(.5).add(.5).sub(fract(s.v.div(17))))).mul(step(.4, q.z)), over = abs(s.v.sub(l.add(q.z).mul(17)).add(bend.mul(1.4))).sub(q.y.mul(.01).add(.012));
+      const crack = one.sub(smoothstep(.002, .007, abs(s.u.sub(q.z.sub(.5).mul(s.half).mul(1.7)).sub(n.a.sub(.5).mul(1.9)).add(n.b.sub(.5).mul(.6))))).mul(smoothstep(.1, .3, fract(s.v.div(17).add(q.x)))).mul(one.sub(smoothstep(.6, .8, fract(s.v.div(17).add(q.x))))).mul(one.sub(max(patch, dug))).mul(one.sub(smoothstep(.006, .035, wide))).toVar(), snake = max(one.sub(smoothstep(0, .012, run)).mul(ends), one.sub(smoothstep(0, .012, over)).mul(step(q.x, .5)).mul(smoothstep(-.4, .1, s.u.mul(sign(q.y.sub(.5)))))).toVar(), fade = one.sub(smoothstep(.02, .14, wide)).toVar();
+      tar.assign(max(max(seam, rim), snake).mul(fade)); broken.assign(crack.mul(fade));
+    });
+    return { worn, patch: max(patch, dug.mul(.8)).toVar(), tar, crack: broken, tilt: vec2(0, clamp(mid.div(half), -1, 1).mul(dug).mul(.09)) };
   }
 
   /* ================================================================ the ground */
@@ -134,6 +140,8 @@
       });
       return out;
     };
+    // What the smears must know of the ground: its slope there, how far its facets lean, how well it carries a light.
+    const wet = { tilt: TSL.property('vec2', 'townTilt'), lean: TSL.property('float', 'townLean'), carry: TSL.property('float', 'townCarry'), at: TSL.property('vec2', 'townAt') };
     let ripple = null, pond = null;                    // (the rings and the water of the pixel being drawn: what the floor mirrors is bent by them)
     const above = d => {
       const c = mix(vec3(.016, .020, .022), vec3(.012, .020, .030), smoothstep(0, .5, d.y)).mul(open).toVar();
@@ -148,17 +156,22 @@
       return c.add(vec3(.030, .046, .036).mul(one.sub(open)));      // (in the tunnels it is their walls)
     };
     const def = {
-      layers: LAYERS, lie: .3, swell: .1, stain: .26,
+      layers: LAYERS, lie: .3, swell: .1, stain: .26, aniso: 3,
       water: { mask: 'wet', level: .17, hollows: .8, color: [.004, .005, .006], ripple: .35 },
       sky: seen => above(normalize(seen.add(vec3(ripple.x, 0, ripple.y).mul(2))).toVar()),
-      dress({ col, rough, tilt, is, n, at, dist, water, low }) {
+      dress({ col, rough, tilt, mask, is, n, N, at, dist, eye, water, low }) {
+        const relief = tilt.toVar();
         const p = at.sub(S.U.big).toVar(), s = S.at(p), pu = abs(dFdx(p.x)).add(abs(dFdy(p.x))).toVar(), pv = abs(dFdx(p.y)).add(abs(dFdy(p.y))).toVar(), qu = select(s.ew, pv, pu).toVar(), qv = select(s.ew, pu, pv).toVar();
         const lay = t => select(s.ew, t.yx, t);        // (across and along, back to east and south)
-        const put = (b, share) => { col.mulAssign(mix(one, b.tone, share)); tilt.addAssign(lay(b.tilt).mul(share)); };
+        const put = (b, share) => { col.mulAssign(mix(one, b.tone, share)); tilt.addAssign(lay(b.tilt).mul(share)); laid.addAssign(lay(b.tilt).mul(share)); carry.mulAssign(one.sub(b.gap.mul(.8).mul(share))); };
         const tar = is(ASPHALT).toVar(), sett = is(COBBLE).toVar(), flag = is(PAVE).toVar(), yard = is(YARD).toVar(), soft = is(GRASS).add(is(MUD)).toVar();
+        // (as the floor has it: how much of the land's unevenness each shows; the rest of the slope is the surface's own)
+        const rest = max(one.sub(tar).sub(sett).sub(flag).sub(yard), 0).toVar(), lies = n.xy.sub(.5).mul(.3).toVar(), uneven = lies.mul(tar.mul(.16).add(sett.mul(.3)).add(flag.mul(.14)).add(yard.mul(.2)).add(rest)).toVar();
+        const lean = tar.mul(.11).add(sett.mul(.085)).add(flag.mul(.13)).add(yard.mul(.13)).add(rest.mul(.3)).toVar(), carry = tar.add(sett.mul(.95)).add(flag.mul(.6)).add(yard.mul(.6)).add(rest.mul(.16)).toVar(), laid = uneven.add(relief.sub(uneven).mul(tar.mul(.32).add(sett.mul(.12)).add(.16))).toVar();
         If(tar.greaterThan(.02), () => {
           const grain = clamp(dot(col, vec3(20)), 0, 2.5).toVar(), m = mended(TSL, M, s, n, qu, qv), road = tar.mul(step(.1, s.half));
           col.mulAssign(one.sub(m.patch.mul(.34).mul(road)).add(m.worn.mul(.18).mul(road))); rough.subAssign(m.worn.mul(.06).add(m.patch.mul(.05)).mul(road)); tilt.addAssign(lay(m.tilt).mul(road));
+          laid.addAssign(lay(m.tilt).mul(road)); lean.subAssign(m.worn.add(m.patch).mul(.02).mul(road)); lean.assign(mix(lean, float(.05), m.tar.mul(road))); carry.mulAssign(one.sub(m.crack.mul(.7).mul(road)));
           col.mulAssign(one.sub(max(m.tar, m.crack).mul(.72).mul(road))); rough.assign(mix(rough, float(.24), m.tar.mul(road))); rough.assign(mix(rough, float(.8), m.crack.mul(road)));
           rough.assign(max(rough, tar.mul(.4)));      // (a film of rain, not varnish: the moon must not lie in it as a white patch)
           // Worn paint: dashes down the middle of a main street, two yellow lines along its kerbs, the line where a side street gives way,
@@ -168,98 +181,68 @@
           const left = smoothstep(.3, .7, n.a.mul(.5).add(n.b.mul(.3)).add(grain.sub(1).mul(.3)).add(.1)).mul(.5).mul(tar).mul(s.near).toVar();
           col.assign(mix(col, vec3(.20, .195, .18), max(dash, give).mul(left))); col.assign(mix(col, vec3(.17, .105, .018), yellow.mul(left)));
         });
-        If(sett.greaterThan(.02), () => { const b = M.setts(s.u, s.v, n, qu, qv); put(b, sett); rough.assign(mix(rough, rough.mul(.45).add(b.shine.mul(.62)), sett)); });
-        If(flag.greaterThan(.02), () => { const b = M.flags(s.u, s.v, n, qu, qv); put(b, flag); rough.addAssign(b.shine.sub(.08).mul(flag)); });
+        If(sett.greaterThan(.02), () => { const b = M.setts(s.u, s.v, n, qu, qv); put(b, sett); rough.assign(mix(rough, rough.mul(.45).add(b.shine.mul(.62)), sett));
+          // Along a street one sees their wet heads; looking down on a yard of them the black joints as well, and no moon lies in that.
+          const down = b.far.mul(sett).mul(smoothstep(.2, .6, eye.y.div(length(vec2(dist, eye.y))))).toVar(); col.mulAssign(one.sub(down.mul(.32))); rough.assign(mix(rough, float(.96), down));
+        });
+        If(flag.greaterThan(.02), () => { const b = M.flags(s.u, s.v, n, qu, qv); put(b, flag); lean.addAssign(b.shine.mul(.3).mul(flag)); rough.addAssign(b.shine.sub(.08).mul(flag)); });
         If(yard.greaterThan(.02), () => {
           const b = M.slabs(at, n, pu, pv), oil = smoothstep(.62, .78, n.a).mul(yard); put(b, yard); rough.addAssign(b.shine.mul(yard)); col.mulAssign(one.sub(oil.mul(.55))); rough.subAssign(oil.mul(.16));
         });
         // All of it is wet; the rougher, the less it shows.
-        rough.assign(mix(rough, rough.mul(.86), soft)); pond = water; ripple = vec2(0).toVar(); if (!low) If(water.greaterThan(.01), () => { ripple.assign(rings(at, dist)); });
+        rough.assign(max(mix(rough, rough.mul(.86), is(MUD)), soft.mul(.72).add(yard.mul(.62)).add(is(GRASS).mul(.14)))); pond = water; ripple = vec2(0).toVar(); if (!low) If(water.greaterThan(.01), () => { ripple.assign(rings(at, dist)); });
+        // Standing water lies flat and carries everything; where the road has begun to dry the streak is broken.
+        const pool = mask('wet').mul(1.7).sub(1.2).add(floorOf.level).sub(n.b.sub(.5).add(N.b.sub(.5).mul(.45)).mul(.8)).toVar(), soaked = smoothstep(-.3, -.02, pool);
+        wet.tilt.assign(mix(laid, lies.mul(.02).add(ripple), water)); wet.lean.assign(mix(mix(lean, lean.mul(.75), soaked), float(.022), water)); wet.carry.assign(mix(carry.mul(smoothstep(-.6, -.05, pool).mul(.7).add(.4)), one, water)); wet.at.assign(p);
       }
     };
-    const floorOf = P.floor(env, def), smears = smear(env, S, M, floorOf, rings);
-    const { load, update, setQuality, free, group } = floorOf; group.add(smears.mesh);
+    const floorOf = P.floor(env, def), smears = smear(env, wet), { load, update, setQuality, free, mesh } = floorOf;
+    const wear = () => { if (mesh.material && !mesh.material.outputNode) mesh.material.outputNode = smears.over(); };      // (each quality has a material of its own)
     return Object.assign(floorOf, {
       smears, rain,
-      load: () => Promise.all([load(), smears.load()]),
+      load: () => load().then(wear),
       use(world) { smears.use(world); },
       update(eye, dt, night) { const x = Math.round(eye.x / 4) * 4, z = Math.round(eye.z / 4) * 4; S.follow(eye, x, z); if (env.sky) { const u = env.sky.under || 0; open.value = 1 - .85 * u; overhead.value = (1 - u) * (1 - (env.sky.dark || 0)); } update(eye, dt, night); smears.update(eye, x, z, dt); },
-      setQuality(q) { setQuality(q); smears.setQuality(q); },
-      free() { smears.free(); free(); }
+      setQuality(q) { setQuality(q); smears.setQuality(q); wear(); },
+      free
     });
   }
 
   /* ================================================================ the smears */
   // Where the ground would have to be tilted by r to throw a lamp into the eye (r = the half of the two ways, flattened), wet
   // asphalt does so the brighter the nearer r is to its own tilt. Seen low, r changes slowly along the line from the eye to
-  // the lamp and fast across it: that is what draws a lamp out into a streak. Its two ends and its width follow from the
-  // same sum (vertex shader), so the strip covers no more ground than it lights.
-  function smear(env, S, M, floorOf, rings) {
-    const { THREE, TSL, scene, plain } = env, { Fn, If, attribute, varying, vec2, vec3, vec4, float, mix, max, min, abs, dot, sqrt, exp, pow, tan, atan, length, normalize, smoothstep, step, select, texture, uniform, positionGeometry, dFdx, dFdy } = TSL, one = float(1);
-    let quality = env.quality || 'high', tier = SMEARS[quality] || SMEARS.high, world = null; const live = P.live && P.live(TSL), N = SMEARS.high.lamps, POOL = SMEARS.high.pool, NOISE = P.groundwork.lie(THREE);
-    const U = { eye: uniform(new THREE.Vector3()), long: uniform(tier.long), wide: uniform(tier.wide), gain: uniform(18) }, fogDensity = TSL.reference('density', 'float', scene.fog);
-    // a strip of 14 pieces, equal steps as the eye sees them: x along it (0 at the eye's end), y across it
-    const R = 14, pos = new Float32Array((R + 1) * 6), index = []; for (let i = 0; i <= R; i++) { pos.set([i / R, -1, 0, i / R, 1, 0], i * 6); if (i < R) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(index);
-    const data = new THREE.InstancedInterleavedBuffer(new Float32Array(N * 8), 8, 1); data.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iA', new THREE.InterleavedBufferAttribute(data, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(data, 4, 4)); g.instanceCount = 1; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-    const grit = new THREE.Texture(); grit.wrapS = grit.wrapT = THREE.RepeatWrapping; grit.colorSpace = THREE.NoColorSpace; grit.minFilter = THREE.LinearMipmapLinearFilter; grit.anisotropy = 4;
+  // the lamp and fast across it: that is what draws a lamp out into a streak.
+  function smear(env, wet) {
+    const { TSL, THREE, scene, plain } = env, { Fn, If, Loop, vec2, vec3, vec4, float, int, mix, max, abs, dot, sqrt, normalize, smoothstep, inverseSqrt, uniform } = TSL, one = float(1);
+    let quality = env.quality || 'high', tier = SMEARS[quality] || SMEARS.high, world = null; const live = P.live && P.live(TSL), N = SMEARS.high.lamps, POOL = SMEARS.high.pool, GAIN = 15.5;
+    // three rows of four numbers a lamp: x, height, z, soft; its colour and how bright it is; the way from it to the eye, what
+    // the air leaves of it, how much of it is `live`
+    const data = Array.from({ length: N * 3 }, () => new THREE.Vector4()), rows = TSL.uniformArray(data), U = { eye: uniform(new THREE.Vector3()), gain: uniform(GAIN), many: uniform(0, 'int') };
 
-    function material(low) {
-      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }); m.name = 'town-smears' + (low ? '-low' : '');
-      const iA = attribute('iA', 'vec4'), iB = attribute('iB', 'vec4'), e = U.eye.y.max(.2), H = iA.y;
-      const vP = TSL.varyingProperty('vec2', 'vSmear'), vL = varying(iA, 'vSmearLamp').setInterpolation('flat'), vC = varying(live ? iB.xyz.mul(mix(one, live(TSL.modelWorldMatrix.mul(vec4(iA.xyz, 1)).xyz), iB.w)) : iB.xyz, 'vSmearLight').setInterpolation('flat');
-      m.positionNode = Fn(() => {
-        // The facet that throws the lamp into the eye leans by half the difference of two angles, the eye's and the lamp's
-        // over that place, both from the upright. Where it leans by `long` this way and that the strip begins and ends (behind
-        // one's heels, if the lamp is near).
-        const to = iA.xz.sub(U.eye.xz).toVar(), D = max(length(to), .5).toVar(), dir = to.div(D).toVar(), turn = atan(U.long.mul(1.12)).mul(2).toVar();
-        const a0 = atan(D.sub(tan(atan(D.div(H)).sub(turn).max(-1.3)).mul(e)).div(H)).sub(turn).max(-1.3).toVar(), a1 = atan(D.sub(tan(atan(D.div(e)).sub(turn).max(-1.3)).mul(H)).div(e)).min(1.569);
-        const x = tan(mix(a0, a1, positionGeometry.x)).mul(e).toVar(), d1 = length(vec2(x, e)), d2 = length(vec2(D.sub(x), H)), half = U.wide.add(iA.w).mul(1.1).mul(e.mul(d2).add(H.mul(d1))).div(d1.add(d2));
-        const at = U.eye.xz.add(dir.mul(x)).add(vec2(dir.y.negate(), dir.x).mul(half.mul(positionGeometry.y))).toVar();
-        vP.assign(at); return vec3(at.x, .006, at.y);
-      })();
-      plain.precise(m);
-      m.colorNode = Fn(() => {
-        const p = vP.toVar(), dx = dFdx(p).toVar(), dy = dFdy(p).toVar(), lamp = vL.xyz, E = U.eye, out = vec4(0).toVar();
-        const v = vec3(E.x.sub(p.x), E.y, E.z.sub(p.y)).toVar(), l = vec3(lamp.x.sub(p.x), lamp.y, lamp.z.sub(p.y)).toVar(), d1 = length(v).toVar(), d2 = length(l).toVar(), h = v.div(d1).add(l.div(d2)).toVar(), r = h.xz.div(h.y).toVar(), way = normalize(E.xz.sub(lamp.xz).add(1e-4)).toVar(), side = vec2(way.y.negate(), way.x).toVar();
-        const edge = one.sub(smoothstep(.45, 1, abs(dot(r, way)).div(U.long))).mul(one.sub(smoothstep(.4, 1, abs(dot(r, side)).div(U.wide.add(vL.w))))).toVar();
-        // What there could be to see, on the best of stones: most of a far lamp's strip, near one's feet, is too dim to be worth a picture read.
-        const nv = E.y.div(d1).toVar(), nl = lamp.y.div(d2).toVar(), F = pow(one.sub(length(h).mul(.5)).max(0), 5).mul(.96).add(.04), mist = d1.add(d2).mul(fogDensity).mul(.8), shade = (a2, k = one.sub(a2)) => nl.mul(sqrt(nv.mul(nv).mul(k).add(a2))).add(nv.mul(sqrt(nl.mul(nl).mul(k).add(a2))));
-        const flux = F.mul(nl).mul(.5).div(d2.mul(d2).add(2)).mul(exp(mist.mul(mist).negate())).mul(U.gain).toVar(), bx = max(abs(dot(r, way)).sub(.1), 0).div(.17).toVar(), by = max(abs(dot(r, side)).sub(.1), 0).div(vL.w.add(.09)).toVar(), bf = bx.mul(bx).add(by.mul(by)).add(1).toVar();
-        edge.mulAssign(smoothstep(.004, .016, flux.mul(20).div(bf.mul(bf)).div(shade(float(.03))).mul(max(vC.x, vC.y))));
-        If(edge.greaterThan(.01), () => {
-          const w = p.add(S.U.big).toVar(), a = texture(plain.masks.a, w.div(WINDOW)).grad(dx.div(WINDOW), dy.div(WINDOW)).toVar(), b = texture(plain.masks.b, w.div(WINDOW)).grad(dx.div(WINDOW), dy.div(WINDOW)).toVar(), n = texture(NOISE, p.add(S.U.small).div(SMALL)).grad(dx.div(SMALL), dy.div(SMALL)).toVar();
-          const turned = vec2(w.x.mul(.6).sub(w.y.mul(.8)), w.x.mul(.8).add(w.y.mul(.6))).div(204.8), Nb = low ? n.a : texture(NOISE, turned).grad(dx.div(204.8), dy.div(204.8)).b;
-          const pool = b.x.mul(1.7).sub(1.2).add(floorOf.level).sub(n.b.sub(.5).add(Nb.sub(.5).mul(.45)).mul(.8)), film = smoothstep(0, .025, pool).toVar(), soak = smoothstep(-.3, -.02, pool);
-          const pu = abs(dx.x).add(abs(dy.x)), pv = abs(dx.y).add(abs(dy.y)), s = S.at(p), qu = select(s.ew, pv, pu).toVar(), qv = select(s.ew, pu, pv).toVar(), lay = t => select(s.ew, t.yx, t);
-          // which ground it is, as the floor lays it: how well it carries a light, how far its facets lean, its own slope
-          const tar = step(.5, a.x).toVar(), sett = step(.5, a.y).mul(one.sub(tar)).toVar(), flag = step(.37, a.z).mul(one.sub(tar)).mul(one.sub(sett)).toVar(), yard = step(.4, b.w).mul(one.sub(max(tar, max(sett, flag)))).toVar(), rest = one.sub(tar).sub(sett).sub(flag).sub(yard).toVar();
-          const lies = n.xy.sub(.5).mul(.3), tilt = lies.mul(tar.mul(.16).add(sett.mul(.3)).add(flag.mul(.14)).add(yard.mul(.2)).add(rest)).toVar(), lean = tar.mul(.11).add(sett.mul(.085)).add(flag.mul(.13)).add(yard.mul(.13)).add(rest.mul(.3)).toVar(), carry = tar.add(sett.mul(.95)).add(flag.mul(.6)).add(yard.mul(.6)).add(rest.mul(.16)).toVar();
-          If(sett.greaterThan(.5), () => { const q = M.setts(s.u, s.v, n, qu, qv); tilt.addAssign(lay(q.tilt)); carry.mulAssign(one.sub(q.gap.mul(.8))); });
-          If(flag.greaterThan(.5), () => { const q = M.flags(s.u, s.v, n, qu, qv); tilt.addAssign(lay(q.tilt)); lean.addAssign(q.shine.mul(.3)); carry.mulAssign(one.sub(q.gap.mul(.8))); });
-          If(yard.greaterThan(.5), () => { const q = M.slabs(w, n, pu, pv); tilt.addAssign(q.tilt); carry.mulAssign(one.sub(q.gap.mul(.8))); });
-          if (!low) {
-            If(tar.greaterThan(.5).and(d1.lessThan(32)), () => { const q = mended(TSL, M, s, n, qu, qv); tilt.addAssign(lay(q.tilt)); lean.subAssign(q.worn.mul(.02).add(q.patch.mul(.02))); lean.assign(mix(lean, float(.05), q.tar)); carry.mulAssign(one.sub(q.crack.mul(.7))); });
-          }
-          const fine = texture(grit, p.add(S.U.small).div(SMALL / 16)).grad(dx.div(SMALL / 16), dy.div(SMALL / 16)).xy.mul(2).sub(1); tilt.addAssign(fine.mul(vec2(1, -1)).mul(tar.mul(.32).add(sett.mul(.12)).add(.16)));
-          const wet = film.toVar(), away = length(v.xz), wave = vec2(0).toVar(); if (!low) If(film.greaterThan(.01), () => { wave.assign(rings(w, away)); });
-          tilt.assign(mix(tilt, lies.mul(.02).add(wave), wet)); lean.assign(mix(mix(lean, lean.mul(.75), soak), float(.022), wet)); carry.assign(mix(carry.mul(smoothstep(-.6, -.05, pool).mul(.7).add(.4)), one, wet));      // (where the road has begun to dry the streak is broken)
-          const q = r.sub(tilt).toVar(), along = dot(q, way), over = dot(q, side), sl = lean.mul(1.55).add(vL.w.mul(.4)), sc = lean.mul(.8).add(vL.w), f = along.mul(along).div(sl.mul(sl)).add(over.mul(over).div(sc.mul(sc))).add(1).toVar();
-          const D = one.div(f.mul(f).mul(sl).mul(sc).mul(Math.PI));
-          const lit = D.mul(flux).div(shade(sl.mul(sl).toVar())).mul(carry).toVar();
-          // A streak covers what is under it the more the brighter it is, up to its lamp's own colour. So ten lamps down one
-          // street lie over each other without burning out to white; only still water shows them as bright as they are.
-          const cap = mix(float(.8), float(2.4), film), top = max(vC.x, vC.y).toVar(), x = top.mul(lit).div(cap).toVar(), cover = x.div(x.add(1)).mul(edge).toVar();
-          out.assign(vec4(vC.div(max(top, 1e-4)).mul(cap).mul(cover), cover));
+    // Laid over the finished ground, one lamp after the other: a streak covers what is under it the more the brighter it is, up
+    // to its lamp's own colour. So ten lamps down one street lie over each other without burning out to white; only still
+    // water shows them as bright as they are.
+    const over = () => Fn(() => {
+      const c = TSL.output.toVar(), p = wet.at, v = vec3(U.eye.x.sub(p.x), U.eye.y, U.eye.z.sub(p.y)).toVar(), eye = v.mul(inverseSqrt(dot(v, v))).toVar(), nv = eye.y, cap = mix(float(2.4), float(.8), smoothstep(.022, .05, wet.lean)).toVar();
+      Loop({ start: int(0), end: U.many, type: 'int', condition: '<' }, ({ i }) => {
+        const A = rows.element(i.mul(3)).toVar(), C = rows.element(i.mul(3).add(2)).toVar();
+        // (most pixels lie beside most streaks: how far beside is told by two products, before anything dear is worked out)
+        If(abs(v.x.mul(C.y).sub(v.z.mul(C.x))).lessThan(A.w.add(WIDE).mul(max(A.y, v.y))), () => {
+          const l = vec3(A.x.sub(p.x), A.y, A.z.sub(p.y)).toVar(), near = dot(l, l).toVar(), toLamp = l.mul(inverseSqrt(near)).toVar(), h = eye.add(toLamp).toVar(), r = h.xz.div(h.y).toVar(), side = vec2(C.y.negate(), C.x);
+          const edge = one.sub(smoothstep(.45, 1, abs(dot(r, C.xy)).div(LONG))).mul(one.sub(smoothstep(.4, 1, abs(dot(r, side)).div(A.w.add(WIDE))))).toVar();
+          If(edge.greaterThan(.01), () => {
+            const B = rows.element(i.mul(3).add(1)).toVar(), q = r.sub(wet.tilt).toVar(), along = dot(q, C.xy), across = dot(q, side), sl = wet.lean.mul(1.55).add(A.w.mul(.4)).toVar(), sc = wet.lean.mul(.8).add(A.w).toVar(), f = along.mul(along).div(sl.mul(sl)).add(across.mul(across).div(sc.mul(sc))).add(1).toVar();
+            const nl = toLamp.y, k = one.sub(sqrt(dot(h, h)).mul(.5)).max(0).toVar(), k2 = k.mul(k), fres = k2.mul(k2).mul(k).mul(.96).add(.04), a2 = sl.mul(sl).toVar(), dull = one.sub(a2), shade = nl.mul(sqrt(nv.mul(nv).mul(dull).add(a2))).add(nv.mul(sqrt(nl.mul(nl).mul(dull).add(a2))));
+            let lit = fres.mul(nl).mul(C.z).mul(U.gain).mul(wet.carry).div(near.add(2).mul(f.mul(f)).mul(sl.mul(sc)).mul(shade).mul(Math.PI)).mul(B.w); if (live) lit = lit.mul(mix(one, live(TSL.modelWorldMatrix.mul(vec4(A.xyz, 1)).xyz), C.w));
+            const x = lit.div(cap).toVar(), cover = x.div(x.add(1)).mul(edge).toVar();
+            c.rgb.assign(mix(c.rgb, B.rgb.mul(cap), cover));
+          });
         });
-        return out;
-      })();
-      return m;
-    }
-    const mats = {}, wear = q => { const k = q === 'low' ? 'low' : 'full'; mesh.material = mats[k] || (mats[k] = material(k === 'low')); quality = q; tier = SMEARS[q] || SMEARS.high; U.long.value = tier.long; U.wide.value = tier.wide; };
-    const mesh = new THREE.Mesh(g, null); mesh.name = 'town-smears'; mesh.frustumCulled = false; mesh.renderOrder = 2.5; mesh.matrixAutoUpdate = false; mesh.raycast = () => {}; wear(quality);
+      });
+      return c;
+    })();
 
-    // Its lamps: a seat each. A seat keeps its lamp while it burns near by; a light comes and goes softly, as walls and
+    // The lamps: a seat each. A seat keeps its lamp while it burns near by; a light comes and goes softly, as walls and
     // corners pass between it and the eye (three looks a frame, seat after seat).
     const seats = Array.from({ length: POOL }, () => ({ lamp: null, wanted: false, seen: 0, see: 0, x: 0, y: 0, z: 0, soft: 0, r: 0, g: 0, b: 0 })), rings0 = new Uint16Array(34), taken = new Set(), stats = { lamps: 0 }, guests = []; let look = 0, wait = 0, lastX = 1e9, lastZ = 1e9;
     // Can the lamp be seen from the eye's own place in the mirror? (walls stop it, and cars, as low as the way goes)
@@ -292,29 +275,44 @@
       if (Math.abs(eye.x - lastX) + Math.abs(eye.z - lastZ) > 24) { for (let i = 0; i < POOL; i++) seats[i].lamp = null; taken.clear(); step = 1; looks = -POOL; }
       if (wait <= 0 || Math.abs(eye.x - lastX) + Math.abs(eye.z - lastZ) > 3) { choose(eye.x, eye.z); wait = .3; lastX = eye.x; lastZ = eye.z; }
       for (let i = 0; i < 3; i++) { look = (look + 1) % tier.pool; const s = seats[look]; if (s.lamp) s.see = clear(s, eye.x, eye.y, eye.z); }
-      const a = data.array; let n = 0;
+      let n = 0; aim();
       for (let i = 0; i < POOL; i++) {
         const s = seats[i]; if (!s.lamp) continue; if (s.see < 0) { if (looks++ > 11) continue; s.see = clear(s, eye.x, eye.y, eye.z); }
         s.seen += ((s.wanted ? s.see : 0) - s.seen) * step; if (!s.wanted && s.seen < .01) { taken.delete(s.lamp); s.lamp = null; continue; }
-        if (s.seen < .01 || n >= tier.lamps) continue; let k = s.seen * world.strength(s.lamp);
+        if (s.seen < .01) continue; let k = s.seen * world.strength(s.lamp);
         if (s.lamp.house) { const yaw = s.lamp.house[2], dx = eye.x - s.x, dz = eye.z - s.z; k *= .5 * Math.max(0, (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (Math.hypot(dx, dz) + .1)); if (k <= .003) continue; }
-        const o = n++ * 8; a[o] = s.x - x; a[o + 1] = s.y; a[o + 2] = s.z - z; a[o + 3] = s.soft; a[o + 4] = s.r * k; a[o + 5] = s.g * k; a[o + 6] = s.b * k; a[o + 7] = +s.lamp.live || 0;
+        n = offer(n, eye, s, k, +s.lamp.live || 0);
       }
-      for (let i = 0; i < guests.length && n < N; i++) { const q = guests[i], o = n++ * 8; a[o] = q.x - x; a[o + 1] = Math.max(.1, q.y); a[o + 2] = q.z - z; a[o + 3] = q.soft || .01; a[o + 4] = q.r; a[o + 5] = q.g; a[o + 6] = q.b; a[o + 7] = 0; }
-      stats.lamps = n; if (!n) { a.fill(0, 0, 8); a[1] = 1; }
-      g.instanceCount = Math.max(1, n); const range = data.range || (data.range = { start: 0, count: 0 }); range.count = Math.max(1, n) * 8; data.updateRanges.length = 0; data.updateRanges.push(range); data.needsUpdate = true;
-      U.eye.value.set(eye.x - x, eye.y, eye.z - z); mesh.position.set(x, 0, z); mesh.updateMatrix(); mesh.matrixWorldNeedsUpdate = true;
+      for (let i = 0; i < guests.length; i++) n = offer(n, eye, guests[i], 1, 0);
+      stats.lamps = U.many.value = n; const thick = (scene.fog ? scene.fog.density : 0) * .8;
+      for (let i = 0; i < n; i++) {
+        const s = best[i], k = much[i], y = Math.max(.1, s.y), dx = eye.x - s.x, dz = eye.z - s.z, d = Math.sqrt(dx * dx + dz * dz) || 1, m = Math.sqrt(d * d + (y + eye.y) * (y + eye.y)) * thick, top = Math.max(s.r, s.g, s.b, 1e-4);
+        data[i * 3].set(s.x - x, y, s.z - z, s.soft || .01); data[i * 3 + 1].set(s.r / top, s.g / top, s.b / top, top * k); data[i * 3 + 2].set(dx / d, dz / d, .5 * Math.exp(-m * m), beats[i]);
+      }
+      U.eye.value.set(eye.x - x, eye.y, eye.z - z);
     }
-    async function load() {
-      for (const set of ['town/g_asphalt', 'plain/g_asphalt']) {
-        try { const q = await fetch(stamped(new URL(`../textures/${set}/n-512.webp`, SCRIPT || location.href).href)); if (!q.ok) continue; const image = await createImageBitmap(await q.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); grit.image = image; grit.needsUpdate = true; return; } catch (e) { /* the next one, then */ }
-      }
+    // The strongest of them, brightest last: how bright each is where the ground mirrors it, on the best of wet stones. What
+    // is dimmer there than the ground itself is let go.
+    // (A streak runs from the lamp's foot towards the eye: what stands beside or behind the picture leaves none in it, and
+    // must not take a seat from what does. Close by, or looking down at one's feet, every lamp counts.)
+    const cone = { x: 0, z: 0, cos: -2 };
+    function aim() {
+      const c = env.camera; cone.cos = -2; if (!c) return;
+      const m = c.matrixWorld.elements, x = -m[8], z = -m[10], flat = Math.hypot(x, z), half = Math.atan(1 / c.projectionMatrix.elements[0]) + .22; if (flat < .8 || half > 1.5) return;
+      cone.x = x / flat; cone.z = z / flat; cone.cos = Math.cos(half);
+    }
+    const best = new Array(N).fill(null), much = new Float32Array(N), rank = new Float32Array(N), beats = new Float32Array(N);
+    function offer(n, eye, s, k, beat) {
+      const H = Math.max(.1, s.y), e = Math.max(.2, eye.y), dx = s.x - eye.x, dz = s.z - eye.z, D2 = dx * dx + dz * dz, way = Math.sqrt(D2 + (H + e) * (H + e)), up = (H + e) / way, far = way * H / (H + e), m = way * (scene.fog ? scene.fog.density : 0) * .8, w = 1 - up, w2 = w * w; if (D2 > 16 && dx * cone.x + dz * cone.z < Math.sqrt(D2) * cone.cos) return n;
+      const v = (w2 * w2 * w * .96 + .04) * GAIN * 5 / ((far * far + 2) * Math.sqrt(up * up * .97 + .03)) * Math.exp(-m * m) * Math.max(s.r, s.g, s.b) * k; if (v < .006) return n;
+      const room = tier.lamps; let i = n; if (n === room) { if (v <= rank[0]) return n; for (i = 1; i < room && rank[i] < v; i++) { best[i - 1] = best[i]; much[i - 1] = much[i]; rank[i - 1] = rank[i]; beats[i - 1] = beats[i]; } i--; }
+      else { for (; i > 0 && rank[i - 1] > v; i--) { best[i] = best[i - 1]; much[i] = much[i - 1]; rank[i] = rank[i - 1]; beats[i] = beats[i - 1]; } n++; }
+      best[i] = s; much[i] = k; rank[i] = v; beats[i] = beat; return n;
     }
     return {
-      mesh, gain: U.gain, stats, guests, load, update,
+      over, gain: U.gain, many: U.many, stats, guests, update,
       use(w) { world = w; taken.clear(); for (const s of seats) { s.lamp = null; s.seen = 0; } wait = 0; },
-      setQuality(q) { if (q === quality) return; wear(q); for (let i = tier.pool; i < POOL; i++) if (seats[i].lamp) { taken.delete(seats[i].lamp); seats[i].lamp = null; } wait = 0; },
-      free() { g.dispose(); for (const k in mats) mats[k].dispose(); grit.dispose(); NOISE.dispose(); if (mesh.parent) mesh.parent.remove(mesh); }
+      setQuality(q) { if (q === quality) return; quality = q; tier = SMEARS[q] || SMEARS.high; for (let i = tier.pool; i < POOL; i++) if (seats[i].lamp) { taken.delete(seats[i].lamp); seats[i].lamp = null; } wait = 0; }
     };
   }
   return Object.assign(P, { ground });

@@ -4,12 +4,14 @@
 // Each part's finest level is thinned to what a thing of its size needs (MOST; KEEP for those that earn more), a second or
 // third level made by hand is thinned with it, surfaces too rare to be worth a layer in a phone's memory become the one most
 // like them (LIKE: the tint makes up for the difference), and what is rounded to a grain nobody sees packs better.
-// The three tables are the world's own, in scripts/<realm>/slim-tables.mjs (scripts/abyss/ has one to copy).
+// The three tables are the world's own, in scripts/<realm>/slim-tables.mjs (scripts/abyss/ has one to copy). It may bring a
+// thinner of its own too: THIN(part, number of the level, level, finish, surfaces) => level (scripts/town/
+// has one).
 import fs from 'node:fs'; import path from 'node:path'; import { fork } from 'node:child_process';
 import { core, io, sharp, MeshoptSimplifier, PARTS_DIR, REPO, REALM, country } from './tools.mjs';
 import { TILE } from './kit.mjs';
 
-const { LIKE = {}, MOST = MANY, KEEP = {} } = await import(new URL(`../${REALM}/slim-tables.mjs`, import.meta.url)).catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
+const { LIKE = {}, MOST = MANY, KEEP = {}, THIN = null } = await import(new URL(`../${REALM}/slim-tables.mjs`, import.meta.url)).catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
 const OUT = process.env.PLAIN_SLIM || path.join(path.dirname(PARTS_DIR), REALM + '-slim');
 // Triangles for a part so many metres long, where the world does not say.
 function MANY(m) { return m > 25 ? 2600 : m > 12 ? 2050 : m > 5.5 ? 1350 : m > 3 ? 920 : m > 1.5 ? 700 : m > .7 ? 400 : 240; }
@@ -89,12 +91,12 @@ async function slim(name, size, swap) {
   const nodes = src.getRoot().listNodes().map(n => [/@(\d)$/.exec(n.getName()), n]).filter(([m, n]) => m && n.getMesh()).sort((a, b) => a[0][1] - b[0][1]);
   for (const [m, node] of nodes) {
     const lod = +m[1], { g, names } = read(node, swap), had = g.i.length / 3;
-    const want = lod === 0 ? MOST(size) * (KEEP[name] || 1) : first * [0, .3, .085][lod], o = close(thin(g, Math.max(want, 24), lod === 0 ? .006 : lod === 1 ? .02 : .06)), n = o.i.length / 3; if (lod === 0) first = n;
+    const want = lod === 0 ? MOST(size) * (KEEP[name] || 1) : first * [0, .3, .085][lod], o = THIN ? await THIN(name, lod, weld(g), q => close(straight(structuredClone(q))), names) : close(thin(g, Math.max(want, 24), lod === 0 ? .006 : lod === 1 ? .02 : .06)), n = o.i.length / 3; if (lod === 0) first = n;
     tris.push(had + '>' + n); const id = name + '@' + lod, mesh = doc.createMesh(id);
     for (let k = 0; k < names.length; k++) {
       const map = new Map(), out = { p: [], n: [], uv: [], c: [], w: [] }, idx = []; for (let t = 0; t < o.i.length; t += 3) if (o.l[o.i[t]] === k) for (let q = 0; q < 3; q++) { const v = o.i[t + q]; let j = map.get(v); if (j === undefined) { j = map.size; map.set(v, j); for (const [f, w] of WIDE) for (let e = 0; e < w; e++) out[f].push(o[f][v * w + e]); } idx.push(j); }
       if (!idx.length) continue; const A = (type, a) => doc.createAccessor().setType(type).setArray(a).setBuffer(buf); if (!mats.has(names[k])) mats.set(names[k], doc.createMaterial(names[k]));
-      const pr = doc.createPrimitive().setMaterial(mats.get(names[k])).setIndices(A('SCALAR', Uint32Array.from(idx))).setAttribute('POSITION', A('VEC3', Float32Array.from(out.p))).setAttribute('NORMAL', A('VEC3', Float32Array.from(out.n, v => near(v, 32)))).setAttribute('TEXCOORD_0', A('VEC2', Float32Array.from(out.uv, v => near(v, 256)))).setAttribute('COLOR_0', A('VEC4', Float32Array.from(out.c, v => near(v, 51))));
+      const pr = doc.createPrimitive().setMaterial(mats.get(names[k])).setIndices(A('SCALAR', Uint32Array.from(idx))).setAttribute('POSITION', A('VEC3', Float32Array.from(out.p))).setAttribute('NORMAL', A('VEC3', Float32Array.from(out.n, v => near(v, 32)))).setAttribute('TEXCOORD_0', A('VEC2', Float32Array.from(out.uv, v => near(v, 256)))).setAttribute('COLOR_0', A('VEC4', Float32Array.from(out.c, v => near(v, THIN ? 42 : 51))));
       if (out.w.some(v => v)) pr.setAttribute('_SWAY', A('SCALAR', Float32Array.from(out.w))); mesh.addPrimitive(pr);
     }
     scene.addChild(doc.createNode(id).setMesh(mesh));

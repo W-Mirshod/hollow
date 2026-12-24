@@ -22,6 +22,7 @@
 //   lits            how many '<id>_lit_*' there are (default ['a', 'b'])
 //   finds           [[x, z], ...]: where something may lie (a table, a shelf's foot)
 //   far, farIn      metres at which shell and rooms are given up (420, 70)
+//   cell            metres between the corners its walls are cut into for their paint (default 1.4 and 1.25; a great building: 3)
 //   like            the id of a house of the same plan whose rooms this one shares (the same house in other colours: only its
 //                   shell and its lit windows are parts of its own)
 (function (root, factory) {

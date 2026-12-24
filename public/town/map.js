@@ -75,12 +75,17 @@
     if (s === undefined) { const kind = kindOf(axis, k, m); kinds.set(key, s = kind ? Object.freeze({ kind, ...STREETS[kind] }) : null); }
     return s;
   }
+  const SETTS = 42;
   function roads(road) {
     for (const axis of ['x', 'z']) for (let k = 1 - LINES; k < LINES; k++) {
       const straight = k === 0 || k === RAIL && axis === 'x' || k === MOTORWAY[axis]; let from = null;
       for (let m = -LINES; m <= LINES; m++) {
         const s = m < LINES ? street(axis, k, m) : null;
-        if (from && (!s || s.kind !== from.kind)) { road(`${axis}${k}:${from.m}`, axis, k * BLOCK, STREETS[from.kind].half, STREETS[from.kind].mask, straight ? 0 : SWAY, from.m * BLOCK - 4, m * BLOCK + 4); from = null; }
+        if (from && (!s || s.kind !== from.kind)) {
+          const S = STREETS[from.kind], t0 = from.m * BLOCK - 4, t1 = m * BLOCK + 4, lay = (id, mask, a, b) => road(`${axis}${k}:${id}`, axis, k * BLOCK, S.half, mask, straight ? 0 : SWAY, a, b);
+          // (across the market square the two main streets are setts like the rest of it)
+          if (k === 0 && t0 < -SETTS && t1 > SETTS) { lay(from.m, S.mask, t0, -SETTS); lay('setts', 'cobble', -SETTS, SETTS); lay(from.m + '+', S.mask, SETTS, t1); } else lay(from.m, S.mask, t0, t1); from = null;
+        }
         if (s && !from) from = { kind: s.kind, m };
       }
     }
@@ -90,8 +95,18 @@
     id: 'town', min: { x: -40 * BLOCK, z: -40 * BLOCK }, max: { x: 40 * BLOCK, z: 48 * BLOCK },
     edge: { depth, wall: 1.2, clear: 6 }, regions: LANDS, warp: .3, roads,
     channels: ['asphalt', 'cobble', 'pave', 'gravel', 'wet', 'grass', 'mud', 'yard'], sets: ['grass'], ground: { grass: .7, wet: .3, mud: .1 }, ceiling: 46,
-    tiers: { high: { view: 380 }, medium: { view: 300 }, low: { view: 210 } }
+    tiers: { high: { view: 380, speck: 3.2, aniso: 3 }, medium: { view: 300, speck: 5, aniso: 2 }, low: { view: 190, range: .45, speck: 12, lod: Object.freeze([0, 7]), aniso: 1 } }
   });
+
+  // Each kind of thing in view is a draw of its own, and each that throws a shadow a second one; in a town there are many
+  // kinds and few of each. So two rules hold for every part, whatever its row says. A shadow is thrown by houses, cars, trees,
+  // fences and tall lamps, not by what is lower than a man's hip or slimmer than a door. And nobody sees from farther than
+  // 70 m what stands in a room behind its window (a hall can be looked into from farther).
+  const part = P.part;
+  P.part = (name, def) => {
+    const [w, h, d] = def.size, wide = Math.max(w, d), room = Math.max(70, wide * 3.5), far = /_in(_[a-z])?$/.test(name) ? Math.min(def.far || room, room) : def.far;
+    return part(name, { ...def, far, shadow: (def.shadow ?? true) && (h > 1.25 && wide > 1.4 || h > 2.6 && wide > 1.1) });
+  };
 
   /* ---------------------------------------------------------------- the story's places */
   // All within ten minutes' walk of the market. yaw: the way its front looks (0 south, pi north, -pi/2 west, pi/2 east).

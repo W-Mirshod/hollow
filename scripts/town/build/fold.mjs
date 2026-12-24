@@ -21,11 +21,12 @@ const mul = (a, b) => typeof b === 'number' ? [a[0] * b, a[1] * b, a[2] * b] : [
 const SODIUM = [1, .5, .12], WARM = [1, .56, .2], COLD = [.62, .9, 1], GREEN = [.5, 1, .62];
 const DAY = .3;                 // about how much light the night's own sky and moon give a surface: what lamps are painted on top of
 // The upper half goes into cloud: every surface there turns to the colour of the air (sky.js's fog, linear), a little alight,
-// whatever it is made of: MEAN is how bright each surface's picture is on the whole.
-const AIR = [.036, .049, .052], ALIGHT = .5, MEAN = { stone: [.33, .31, .26], brick: [.16, .14, .1], slate: [.11, .11, .1], planks: [.17, .16, .14], bark: [.11, .1, .08], iron: [.16, .11, .08], cloth: [.34, .31, .23], earth: [.1, .086, .061], render: [.37, .37, .33], concrete: [.26, .26, .23], paint: [.43, .43, .42], paper: [.41, .39, .32], lino: [.44, .41, .34], glass: [.012, .014, .014], hedge: [.041, .066, .018], carpet: [.35, .33, .27] };
+// whatever it is made of: MEAN is how bright each surface's picture is on the whole. (A little only: the kit keeps a tint in 21
+// steps to 1, and cold grey made of much glow and next to no tint came out violet here and green there. See snap().)
+const AIR = [.0245, .0365, .0425], ALIGHT = .12, MEAN = { stone: [.33, .31, .26], brick: [.16, .14, .1], slate: [.0635, .067, .0665], planks: [.17, .16, .14], bark: [.11, .1, .08], iron: [.16, .11, .08], cloth: [.34, .31, .23], earth: [.1, .086, .061], render: [.37, .37, .33], concrete: [.26, .26, .23], paint: [.43, .43, .42], paper: [.41, .39, .32], lino: [.44, .41, .34], glass: [.012, .014, .014], hedge: [.041, .066, .018], carpet: [.35, .33, .27] };
 const mistOf = layer => AIR.map((v, k) => Math.min(2, v / (MEAN[layer] || MEAN.stone)[k] / (5.8 * ALIGHT + DAY)));
 const C = {
-  tar: [.07, .074, .084], setts: [.17, .175, .185], pave: [.34, .34, .33], kerb: [.6, .58, .55], yard: [.125, .122, .114], grass: [.2, .27, .13], mud: [.34, .28, .22], ballast: [.4, .37, .34],
+  tar: [.07, .074, .084], setts: [.17, .175, .185], pave: [.34, .34, .33], kerb: [.6, .58, .55], yard: [.125, .122, .114], grass: [.225, .255, .16], mud: [.34, .28, .22], ballast: [.4, .37, .34],
   brick: [[.82, .6, .52], [.7, .5, .44], [.62, .5, .46], [.88, .66, .5], [.55, .42, .38]], render: [[.62, .6, .54], [.55, .56, .52], [.66, .58, .46], [.5, .54, .54]],
   slate: [[.62, .64, .68], [.52, .55, .6], [.7, .66, .64], [.58, .5, .48]], tile: [[.62, .36, .28], [.5, .32, .27]], trim: [.7, .68, .6], glass: [.8, .9, 1], iron: [.4, .43, .42],
   doors: [[.3, .1, .08], [.1, .2, .16], [.12, .16, .28], [.42, .36, .24], [.2, .2, .2]], cars: [[.5, .13, .1], [.16, .24, .34], [.55, .53, .47], [.2, .28, .2], [.5, .38, .16], [.3, .3, .32], [.62, .6, .58]]
@@ -591,6 +592,23 @@ function remember(name, T, profile, { lift = () => 0, round = 0 } = {}) {
   const s = new Shape(); s.groups.set('x', { p: T.bulbs.flatMap(b => [b[0], b[1], -b[2]]), n: T.bulbs.flatMap(() => [0, 1, 0]) }); bend(s, profile, { lift, round }); const p = s.groups.get('x').p;
   (LAMPS ||= {})[name] = T.bulbs.flatMap((b, i) => [...p.slice(i * 3, i * 3 + 3).map(v => Math.round(v * 10)), b[3] === SODIUM ? 0 : b[3] === COLD ? 1 : 2, Math.round(b[4])]);
 }
+// The kit keeps tints as whole numbers, 21 to 1, glow 42 to 1 (pack.mjs GRAIN): a dark tint rounded channel by channel changes its
+// hue. So the numbers are chosen here: of those near by, the ones that together give back the light wanted in the hue wanted;
+// what glows may glow a little more or less for it.
+function snap(s) {
+  const near = v => { const k = Math.floor(v * 21); return [k, k + 1]; }, log = (n, t) => Math.log((n + .12) / (t + .12));
+  for (const g of s.groups.values()) for (let c = 0; c < g.c.length; c += 4) {
+    const t = [g.c[c], g.c[c + 1], g.c[c + 2]], a = g.c[c + 3]; if (Math.min(...t) > .7 || a > .3) continue;
+    const k0 = Math.round(a * 42), room = k0 > 2 ? Math.ceil(k0 * .25) : 0; let best = 1e9, pick = null;
+    for (let k = k0 - room; k <= k0 + room; k++) {
+      const f = (5.8 * a + DAY) / (5.8 * k / 42 + DAY), w = t.map(v => v * f), [A, B, C2] = w.map(near);
+      for (const r of A) for (const n of B) for (const b of C2) { const e = [log(r, w[0] * 21), log(n, w[1] * 21), log(b, w[2] * 21)], m = (e[0] + e[1] + e[2]) / 3, bad = m * m + 3 * e.reduce((q, v) => q + (v - m) ** 2, 0) + (room ? .02 * ((k - k0) / room) ** 2 : 0); if (bad < best) { best = bad; pick = [r / 21, n / 21, b / 21, k / 42]; } }
+    }
+    for (let j = 0; j < 4; j++) g.c[c + j] = pick[j];
+  }
+  return s;
+}
+for (const n of Object.keys(parts)) { const make = parts[n]; parts[n] = () => make().map(snap); }
 await build(parts);
 if (LAMPS) {
   const fs = await import('node:fs'), file = new URL('../../../public/town/parts-fold.js', import.meta.url), text = fs.readFileSync(file, 'utf8'), old = JSON.parse(/const LAMPS = (\{.*\});/.exec(text)[1]);

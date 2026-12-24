@@ -1,5 +1,5 @@
 // The Folded Town, in the order it is put together (docs/REALMS.md, "A world of many files").
-//= map.js plans.js parts-street.js street.js
+//= map.js plans.js screens.js parts-street.js street.js
 //= parts-cars.js parts-green.js parts-stuff.js parts-terrace.js parts-closes.js parts-court.js parts-high.js parts-market.js parts-estate.js parts-works.js
 //= parts-rail.js parts-park.js parts-flood.js parts-civic.js parts-under.js parts-fold.js
 //= clutter.js lines.js fold.js lands-core.js
