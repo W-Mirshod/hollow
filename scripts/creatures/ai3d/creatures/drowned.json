@@ -1,0 +1,88 @@
+{
+ "height": 1.15,
+ "lo": 3000,
+ "keyed_by": "build/drowned_clips.py",
+ "clips": [
+  [
+   "idle",
+   "keyed",
+   {
+    "seconds": 4.0,
+    "loop": true,
+    "speed": 0
+   }
+  ],
+  [
+   "walk",
+   "keyed",
+   {
+    "seconds": 1.6,
+    "loop": true,
+    "speed": 1.55
+   }
+  ],
+  [
+   "run",
+   "keyed",
+   {
+    "seconds": 0.8,
+    "loop": true,
+    "speed": 4.9
+   }
+  ],
+  [
+   "attack",
+   "keyed",
+   {
+    "seconds": 1.0,
+    "loop": false,
+    "speed": 0
+   }
+  ],
+  [
+   "attack2",
+   "keyed",
+   {
+    "seconds": 1.0,
+    "loop": false,
+    "speed": 0
+   }
+  ],
+  [
+   "hit",
+   "keyed",
+   {
+    "seconds": 0.6,
+    "loop": false,
+    "speed": 0
+   }
+  ],
+  [
+   "scream",
+   "keyed",
+   {
+    "seconds": 2.2,
+    "loop": false,
+    "speed": 0
+   }
+  ],
+  [
+   "death",
+   "keyed",
+   {
+    "seconds": 1.9,
+    "loop": false,
+    "speed": 0
+   }
+  ],
+  [
+   "rise",
+   "keyed",
+   {
+    "seconds": 3.0,
+    "loop": false,
+    "speed": 0
+   }
+  ]
+ ]
+}

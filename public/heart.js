@@ -160,7 +160,7 @@
   const KINDS = Object.freeze({
     // model: the creature it is drawn as (creatures.js); size: metres tall.
     ringer: Object.freeze({ name: 'Bellringer', model: 'ringer', kind: 'stalker', hp: 6.5, walk: 1.3, chase: 4.15, reach: 1.7, damage: 26, cooldown: 1.5, radius: .45, height: 2.25, head: 1.95, size: 2.25, vision: 17, hearing: 1 }),
-    drowned: Object.freeze({ name: 'The Drowned', model: 'drowned', kind: 'crawler', hp: 3.6, walk: 1.6, chase: 5.3, reach: 1.45, damage: 16, cooldown: 1.15, radius: .5, height: 1.15, head: .75, size: 1.15, vision: 11, hearing: 1.2 }),
+    drowned: Object.freeze({ name: 'The Drowned', model: 'drowned', kind: 'crawler', hp: 3.6, walk: 1.6, chase: 5.3, reach: 2.1, damage: 16, cooldown: 1.15, radius: .5, height: 1.15, head: .75, size: 1.15, vision: 11, hearing: 1.2 }),
     ashen: Object.freeze({ name: 'The Ashen', model: 'ashen', kind: 'shrieker', hp: 4.6, walk: 2, chase: 5.9, reach: 1.5, damage: 20, cooldown: 1.25, radius: .42, height: 1.85, head: 1.62, size: 1.85, vision: 15, hearing: 1 }),
     mother: Object.freeze({ name: 'The Hollow Mother', model: 'mother', kind: 'warden', hp: 170, walk: 2.2, chase: 4.7, reach: 3.2, damage: 58, cooldown: 2.1, radius: 1.15, height: 5.6, head: 4.85, size: 5.6, vision: 60, hearing: 3, boss: true, down: 11, blows: Object.freeze([.7, 1.7]) })
   });

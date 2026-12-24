@@ -48,7 +48,7 @@
     // A starved monk with his head forced up into the cracked bell; its weight swings him.
     ringer: Object.freeze({ name: 'The Bellringer', height: 2.25, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.06, .304, .195]) }),
     // Bloated and white, belly to the floor, on limbs bent back like a spider's.
-    drowned: Object.freeze({ name: 'The Drowned', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    drowned: Object.freeze({ name: 'The Drowned', height: 1.15, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.061, .285, .171]) }),
     // Bones caked in ash, its toothed jaw split in two like horns, both arms worn down to blades.
     ashen: Object.freeze({ name: 'The Ashen', height: 1.85, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // The heart's boss: a calm white face split in two, a belly like a birdcage and the arms reaching out of it.
@@ -64,7 +64,7 @@
     butcher: Object.freeze({ name: 'The Butcher', height: 2.9, lod: true, head: /^Head$/, eyes: Object.freeze([.081, .088, .397]) }),
     // Every level.
     // Very tall, in a rotten overcoat, with one patient smile. It never hurries.
-    follower: Object.freeze({ name: 'The Follower', height: 2, lod: true, head: /^Head$/, eyes: null })
+    follower: Object.freeze({ name: 'The Follower', height: 2.6, lod: true, head: /^Head$/, eyes: null, speeds: Object.freeze({ walk: 1.3, walk2: 1.7, run: 4.3, sprint: 6 }) })
   });
   const NAMES = Object.freeze(Object.keys(ROSTER));
 
