@@ -170,3 +170,15 @@ Whoever owns the slice makes these names; everybody may place them. Sizes w × h
 **Budgets** are the plain's: 90 to 220 things a block, never above 380; about 25 kinds of part a block; 1.5 ms to make; triangles as in ECLIPSE_PLAIN.md (small things 150 to 700, medium 500 to 2,500, landmarks and cliff up to 12,000). Lighter is better.
 
 **Done means:** you looked at every part near and far, at all three levels, and at every composition of your land from a survivor's eyes, at least four views each, and redid what was only good enough. Then report: what you made, what it costs, what still bothers you.
+
+## What it costs, and where to turn it
+
+- **Where the time goes** (high, 960x540, before the Heart, on a processor that plays graphics card): what every level shares (film look, weapon, cars) nearly half, the ground 15 to 20 %, shapes and the Heart about 12 % each, the vault 2 %. The vault was 15 % until its worms were counted only where the haze lets one see them.
+- **In the Narthex** nothing outside is drawn until the bronze door gives (`stage.js`, `open`).
+- **How far and how fine** the lands are drawn: `tiers` in `map.js`, the realm's own limits over the plain's. The fog lets 5 % through at 300 m, so there is no use in more.
+- **Shadows:** `SHADOW` in `stage.js`. They are drawn anew only when the survivor has moved a metre and a half or something moves nearby.
+- **Arteries** have two shapes on high and medium: the phones' one is drawn when nobody stands within 40 m (`core.js`).
+- **Light:** `LIGHT` in `vault.js` is the whole recipe. Round the Heart and on the street before it `stage.js` holds the cold part back by a fifth. The ground's own brightness, layer by layer, is `lift` in `floor.js`. Goal: an average picture of 45 to 70 of 255, and nowhere black.
+- **The Heart's red** is held below what the film would turn yellow (`held` in `core.js`); only flames may burn white.
+- **Measuring:** timings of a game that runs freely swing up to twofold on a processor. Call the game's frame by hand, wait for `device.queue.onSubmittedWorkDone()`, and take the median of seven.
+- **The kit:** `scripts/abyss/build/*.mjs` write part files, `scripts/plain/slim.mjs` thins them with `scripts/abyss/slim-tables.mjs`, `scripts/plain/pack.mjs` packs them. All parts must be built before packing: the packer takes what is in the folder.

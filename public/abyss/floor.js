@@ -49,7 +49,7 @@
     { id: 'rock', tile: 64 / 22, turned: 12.8 / 3, bump: 1.3, rough: [0, 1], soaks: .35, lift: 0.6 }
   ], N = LAYERS.length, NTH = Object.fromEntries(LAYERS.map((l, i) => [l.id, i]));
   // reach: metres over which the masks hold (stream.js); size, fine: texels a side of the colour and of the relief.
-  const TIERS = { high: { reach: 400, size: 1024, fine: 512, sharp: 8 }, medium: { reach: 340, size: 1024, fine: 512, sharp: 8 }, low: { reach: 262, size: 512, fine: 256, sharp: 4 } };
+  const TIERS = { high: { reach: 400, size: 1024, fine: 512, sharp: 4 }, medium: { reach: 340, size: 1024, fine: 512, sharp: 4 }, low: { reach: 262, size: 512, fine: 256, sharp: 4 } };
 
   P.floor = function floor(env) {
     const { THREE, TSL, scene, plain } = env;
@@ -145,6 +145,7 @@
     // What stands in it: below 0 the ground is above it. The hollows of the lie fill first.
     const pool = (wet, n, far) => wet.mul(2.3).sub(1.5).sub(n.b.sub(.5).mul(.8)).sub(far.b.sub(.5).mul(.35));
 
+    const OWN = TSL.uniformArray(LAYERS.map(l => new THREE.Vector4(l.soaks, l.lift, 0, 0)), 'vec4');       // each surface's own numbers: how much it drinks, how much lighter it lies here
     function material(low) {
       const m = plain.precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 })); m.name = 'abyss-floor' + (low ? '-low' : '');
       const at = varying(positionGeometry.xz, 'vFloor');
@@ -191,20 +192,20 @@
         };
         const slopeOf = (d, t, q) => { const v = d.xy.mul(2).sub(1); return select(q.paving, vec2(v.x.mul(flip), v.y), select(t, back(v), v)); };   // the relief's slope, turned back to the land's axes
         const q1 = lay(top, turned), L1 = int(top.y.add(.5)), c = read(arrColor, q1, L1).toVar(), d = read(arrDetail, q1, L1).toVar(), slope = slopeOf(d, turned, q1).toVar(), k = float(0).toVar();
-        If(part.greaterThan(.02).and(water.lessThan(.02)), () => {                     // (under a closed film nobody sees the bed)
+        If(part.greaterThan(.06).and(water.lessThan(.02)), () => {                     // (under a closed film nobody sees the bed)
           const q2 = lay(other, oturned), L2 = int(other.y.add(.5)), c2 = read(arrColor, q2, L2).toVar();
           // the higher texel of the two stands: slabs out of clay, bones on ash, wax in the joints, a broken edge instead of a soft one
           const seam = mix(.34, .13, near); k.assign(smoothstep(float(.5).sub(seam), seam.add(.5), part.add(c2.a.sub(c.a).mul(min(part.mul(1.9), .85))))); c.assign(mix(c, c2, k));
           if (low) slope.mulAssign(one.sub(k)); else { const d2 = read(arrDetail, q2, L2).toVar(); slope.assign(mix(slope, slopeOf(d2, oturned, q2), k)); d.assign(mix(d, d2, k)); }
         });
         const is = i => mix(step(abs(top.y.sub(i)), .5), step(abs(other.y.sub(i)), .5), k), waxen = is(NTH.wax).toVar();
-        const soaks = LAYERS.map((l, i) => is(i).mul(l.soaks)).reduce((s, v) => s.add(v)).toVar(), col = c.rgb.toVar(), rough = d.z.toVar();
+        const own = mix(OWN.element(L1), OWN.element(int(other.y.add(.5))), k).toVar(), soaks = own.x, col = c.rgb.toVar(), rough = d.z.toVar();
 
         // (old bone: brown and grey, never the brightest thing in sight)
         col.mulAssign(one.sub(is(NTH.bone).mul(smoothstep(.10, .42, col.g)).mul(.62)));
         // Slow stains over everything, so that no field is one colour: light and dark, and between lime and rust.
         col.mulAssign(far.a.mul(.46).add(n.a.mul(.24)).add(.65)); col.mulAssign(mix(vec3(.88, 1.03, 1.06), vec3(1.13, .99, .84), smoothstep(.25, .75, far.b.mul(.6).add(n.a.mul(.4)))));
-        col.mulAssign(LAYERS.map((l, i) => is(i).mul(l.lift)).reduce((s, v) => s.add(v)).add(1));
+        col.mulAssign(own.y.add(1));
         // Damp: what is porous goes dark, and all of it shines. The bare rock of a cave is never quite dry.
         const soak = max(smoothstep(.06, .66, wet.add(e.mul(.3))), smoothstep(-.62, -.02, water)).toVar();
         col.mulAssign(one.sub(soak.mul(soaks).mul(.42))); rough.assign(mix(rough, rough.mul(.5).add(.04), soak.mul(soaks.mul(.6).add(.25))));

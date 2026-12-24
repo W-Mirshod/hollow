@@ -103,7 +103,8 @@
     // A corner of the net, from the eye (y from the ground). at: position, melt: as net() gives them.
     const corner = Fn(([at, melt]) => {
       const rel = at.xz.add(U.off).toVar(), r = max(abs(rel.x), abs(rel.y)).toVar(), k = smoothstep(.55, .8, r.div(max(at.y, 1))).toVar(), w = rel.add(U.eye.xz).toVar();
-      const y = mix(high(w, r), high(w.sub(melt), r).add(high(w.add(melt), r)).mul(.5), k).toVar(), far = length(rel).toVar();
+      const y = high(w, r).toVar(), far = length(rel).toVar();
+      If(k.greaterThan(0), () => { y.assign(mix(y, high(w.sub(melt), r).add(high(w.add(melt), r)).mul(.5), k)); });      // (only the outer part of a ring melts: the rest is read once)
       y.assign(mix(y, float(-60), step(at.y, 0)));
       return vec3(rel.x.mul(min(U.rim.div(far), 1)), y, rel.y.mul(min(U.rim.div(far), 1)));
     });
@@ -114,7 +115,11 @@
       float(1).div(dot(p, p).div(34000).add(1)));
 
     // How the vault itself slopes there, east and south (it comes down to the Climb).
-    const lean = p => vec2(base(p.add(vec2(6, 0))).sub(base(p.sub(vec2(6, 0)))), base(p.add(vec2(0, 6))).sub(base(p.sub(vec2(0, 6))))).div(12).clamp(-3, 3);
+    const lean = Fn(([p]) => {
+      const v = vec2(0).toVar(), off = maps.edge(p.sub(vec2(P.MIN.x, P.MIN.z)).div(P.MAX.x - P.MIN.x)).level(0).r;
+      If(off.lessThan(SPRING + 20), () => { v.assign(vec2(base(p.add(vec2(6, 0))).sub(base(p.sub(vec2(6, 0)))), base(p.add(vec2(0, 6))).sub(base(p.sub(vec2(0, 6))))).div(12).clamp(-3, 3)); });      // (farther in it is level)
+      return v;
+    });
 
     // The haze toward a direction: at the horizon the fog's own colour, a few degrees above it a band of light, dark above that.
     const haze = d => {
@@ -169,7 +174,10 @@
       c.addAssign(vec3(.92, .058, .036).mul(U.heart).mul(far.z).mul(lam).mul(light.min(.3).add(.045)));
       // the glow of the worms themselves
       const breath = sin(p.x.mul(.013).add(p.y.mul(.009)).sub(U.time.mul(.31))).mul(.16).add(.94);
-      const dots = worms(p, slope, d, t, thickly.mul(.9).add(.01), 11, 2.3, .35).toVar(); if (fine) dots.addAssign(worms(p, slope, d, t, thickly.mul(.62), 40961, 3.7, 1.21).mul(1.25));
+      // (none are counted where the haze has swallowed them; the second swarm, between the first, only as near as an eye can part the two)
+      const dots = vec3(0).toVar(), clear = w.lessThan(.94).and(thickly.greaterThan(.02));
+      If(clear, () => { dots.assign(worms(p, slope, d, t, thickly.mul(.9).add(.01), 11, 2.3, .35)); });
+      if (fine) If(clear.and(t.lessThan(330)), () => { dots.addAssign(worms(p, slope, d, t, thickly.mul(.62), 40961, 3.7, 1.21).mul(1.25).mul(smoothstep(240, 330, t).oneMinus())); });
       c.addAssign(dots.mul(breath).mul(U.spark));
       c.assign(mix(c, haze(d), w));
       If(U.crack.greaterThan(.001).and(p.y.lessThan(-240)).and(abs(p.x).lessThan(420)), () => {
@@ -191,7 +199,7 @@
   P.vaultParts = { LIGHT, net, nodes, level, SIZE, REACH };
 
   /* ---------------------------------------------------------------- in the page */
-  const TIERS = { high: { half: 34, threads: 3600, rock: 2048, form: 1024, sharp: 8 }, medium: { half: 26, threads: 2200, rock: 2048, form: 1024, sharp: 4 }, low: { half: 18, threads: 1100, rock: 1024, form: 512, sharp: 2 } };
+  const TIERS = { high: { half: 28, threads: 3000, rock: 2048, form: 1024, sharp: 4 }, medium: { half: 24, threads: 2000, rock: 2048, form: 1024, sharp: 4 }, low: { half: 18, threads: 1100, rock: 1024, form: 512, sharp: 2 } };
   const AROUND = 1100;                               // the threads stand in a square of so many metres that goes with the eye
   P.vault = function vault(env) {
     const { THREE, TSL, renderer, scene, camera } = env, { uniform, vec2, vec3, vec4, float, attribute, varying, texture, mix, smoothstep, exp, fract, sin, abs, max, length, step, positionGeometry } = TSL;
