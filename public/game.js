@@ -975,9 +975,17 @@ function rolling(){for(const v of vehicles.list())if((Math.abs(v.speed)>.05||v.y
 // Caches lie about every open world, on the plain one for every four or five blocks (128 m squares) with a glint over
 // each (plain/life.js): ammunition, medicine or a laser charge. Walk over one. Each survivor finds their own; once taken
 // they stay taken. What the level laid out by hand is drawn only from near.
-const cachesTaken=new Set();let cacheT=0;
+const cachesTaken=new Set();let cacheT=0,shownLoot=false;
+// Those far off are hidden, so the engine would meet the first box, charge or gun in the middle of a walk: while a level is
+// made ready behind its curtain one of each stands in the picture, wherever it lies.
+function showLoot(){
+  const seen=new Set(),was=[];
+  for(const [kind,g] of [...ammoBoxes.slice(0,1).map(b=>['box',b.g]),...laserPickups.slice(0,1).map(l=>['charge',l.g]),...roomLoot.map(l=>[l.type+(l.weapon??l.kind??l.id),l.g])]){
+    if(!g||seen.has(kind))continue;seen.add(kind);g.traverse(o=>{was.push([o,o.visible,o.frustumCulled]);o.visible=true;o.frustumCulled=false;});}
+  shownLoot=true;return ()=>{shownLoot=false;for(const [o,visible,culled] of was){o.visible=visible;o.frustumCulled=culled;}cacheT=0;};
+}
 function looseSupplies(dt){
-  cacheT-=dt;if(cacheT>0)return;cacheT=.15;
+  cacheT-=dt;if(cacheT>0||shownLoot)return;cacheT=.15;
   const world=openLevel();if(!world||!world.world)return;
   // Small things on the ground are not drawn from afar.
   const near=(g,o)=>{const on=!o.taken&&(o.x-camera.position.x)**2+(o.z-camera.position.z)**2<4900;if(g.visible!==on)g.visible=on;};
@@ -5128,12 +5136,12 @@ async function warmLevel(){
     // The cars and helicopters of an open world are dressed in their models before the pass, so it compiles those too.
     await Promise.all([typeof world.load==='function'?world.load():null,drives()&&vehicles.load?vehicles.load():null]);
     if(token!==levelWarmToken||world!==levelWorld())return;
-    const undo=typeof world.prewarm==='function'?world.prewarm():null;
+    const undo=typeof world.prewarm==='function'?world.prewarm():null,loot=openLevel()?showLoot():null;
     if(weather)weather.prewarm(true);
     const covered=curtainDown,effects=on=>{gore.prewarm(on);laserFX.prewarm(on);gunFx?.prewarm?.(on);if(on&&atm)atm.prewarm();};if(covered)effects(true);
     try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+600);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);
       await uploadPictures(token);levelWarmUntil=0;if(token===levelWarmToken&&curtainDown){if(atm)atm.prewarm();await behindCurtain(3);}}
-    finally{if(undo)undo();if(weather)weather.prewarm(false);if(covered)effects(false);renderRequested=true;}
+    finally{if(undo)undo();if(loot)loot();if(weather)weather.prewarm(false);if(covered)effects(false);renderRequested=true;}
   }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
   finally{if(token===levelWarmToken){levelWarmUntil=0;curtain=false;}}
 }
