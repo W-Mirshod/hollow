@@ -98,14 +98,14 @@ test('nobody is ever left inside something solid', () => {
 });
 
 test('the Climb lets nobody through, on foot, by car or by air', () => {
-  // (the rock face is at 0; one is held about WALL metres before it, a machine at forty metres a step a little nearer)
+  // (the rock face is at 0; one is held about WALL metres before it, a machine at a hundred metres a second a little nearer)
   const w = P.world(3), r = dice(11), p = { x: 0, z: 0 }; let tried = 0;
   for (let k = 0; k < 9000; k++) {
     // a place a few metres inside the line, found along a ray from the middle of the country
     const a = r() * Math.PI * 2, mx = 0, mz = 4096; let lo = 0, hi = 7600; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (P.edge(mx + Math.sin(a) * m, mz + Math.cos(a) * m) > 4) lo = m; else hi = m; }
     const x = mx + Math.sin(a) * lo, z = mz + Math.cos(a) * lo; if (Math.abs(x) < 30 && z < -600) continue; tried++;
-    const speed = k % 4 === 0 ? 40 * r() : 1.2 * r(), R = k % 3 ? .4 : 1.1, d = a + (r() - .5) * 2.4; p.x = x; p.z = z;
-    for (let i = 0; i < 12; i++) { p.x += Math.sin(d) * speed; p.z += Math.cos(d) * speed; w.resolve(p, R); assert.ok(P.edge(p.x, p.z) > 1, `out at ${p.x.toFixed(1)},${p.z.toFixed(1)}`); }
+    const speed = k % 4 === 0 ? 5 * r() : 1.2 * r(), R = k % 3 ? .4 : 1.1, d = a + (r() - .5) * 2.4; p.x = x; p.z = z;
+    for (let i = 0; i < 12; i++) { p.x += Math.sin(d) * speed; p.z += Math.cos(d) * speed; w.resolve(p, R); assert.ok(P.edge(p.x, p.z) > 1.7, `out at ${p.x.toFixed(1)},${p.z.toFixed(1)}`); }
     const out = 6 + r() * 40, ox = x + Math.sin(a) * out, oz = z + Math.cos(a) * out; if (P.edge(ox, oz) < -1) for (const y of [.5, 12, 59, 120, 300]) assert.equal(w.blocks(ox, y, oz), true, `open at ${ox.toFixed(0)}, ${y}, ${oz.toFixed(0)}`);
   }
   assert.ok(tried > 8000);
