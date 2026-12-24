@@ -1622,6 +1622,47 @@ function makeLoot(type,x,z,room){
   const label=worldLabel(type==='fuse'?TEXT().label:type==='medical'?'FIELD DRESSING':'AMMO / WALK OVER','#b5dad0',.9);label.scale.y=.4;label.position.set(0,.6,0);group.add(label);group.userData.label=label;
   return {id:room.id+':'+type,type,x,z,g:group,taken:false,room};
 }
+// The open crates the finds lie in: old boards, nail heads, a stencil half worn off, a bed of straw. One board and one
+// straw are painted (the first time a crate is made); a crate of one size with the same things in it is one shape.
+let crateSkin=null;const crateModels=new Map(),shellMats=new Map();
+function crateSkins(){
+  if(crateSkin)return crateSkin;
+  const skin=(c,o)=>{const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return new THREE.MeshStandardMaterial({map:t,metalness:0,...o});};
+  let q=7;const r=()=>(q=(q*16807)%2147483647)/2147483647;
+  const [b,x]=cv(256,64);x.fillStyle='#6b5a40';x.fillRect(0,0,256,64);
+  for(let i=0;i<170;i++){const y=r()*64,l=40+r()*216,o=r()*256-40;x.strokeStyle=r()<.55?`rgba(38,28,18,${.1+r()*.26})`:`rgba(178,156,116,${.06+r()*.16})`;x.lineWidth=.6+r()*1.5;x.beginPath();x.moveTo(o,y);x.bezierCurveTo(o+l*.3,y+r()*5-2.5,o+l*.6,y+r()*5-2.5,o+l,y+r()*3-1.5);x.stroke();}
+  x.fillStyle='rgba(196,170,92,.62)';x.font='bold 30px "IBM Plex Mono",monospace';x.textAlign='center';x.textBaseline='middle';x.fillText('KEEP DRY',128,34);
+  for(let i=0;i<150;i++){x.fillStyle=`rgba(${r()<.5?'58,46,30':'98,84,60'},${.25+r()*.5})`;x.fillRect(40+r()*176,16+r()*34,1+r()*7,1+r()*2);}   // (the paint has flaked)
+  const dirt=x.createLinearGradient(0,0,0,64);dirt.addColorStop(0,'rgba(20,14,8,.42)');dirt.addColorStop(.12,'rgba(20,14,8,0)');dirt.addColorStop(.86,'rgba(20,14,8,0)');dirt.addColorStop(1,'rgba(20,14,8,.5)');x.fillStyle=dirt;x.fillRect(0,0,256,64);
+  for(const u of [9,247])for(const v of [17,47]){x.fillStyle='rgba(74,38,18,.55)';x.fillRect(u-2,v,4,12);x.fillStyle='#1b1612';x.beginPath();x.arc(u,v,3,0,6.3);x.fill();}
+  const [s,y]=cv(128,128);y.fillStyle='#2e2412';y.fillRect(0,0,128,128);
+  for(let i=0;i<620;i++){const a=r()*6.283,u=r()*128,v=r()*128,l=9+r()*22,k=.35+i/620*.65;y.strokeStyle=`rgb(${(168+r()*46)*k|0},${(138+r()*36)*k|0},${(74+r()*28)*k|0})`;y.lineWidth=1+r()*1.1;y.beginPath();y.moveTo(u,v);y.lineTo(u+Math.cos(a)*l,v+Math.sin(a)*l);y.stroke();}
+  return crateSkin={wood:skin(b,{roughness:.88}),straw:skin(s,{roughness:1})};
+}
+// w, h, d in metres; fill(group, y) lays things on the straw. A copy to put down.
+function crateModel(key,w,h,d,fill){
+  if(!crateModels.has(key)){
+    const g=new THREE.Group(),{wood,straw}=crateSkins(),put=(m,x,y,z,sx,sy,sz,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(m===straw?new THREE.PlaneGeometry(1,1,6,6):new THREE.BoxGeometry(1,1,1),m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.set(rx,ry,rz);o.castShadow=o.receiveShadow=true;g.add(o);return o;};
+    const rows=h>.25?2:1,b=h/rows,T=.022;
+    for(let i=0;i<rows;i++)for(const e of [-1,1]){const j=(i*2+e)*.004,y=b*(i+.5);
+      put(wood,j,y,e*(d-T)/2,w+(rows>1?.03:0),b-.012,T,0,e<0?Math.PI:0,j*.9);put(wood,e*(w-T)/2,y,j,d-T*2,b-.012,T,0,e*Math.PI/2,0);}
+    if(rows>1)for(const u of [-1,1])for(const e of [-1,1])put(wood,u*(w/2-.07),h/2+.012,e*(d/2+.008),.055,h+.024,.02,0,e<0?Math.PI:0,0);
+    const bed=put(straw,0,h*.8,0,w-T,d-T,1,-Math.PI/2),P=bed.geometry.attributes.position;for(let i=0;i<P.count;i++)P.setZ(i,h*.12*Math.cos(P.getX(i)*2.6)*Math.cos(P.getY(i)*2.6)+.012*Math.sin(i*2.4));bed.geometry.computeVertexNormals();
+    if(fill)fill(g,h*.9);
+    HollowVisuals.fuse(THREE,g);for(const m of g.children)m.castShadow=m.material===wood;   // (what lies in it lies in its shadow)
+    crateModels.set(key,g);
+  }
+  return crateModels.get(key).clone();
+}
+// What a grenade looks like in its crate: the frag an iron egg, the rest a banded can, each with its fuse head and lever.
+function shellMat(color,rough=.55,metal=.35){const k=color+rough;if(!shellMats.has(k))shellMats.set(k,new THREE.MeshStandardMaterial({color:lin(color),roughness:rough,metalness:metal}));return shellMats.get(k);}
+function layGrenade(g,kind,x,y,z,tilt,turn){
+  const o=new THREE.Group(),steel=shellMat(0x3a3a36,.5,.5),skin=shellMat(ORD.GRENADES[kind].color),add=(geo,m,py,px=0)=>{const q=new THREE.Mesh(geo,m);q.position.set(px,py,0);q.castShadow=q.receiveShadow=true;o.add(q);return q;};
+  if(kind==='frag'){add(new THREE.SphereGeometry(.05,12,9),skin,0).scale.set(1,1.28,1);for(const v of [-.026,.004,.034])add(new THREE.TorusGeometry(.0495-Math.abs(v)*.2,.0045,5,14),steel,v).rotation.x=Math.PI/2;}
+  else{add(new THREE.CylinderGeometry(.042,.042,.135,14),skin,0);for(const v of [-.05,.05])add(new THREE.CylinderGeometry(.0445,.0445,.012,14),steel,v);add(new THREE.CylinderGeometry(.0428,.0428,.02,14),shellMat(0xb8a040,.7,.1),.018);}
+  const top=kind==='frag'?.066:.072;add(new THREE.CylinderGeometry(.017,.021,.034,9),steel,top+.012);add(new THREE.BoxGeometry(.016,.1,.006),steel,top-.03,.052).rotation.z=.16;add(new THREE.TorusGeometry(.014,.003,5,10),steel,top+.014,-.03);
+  o.rotation.set(tilt,turn,0,'YXZ');o.position.set(x,y,z);g.add(o);
+}
 // A gun lying on its case where someone dropped it, taken with E. weapon: its index in weaponDefs.
 // How each gun lies on its case: [shift along the case, height, case length].
 const WEAPON_LIE={pistol:[.05,.2,1.05],smg:[.03,.2,1.05],magnum:[.07,.185,1.05],marksman:[.24,.19,1.35],lmg:[.19,.215,1.3],crossbow:[.1,.24,1.05],coach:[.18,.2,1.2],flare:[.05,.19,1.05],nailgun:[.04,.21,1.05],
@@ -1635,7 +1676,7 @@ function lootModel(id){
 function makeWeaponLoot(index,x,z,room){
   const w=weaponDefs[index],group=new THREE.Group();group.position.set(x,0,z);dynamicWorld.add(group);
   const [shift,lift,length]=WEAPON_LIE[w.id]||[.22,.2,1.05];
-  const crate=new THREE.Mesh(new THREE.BoxGeometry(.42,.16,length),new THREE.MeshStandardMaterial({color:lin(0x2d3429),roughness:.72,metalness:.3}));crate.position.y=.08;crate.userData.own=true;group.add(crate);
+  const crate=crateModel('gun:'+length,length,.16,.42);crate.rotation.y=Math.PI/2;group.add(crate);
   const model=lootModel(w.id);model.userData.decoration=true;
   model.rotation.set(0,0,Math.PI/2);model.position.set(-.04,lift,shift);group.add(model);
   const label=worldLabel(w.name.toUpperCase()+' · [E]','#e7d9a2',1.2);label.scale.y=.4;label.position.set(0,.75,0);group.add(label);group.userData.label=label;
@@ -3830,11 +3871,9 @@ function takeGrenades(kinds){
 }
 function makeGrenadeCrate(c,i){
   const group=new THREE.Group();group.position.set(c.x,0,c.z);dynamicWorld.add(group);
-  const crate=new THREE.Mesh(new THREE.BoxGeometry(.72,.34,.5),new THREE.MeshStandardMaterial({color:lin(0x3b4a2c),roughness:.82,metalness:.12}));
-  crate.position.y=.17;crate.castShadow=true;crate.userData.own=true;group.add(crate);
-  const band=new THREE.Mesh(new THREE.BoxGeometry(.74,.05,.52),new THREE.MeshStandardMaterial({color:lin(0xb8a040),roughness:.6,metalness:.2}));band.position.y=.27;band.userData.own=true;group.add(band);
-  c.kinds.forEach((k,j)=>{const ball=new THREE.Mesh(new THREE.SphereGeometry(.075,12,8),new THREE.MeshStandardMaterial({color:lin(ORD.GRENADES[k].color),roughness:.55,metalness:.35}));
-    ball.position.set(-.21+j*.21,.42,0);ball.castShadow=true;ball.userData.own=true;group.add(ball);});
+  group.rotation.y=((c.x*7.3+c.z*3.1)%1-.5)*.7;
+  group.add(crateModel('grenades:'+c.kinds.join(),.72,.34,.5,(g,y)=>{const n=Math.max(1,c.kinds.length);
+    for(let j=0;j<6;j++){const k=c.kinds[j%n],col=j%3,row=j/3|0;layGrenade(g,k,-.21+col*.21+(row?.03:-.02),y+(j===4?.03:.012),row?.1:-.1,j===1||j===5?.25:1.35+j*.09,j*1.9);}}));
   const label=worldLabel(c.kinds.map(k=>ORD.GRENADES[k].short.toUpperCase()).join(' · ')+' · [E]','#e7d9a2',1.25);label.scale.y=.4;label.position.set(0,.85,0);group.add(label);group.userData.label=label;
   return {id:'crate:'+i,type:'grenades',kinds:c.kinds.slice(),x:c.x,z:c.z,g:group,taken:false,room:{id:'crate'}};
 }
