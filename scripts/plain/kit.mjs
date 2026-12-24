@@ -167,6 +167,16 @@ export function split(m, max) {
     m.i = out; if (!cut || ++guard > 12) return m;
   }
 }
+// The great stones cast no shadow, on themselves neither, and the sun stands low behind the northern ones: left alone, it
+// would catch the flank of every column through solid rock, in slivers of white. So a corner's normal leans toward the way
+// that whole side of the cliff looks, and what contrast the columns lose is painted on (one flank darker than the other).
+export function lean(s, by, side = null, flank = .2) {
+  for (const g of s.groups.values()) for (let v = 0; v < g.p.length / 3; v++) {
+    const o = v * 3, f = side ? side(g.p[o], g.p[o + 1], g.p[o + 2], g.n[o + 2]) : [g.p[o] / 420, 0, g.p[o + 2] / 100], l = Math.hypot(...f) || 1, paint = 1 - flank * g.n[o] * Math.sign(f[2] || 1) + .05 * g.n[o + 1];
+    const n = [0, 1, 2].map(k => g.n[o + k] + f[k] / l * by), q = Math.hypot(...n) || 1; for (let k = 0; k < 3; k++) { g.n[o + k] = n[k] / q; g.c[v * 4 + k] *= paint; }
+  }
+  return s;
+}
 // Fresh normals: faces meeting at less than `hard` degrees are smoothed together.
 export function normals(m, hard = 40) {
   const T = m.i.length / 3, fn = [], at = new Map(), cs = Math.cos(hard * Math.PI / 180), key = v => Math.round(m.p[v * 3] * 2e3) + ',' + Math.round(m.p[v * 3 + 1] * 2e3) + ',' + Math.round(m.p[v * 3 + 2] * 2e3);

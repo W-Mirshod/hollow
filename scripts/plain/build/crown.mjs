@@ -5,7 +5,7 @@
 // whole sides off along planes. Flat faces and hard edges are what basalt is made of, so few triangles carry far.
 //
 //   node scripts/plain/build/crown.mjs [name ...]
-import { Shape, box, box as block, lathe, cylinder, tube, extrude, sheet, face, put, warp, split, normals, boxUV, carve, thin, S, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../kit.mjs';
+import { Shape, lean, box, box as block, lathe, cylinder, tube, extrude, sheet, face, put, warp, split, normals, boxUV, carve, thin, S, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../kit.mjs';
 
 const TAU = Math.PI * 2, blank = () => ({ p: [], n: [], uv: [], i: [] }), tinted = () => ({ ...blank(), c: [] });   // (tinted: carries a shade of its own per corner)
 const mul = (a, b) => [a[0] * b[0], a[1] * b[1], a[2] * b[2]], grey = v => [v, v, v], mix = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
@@ -158,16 +158,6 @@ const crownTint = (h, seed = 1) => (x, y, z, nx, ny, nz) => {
 };
 const lod = (list, k, ...v) => list[Math.min(k, list.length - 1)];
 const shadeBig = s => s.shade({ rays: 36, reach: 26, dark: .5, ground: true, bias: .08 }).shade({ rays: 28, reach: 4, dark: .52, ground: false, bias: .05 });
-// The great stones cast no shadow, on themselves neither, and the sun stands low behind the northern ones: left alone, it
-// would catch the flank of every column through solid rock, in slivers of white. So a corner's normal leans toward the way
-// that whole side of the cliff looks, and what contrast the columns lose is painted on (one flank darker than the other).
-function lean(s, by, side = null) {
-  for (const g of s.groups.values()) for (let v = 0; v < g.p.length / 3; v++) {
-    const o = v * 3, f = side ? side(g.p[o], g.p[o + 1], g.p[o + 2], g.n[o + 2]) : [g.p[o] / 420, 0, g.p[o + 2] / 100], l = Math.hypot(...f) || 1, paint = 1 - .2 * g.n[o] * Math.sign(f[2] || 1) + .05 * g.n[o + 1];
-    const n = [0, 1, 2].map(k => g.n[o + k] + f[k] / l * by), q = Math.hypot(...n) || 1; for (let k = 0; k < 3; k++) { g.n[o + k] = n[k] / q; g.c[v * 4 + k] *= paint; }
-  }
-  return s;
-}
 // Light from small flames, painted on what is near them: lamps = [[x, y, z, reach], ...].
 function firelight(s, lamps, power = .5, colour = [1.9, .72, .2]) {
   for (const g of s.groups.values()) for (let v = 0; v < g.p.length / 3; v++) {

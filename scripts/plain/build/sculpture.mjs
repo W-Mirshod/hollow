@@ -6,7 +6,7 @@
 // How the figures are made: a body of signed distance fields, a cloth of some thirty thousand threads hung on it that falls
 // until it rests (drape), the whole turned to solid stone (solid), then broken, cracked and grounded in rough rock.
 import { MeshoptSimplifier } from '../tools.mjs';
-import { Shape, S, box, split, sheet, put, normals, carve, thin, compact, tube, boxUV, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../kit.mjs';
+import { Shape, lean, S, box, split, sheet, put, normals, carve, thin, compact, tube, boxUV, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../kit.mjs';
 
 const PI = Math.PI, hyp = Math.hypot;
 
@@ -282,7 +282,7 @@ function colossus(o) {
   const dress = (s, bodies, hands, eye, more) => {
     const all = new Shape(); for (const m of bodies) s.add(m, 'rock', { tint: (...a) => tint(1, ...a) }); s.add(hands, 'rock', { tint: (...a) => tint(.3, ...a) });
     for (const q of [-1, 1]) s.add(eye, 'bone', { at: [o.eyes[0][0] + q * o.eyes[1], o.eyes[0][1], o.eyes[0][2]], rot: [.5, 0, -q * .32], tint: [1.8, .4, .07], glow: 1 });
-    return all.join(s, { at: [0, -.24, 0], scale: draw }).shade({ reach: 14, dark: .2, ...more });
+    return lean(all.join(s, { at: [0, -.24, 0], scale: draw }).shade({ reach: 14, dark: .2, ...more }), 1, () => [0, 0, 1], .34);
   };
   // Far levels are carved anew from a rounder form, head and shoulders apart from the skirts, so that the cowl keeps its share.
   const far = (cell, soft, top, skirt, fingers, eyes) => {

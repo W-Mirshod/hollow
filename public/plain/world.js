@@ -294,6 +294,8 @@
         l.push(lx, it.y, lz, it.s, it.yaw, it.tx, it.tz, it.seed); count++;
       }
       for (const v of fixedSpots.get(k) || []) { if (v.t === 'grave') graves.push(v.x, v.z); else if (v.t === 'pyre') pyres.push(v.x, v.z); else if (v.t === 'lamp') lamps.push(v); else loot.push({ kind: v.kind, x: v.x, z: v.z, landmark: true }); }
+      // A heap of burning wood (life.js draws it) is walked round, not through.
+      for (let i = 0; i < pyres.length; i += 2) solids.push(pyres[i] - x0, pyres[i + 1] - z0, 1.35, 0, 0, 1, 0, 0, 1.8);
       const open = roomy(graves, solids, x0, z0);
       const packed = []; for (const [p, l] of items) packed.push({ part: p, n: l.length / 8, data: Float32Array.from(l) });
       return finish({ bx, bz, x0, z0, id, inside, count, items: packed, solids: Float32Array.from(solids), graves: open, pyres, lamps, loot, roads, marks, paints, masks: null });

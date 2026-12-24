@@ -316,6 +316,7 @@
         }
         // Near and far shapes both, wherever they are: for the eye and for the sun's shadow.
         body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
+        if (body.cr) { body.cr.casts = null; for (const m of body.cr.far.length ? body.cr.far : body.cr.near) m.castShadow = env.quality() === 'high'; }   // (as lodPass has them)
         warmedKeys.add(key);
         body.g.visible = true; body.g.position.set(eye.x, -40, eye.z);
         group.add(body.g); bodies.push(body);
@@ -323,7 +324,7 @@
       shadeLists = -1;   // and the sun's shadow of it all
       return () => {
         for (const o of hidden) o.visible = false;
-        for (const body of bodies) { group.remove(body.g); if (body.cr) { body.cr.isFar = true; CR.setFar(body.cr, false); } pools.get(body.key).push(body); }
+        for (const body of bodies) { group.remove(body.g); if (body.cr) { body.cr.isFar = true; CR.setFar(body.cr, false); for (const m of [...body.cr.far, ...body.cr.near]) m.castShadow = false; } pools.get(body.key).push(body); }
       };
     }
 
