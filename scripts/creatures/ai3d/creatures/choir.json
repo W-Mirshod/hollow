@@ -1,0 +1,13 @@
+{
+ "script": "choir_clips.py (flykit.py): every pose is written as a function of time, limbs and wing tips hang on springs",
+ "fps": 30, "in_place": true, "speed": 0,
+ "clips": {
+  "idle":    {"seconds": 3.6,  "loop": true,  "what": "hover: five uneven beats, the fourth nearly fails and it sinks; mouth works, a head tic at 2.35 s, arms grope"},
+  "fly":     {"seconds": 1.7,  "loop": true,  "what": "face into the wind, three uneven hard beats, arms stream behind"},
+  "glide":   {"seconds": 3.4,  "loop": true,  "what": "wings held out and shaking, slow roll"},
+  "attack2": {"seconds": 1.05, "loop": false, "what": "warning: rears up with the mouth shut, bursts open at .30-.40 s, stands trembling until .82, then tips forward into dive"},
+  "dive":    {"seconds": 1.0,  "loop": true,  "what": "wings swept back, mouth open, six arms snatch in turn"},
+  "hit":     {"seconds": 0.66, "loop": false, "what": "knocked round, one wing gives way"},
+  "death":   {"seconds": 1.5,  "loop": false, "what": "wings fly up, fold over it, arms curl in like a dead spider's; hold the last frame"}
+ }
+}

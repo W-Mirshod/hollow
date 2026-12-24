@@ -1,0 +1,13 @@
+{
+ "script": "seraph_clips.py (flykit.py): every pose is written as a function of time, tail, arms, neck and wing tips hang on springs",
+ "fps": 30, "in_place": true, "speed": 0,
+ "clips": {
+  "idle":    {"seconds": 3.0, "loop": true,  "what": "hover: five beats, the fourth is missed and it drops; the head lolls on a broken neck, at 1.95 s it snaps upright and looks at you"},
+  "fly":     {"seconds": 1.4, "loop": true,  "what": "laid forward, three uneven hard beats, head level on the prey, tail and arms thrown about"},
+  "glide":   {"seconds": 3.2, "loop": true,  "what": "wings locked out and shivering, the head turns slowly from side to side"},
+  "attack2": {"seconds": 1.0, "loop": false, "what": "warning: wings high, head down; .34-.40 s chest thrown back, face snaps at the player, mouth opens too far, trembles; from .80 it tips forward into dive"},
+  "dive":    {"seconds": 1.0, "loop": true,  "what": "wings folded back and rattling, arms out in front snatching in turn, mouth first"},
+  "hit":     {"seconds": 0.6, "loop": false, "what": "thrown back, one wing buckles, catches itself"},
+  "death":   {"seconds": 1.5, "loop": false, "what": "wings go up as the body drops out of them, then fold over it; hold the last frame"}
+ }
+}

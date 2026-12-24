@@ -32,9 +32,9 @@
     // A drowned bride hanging in the air, her jaw torn down to her collarbones.
     shroud: Object.freeze({ name: 'The Shroud', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // A parody of an angel: flayed, its legs withered into a tail, wings of its own stretched skin.
-    seraph: Object.freeze({ name: 'The Seraph', height: 2, lod: true, head: /^Head$/, eyes: null }),
-    // Seven screaming faces on one swollen body, on four ragged wings; the mouths open together before it dives.
-    choir: Object.freeze({ name: 'The Choir', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    seraph: Object.freeze({ name: 'The Seraph', height: 1.9, lod: true, fly: true, head: /^Head$/, eyes: null }),
+    // Many screaming faces on one swollen body, on four ragged wings and six thin arms; it opens its great mouth and dives.
+    choir: Object.freeze({ name: 'The Choir', height: 2.8, lod: true, fly: true, head: /^Head$/, eyes: Object.freeze([.1, .16, .57]) }),
     // A torn-off head that flies on wings of its own skin, one eye white, the other a hole, its spine for a tail.
     severed: Object.freeze({ name: 'The Severed', height: .9, lod: true, fly: true, head: /^Head$/, eyes: null }),
     // A graveyard angel of stone with three heads: two weep, the middle one opens its mouth. Grinds, stops, grinds.
