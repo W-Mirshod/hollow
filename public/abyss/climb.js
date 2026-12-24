@@ -68,8 +68,9 @@
     // The great slabs, shoulder to shoulder, each a fifth of its width behind or before the next; the skyline rises and sinks.
     const row = (first, put) => { for (let s = first; s < length - first; s += put(s)); put(length - first); };      // from one side of the cleft round to the other
     row(37, s => {
-      const size = Math.min(1.14, Math.max(.9, 1 + (P.noise(s / 260, 0, 811) - .5) * .3 + rand(-.05, .05)));
-      stand(slabs, 'climb_slab_' + slab(), s, rand(-2.2, -.6), rand(-.07, .07), size, -rand(0, 6)); return 48 * size * rand(.76, .84);
+      // (never an even hedge: long rises to where the vault meets them, and saddles through which the haze behind them shows)
+      const size = Math.min(1.3, Math.max(.72, 1 + (P.noise(s / 340, 0, 811) - .5) * 1.1 + (P.noise(s / 90, 3, 811) - .5) * .35 + rand(-.05, .05)));
+      stand(slabs, 'climb_slab_' + slab(), s, rand(-2.2, -.6), rand(-.07, .07), size, -rand(0, 6) * size); return 48 * size * rand(.76, .84);
     });
     // Its foot, as large as life.
     row(13.6, s => { const size = rand(.94, 1.1); stand(feet, 'climb_foot_' + foot(), s, rand(-.12, .06), rand(-.05, .05), size, -rand(.02, .2)); return 12.4 * size * rand(.8, .87); });

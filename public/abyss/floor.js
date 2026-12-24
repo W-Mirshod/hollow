@@ -35,17 +35,18 @@
   // From what lies on top down to what lies under all. tile: metres a repeat (64 m must be a whole number of them; ground.mjs
   // SIZE); turned: metres a repeat of the second, larger laying, turned by a 3-4-5 triangle (12.8 m must be a whole number;
   // 0: paving, see `row`). bump: the relief's gain. rough: the range its roughness is spread over.
-  // soaks: how much water darkens it.
+  // soaks: how much water darkens it. lift: how much lighter than its picture it is drawn: there is no torch, and one must
+  // see where one treads.
   const LAYERS = [
-    { id: 'wax', tile: 64 / 26, turned: 12.8 / 4, bump: 1.2, rough: [.02, .95], soaks: 0 },
-    { id: 'blood', tile: 2, turned: 12.8 / 5, bump: 1.15, rough: [.02, .95], soaks: .1 },
-    { id: 'ash', tile: 64 / 28, turned: 12.8 / 4, bump: 1.25, rough: [.2, 1], soaks: .8 },
-    { id: 'bone', tile: 2, turned: 12.8 / 5, bump: 1.25, rough: [.1, 1], soaks: .7 },
-    { id: 'flags', tile: 3.2, turned: 0, bump: 1.35, rough: [.02, 1], soaks: .6 },
-    { id: 'skin', tile: 64 / 25, turned: 12.8 / 3, bump: 1.15, rough: [0, .95], soaks: .3 },
-    { id: 'loam', tile: 2, turned: 12.8 / 5, bump: 1.15, rough: [.1, 1], soaks: .6 },
-    { id: 'silt', tile: 64 / 24, turned: 12.8 / 4, bump: 1.25, rough: [.1, 1], soaks: 1 },
-    { id: 'rock', tile: 64 / 22, turned: 12.8 / 3, bump: 1.3, rough: [0, 1], soaks: .35 }
+    { id: 'wax', tile: 64 / 26, turned: 12.8 / 4, bump: 1.2, rough: [.02, .95], soaks: 0, lift: 0 },
+    { id: 'blood', tile: 2, turned: 12.8 / 5, bump: 1.15, rough: [.02, .95], soaks: .1, lift: 0.2 },
+    { id: 'ash', tile: 64 / 28, turned: 12.8 / 4, bump: 1.25, rough: [.2, 1], soaks: .8, lift: 1.1 },
+    { id: 'bone', tile: 2, turned: 12.8 / 5, bump: 1.25, rough: [.1, 1], soaks: .7, lift: 0 },
+    { id: 'flags', tile: 3.2, turned: 0, bump: 1.35, rough: [.02, 1], soaks: .6, lift: 0.42 },
+    { id: 'skin', tile: 64 / 25, turned: 12.8 / 3, bump: 1.15, rough: [0, .95], soaks: .3, lift: 0.4 },
+    { id: 'loam', tile: 2, turned: 12.8 / 5, bump: 1.15, rough: [.1, 1], soaks: .6, lift: 1.3 },
+    { id: 'silt', tile: 64 / 24, turned: 12.8 / 4, bump: 1.25, rough: [.1, 1], soaks: 1, lift: 1 },
+    { id: 'rock', tile: 64 / 22, turned: 12.8 / 3, bump: 1.3, rough: [0, 1], soaks: .35, lift: 0.6 }
   ], N = LAYERS.length, NTH = Object.fromEntries(LAYERS.map((l, i) => [l.id, i]));
   // reach: metres over which the masks hold (stream.js); size, fine: texels a side of the colour and of the relief.
   const TIERS = { high: { reach: 400, size: 1024, fine: 512, sharp: 8 }, medium: { reach: 340, size: 1024, fine: 512, sharp: 8 }, low: { reach: 262, size: 512, fine: 256, sharp: 4 } };
@@ -157,7 +158,7 @@
         const w = p.add(U.big).add(n.xy.sub(.5).mul(2.6)).div(WINDOW), a = texture(plain.masks.a, w).mul(hold).toVar(), b = mix(vec4(.2, .15, 0, .2), texture(plain.masks.b, w), hold).toVar();      // flags, ash, bone, skin; silt, wet, wax, loam (read a little aside, as the hummocks lead: no edge is a clean curve)
         const dry = one.sub(smoothstep(U.drain.z.mul(.82), U.drain.z, length(p.sub(U.drain.xy)))).mul(U.drain.w), wet = b.y.mul(one.sub(dry.mul(.62))).toVar();
         // what breaks every border: blotches of a metre or two and the lie of the ground
-        const e = n.a.sub(.5).mul(.9).add(n.b.sub(.5).mul(.7)).toVar(), over = (v, by) => smoothstep(.10, .82, v.add(e.mul(by).mul(smoothstep(0, .16, v)).mul(one.sub(smoothstep(.75, 1, v)))));   // (a wide seam: the two reliefs settle in it who stands)
+        const e = n.a.sub(.5).mul(.9).add(n.b.sub(.5).mul(.7)).toVar(), over = (v, by) => smoothstep(.02, .96, v.add(e.mul(by).mul(smoothstep(0, .16, v)).mul(one.sub(smoothstep(.75, 1, v)))));   // (a wide seam: the two reliefs settle in it who stands)
         // Bones do not lie about evenly: they gather in drifts, and where a road is walked there are nearly none.
         a.z.assign(a.z.mul(smoothstep(.36, .60, far.b.mul(.55).add(n.a.mul(.45))).mul(1.1).add(.06)).mul(one.sub(a.x.mul(.72))));
         const water = pool(wet, n, far).toVar(), film = smoothstep(0, mix(.16, .02, near), water).toVar(), bloody = smoothstep(.5, .68, wet).toVar();
@@ -203,9 +204,10 @@
         col.mulAssign(one.sub(is(NTH.bone).mul(smoothstep(.10, .42, col.g)).mul(.62)));
         // Slow stains over everything, so that no field is one colour: light and dark, and between lime and rust.
         col.mulAssign(far.a.mul(.46).add(n.a.mul(.24)).add(.65)); col.mulAssign(mix(vec3(.88, 1.03, 1.06), vec3(1.13, .99, .84), smoothstep(.25, .75, far.b.mul(.6).add(n.a.mul(.4)))));
+        col.mulAssign(LAYERS.map((l, i) => is(i).mul(l.lift)).reduce((s, v) => s.add(v)).add(1));
         // Damp: what is porous goes dark, and all of it shines. The bare rock of a cave is never quite dry.
         const soak = max(smoothstep(.06, .66, wet.add(e.mul(.3))), smoothstep(-.62, -.02, water)).toVar();
-        col.mulAssign(one.sub(soak.mul(soaks).mul(.55))); rough.assign(mix(rough, rough.mul(.5).add(.04), soak.mul(soaks.mul(.6).add(.25))));
+        col.mulAssign(one.sub(soak.mul(soaks).mul(.42))); rough.assign(mix(rough, rough.mul(.5).add(.04), soak.mul(soaks.mul(.6).add(.25))));
         // Rims where it stood and drew back: salt round water, a brown line round blood.
         const rims = band(water, -.045, .013).add(band(water, -.105, .010).mul(.6)).add(band(water, -.175, .009).mul(.4)).mul(near).mul(n.a.mul(.9).add(.25)).mul(one.sub(waxen.mul(.5))).toVar();
         col.assign(mix(mix(col, col.mul(1.7).add(vec3(.02, .02, .017)), rims.mul(.45)), mix(col, vec3(.024, .008, .007), rims.mul(.85)), bloody));
@@ -217,7 +219,7 @@
         const calm = one.sub(smoothstep(9, 34, dist)), rip = vec2(sin(small.x.mul(7.07).add(small.y.mul(3.93)).add(time.mul(.8))).add(sin(small.y.mul(9.42).sub(small.x.mul(5.5)).sub(time.mul(1.1)))), sin(small.y.mul(8.64).add(small.x.mul(2.36)).add(time.mul(.7))).add(sin(small.x.mul(10.2).sub(small.y.mul(4.71)).add(time.mul(1)))))
           .mul(calm).mul(U.beat.mul(.011).add(.0035)).toVar();
         const lip = band(water, .012, .013).mul(near), skin = smoothstep(.60, .78, n.a.add(far.a.sub(.5).mul(.3))).mul(bloody);       // (its raised edge; and a dull skin on it here and there)
-        const thin = one.sub(smoothstep(0, .16, water)), deep = mix(vec3(.0045, .0085, .0090), vec3(.017, .0030, .0026), bloody), bed = col.mul(mix(vec3(.42, .46, .44), vec3(.30, .045, .035), bloody));
+        const thin = one.sub(smoothstep(0, .16, water)), deep = mix(vec3(.028, .078, .086), vec3(.115, .0190, .0160), bloody), bed = col.mul(mix(vec3(.42, .46, .44), vec3(.30, .045, .035), bloody));
         tilt.assign(mix(tilt, rip.add(n.xy.sub(.5).mul(lip).mul(1.6)), film)); col.assign(mix(col, mix(deep, bed, thin), film)); rough.assign(mix(rough, float(.07).add(skin.mul(.17)), film));
         gE.assign(vec3(0));
         If(film.greaterThan(.004), () => {

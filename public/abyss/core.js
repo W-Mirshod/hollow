@@ -53,7 +53,7 @@
     const o = A.at(A.from);
     P.landmark({ id: 'artery' + A.index, quiet: true, x: o.x, z: o.z, r: 1, build(b) { for (let s = A.from + 1; s < A.to; s += 13) { const q = A.at(s); b.lamp(q.x - o.x, Math.min(q.y + 1.9, 6.5), q.z - o.z, RED, 5, { reach: 18, power: 2.8, group: 'artery' + A.index, live: true }); } } });
   }
-  P.landmark({ id: 'heart', quiet: true, x: HEART.x, z: HEART.z, r: 6, build(b) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .3; b.lamp(Math.sin(a) * 14, 9, Math.cos(a) * 14, RED, .01, { reach: 34, power: 8, group: 'heart', live: true }); } } });
+  P.landmark({ id: 'heart', quiet: true, x: HEART.x, z: HEART.z, r: 6, build(b) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .3; b.lamp(Math.sin(a) * 14, 9, Math.cos(a) * 14, RED, .01, { reach: 42, power: 10, group: 'heart', live: true }); } } });
 
   /* ================================================================ the beat */
   const SPEED = 285 / 1.6, NEAR = 14, REACH = 330;   // metres a second the beat travels; where it leaves the Heart; farther than any artery is long
@@ -74,7 +74,9 @@
       const d = length(p.xz), x = fract(beat.x.sub(d.sub(NEAR).max(0).mul(beat.y)).add(64)), e = step(0, p.x), s = step(0, p.z);
       // (each belfry has a quarter of the country to itself)
       const on = mix(mix(alive.x, alive.y, e), mix(alive.w, alive.z, e), s), mine = reached(TSL, on, d), far = smoothstep(REACH, REACH + 60, d);
-      return thudNode(TSL, x).mul(1.3).add(.35).mul(beat.z).mul(mix(1, mix(mine, 1, far), smoothstep(26, 44, d)));
+      // (a lamp's light is baked a metre up and fades above it; the Heart hangs as high as a church: round it all that rises is lit to the top)
+      const tall = smoothstep(1.5, 15, p.y).mul(smoothstep(44, 58, d).oneMinus()).mul(7).add(1);
+      return thudNode(TSL, x).mul(1.3).add(.35).mul(beat.z).mul(mix(1, mix(mine, 1, far), smoothstep(26, 44, d))).mul(tall);
     };
   };
 

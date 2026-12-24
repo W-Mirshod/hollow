@@ -35,8 +35,8 @@
   // the Heart: what one walks toward has a cold edge, and its shadow points at the survivor. There is no torch: the light
   // from above alone must show everything within 40 m.
   const LIGHT = P.LIGHT = {
-    sky: [.128, .32, .355], ground: [.060, .125, .145], key: [.135, .32, .335], dir: [.22, .84, -.5],
-    fog: [.0155, .056, .063], density: .0058, exposure: 1.42, lamp: [3.2, 1.40, .41], corpse: [.5, 1.35, 1.25], heart: [5.5, .42, .3]
+    sky: [.18, .43, .47], ground: [.10, .20, .225], key: [.19, .43, .45], dir: [.22, .84, -.5],
+    fog: [.021, .074, .083], density: .0058, exposure: 1.42, lamp: [3.2, 1.40, .41], corpse: [.5, 1.35, 1.25], heart: [5.5, .42, .3]
   };
   const THIN = .16;                                  // how much slower the haze closes over towers and the Climb
   const l = Math.hypot(...LIGHT.dir), DIR = Object.freeze(LIGHT.dir.map(v => v / l));
@@ -53,8 +53,8 @@
     for (let i = 0; i < 3; i++) out.sun.color[i] /= top; out.sun.intensity = top * Math.PI;
     for (let i = 0; i < 3; i++) out.fog.color[i] = lerp(LIGHT.fog[i], MORNING.fog[i], open * .6) * dim;
     out.fog.density = LIGHT.density; out.exposure = LIGHT.exposure * CURVE;
-    for (let i = 0; i < 3; i++) out.body[i] = LIGHT.sky[i] * 1.5 * lift;                         // (for the living and the dead besides, or their dark clothes are holes in the picture)
-    out.lamps = 24;                                                                             // the strength of all lamps (stream.js lamps.gain) that goes with the rest
+    for (let i = 0; i < 3; i++) out.body[i] = LIGHT.sky[i] * 1.7 * lift;                         // (for the living and the dead besides, or their dark clothes are holes in the picture)
+    out.lamps = 44;                                                                             // the strength of all lamps (stream.js lamps.gain) that goes with the rest
     return out;
   }
 
@@ -191,7 +191,7 @@
   P.vaultParts = { LIGHT, net, nodes, level, SIZE, REACH };
 
   /* ---------------------------------------------------------------- in the page */
-  const TIERS = { high: { half: 48, threads: 5200, rock: 2048, form: 1024, sharp: 8 }, medium: { half: 32, threads: 2800, rock: 2048, form: 1024, sharp: 4 }, low: { half: 18, threads: 1100, rock: 1024, form: 512, sharp: 2 } };
+  const TIERS = { high: { half: 34, threads: 3600, rock: 2048, form: 1024, sharp: 8 }, medium: { half: 26, threads: 2200, rock: 2048, form: 1024, sharp: 4 }, low: { half: 18, threads: 1100, rock: 1024, form: 512, sharp: 2 } };
   const AROUND = 1100;                               // the threads stand in a square of so many metres that goes with the eye
   P.vault = function vault(env) {
     const { THREE, TSL, renderer, scene, camera } = env, { uniform, vec2, vec3, vec4, float, attribute, varying, texture, mix, smoothstep, exp, fract, sin, abs, max, length, step, positionGeometry } = TSL;

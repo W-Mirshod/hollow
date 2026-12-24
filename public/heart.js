@@ -797,7 +797,7 @@
     const SOFT = { silk: 'carpet', broods: 'carpet', roots: 'grass', marsh: 'grass' };
     return {
       // What the game asks of an open world (docs/REALMS.md).
-      open: P, drives: true, darkness: 1, sight: 44, weather: Object.freeze({ rain: false }), mapNear: 120, mapWide: 1150,
+      open: P, drives: true, darkness: 1, sight: 44, mapNear: 120, mapWide: 1150,
       get nav() { return it.nav; }, startle: (x, z, r) => it.noise(x, z, r), footing: (x, z) => areaOf(x, z) ? 'metal' : SOFT[P.landAt(x, z)] || 'metal',
       mapMarks({ mark }) { if (it.world) for (const m of marks()) mark(m.x, m.z, m.color, m.r); },
       ahead: () => P.ahead(quality(), P.FILES ? P.FILES(quality()) : []),
