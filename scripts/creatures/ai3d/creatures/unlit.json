@@ -1,0 +1,94 @@
+{
+ "height": 2.2,
+ "lo": 3000,
+ "script": "unlit_clips.py",
+ "fps": 30,
+ "clips": [
+  {
+   "name": "idle",
+   "seconds": 5,
+   "speed": 0,
+   "loop": true,
+   "what": "hangs on its toe tips, small arms crossed on its chest, once a loop the head tips over and snaps back"
+  },
+  {
+   "name": "idle2",
+   "seconds": 5,
+   "speed": 0,
+   "loop": true,
+   "what": "the small arms come loose, feel the air like the blind, fold away"
+  },
+  {
+   "name": "walk",
+   "seconds": 2,
+   "speed": 1.5,
+   "loop": true,
+   "what": "the glide: quick small steps, nothing above the hips moves"
+  },
+  {
+   "name": "walk2",
+   "seconds": 2.2,
+   "speed": 1.2,
+   "loop": true,
+   "what": "bent low, four hands reading the dark"
+  },
+  {
+   "name": "run",
+   "seconds": 1.2,
+   "speed": 3.0,
+   "loop": true,
+   "what": "the glide at speed"
+  },
+  {
+   "name": "sprint",
+   "seconds": 1.067,
+   "speed": 5.1,
+   "loop": true,
+   "what": "head on a rail, long arms streaming behind, small ones reaching"
+  },
+  {
+   "name": "attack",
+   "seconds": 1.167,
+   "speed": 0,
+   "loop": false,
+   "hit": 0.5,
+   "what": "rears up, four arms, long pair comes down"
+  },
+  {
+   "name": "attack2",
+   "seconds": 1.167,
+   "speed": 0,
+   "loop": false,
+   "hit": 0.5,
+   "what": "opens like a flower, then the face and four arms close on you"
+  },
+  {
+   "name": "hit",
+   "seconds": 1,
+   "speed": 0,
+   "loop": true,
+   "what": "writhes behind its arms (burning)"
+  },
+  {
+   "name": "death",
+   "seconds": 2,
+   "speed": 0,
+   "loop": false,
+   "what": "the bones drawn out of it; flat at 1.45 s, keeps the last frame"
+  },
+  {
+   "name": "rise",
+   "seconds": 1.8,
+   "speed": 0,
+   "loop": false,
+   "what": "starts .3 m under the ground, claws first"
+  },
+  {
+   "name": "scream",
+   "seconds": 2,
+   "speed": 0,
+   "loop": false,
+   "what": "four arms spread, face split open"
+  }
+ ]
+}

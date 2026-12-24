@@ -1255,7 +1255,7 @@
     // The Shades and the Eclipsed are creatures of the shared bestiary (creatures.js): the Unlit, a shadow that has grown
     // flesh, and the high priest who came down out of the sun with its halo of bones.
     const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
-    const LOOK = { shade: { tint: [.6, .56, .56], rough: .3 }, eclipsed: { tint: [.6, .54, .54], rough: .6 } };
+    const LOOK = { shade: { tint: [1, 1, 1], rough: .8 }, eclipsed: { tint: [.6, .54, .54], rough: .6 } };
     // Stand-ins for the props, in each model's own size, until (unless) the models load.
     const STAND = {
       lantern: () => [[new THREE.BoxGeometry(.2, .36, .2).translate(0, .18, 0), 'glass']],
@@ -2077,7 +2077,8 @@
         const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > 5;
         const mdt = dread ? dread.hold(e, e.g, dt, creepy() && far && (st === 'roam' || st === 'search' || st === 'hunt')) : dt;
         if (dread && (!e.rig || e.rig.info.eyes)) dread.shine(e, eye, SHADE_EYES, st === 'down' || st === 'rise' ? 0 : st === 'hunt' ? 1 : .6, sees);
-        e.inner.position.y = -SHADE.height * (1 - rise) - (st === 'down' ? Math.min(2.4, Math.max(0, e.t - (e.mixer ? 1.8 : 1)) * .9) : 0);
+        const climbs = st === 'rise' && !!(e.actions && e.actions.rise && e.rig && e.rig.info.deep);   // its own clip brings it up
+        e.inner.position.y = (climbs ? 0 : -SHADE.height * (1 - rise)) - (st === 'down' ? Math.min(2.4, Math.max(0, e.t - (e.mixer ? 1.8 : 1)) * .9) : 0);
         if (e.eyes.parent === e.g) e.eyes.position.y = e.inner.position.y;
         e.eyes.visible = st !== 'down';
         // How fast it really goes (a guest's Shades move by the host's word).
@@ -2086,8 +2087,8 @@
         if (e.mixer) {
           // Walk or run by its speed, feet in step (creatures.js); either of its blows; it writhes in the light.
           const step = (st === 'roam' || st === 'search' || st === 'hunt') && HC ? HC.gait(e.rig, SHADE.height, Math.max(e.spd, st === 'hunt' ? 1.5 : .4), 'walk', e.current) : null;
-          play(e, st === 'down' ? 'death' : st === 'attack' ? (e.id % 2 && e.actions.attack2 ? 'attack2' : 'attack') : st === 'burn' ? 'hit' : st === 'rise' ? 'idle' : step ? step.clip : 'walk', st === 'down' || st === 'attack');
-          const now = e.actions[e.current]; if (now) now.timeScale = e.still ? 0 : step ? step.rate : 1;
+          play(e, st === 'down' ? 'death' : st === 'attack' ? (e.id % 2 && e.actions.attack2 ? 'attack2' : 'attack') : st === 'burn' ? 'hit' : st === 'rise' ? (climbs ? 'rise' : 'idle') : step ? step.clip : 'walk', st === 'down' || st === 'attack' || climbs);
+          const now = e.actions[e.current]; if (now) now.timeScale = e.still ? 0 : step ? step.rate : climbs ? now.getClip().duration / 1.8 : 1;
           e.mixer.update(mdt);
           if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(env.quality ? env.quality() : 'high'));
         } else e.inner.rotation.x = st === 'down' ? -1.3 : 0;

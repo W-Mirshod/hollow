@@ -41,7 +41,7 @@
     mourner: Object.freeze({ name: 'The Mourner', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // Blood Eclipse.
     // A shadow that has grown flesh: one upright mouth for a face, a second pair of arms folded on its heart.
-    unlit: Object.freeze({ name: 'The Unlit', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    unlit: Object.freeze({ name: 'The Unlit', height: 2.2, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // A dead high priest, his face burnt away, a halo of bones turning round what is left: the boss.
     eclipsed: Object.freeze({ name: 'The Eclipsed', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // The Hollow Heart.
