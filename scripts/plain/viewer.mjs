@@ -77,8 +77,9 @@ if (Q.get('parts')) {
   // Each P.<name>(env) -> { load?(), use?(world), update?(eye, dt, night) }.
   const scenery = (P.scenery || ['sky', 'ground', 'life']).filter(k => P[k]);
   for (const k of scenery) { VIEW[k] = env[k] = P[k](env); jobs.push(VIEW[k].load?.()); }
-  VIEW.light = () => { const r = VIEW.sky?.recipe?.(VIEW.night); if (r) { hemi.color.setRGB(...r.hemi.sky); hemi.groundColor.setRGB(...r.hemi.ground); hemi.intensity = r.hemi.intensity; sun.color.setRGB(...r.sun.color); sun.intensity = r.sun.intensity; dir.set(...r.sun.dir).normalize(); scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density; renderer.toneMappingExposure = r.exposure; } shadow.follow(camera.position.x, 0, camera.position.z, dir); };
-  if (!VIEW.ground) {
+  const lit = VIEW.sky?.recipe ? VIEW.sky : scenery.map(k => VIEW[k]).find(v => v?.recipe);
+  VIEW.light = () => { const r = lit?.recipe(VIEW.night); if (r) { hemi.color.setRGB(...r.hemi.sky); hemi.groundColor.setRGB(...r.hemi.ground); hemi.intensity = r.hemi.intensity; sun.color.setRGB(...r.sun.color); sun.intensity = r.sun.intensity; dir.set(...r.sun.dir).normalize(); scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density; renderer.toneMappingExposure = r.exposure; } shadow.follow(camera.position.x, 0, camera.position.z, dir); };
+  if (!VIEW.ground && !VIEW.floor) {
     const size = plain.masks.size, w = TSL.positionWorld.xz.div(size), a = TSL.texture(plain.masks.a, w), b = TSL.texture(plain.masks.b, w), m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
     m.colorNode = TSL.mix(TSL.mix(TSL.mix(TSL.mix(TSL.vec3(.1, .11, .05), TSL.vec3(.2, .17, .08), b.r), TSL.vec3(.09, .065, .045), a.r.max(a.a)), TSL.vec3(.03, .028, .026), a.g), TSL.vec3(.055, .055, .055), a.b);
     // (rings that widen with distance: one huge triangle under the eye loses its precision when it is clipped)

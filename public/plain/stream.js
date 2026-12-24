@@ -639,7 +639,7 @@
         for (const s of squares.values()) towers.push(pack(s.x0, s.z0, 1024, [...s.by].map(([kind, data]) => ({ kind, data }))));
       }
       let n = 0; for (let i = 0; i < activeN; i++) { const b = active[i]; packs[n++] = drawn(b); if (b.doors.length || b.tied.length) packs[n++] = lively(b); } for (let i = 0; i < towers.length; i++) packs[n++] = towers[i];
-      if (movers.length) packs[n++] = moverPack || (moverPack = pack(movers[0].x - 512, movers[0].z - 512, 1024, movers.map(m => ({ kind: batches.get(P.PARTS.get(m.part)).id, data: [m.x - movers[0].x + 512, m.y || 0, m.z - movers[0].z + 512, m.s || 1, m.yaw || 0, 0, 0, 0] }))));
+      if (movers.length) packs[n++] = moverPack || (moverPack = pack(movers[0].x - 512, movers[0].z - 512, 1024, movers.map(m => ({ kind: batches.get(P.PARTS.get(m.part)).id, data: [m.x - movers[0].x + 512, m.y || 0, m.z - movers[0].z + 512, m.s || 1, m.yaw || 0, m.tx || 0, m.tz || 0, 0] }))));
       see.angle = Math.min(1.55, lens + LOOSE); last.angle = lens + LOOSE - TURN;
       if (!sunKnown) { sun.hw = sun.hh = tier.near; sun.reach = tier.near * 1.42; }
       sunWas.cx = sun.cx; sunWas.cy = sun.cy; sunWas.rx = sun.rx; sunWas.ux = sun.ux; sunWas.uz = sun.uz;
