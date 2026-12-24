@@ -284,8 +284,8 @@
           const s = v.sub(.5).mul(iA.z), b = s.mul(.12).add(T.mul(.7)).add(iB.w.mul(40)), half = iA.w.mul(.5).mul(smoothstep(0, .01, there));
           const place = mid.add(WIND.mul(s)).add(across.mul(sin(b).mul(1.1).add(u.mul(half)))), to = vec3(place.x, .05, place.y).sub(uEye);
           at.assign(vec3(place.x, float(.045).add(iB.x.mul(.06)), place.y));
-          tex.assign(vec4(u.mul(iA.w).mul(.085).add(iB.z.mul(9)), s.mul(.007).sub(T.mul(.041)).add(iB.w), u.mul(iA.w).mul(.27).add(iB.w.mul(7)), s.mul(.016).sub(T.mul(.107))));
-          show.assign(vec4(there.mul(.5).mul(smoothstep(1, 10, length(to)).mul(.8).add(.2)), 1, 1, seen(away, float(1))));
+          tex.assign(vec4(u.mul(iA.w).mul(.085).add(iB.z.mul(9)), s.mul(.021).sub(T.mul(.123)).add(iB.w), u.mul(iA.w).mul(.27).add(iB.w.mul(7)), s.mul(.046).sub(T.mul(.308))));
+          show.assign(vec4(there.mul(.36).mul(smoothstep(2, 14, length(to)).mul(.85).add(.15)), 1, 1, seen(away, float(1))));
           tone.assign(vec4(mix(lit(to.xz, float(1)), SKYLIT.mul(vec3(.3, .29, .28)), ash.mul(.8)), .25)); form.assign(vec4(2.5, .16, 1.35, 1.15));
         }).ElseIf(kind.lessThan(1.5), () => {
           // far off the same salt is a low white breath that races over the flats
@@ -580,13 +580,15 @@
         const ax = vec3(cos(a1), sin(a1).mul(sin(a2)), sin(a1).mul(cos(a2))).toVar(), ay = vec3(0, cos(a2), sin(a2).negate()).toVar(), face = cross(ax, ay);
         const flash = p => { const to = normalize(p.sub(uEye)), half = normalize(toSun.sub(to)); return abs(face.dot(half)).pow(26); };
         If(kind.lessThan(.5), () => {
-          // flakes of salt sail by on the wind, glittering; at dawn there is gold among them
+          // flakes of salt sail by on the wind, glittering, and now and then a splinter of the wave: dark red glass with a bright
+          // rim. At dawn there is gold among them
           const h = float(6), rel = round(iA.xy, float(BOX), uDrift.xy.mul(iB.x.mul(.45).add(.4)), eye), y = fract(iA.z.sub(T.mul(iB.y.mul(.03).add(.008)))).mul(h), mid = eye.add(rel);
           at.assign(vec3(mid.x.add(sin(T.mul(.9).add(iA.w.mul(40))).mul(.3)), y.add(sin(T.mul(1.3).add(iB.z.mul(40))).mul(.22)).add(.1), mid.y.add(cos(T.mul(.7).add(iA.w.mul(60))).mul(.3))));
-          const there = smoothstep(iC.w, iC.w.add(.08), uAir.y).mul(fall(5.5, 8, length(rel))).mul(smoothstep(.6, 1.4, length(rel))).mul(smoothstep(0, .3, y)).mul(fall(h.sub(1), h, y)).mul(mix(.25, 1, open(mid)));
-          const f = flash(at), to = normalize(at.sub(uEye)), towards = onward(to.dot(toSun), .5).mul(.35).add(.25);
-          size.assign(vec2(iB.w.mul(iB.w).mul(.0065).add(.0032)).mul(smoothstep(0, .01, there)).mul(DAWN.mul(.8).add(1))); tumble.assign(1); least.assign(f.mul(.7).add(1));
-          col.assign(vec4(mix(SKYLIT.mul(.75).add(SUNLIT.mul(towards)), SUNLIT.mul(vec3(1.1, .8, .32)), DAWN.mul(.8)).add(mix(SUNLIT, vec3(1.6, 1.15, .45), DAWN).mul(f).mul(9)), .7).mul(there));
+          const there = smoothstep(iC.w, iC.w.add(.08), uAir.y).mul(fall(5.5, 8, length(rel))).mul(smoothstep(1.5, 2.8, length(rel))).mul(smoothstep(0, .3, y)).mul(fall(h.sub(1), h, y)).mul(mix(.25, 1, open(mid)));
+          const glass = smoothstep(.93, .94, iB.z).mul(DAWN.oneMinus()), f = flash(at), to = normalize(at.sub(uEye)), towards = onward(to.dot(toSun), .5).mul(.35).add(.25);
+          size.assign(vec2(iB.w.mul(iB.w).mul(.0040).add(.0022)).mul(mix(vec2(1), vec2(.9, 5).mul(iB.w.mul(1.6).add(.5)), glass)).mul(smoothstep(0, .01, there)).mul(DAWN.mul(.8).add(1))); tumble.assign(1); least.assign(f.mul(.7).add(1));
+          const salt = mix(SKYLIT.mul(.75).add(SUNLIT.mul(towards)), SUNLIT.mul(vec3(1.1, .8, .32)), DAWN.mul(.8)).add(mix(SUNLIT, vec3(1.6, 1.15, .45), DAWN).mul(f).mul(9));
+          col.assign(vec4(mix(salt, vec3(.20, .010, .012).mul(SUNLIT.add(.4)).add(SUNLIT.mul(f).mul(5)), glass), .7).mul(there));
         }).ElseIf(kind.lessThan(1.5), () => {
           // ash comes down slowly, turning, in the orchard; at dawn it is gold leaf, and it falls everywhere
           const h = float(6.4), rel = round(iA.xy, float(BOX), uDrift.xy.mul(iB.x.mul(.12).add(.1)), eye), y = fract(iA.z.sub(T.mul(iB.y.mul(.045).add(.045)))).mul(h), mid = eye.add(rel);

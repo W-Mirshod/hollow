@@ -119,6 +119,7 @@
   // own numbers, so that a company on a border is drawn alike from both sides.
   const FILE = 9.6, ROW = 2.9, RANKS = 8, COMPANY = ROW * RANKS;
   const FOLK = ['kneel_a', 'kneel_a', 'kneel_a', 'kneel_c', 'kneel_c', 'kneel_b', 'kneel_e', 'kneel_e', 'kneel_d', 'kneel_g', 'kneel_h', 'kneel_f', 'kneel_a', 'kneel_b'];
+  const CORE_FOLK = ['kneel_a', 'kneel_e', 'kneel_a', 'kneel_e', 'kneel_d', 'kneel_c'];   // (along the avenue, where all else there is is in view too: fewer kinds, each drawn in one go)
   // How deep the salt has drifted here, 0 to 1: long tongues that lie north and south, as the wind does.
   const drift = (X, Z, seed) => clamp01((noise(X / 34, Z / 62, 811, seed) * .72 + noise(X / 13, Z / 21, 812, seed) * .28 - .6) / .2);
   // Is this file left open as a processional way (12 m wide), all the way through?
@@ -157,7 +158,7 @@
     for (const { g, c, cx, cz, kind, step, ragged } of host) {
       easy = y.open(cx - x0, cz - z0, 11.4) && y.clear(cx - x0, cz - z0, 11.4);
       for (let rank = 1; rank < RANKS; rank += step) {
-        const j = c * RANKS + rank, Z = j * ROW, t = hash(j, g, 819, seed), pick = i => FOLK[Math.floor(hash(j * 3 + i, g, 820, seed) * FOLK.length)];
+        const j = c * RANKS + rank, Z = j * ROW, t = hash(j, g, 819, seed), folk = y.core ? CORE_FOLK : FOLK, pick = i => folk[Math.floor(hash(j * 3 + i, g, 820, seed) * folk.length)];
         if (ragged && t < .3) continue;
         if (kind === 0 && t < .62) { stand(j, cx - 1.56, Z, 'kneel_row'); stand(j, cx + 1.56, Z, 'kneel_row'); }
         else if (kind === 0 && t < .82) { const f = t < .72 ? 1 : -1; stand(j, cx + f * 1.56, Z, 'kneel_row'); stand(j, cx - f * .95, Z, pick(2)); stand(j, cx - f * 2.85, Z, pick(3)); }

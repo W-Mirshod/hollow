@@ -17,8 +17,8 @@
     layer('coral', 3, [.353, .328, .287], { at: [.32, .6], rag: .7, bump: 1.3, rough: [.5, 1] }),
     layer('mud', 3.2, [.216, .204, .182], { at: [.32, .62], rag: .6, bump: 1.2, rough: [.45, 1] }),
     layer('track', 4, [.322, .309, .283], { at: [.3, .6], rag: .5, turned: 0, rough: [.45, 1] }),
-    layer('paved', 6, [.373, .359, .335], { at: [.36, .62], rag: .35, turned: 0, bump: 1.3, rough: [.25, .95], soaks: .6, lie: .35 }),
-    layer('sand', 4, [.306, .289, .253], { rough: [.5, 1] })
+    layer('paved', 6, [.405, .398, .384], { at: [.36, .62], rag: .35, turned: 0, bump: .85, rough: [.25, .95], soaks: .6, lie: .35 }),
+    layer('sand', 4, [.318, .306, .280], { rough: [.5, 1] })
   ];
   P.ground = env => {
     const bands = P.bands && P.bands(env);

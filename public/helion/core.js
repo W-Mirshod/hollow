@@ -57,7 +57,7 @@
   /* ================================================================ the tools */
   // A landmark's tools and a few more. keep(x, z, r): this ground is spoken for; free(x, z, r): it is not. strew: things
   // where the ground is free. crowd: the kneeling, in rows. tuft: a handful of small things round a place.
-  const KNEEL = ['kneel_a', 'kneel_a', 'kneel_a', 'kneel_e', 'kneel_e', 'kneel_d', 'kneel_d', 'kneel_c', 'kneel_b', 'kneel_g', 'kneel_h', 'kneel_f'];
+  const KNEEL = ['kneel_a', 'kneel_e', 'kneel_a', 'kneel_e', 'kneel_d', 'kneel_c'];
   function site(b) {
     const taken = [], keep = (x, z, r) => { taken.push([x, z, r]); };
     const free = (x, z, r) => !taken.some(t => (t[0] - x) ** 2 + (t[1] - z) ** 2 < (t[2] + r) ** 2);
