@@ -5122,13 +5122,19 @@ async function warmPlayPipelines(){
 let levelWarmToken=0,levelWarmUntil=0;
 // The Eclipse opens behind a curtain (#curtain, styles.css) until its world is there and two frames of everything it may
 // draw are done, so that no shape, shader or picture arrives late, in the middle of a fight.
-let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null;
+let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null,curtainBusy=false;
 function stepCurtain(){
   const down=curtain&&(state==='play'||state==='pause');
   if(down!==curtainDown){curtainDown=down;$('curtain')?.classList.toggle('down',down);}
   if(down)grace=Math.max(grace,1);
 }
-const behindCurtain=n=>new Promise(resolve=>{curtainFrames=n;curtainDone=resolve;setTimeout(resolve,20000);});
+// Behind it only the pictures asked for here are drawn, each once the graphics chip is done with the one before: drawn
+// all the time while the world loads, they pile up on a slow chip, which then shows nothing for minutes.
+const behindCurtain=n=>new Promise(resolve=>{const over=setTimeout(()=>{curtainDone=null;resolve();},20000);curtainFrames=n;curtainDone=()=>{clearTimeout(over);resolve();};});
+function curtainDrawn(){
+  const queue=renderer.backend?.device?.queue;curtainFrames--;
+  if(queue?.onSubmittedWorkDone){curtainBusy=true;queue.onSubmittedWorkDone().catch(()=>{}).then(()=>{curtainBusy=false;});}
+}
 // Pictures reach the GPU when they are first drawn: hand them over now, a few milliseconds at a time.
 async function uploadPictures(token){
   if(typeof renderer.initTexture!=='function')return;
@@ -5511,7 +5517,7 @@ function loop(){
   requestAnimationFrame(loop);
   envModsRestore();
   timer.update();const rawDt=timer.getDelta(),dt=Math.min(.05,rawDt);t+=dt;frame++;stepCurtain();
-  if(curtainDone&&curtainFrames--<=0){curtainDone();curtainDone=null;}
+  if(curtainDone&&curtainFrames<=0&&!curtainBusy){curtainDone();curtainDone=null;}
   const sdt=dopaFrame(rawDt,dt);
   if(rawDt>0&&!document.hidden)frameAverage=lerp(frameAverage,Math.min(rawDt*1000,1000),.065);
   autoQuality(rawDt);
@@ -5607,6 +5613,7 @@ function loop(){
   // without blocking (it then asks for one frame); an earlier frame would compile them all while the menu froze.
   if(state==='menu'&&(warming||!warmed))return;
   if(levelWarmUntil&&performance.now()<levelWarmUntil)return;
+  if(curtainDown){if(!curtainDone||curtainBusy||curtainFrames<=0)return;curtainDrawn();renderRequested=true;}
   if(['menu','pause','dead','win','coopEnd'].includes(state)&&!renderRequested&&lastRenderedState===state)return;
   renderRequested=false;lastRenderedState=state;
   HollowVisuals.settleSurfaces();
