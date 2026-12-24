@@ -56,7 +56,7 @@
   P.part('temple_niche', { size: [5.4, 6.65, 4], far: 420, solid: [
     box(.42, 1.55, 6.6, { x: -1.96, z: .05 }), box(.42, 1.55, 6.6, { x: 1.96, z: .05 }), box(1.6, .25, 6.6, { z: -1.3 }), box(.6, .45, 2.9, { z: -.3 }), box(2.4, 1.3, 6.6, { y0: 4.9, z: -.2 })] });
   P.part('temple_burner', { size: [1.6, 2.97, 1.6], solid: round(.62, 2.9), far: 240 });                 // the fire: a lamp at (0, 1.95, 0); smoke comes out all round under the lid, y = 2.1
-  P.part('temple_basin', { size: [5.5, 1.73, 5.3], solid: [round(2.6, .86), round(.55, 1.7)], far: 280 });
+  P.part('temple_basin', { size: [5.5, 1.73, 5.3], solid: [round(2.6, .86), round(.55, 1.7)], far: 280, shadow: false });
 
   /* ---------- the Wheel ---------- */
   // Outer face +z (it looks away from the altar): buttress and signs; inner face: two niches with votive suns.

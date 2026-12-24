@@ -95,7 +95,9 @@
     lean(part, u, v, yaw = 0, s = 1, y = 0, r = 2, out = 3) { return this.room(u, v + out, r, .5, SOLID) && this.add(part, u, v, yaw, s, y); }
     add(part, u, v, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) {
       const x = this.X(u, v), z = this.Z(u, v); if (x < 0 || z < 0 || x >= SIDE || z >= SIDE || !this.b.free(x, z, Math.min(PARTS.get(part).reach * s, 1.4), .3)) return false;
-      return this.y.place(part, x, z, this.a + yaw * this.m, s, y, tx, tz * this.m);
+      // (what is wider than a road is asked about along its whole width)
+      const W = PARTS.get(part).size[0] * s / 2, t = this.a + yaw * this.m; if (W > 5) for (const q of [-.92, -.46, .46, .92]) if (!this.b.free(x + q * W * Math.cos(t), z - q * W * Math.sin(t), 3, .5)) return false;
+      return this.y.place(part, x, z, t, s, y, tx, tz * this.m);
     }
     lamp(part, u, v, yaw = 0, y = 0, more) { const x = this.X(u, v), z = this.Z(u, v); return x < 0 || z < 0 || x >= SIDE || z >= SIDE || !this.b.free(x, z, .3, .2) ? null : this.y.lamp(part, x, z, this.a + yaw * this.m, y, more); }
     keep(u, v, r) { this.y.disc(this.X(u, v), this.Z(u, v), r); }

@@ -43,7 +43,7 @@
   /* ---------- the Garden of Hours ---------- */
   P.part('dial_pedestal', { size: [1.1, 1.4, 1], solid: round(.42, 1.3), far: 150 });                    // yaw 0. Waist high; what lies on it belongs at y 1.1
   P.part('dial_fallen', { size: [2.5, .73, 1.3], solid: [round(.42, .6, { x: -.62, z: -.1 }), round(.45, .6, { x: .55, z: .2 })], far: 130 });   // any yaw
-  P.part('hour_stone', { size: [.7, .82, .6], solid: round(.24, .8), far: 120 });                          // any yaw: dots to count: 3 in front (+z), 5 on +x, 8 behind, 1 on -x
+  P.part('hour_stone', { size: [.7, .82, .6], solid: round(.24, .8), far: 120, shadow: false });                          // any yaw: dots to count: 3 in front (+z), 5 on +x, 8 behind, 1 on -x
   P.part('dial_equatorial', { size: [3.1, 3.1, 3.8], solid: [box(.95, .95, .46), box(.62, .5, 1), box(1.5, .38, 2.4, { z: -.2 }), box(.12, 1.65, 1.6)], far: 280 });   // yaw 0. A bow and its string
   P.part('dial_scaphe', { size: [2.2, 1.7, 2], solid: box(1.04, .88, 1.4), far: 200 });                    // yaw 0. A hollow sky in a block; a cache would lie well in it (y .75)
   P.part('dial_obelisk', { size: [3.2, 6.1, 3], solid: [box(1.2, 1.2, .56), box(.72, .72, 5.8)], far: 360 });   // yaw 0

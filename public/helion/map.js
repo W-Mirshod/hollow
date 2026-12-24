@@ -87,7 +87,7 @@
     regions: REGIONS,
     // Thousands kneel and hundreds of houses stand in one view: shapes give way sooner than on the plain, where there is less to see.
     tiers: {
-      high: { range: .92, lod: [7, 18], slip: 2.2, most: 4e5, speck: 3 },
+      high: { range: .92, lod: [7, 18], slip: 2.2, most: 4e5, speck: 3.4 },
       medium: { range: .78, lod: [5.5, 14], slip: 3, most: 3e5, speck: 3.5 },
       low: { range: .56, lod: [0, 9], view: 290, slip: 5, most: 1.1e5, speck: 6.5 }
     },

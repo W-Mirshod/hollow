@@ -30,10 +30,10 @@
   P.part('kneel_row', { size: [3.32, 1.18, 1.82], solid: box(1.5, .5, 1), far: 240 });
 
   /* ---------- the dead who did not kneel ---------- */
-  P.part('dead_sentry', { size: [.92, 2.7, .92], solid: [round(.36, 1.62), round(.06, 2.4, { x: .05, z: .37 })], far: 220 });      // asleep on his spear
+  P.part('dead_sentry', { size: [.92, 2.7, .92], solid: [round(.36, 1.62), round(.06, 2.4, { x: .05, z: .37 })], far: 220, shadow: false });      // asleep on his spear
   P.part('dead_seated', { size: [.98, 1.24, 1.08], solid: box(.38, .42, 1.15, { z: -.04 }), far: 190 });                           // an old man on a block of salt
   P.part('dead_crawl', { size: [1, .54, 2.32], shadow: false, solid: box(.3, .9, .4, { z: -.05 }), far: 170 });                                   // it crawls toward +z: yaw 0 sends it south, away from the sun
-  P.part('dead_embrace', { size: [1.74, 1.2, 1.08], solid: box(.62, .36, 1.1), far: 190 });                                        // two on their knees, side on to +z
+  P.part('dead_embrace', { size: [1.74, 1.2, 1.08], solid: box(.62, .36, 1.1), far: 190, shadow: false });                                        // two on their knees, side on to +z
   P.part('dead_heap', { size: [2.66, 2.02, 1.84], solid: [box(1.2, .55, .95, { z: -.2 }), round(.4, 1.75, { x: -.24, z: -.45 })], far: 200 });   // its flat back (-z) goes against a door
   P.part('dead_litter', { size: [1.04, 1.6, 3.6], shadow: false, solid: [round(.36, 1.5, { z: 1.3 }), box(.3, .95, .85, { z: .1 }), round(.42, .5, { z: -1.2 })], far: 210 });   // two porters and what they carried; it goes toward +z
 
