@@ -142,12 +142,12 @@
     const EYES = { at: [.05, .01, .1], size: .07, color: 0xff3a26 };
     let crowdT = 0;
     function stones(list, eye, dt, torch, sees) {
-      const reach = SEEN[quality()] || 260, low = quality() === 'low'; crowdT -= dt; const again = crowdT <= 0; if (again) { crowdT = .12; for (const m of crowd) m.count = 0; }
+      const reach = SEEN[quality()] || 260, low = quality() === 'low', high = quality() === 'high'; crowdT -= dt; const again = crowdT <= 0; if (again) { crowdT = .12; for (const m of crowd) m.count = 0; }
       for (let i = 0; i < list.length; i++) {
         const s = list[i]; if (!s.ready) continue; const dx = s.pos.x - eye.x, dz = s.pos.z - eye.z, d = Math.sqrt(dx * dx + dz * dz), there = !(s.crumbled > 0), near = there && d < (low ? 18 : BODY); s.off = d;
         if (near) {
           if (!s.g) figure(s); const full = !low && d < (s.full ? FULL + 2 : FULL); if (s.shown !== s.pose || s.full !== full) attitude(s, full);
-          s.g.position.set(s.pos.x, s.pos.y, s.pos.z); s.g.rotation.y = s.yaw; s.tears.visible = !!(s.awake && s.wet && d < 45); if (dread && torch) dread.shine(s, torch, EYES, 1, sees);
+          s.g.position.set(s.pos.x, s.pos.y, s.pos.z); s.g.rotation.y = s.yaw; s.tears.visible = !!(s.awake && s.wet && d < 45); s.stone.castShadow = high && d < 40; if (dread && torch) dread.shine(s, torch, EYES, 1, sees);
         } else if (there && again && d < reach) { const m = crowd[s.pose % 4]; if (m.count < MOST) { m.setMatrixAt(m.count++, _m.compose(_p.set(s.pos.x, s.pos.y, s.pos.z), _r.setFromEuler(_e.set(0, s.yaw, 0)), _one)); } }
         if (s.g) s.g.visible = near;
       }

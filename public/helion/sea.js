@@ -369,7 +369,7 @@
     const sprayPlace = () => Fn(() => {
       const ia = attribute('iA', 'vec4'), ib = attribute('iB', 'vec4'), t = U.jolt.z.sub(ia.w).max(0).toVar(), T = along(ib.x, int(1)), p = point(T, int(LIP), ia.x);
       const fall = t.mul(t).mul(4.2).min(t.mul(34)), y = p.at.y.sub(fall), size = ia.y.mul(smoothstep(0, .25, t)).mul(smoothstep(-2, 8, y));
-      const at = place(T, vec2(p.at.x.add(t.mul(ib.y)), y)).add(positionGeometry.mul(vec3(size, size.mul(t.mul(.9).add(1)), size))).add(vec3(ib.z, 0, ib.w).mul(t));
+      const at = place(T, vec2(p.at.x.add(t.mul(ib.y)), y)).add(positionGeometry.mul(vec3(size, size.mul(t.mul(.3).add(1).min(2)), size))).add(vec3(ib.z, 0, ib.w).mul(t));
       vNormal.assign(normalize(positionGeometry)); vIn.assign(vec4(T.B.xy, 0, mist(y))); const out = seen(at);
       vA.assign(vec4(0, 0, y, .8)); vB.assign(vec4(0, 0, 0, clearness(length(vPlace), y)));
       return out;
@@ -461,7 +461,7 @@
       shiver(k = 1) {
         joltAt = clock; joltK = clamp(k, 0, 2); if (!spray) return;
         const a = spray.geometry.attributes.iA.array, b = spray.geometry.attributes.iB.array, R = (x, y) => x + Math.random() * (y - x), n = Math.min(drops, Math.round(tier.spray * Math.min(1, .4 + joltK * .6)));
-        for (let i = 0; i < n; i++) { const q = i * 4, ds = R(-1, 1) * R(30, 420); a[q] = ds; a[q + 1] = R(.3, .55) + 1.1 * R(0, 1) ** 5; a[q + 3] = Math.abs(ds) / 260 + R(0, 1.6); b[q] = round(s0 + ds); b[q + 1] = R(-1, 5); b[q + 2] = R(-1.5, 1.5); b[q + 3] = R(-1.5, 1.5); }
+        for (let i = 0; i < n; i++) { const q = i * 4, ds = R(-1, 1) * R(30, 420); a[q] = ds; a[q + 1] = R(.12, .26) + .45 * R(0, 1) ** 6; a[q + 3] = Math.abs(ds) / 260 + R(0, 1.6); b[q] = round(s0 + ds); b[q + 1] = R(-1, 5); b[q + 2] = R(-1.5, 1.5); b[q + 3] = R(-1.5, 1.5); }
         for (const k of ['iA', 'iB']) { const at = spray.geometry.attributes[k]; at.clearUpdateRanges(); at.addUpdateRange(0, n * 4); at.needsUpdate = true; } spray.geometry.instanceCount = n;
       }
     };
