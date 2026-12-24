@@ -85,6 +85,12 @@
   const P = HollowPlain.realm({
     id: 'helion', min: { x: -5120, z: -1024 }, max: { x: 5120, z: 9216 },
     regions: REGIONS,
+    // Thousands kneel and hundreds of houses stand in one view: shapes give way sooner than on the plain, where there is less to see.
+    tiers: {
+      high: { range: .92, lod: [7, 18], slip: 2.2, most: 4e5, speck: 3 },
+      medium: { range: .78, lod: [5.5, 14], slip: 3, most: 3e5, speck: 3.5 },
+      low: { range: .58, lod: [0, 9], view: 290, slip: 5, most: 1.2e5, speck: 5 }
+    },
     // How far the borders between lands wander: not at all in the core, which is laid out by hand.
     warp: (x, z) => ease((Math.hypot(x, z - 100) - 620) / 300),
     channels: ['mud', 'ash', 'paved', 'track', 'salt', 'wet', 'sand', 'coral'], verge: 'mud', sets: [],

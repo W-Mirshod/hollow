@@ -1,4 +1,4 @@
-// The Hollow: the Standing Sea, the border of Helion. A wave 90 to 140 m high that stood up round the whole horizon on the
+// The Hollow: the Standing Sea, the border of Helion. A wave 90 to 140 m high, near 300 on either hand of the gate, that stood up round the whole horizon on the
 // day the sun was stopped, broke inward over the city, and never fell: glass the colour of black cherries, red where the
 // low northern sun shines through its thin places, foam in it like the veins of marble, and in its depth, dim and huge,
 // what it drowned.
@@ -95,13 +95,16 @@
     const { h1, h2, h3, r1, r2, c1, c2, f1, f2, w1, e1, e2, e3, m1, m2, t1, t2, t3, l0, l1, l2, l3 } = waves;
     // (a ridge: sharp toward the city, wide hollows between)
     const ridge = v => 1 - Math.pow(Math.min(1, Math.abs(v) * 1.35), .8) * 2;
-    s = ((s % LENGTH) + LENGTH) % LENGTH; const g = Math.min(s, LENGTH - s), near = 1 - ease((g - 130) / 620), at = 1 - ease((g - GAP) / 34), swell = h2(s), short = h3(s), wide = r2(s);
+    s = ((s % LENGTH) + LENGTH) % LENGTH; const g = Math.min(s, LENGTH - s), near = 1 - ease((g - 130) / 620), at = 1 - ease((g - GAP) / 34), rear = ease((g - 60) / 420) * (1 - ease((g - 620) / 1500)), swell = h2(s), short = h3(s), wide = r2(s);
     o[at0] = lerp(clamp(113 + 15 * h1(s) + 9 * swell + 3.4 * short, 90, 134), lerp(clamp(124 + 13 * swell + 6 * short, 108, 137), 139 + 3 * at, 1 - ease((g - 45) / 130)), near);
-    o[at0 + 1] = lerp(clamp(35 + 8 * r1(s) + 5 * wide, 25, 45), 40 + 3 * wide, near); o[at0 + 2] = lerp(clamp(.62 + .5 * c1(s) + .28 * c2(s), .08, 1), .92, near); o[at0 + 3] = clamp(.5 + .42 * f1(s) + .3 * f2(s), 0, 1);
+    // On either hand of the gate it rears up to twice that and more, and hangs over the city: two shoulders, and the sun in the
+    // dip between them (from the Stair and from the altar one sees all of it).
+    const tall = 1 + rear * (1.12 + .10 * swell + .05 * short); o[at0] *= tall;
+    o[at0 + 1] = lerp(clamp(35 + 8 * r1(s) + 5 * wide, 25, 45), 40 + 3 * wide, near) * (1 + (tall - 1) * .95); o[at0 + 2] = lerp(clamp(.62 + .5 * c1(s) + .28 * c2(s), .08, 1), .92, near); o[at0 + 3] = clamp(.5 + .42 * f1(s) + .3 * f2(s), 0, 1);
     // the ridges lean as they climb: each height reads the same field a little further along
     const slant = w1(s) * 26, first = ridge(e1(s));
     o[at0 + 4] = 3.4 * first + 2.0 * ridge(e2(s)) + .7 * e3(s); o[at0 + 5] = 3.6 * ridge(e1(s + slant)) + 2.6 * ridge(m2(s)) + 1.6 * m1(s); o[at0 + 6] = 3.8 * ridge(e1(s + slant * 1.9)) + 3.0 * ridge(t2(s)) + 2.0 * t1(s) + .8 * t3(s);
-    o[at0 + 7] = 8 * l0(s) + 7 * ridge(l1(s)) + 3.5 * ridge(l2(s)) + 1.6 * l3(s) + 4 * at; return o;
+    o[at0 + 7] = 8 * l0(s) + 7 * ridge(l1(s)) + 3.5 * ridge(l2(s)) + 1.6 * l3(s) + 4 * at; for (let k = 4; k < 8; k++) o[at0 + k] *= 1 + (tall - 1) * .8; return o;
   }
   // The tip of the lip: { y: metres up, inward: metres in from the foot } (for spray, drips, sounds).
   const one = new Float64Array(8);
@@ -219,7 +222,7 @@
       const p = base.mul(vec2(wide, high)).add(n.mul(bulge)).toVar(), up = dBase.mul(vec2(wide, high)).add(n.mul(dot(T.C, db))).toVar();
       const side = n.mul(dot(T.dC, b)).add(vec2(r[0].xy.sub(r[0].zw)).mul(vec2(wide, high)).mul(T.dB.z)).add(vec2(base.x.mul(T.dA.w.div(38)), base.y.mul(T.dA.z.div(TALL))).mul(salt.oneMinus())).toVar();
       // it leans, it is shaken, it sinks
-      const k = p.y.max(0).div(TALL).toVar(), k2 = k.mul(k).toVar(), q = abs(ds).sub(U.jolt.y).div(70);
+      const k = p.y.max(0).div(T.A.z).toVar(), k2 = k.mul(k).toVar(), q = abs(ds).sub(U.jolt.y).div(70);
       const shake = sin(q.mul(9)).mul(exp(q.mul(q).negate())).mul(U.jolt.x);
       p.x.addAssign(U.move.x.mul(k2).add(shake.mul(k))); p.y.subAssign(U.move.x.mul(.28).mul(k2.mul(k2))); p.y.addAssign(shake.mul(.35).mul(k));
       const gone = U.move.y, left = gone.oneMinus();
@@ -285,7 +288,7 @@
       // the light that comes through, and how it is lost on the way down
       const d = vA.w.mul(nA.z.mul(1.5).add(.34)).sub(vIn.z.mul(.085)).sub(A.y.mul(.35)).max(.08).toVar();
       const back = (full ? behind(V, vIn.y) : behind(V, vIn.y, vC.w)).toVar(), clearAt = through(d).toVar(), glow = clearAt.mul(back).toVar();
-      const high = y.div(TALL), murk = vec3(.052, .0026, .0050).mul(back.x.add(U.sky.x.mul(.55))).mul(high.mul(high).mul(.6).add(high.mul(.2)).add(.2)).mul(nA.z.mul(1.4).add(.3));
+      const high = y.div(TALL).min(1.5), murk = vec3(.052, .0026, .0050).mul(back.x.add(U.sky.x.mul(.55))).mul(high.mul(high).mul(.6).add(high.mul(.2)).add(.2)).mul(nA.z.mul(1.4).add(.3));
       const water = glow.add(murk).toVar();
       // what drowned in it: the near ones a few metres behind the glass, the far ones deep in it, moved by where one looks from
       const slope = vec2(dot(V, side), V.y).div(dot(V, inward).negate().max(.38)).toVar(), bent = n.mul(.55);
@@ -433,11 +436,12 @@
       const put = (m, i, s, ds, seed, row, size, kind) => { const a = m.geometry.attributes.iA.array, b = m.geometry.attributes.iB.array, q = i * 4; a[q] = s; a[q + 1] = ds; a[q + 2] = levelAt(ds); a[q + 3] = seed; b[q] = row; b[q + 1] = size; b[q + 2] = kind; };
       const flush = (m, n) => { for (const k of ['iA', 'iB']) { const a = m.geometry.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; } m.geometry.instanceCount = n; m.visible = n > 0; };
       const mid = Math.round(s0 / CLAW), full = off < 700 ? tier.claws : 0; let a = 0, b = 0, c = 0;
-      for (let j = 0; j < tier.claws + tier.far; j++) {
+      // The lip breaks unevenly: here and there one great claw, small ones between, and from far off only the great ones count.
+      for (let j = 0; j < 260 && b < tier.far; j++) {
         const k = j & 1 ? -(j + 1 >> 1) : j >> 1, i = mid + k, s = round(i * CLAW), ds = i * CLAW - s0, seed = (Math.imul(((i % CLUSTERS) + CLUSTERS) % CLUSTERS, 2654435761) >>> 8) / 16777216, g = Math.min(s, LENGTH - s); if (g < 2) continue;
-        const size = .72 + .5 * seed + .25 * (1 - ease(g / 120));
-        if (j < full) put(near, a++, s, ds, seed, LIP, size, 0); else if (b < tier.far) put(far, b++, s, ds, seed, LIP, size, 0);
+        const size = (.42 + 2.3 * seed ** 4 + .3 * (1 - ease(g / 120))) * (.45 + stand(s, one)[0] / 230), away = Math.hypot(ds, off);
         if (off < 420 && j < tier.thorns && g > 16) put(spikes, c++, s, ds, seed + 3, BANK, .6 + .7 * seed, 1);
+        if (j < full) put(near, a++, s, ds, seed, LIP, size, 0); else if (size > Math.min(1.1, away / 1100)) put(far, b++, s, ds, seed, LIP, size, 0);
       }
       flush(near, a); flush(far, b); flush(spikes, c);
     }

@@ -290,7 +290,7 @@ export const LAYERS = {
     const craze = cracks(9, 155, { wide: 1.1, bend: 30, some: .12 }), trowel = noise([7, 15], 157, 4), dents = noise(26, 159, 3), pits = pitted(120, 149, .10), h = field((x, y, i) => trowel[i] * 4.6 + dents[i] * 1.1 - one[i] * .9 - two[i] * 1.1 - craze[i] * 1.5 - pits[i] * 1.6);
     stain(lime, one, [.945, .935, .915], .02); stain(lime, two, [.90, .88, .845], .03); relief(lime, h); shade(lime, sky(h, 1, [2, 6, 16]), .9);
     const run = noise([64, 4], 161, 4), tall = mask(noise([11, 3], 163, 3), -.3, .5); stain(lime, map(run, (v, i) => smooth(.05, .8, v) * tall[i]), [.87, .845, .80]); stain(lime, craze, [.74, .69, .63]); stain(lime, pits, [.80, .77, .72]);
-    return grade(even(lime, 34, .85), { lum: .54, keep: .45, contrast: .95, rough: [.9, .7], floor: .5, bump: 1, steep: .75 });
+    return grade(even(lime, 34, .85), { lum: .54, keep: .45, contrast: .95, rough: [.9, .7], floor: .5, bump: .36, steep: .26 });
   },
   async glyph() {
     const { a } = await ivory(61), cut = frieze(4), soft = blur(cut, 2), softer = blur(cut, 6), worn = noise(4, 63, 5), n60 = noise(60, 64, 3), arris = map(blur(map(cut, (v, i) => Math.abs(cut[(i + 1) % N] - v) + Math.abs(cut[(i + W) % N] - v)), 3), v => clamp(v * 1.4));

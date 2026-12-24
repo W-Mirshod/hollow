@@ -50,11 +50,11 @@
   //   away, toward: what the haze's colour is multiplied by, away from the sun and toward it.
   //   disc: the sun's face; glare: what spills. corona, stars, black (how black the moon is), bands. twist: the whirl.
   const HOURS = [
-    { at: 0, hemi: [.74, .85, 1], ground: [.78, .77, .78], hemiK: .80, sun: [1, .51, .235], sunK: 6.3, fog: [.150, .112, .098], density: .0034, thin: .20, exposure: 1.0, body: [.80, .76, .74], lamps: 9,
+    { at: 0, hemi: [.74, .85, 1], ground: [.78, .77, .78], hemiK: .80, sun: [1, .62, .39], sunK: 5.9, fog: [.150, .112, .098], density: .0034, thin: .20, exposure: 1.0, body: [.80, .76, .74], lamps: 9,
       front: [.44, .205, .115], back: [.205, .245, .32], over: [.125, .135, .155], ring: [.080, .080, .084], under: [.125, .112, .104],
       zen: [.062, .060, .063], low: [.150, .117, .106], warm: [.170, .062, .034], near: [.27, .052, .012], band: [.110, .062, .046], ice: [.36, .265, .225], iceK: .92, dark: [.040, .036, .039], rim: [.60, .245, .130], bankK: .80,
       away: [.86, .84, .88], toward: [1.8, 1.25, .95], disc: [1.50, .026, .002], glare: [.130, .0175, .0030], corona: 0, stars: 0, black: .70, twist: .30 },
-    { at: .46, hemi: [.78, .83, .98], ground: [.76, .72, .72], hemiK: .74, sun: [1, .55, .32], sunK: 4.5, fog: [.100, .030, .022], density: .0036, thin: .20, exposure: 1.06, body: [.78, .72, .70], lamps: 10,
+    { at: .46, hemi: [.78, .83, .98], ground: [.76, .72, .72], hemiK: .74, sun: [1, .63, .42], sunK: 4.3, fog: [.100, .030, .022], density: .0036, thin: .20, exposure: 1.06, body: [.78, .72, .70], lamps: 10,
       front: [.46, .110, .058], back: [.185, .208, .265], over: [.135, .102, .106], ring: [.108, .058, .054], under: [.105, .092, .090],
       zen: [.021, .0088, .0102], low: [.074, .0185, .0148], warm: [.235, .0265, .0092], near: [.36, .045, .0085], band: [.150, .026, .0105], ice: [.33, .057, .030], iceK: .95, dark: [.0125, .0062, .0074], rim: [.54, .080, .028], bankK: .90,
       away: [.70, .86, .98], toward: [2.3, 1.45, 1.10], disc: [3.6, .40, .035], glare: [.150, .0165, .0032], corona: 0, stars: 0, black: .84, twist: .42 },
