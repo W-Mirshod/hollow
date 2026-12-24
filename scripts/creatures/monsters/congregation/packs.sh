@@ -1,0 +1,2 @@
+# packs.sh <in.glb> <name> <out dir> [q nq oq] : the full file and the phone file (pack.mjs here also takes q/nq/oq, the WebP quality of colour/normal/roughness)
+cd ~/pack; node pack.mjs "$1" "$3/$2.glb" "{\"tex\":1280,\"normal\":1024,\"orm\":512,\"level\":\"high\",\"tolerance\":0.0006,\"q\":${4:-72},\"nq\":${5:-66},\"oq\":${6:-60}}" | tail -1; node pack.mjs "$1" "$3/$2_lo.glb" '{"tex":512,"normal":512,"orm":256,"keep":"_lod$","level":"high","tolerance":0.0006,"q":80,"nq":78,"oq":70}' | tail -1; ls -l "$3/$2.glb" "$3/$2_lo.glb" | awk '{print $5,$9}'

@@ -1,0 +1,8 @@
+{"skull": [0, 0.52], "crown": [0, 0.86], "jaw": [0, 0.50, 0.6], "chin": [0, 0.38, 0.1],
+ "wing_a_l": [0.12, 0.60], "wing_b_l": [0.34, 0.72], "wing_c_l": [0.58, 0.70], "wing_d_l": [0.80, 0.58],
+ "sp0": [0, 0.42, 0.6], "sp1": [0, 0.34], "sp2": [0, 0.26], "sp3": [0, 0.18], "sp4": [0, 0.10], "sp5": [0, 0.02],
+ "sin_a_l": [0.05, 0.40], "sin_b_l": [0.06, 0.28], "sin_c_l": [0.06, 0.16],
+ "_opt": {"blur": 0.012, "island_min": 0.01, "bones": [["Head", "skull", "crown", null], ["jaw", "jaw", "chin", "Head"],
+  ["wing1_l", "wing_a_l", "wing_b_l", "Head"], ["wing2_l", "wing_b_l", "wing_c_l", "wing1_l"], ["wing3_l", "wing_c_l", "wing_d_l", "wing2_l"],
+  ["spine_1", "sp0", "sp1", "Head"], ["spine_2", "sp1", "sp2", "spine_1"], ["spine_3", "sp2", "sp3", "spine_2"], ["spine_4", "sp3", "sp4", "spine_3"], ["spine_5", "sp4", "sp5", "spine_4"],
+  ["sinew_l_1", "sin_a_l", "sin_b_l", "Head"], ["sinew_l_2", "sin_b_l", "sin_c_l", "sinew_l_1"]]}}

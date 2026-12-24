@@ -1,0 +1,4 @@
+{"pelvis": [0, 1.09], "spine1": [0, 1.16], "spine2": [0, 1.28], "spine3": [0, 1.41], "neck": [0, 1.55], "head": [0, 1.62], "headtop": [0, 2.25],
+ "clav": [0.05, 1.50], "shoulder": [0.230, 1.455], "elbow": [0.312, 1.198], "wrist": [0.392, 0.99], "handtip": [0.385, 0.70],
+ "hip": [0.10, 1.03], "knee": [0.153, 0.546], "ankle": [0.172, 0.15], "ball": [0.225, 0.047], "toe": [0.25, 0.02],
+ "_opt": {"r": 0.12, "auto_feet": false, "refine_ball": false, "blur": 0.024, "blur_iters": 2, "heat_proxy": 40000, "proxy_merge": 0.004, "island_min": 0.03}}

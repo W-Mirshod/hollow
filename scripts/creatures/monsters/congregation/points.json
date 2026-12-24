@@ -1,0 +1,9 @@
+{"pelvis":[487,668,0.55],"spine1":[487,600,0.55],"spine2":[488,505,0.55],"spine3":[490,400,0.55],"neck":[497,300,0.55],"head":[500,212,0.6],"headtop":[499,90,0.55],
+"clav_l":[528,308,0.5],"clav_r":[452,308,0.5],"shoulder_l":[676,335,0.5],"shoulder_r":[300,340,0.5],"elbow_l":[768,495,0.5],"elbow_r":[203,492,0.5],"wrist_l":[822,665,0.5],"wrist_r":[187,682,0.5],"handtip_l":[828,862,0.5],"handtip_r":[190,880,0.5],
+"hip_l":[585,690,0.5],"hip_r":[393,690,0.5],"knee_l":[625,915,0.55],"knee_r":[367,920,0.55],"ankle_l":[602,1088,0.6],"ankle_r":[345,1092,0.6],
+"jaw0":[482,190,0.45],"jaw1":[518,250,0.08],"fing0_l":[828,758,0.5],"fing1_l":[822,862,0.5],"fing0_r":[180,775,0.5],"fing1_r":[190,882,0.5],
+"arm0_r":[330,241,0.5],"arm1_r":[252,226,0.5],"arm0_l":[628,243,0.5],"arm1_l":[704,240,0.5],
+"ha0":[462,398,0.12],"ha1":[437,284,0.12],"hb0":[566,396,0.12],"hb1":[549,298,0.12],"hc0":[306,352,0.15],"hc1":[277,256,0.15],
+"_opt":{"r":0.16,"auto_feet":false,"refine_ball":false,"refine_elbow":false,"refine_wrist":false,"refine_knee":false,"refine_ankle":false,"blur":0.05,"blur_iters":2,"heat_proxy":40000,"proxy_merge":0.004,"island_min":0.03,
+"more":[["jaw","jaw0","jaw1","Head"],["fingers_l","fing0_l","fing1_l","hand_l"],["fingers_r","fing0_r","fing1_r","hand_r"],["spare_arm_l","arm0_l","arm1_l","spine_03"],["spare_arm_r","arm0_r","arm1_r","spine_03"],["spare_head_a","ha0","ha1","spine_03"],["spare_head_b","hb0","hb1","spine_03"],["spare_head_c","hc0","hc1","clavicle_r"]],
+"no_deform":["jaw","fingers_l","fingers_r","spare_arm_l","spare_arm_r","spare_head_a","spare_head_b","spare_head_c"]}}

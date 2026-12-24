@@ -1,0 +1,1 @@
+. ~/env.sh; cd ~/ringer; tools/go.sh death 90,35 8 290 | grep -E "death|Error:|line"; $BLENDER -b --factory-startup -P tools/lie.py 2>&1 | grep "LIE 57"; ACT=death FRAME=57 $BLENDER -b --factory-startup -P tools/look.py -- ~/work/build/ringer_built.blend shots/k_death.jpg 700 "35,25,0,-1.0,.3,2.6;-90,8,0,-.9,.3,2.6;90,8,0,-.9,.3,2.6" tex 6 2>&1 | grep Error; true

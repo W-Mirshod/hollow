@@ -44,6 +44,25 @@ model programs want one with AMX: four cores of a recent Xeon take 9 minutes a p
 7. **Pack.** `node pack.mjs build/<name>.glb <name>.glb '{"tex":1024,"normal":1024,"orm":512}'`, and the phone file from the
    same GLB with `{"tex":512,"normal":512,"orm":256,"keep":"_lod$"}`.
 
+## What each monster needed beyond that
+
+`monsters/<name>/` holds the scripts that one monster was built with, as they ran, and `notes.md`: its bones, clips, ground
+speeds, light, the build order and what is still weak in it. Read that first to change one. A script that two monsters share
+word for word is in `monsters/lib/`; put both folders on the Python path. The motion helpers worth reusing:
+
+- `keyer.py` (Glutton, Mother): keyed poses with hands and feet held by IK, and `strider`, runs whose planted feet cannot slide.
+- `motion.py` (the walkers): the same by curves, over a 100STYLE take or alone; elbows and knees cannot flip.
+- `quad.py` and `moves.py` (Fetch, Sewer Hound): a four-legged skeleton and its gaits, all scripted.
+- `air.py` (the flyers): wings, tails and loose cloth in a loop that closes.
+- `flaps.py` (weights along the skin for a mouth or wound that opens), `lowpoly_keep.py` (spends the triangles on the regions
+  you name: face, hands), `bake_reach.py` (a bake that finds the far side of deep folds), `gutter.py` (bleeds colour past the
+  texture's edges: Blender 4.5 leaves dark seams on a small far mesh without it).
+
+Blows must land in the clip when the game says so: the Eclipse's walkers at .5 s, the Congregation .85, the Unlit .5, the
+Eclipsed at 44% of its clip, everything in the Heart and the town .3, the Mother .7, the Butcher .45 and 1.1, the Follower at
+a third of its clip.
+A `rise` that starts under the ground needs `deep: true` in the roster; the level then does not sink the body as well.
+
 ## Budgets
 
 Near mesh 14,000 triangles and 26 bones (a boss 20,000 and 30, a flyer 10,000, the small one 7,000 and 18), far mesh
