@@ -101,5 +101,26 @@
   for (const a of ARTERIES) for (let s = a.from + 4; s < a.to; s += 6.5) { const q = a.at(s); P.landmark({ id: a.id + ':' + Math.round(s), quiet: true, artery: a.index, x: q.x, z: q.z, r: 4.4, build() { } }); }
   PADS.forEach((p, i) => P.landmark({ id: 'pad:' + i, quiet: true, x: p.x, z: p.z, r: 4.2, build() { } }));
 
+  /* ---------------------------------------------------------------- the trails stay open */
+  // A car needs 1.25 m to either side of a trail's middle: whatever would stand in it is left out, in every land alike.
+  const HALF_CAR = 1.25;
+  function inTheWay(b, name, x, z, yaw = 0, s = 1, y = 0) {
+    const part = P.PARTS.get(name); if (!part || !part.solids.length || !b.roads.length || b.roadGap(x, z) > part.reach * s) return false;
+    const c = Math.cos(yaw), n = Math.sin(yaw), X = b.x0 + x, Z = b.z0 + z, far = part.reach * s + HALF_CAR;
+    for (const r of b.roads) {
+      const along = r.axis === 'z' ? Z : X;
+      for (let t = Math.max(r.from, along - far); t <= Math.min(r.to, along + far); t += .5) {
+        const u = r.c(t), dx = (r.axis === 'z' ? u : t) - X, dz = (r.axis === 'z' ? t : u) - Z, px = (dx * c - dz * n) / s, pz = (dx * n + dz * c) / s;      // (the trail, as the thing sees it)
+        for (const q of part.solids) {
+          if (q.y0 * s + y > 2.2) continue; const ex = px - q.x, ez = pz - q.z, C = Math.cos(q.yaw), S = Math.sin(q.yaw);
+          const gap = q.r ? Math.hypot(ex, ez) - q.r : Math.hypot(Math.max(0, Math.abs(ex * C - ez * S) - q.hx), Math.max(0, Math.abs(ex * S + ez * C) - q.hz)); if (gap * s < HALF_CAR) return true;
+        }
+      }
+    }
+    return false;
+  }
+  const land = P.land;
+  P.land = (id, def) => land(id, { ...def, make: b => def.make(Object.freeze({ ...b, add: (...at) => { if (!inTheWay(b, ...at)) b.add(...at); }, put: (...at) => !inTheWay(b, ...at) && b.put(...at) })) });
+
   return Object.assign(P, { PADS, HEART, START, DOOR, STAIR, BELFRIES, ALTARS, ARTERIES, VAULT: 200, edge });
 });
