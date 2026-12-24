@@ -1,7 +1,6 @@
 # Build an AI-made creature (autorig.py's $HOLLOW_WORK/work/<name>_rig.blend) for the game:
 #   blender -b --factory-startup --python build.py -- <burial|ribcage> [clip,clip]
-# Same steps as autorig/build2.py, but the hand-keyed moves (UAL) come from creatures the game already
-# ships ($HOLLOW_WORK/src/<name>.glb, unpacked with plain.mjs).
+# The hand-keyed moves (UAL) come from the creatures the game shipped before ($HOLLOW_WORK/src/<name>.glb, see README).
 import bpy, sys, os, json, subprocess, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 import hollow_rig as R
@@ -166,7 +165,7 @@ def main(key, only=None):
         if mode == 'death': lay(arm, lo[0], act)
         R.ground(arm, lo, act, mode, pelvis='pelvis', loop=opts.get('loop', False)); acts.append(act)
     ad = arm.animation_data or arm.animation_data_create()
-    for name, source, opts, mode in cfg['clips']:   # an in-place gait's pace: its feet's fore-aft sweep (see build2.py)
+    for name, source, opts, mode in cfg['clips']:   # an in-place gait's pace: its feet's fore-aft sweep
         if not opts.get('gait') or source.startswith('s:') or name not in bpy.data.actions: continue
         act = bpy.data.actions[name]; ad.action = act
         if act.slots: ad.action_slot = act.slots[0]
