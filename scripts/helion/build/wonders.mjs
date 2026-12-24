@@ -37,6 +37,8 @@ function ashlar(m, { us, vs, depth, at, shade = () => 1, thick = 1, cap = 0, foo
   }
   return m;
 }
+// The same surface laid on several times its size, for what is looked at from a hundred metres.
+const large = (m, k) => { m.uv = m.uv.map(v => v * k); return m; };
 const steps = (a, b, n, jig = 0, seed = 0) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i / n) + (i && i < n ? (dice(i, n, seed) - .5) * jig * (b - a) / n : 0));
 
 /* ---------------------------------------------------------------- what the sea did */
@@ -191,7 +193,7 @@ parts.firstking_mountain = levels(l => {
     }
     if (last) quad(m, [[-6, y1 - .02, 6], [6, y1 - .02, 6], [6, y1 - .02, -6], [-6, y1 - .02, -6]]);
   });
-  s.add(warp(m, settle, 24), 'stone', { tint });
+  s.add(warp(large(m, .32), settle, 24), 'glyph', { tint });          // (its steps are carved from end to end, in suns as tall as a man)
   // the gate tower: one battered slab that stands out of the steps, and the slot in it, four men high above the door
   { const g = blank(), T = 19.4, wide = y => 5.7 - y * .05, front = y => FK.door - y * .075, rows = by(l, 9, 3, 1), vs = [...new Set([...steps(0, 13.2, rows, 0), 13.2, ...by(l, [15.2, 17.3], [], []), T])].sort((a, b) => a - b);
     const us = by(l, [-1, -.62, -FK.slot / 5.7, FK.slot / 5.7, .62, 1], [-1, -FK.slot / 5.7, FK.slot / 5.7, 1], [-1, -.22, .22, 1]);
@@ -729,7 +731,7 @@ parts.wonder_idol_cliff = levels(l => {
     let j = 0; while (j + 1 < V.length && depth(i, j) !== null) { for (const [e, u] of [[0, U[0]], [U.length - 2, U[U.length - 1]]]) if (i === e) { const P = [at(u, V[j], depth(i, j)), at(u, V[j], thick), at(u, V[j + 1], thick), at(u, V[j + 1], depth(i, j))]; quad(m, e ? P : P.reverse(), shade(i, j)); } j++; }
     if (!j) continue; const q = V[max(0, j - by(l, 5, 3, 2))]; quad(m, [at(U[i + 1], q, thick), at(U[i], q, thick), at(U[i], V[j], thick), at(U[i + 1], V[j], thick)], shade(i, j)); if (j + 1 === V.length) quad(m, [at(U[i], V[j], depth(i, j - 1)), at(U[i + 1], V[j], depth(i, j - 1)), at(U[i + 1], V[j], thick), at(U[i], V[j], thick)], 1);
   }
-  s.add(m, 'stone', { tint: (x, y, z, nx, ny, nz) => mul3(tint(x, y, z, nx, ny, nz), 1.02 - (abs(nz) > .5 ? abs(noise(x * .4, y * 1.3, 0, 168)) * .16 : 0)) });
+  s.add(large(m, .27), 'marble', { tint: (x, y, z, nx, ny, nz) => mul3(tint(x, y, z, nx, ny, nz), 1.02 - (abs(nz) > .5 ? abs(noise(x * .4, y * 1.3, 0, 168)) * .16 : 0)) });
   if (l < 2) { // beams they stood on, in rows; one cradle still hangs before the right eye
     for (let i = 0; i < by(l, 22, 9); i++) { const f = i % 2 ? 1 : -1, x = f * (13.6 + dice(i, 1, 71) * 16), y = 5 + (i % 5) * 5.6, z = FR - bench(x, y); if (y > sky(x) - 3) continue; s.add(box(.34, .34, 3.2 + dice(i, 2, 71) * 1.6), 'planks', { at: [x, y, z + .3], rot: [(dice(i, 3, 71) - .4) * .16, 0, 0], tint: [1.1, 1, .9] }); }
     s.add(box(4.6, .16, 1, l ? 0 : .02), 'planks', { at: [4.2, 17.4, 10.6], rot: [0, .06, .05], tint: [1.15, 1.05, .95] }); for (const x of [2.1, 6.3]) s.add(rod([[x, 17.4 + (x - 4.2) * .05, 10.6], [x + .1, 28, 9.6], [x + .3, 37.6, 4.6]], .05, by(l, 4, 3)), 'straw', { tint: [1.1, 1, .9] }); }
