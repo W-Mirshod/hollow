@@ -92,10 +92,11 @@ Several people work in this checkout at once. **Edit only your own files.** Do n
 ## The workshop
 
 ```
-PLAIN_PARTS=/home/user/helion-parts node scripts/helion/build/city.mjs house_a      # build (kit: ../../plain/kit.mjs)
-node /home/user/helion-tools/view.mjs /tmp/<you>/ --parts house_a,house_b --views 25:14,205:8 --size 1280x720 [--lod 1|2] [--clay]
+PLAIN_REALM=helion node scripts/helion/build/city.mjs house_a          # build (kit: ../../plain/kit.mjs) into ~/helion-parts
+PLAIN_REALM=helion node scripts/plain/view.mjs /tmp/out --parts house_a,house_b --views 25:14,205:8 [--lod 1|2] [--clay]
+PLAIN_REALM=helion node scripts/plain/pack.mjs                         # all parts into public/models/helion/kit.glb
 ```
-The view takes some three seconds and queues by itself (two at a time). Look at what you made with the Read tool, near and far, all three levels of detail, from the front and the back, and judge it as an art director: compare with photographs, not with game props. Redo what is only good enough. **A white thing lives by its shadows**: bevels that catch light, deep reveals, undercuts, stains, broken edges; use `shade()` with a reach that suits the size, `warp`, `fbm` tints. A flat white box is a failure.
+Look at what you made with the Read tool, near and far, all three levels of detail, from the front and the back, and judge it as an art director: compare with photographs, not with game props. Redo what is only good enough. **A white thing lives by its shadows**: bevels that catch light, deep reveals, undercuts, stains, broken edges; use `shade()` with a reach that suits the size, `warp`, `fbm` tints. A flat white box is a failure.
 
 Surfaces: the plain's twelve (`stone rock wall brick slate planks bark iron bone cloth earth straw`) and Helion's `marble plaster glyph verdigris gold salt coral hull`. Tint 1 is the surface as it is; ivory things want about `[1.0, .97, .9]`, salt-crusted feet `[1.15, 1.13, 1.1]`, tide marks and stains `[.6, .5, .42]`.
 

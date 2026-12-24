@@ -76,22 +76,24 @@
     [3000, 7400, 'quarry', 360], [-3000, 7500, 'harbour', 340], [-900, 7900, 'dials', 340], [600, 8200, 'reef', 320], [2100, 8300, 'salt', 340], [-2200, 8500, 'salt', 300], [4000, 8000, 'salt', 340], [-4100, 7900, 'reef', 340]
   ];
 
+  const WARP = .3;
   const P = HollowPlain.realm({
-    id: 'helion', min: { x: -5120, z: -1024 }, max: { x: 5120, z: 9216 }, centre: { x: 0, z: 0 }, start: PLACES.start,
+    id: 'helion', min: { x: -5120, z: -1024 }, max: { x: 5120, z: 9216 },
     regions: REGIONS,
-    // How much the borders between lands wander here, 0..1: not at all in the core.
-    wander: (x, z) => ease((Math.hypot(x, z - 100) - 620) / 300),
-    channels: ['mud', 'ash', 'paved', 'track', 'salt', 'wet', 'sand', 'coral'],
+    // How far the borders between lands wander: not at all in the core, which is laid out by hand.
+    warp: WARP,
+    channels: ['mud', 'ash', 'paved', 'track', 'salt', 'wet', 'sand', 'coral'], verge: 'mud', sets: [],
     roads(road) {
-      road('avenue', 'z', 0, 7, 'paved', t => 70 * Math.sin((t - 700) / 420) * ease((t - 700) / 500), PLACES.gate.z - 60, 9100);
+      road('avenue', 'z', 0, 7, 'paved', 64, PLACES.gate.z - 60, 9100, t => ease((t - 700) / 500));
       road('market', 'x', 168, 4, 'paved', 0, -560, 560); road('north', 'x', -192, 4, 'paved', 0, -430, 430);
       road('west', 'z', -232, 4, 'paved', 0, -192, 560); road('east', 'z', 240, 4, 'paved', 0, -192, 560);
       for (const x of [-4150, -3150, -2150, -1100, 1100, 2150, 3150, 4150]) road('ns' + x, 'z', x, 3.6, 'track', 58, -380, 8900);
       for (const z of [820, 1900, 2950, 3950, 5000, 6050, 7150, 8250]) road('ew' + z, 'x', z, z === 820 || z === 3950 ? 5 : 3.6, z === 820 || z === 3950 ? 'paved' : 'track', 52, -4750, 4750);
     },
     edge: { depth: sea, wall: SEA.wall },
-    gates: [{ x: PLACES.gate.x, z: PLACES.gate.z, half: PLACES.gate.half }]
+    gates: [{ id: 'sun', x: PLACES.gate.x, z: PLACES.gate.z, half: PLACES.gate.half, inX: 0, inZ: 1, deep: 30, tall: 20 }]
   });
   P.PLACES = PLACES; P.MIRRORS = MIRRORS; P.SUN = SUN; P.SEA = Object.freeze({ ...SEA, length: LENGTH }); P.sea = sea; P.seaAt = seaAt; P.TIDE = 6.5;
+  P.scenery = ['sky', 'ground', 'life', 'sea'];                  // what the viewer and the game start, in this order
   return P;
 });

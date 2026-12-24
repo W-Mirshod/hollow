@@ -10,3 +10,5 @@ export const TILE = Object.freeze({
   coral: 2,         // dead coral, bone white, full of small cups
   hull: 2.4         // tarred ship's planks, black, crusted with barnacles (the planks run along u)
 });
+// How much of a metal a surface is: a little, since there is no bright world to mirror here.
+export const METAL = Object.freeze({ verdigris: .25, gold: .5 });
