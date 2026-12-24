@@ -617,16 +617,17 @@
         // carry their own ground speed; half the horde walks the second gait).
         const step = HC ? HC.gait(b.rig, K.size, e.spd, e.alt ? 'walk2' : 'walk', e.gaitClip, K.boss ? .2 : .3) : { clip: 'walk', rate: 1 };
         e.gaitClip = step.clip;
+        e.stands = e.spd < (e.stands ? .3 : .12);   // (between blows it breathes rather than treading on the spot)
         if (e.hitT > 0) {
           // Struck: it reels from the round, then picks its stride up again.
           e.hitT -= dt; play(b, 'hit', .06, true, 1.3, e.hitNew); e.hitNew = false;
-        } else if (phase === 'dawn' && dawn < HORDE.charge && b.actions.idle) play(b, e.alt && b.actions.idle2 ? 'idle2' : 'idle', .3, false, e.gait);
+        } else if ((phase === 'dawn' && dawn < HORDE.charge || e.stands) && b.actions.idle) play(b, e.alt && b.actions.idle2 ? 'idle2' : 'idle', .3, false, e.gait);
         else play(b, step.clip, .25, false, step.rate * e.gait);
         // The gait leans on its own; a slight lean into turns.
         roll = -Math.max(-.06, Math.min(.06, turned * .03));
         look = .75;
       }
-      if (K.boss && e.state === 'walk') {
+      if (K.boss && e.state === 'walk' && !e.stands) {
         // The Congregation: every footfall shakes the ground under the survivor (two a stride, from the clip's own time).
         const a = b.current, stride = a ? Math.sin(a.time / a.getClip().duration * Math.PI * 2) : Math.sin(e.t * 3.1);
         if (Math.sign(stride) !== e.step) {

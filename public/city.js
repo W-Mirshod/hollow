@@ -1410,12 +1410,14 @@
         if (e.mixer) {
           const has = n => !!e.actions[n];
           const stp = (s === 'roam' || s === 'hunt') && HC ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), e.id % 2 ? 'walk2' : 'walk', e.current, .3) : null;
+          // Standing (between blows, listening) it breathes and twitches rather than treading on the spot.
+          const idle = e.id % 2 && has('idle2') ? 'idle2' : 'idle', stands = stp && has(idle) && e.spd < (e.current === idle ? .3 : .12);
           if (s === 'dead' || s === 'down') play(e, has('death') ? (e.id % 2 && has('death2') ? 'death2' : 'death') : 'walk', has('death'));
           else if (s === 'attack' || s === 'bash') play(e, has('attack') ? (e.id % 2 && has('attack2') ? 'attack2' : 'attack') : 'walk', s === 'attack' && has('attack'));
           else if (s === 'rise') play(e, has('rise') ? 'rise' : has('scream') ? 'scream' : has('idle') ? 'idle' : 'walk', has('rise'));
-          else play(e, stp ? stp.clip : 'walk');
+          else play(e, stands ? idle : stp ? stp.clip : 'walk');
           const now = e.actions[e.current];
-          if (now) now.timeScale = e.still ? 0 : stp ? stp.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : 1;
+          if (now) now.timeScale = e.still ? 0 : stands ? 1 : stp ? stp.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : 1;
           e.mixer.update(mdt * (s === 'dead' && !has('death') ? 0 : 1));
           if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(quality()));
         } else { e.inner.position.y = s === 'attack' || s === 'bash' ? .15 : Math.abs(Math.sin(vis * 6 + e.id)) * (s === 'hunt' ? .08 : .03); e.inner.rotation.x = s === 'attack' || s === 'bash' ? .5 : 0; }

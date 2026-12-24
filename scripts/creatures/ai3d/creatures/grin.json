@@ -1,0 +1,59 @@
+{
+ "source": "build/anim/grin_clips.py (keys, mo.py) through build/anim/final.py; walk = 100STYLE take Skip_FW (CC BY 4.0) with own head, arms, jaw and feet",
+ "fps": 30,
+ "clips": {
+  "idle": {
+   "s": 5.0,
+   "loop": true
+  },
+  "idle2": {
+   "s": 5.0,
+   "loop": true
+  },
+  "walk": {
+   "s": 1.2,
+   "loop": true,
+   "speed": 1.55,
+   "take": "Skip_FW"
+  },
+  "walk2": {
+   "s": 0.7,
+   "loop": true,
+   "speed": 1.7
+  },
+  "run": {
+   "s": 0.67,
+   "loop": true,
+   "speed": 3.3
+  },
+  "sprint": {
+   "s": 0.57,
+   "loop": true,
+   "speed": 5.2
+  },
+  "attack": {
+   "s": 1.0,
+   "hit": [
+    0.25,
+    0.5
+   ]
+  },
+  "attack2": {
+   "s": 1.1,
+   "hit": 0.3
+  },
+  "hit": {
+   "s": 0.73
+  },
+  "death": {
+   "s": 1.9
+  },
+  "rise": {
+   "s": 3.0,
+   "deep": true
+  },
+  "scream": {
+   "s": 2.47
+  }
+ }
+}

@@ -1,0 +1,81 @@
+{
+ "fps": 30,
+ "in_place": true,
+ "recipe": "clips.py (keys) + rig.py (solver); lbuild.py keys them on the bones",
+ "clips": {
+  "idle": {
+   "seconds": 5.0,
+   "loop": true,
+   "speed": 0,
+   "what": "hangs crooked and still; once the head snaps to the other shoulder"
+  },
+  "idle2": {
+   "seconds": 6.0,
+   "loop": true,
+   "speed": 0,
+   "what": "one arm unfolds joint by joint, pats the ceiling for a lamp, is back in a blink"
+  },
+  "walk": {
+   "seconds": 1.3,
+   "loop": true,
+   "speed": 1.35,
+   "what": "wades on stilts, elbows carried high"
+  },
+  "walk2": {
+   "seconds": 1.5,
+   "loop": true,
+   "speed": 1.1,
+   "what": "slow limping stalk"
+  },
+  "run": {
+   "seconds": 0.833,
+   "loop": true,
+   "speed": 2.85,
+   "what": "reaches ahead with one arm after the other"
+  },
+  "sprint": {
+   "seconds": 0.633,
+   "loop": true,
+   "speed": 4.4,
+   "what": "bent low, arms clawing forward"
+  },
+  "attack": {
+   "seconds": 1.0,
+   "loop": false,
+   "speed": 0,
+   "blow": 0.3,
+   "what": "right arm whips over and across"
+  },
+  "attack2": {
+   "seconds": 1.2,
+   "loop": false,
+   "speed": 0,
+   "blow": 0.3,
+   "what": "both arms up to the lamp (.13-.20 s), right comes down at .30, left at .54"
+  },
+  "hit": {
+   "seconds": 0.7,
+   "loop": false,
+   "speed": 0
+  },
+  "death": {
+   "seconds": 2.6,
+   "loop": false,
+   "speed": 0,
+   "what": "sits, falls on its back, closes like a dead spider, lets go"
+  },
+  "rise": {
+   "seconds": 3.0,
+   "loop": false,
+   "speed": 0,
+   "starts_below_ground": true,
+   "what": "two hands out of the ground, hauls itself up, unfolds, head last"
+  },
+  "scream": {
+   "seconds": 2.2,
+   "loop": false,
+   "speed": 0,
+   "what": "hides its face, then opens every joint and shakes"
+  }
+ }
+}

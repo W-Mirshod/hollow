@@ -2086,8 +2086,9 @@
         e.px = e.pos.x; e.pz = e.pos.z; e.spd = (e.spd || 0) + (Math.min(moved, 12) - (e.spd || 0)) * (1 - Math.exp(-dt * 6));
         if (e.mixer) {
           // Walk or run by its speed, feet in step (creatures.js); either of its blows; it writhes in the light.
-          const step = (st === 'roam' || st === 'search' || st === 'hunt') && HC ? HC.gait(e.rig, SHADE.height, Math.max(e.spd, st === 'hunt' ? 1.5 : .4), 'walk', e.current) : null;
-          play(e, st === 'down' ? 'death' : st === 'attack' ? (e.id % 2 && e.actions.attack2 ? 'attack2' : 'attack') : st === 'burn' ? 'hit' : st === 'rise' ? (climbs ? 'rise' : 'idle') : step ? step.clip : 'walk', st === 'down' || st === 'attack' || climbs);
+          const goes = st === 'roam' || st === 'search' || st === 'hunt', stands = goes && e.spd < (/^idle/.test(e.current) ? .3 : .12);   // (held off by the light, or listening)
+          const step = goes && !stands && HC ? HC.gait(e.rig, SHADE.height, Math.max(e.spd, st === 'hunt' ? 1.5 : .4), 'walk', e.current) : null;
+          play(e, st === 'down' ? 'death' : st === 'attack' ? (e.id % 2 && e.actions.attack2 ? 'attack2' : 'attack') : st === 'burn' ? 'hit' : st === 'rise' ? (climbs ? 'rise' : 'idle') : stands ? (e.id % 2 && e.actions.idle2 ? 'idle2' : 'idle') : step ? step.clip : 'walk', st === 'down' || st === 'attack' || climbs);
           const now = e.actions[e.current]; if (now) now.timeScale = e.still ? 0 : step ? step.rate : climbs ? now.getClip().duration / 1.8 : 1;
           e.mixer.update(mdt);
           if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(env.quality ? env.quality() : 'high'));

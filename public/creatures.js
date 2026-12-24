@@ -54,10 +54,10 @@
     // The heart's boss: a calm white face split in two, a belly like a birdcage and the arms reaching out of it.
     mother: Object.freeze({ name: 'The Hollow Mother', height: 5.6, lod: true, head: /^Head$/, eyes: null }),
     // The night town (Who is alive?).
-    // Too long and too many elbows; it unfolds, and it puts the lamps out.
-    lurker: Object.freeze({ name: 'The Lurker', height: 2, lod: true, head: /^Head$/, eyes: null }),
-    // A smile cut to the ears, a knife in each hand. Skips.
-    grin: Object.freeze({ name: 'The Grinner', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    // Too long, two elbows to an arm, its skin tied in a knot over its skull, a mouth full of needles; it puts the lamps out.
+    lurker: Object.freeze({ name: 'The Lurker', height: 2.2, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.036, .166, .112]) }),
+    // His face cut off and nailed back on upside down over a raw grin from ear to ear; knives for fingers. Skips.
+    grin: Object.freeze({ name: 'The Grinner', height: 1.85, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // Something between a man and a rat, long and hairless; its whole face is one hole full of human teeth.
     sewer: Object.freeze({ name: 'The Sewer Hound', height: 1.4, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // Aproned in skin, dragging its cleaver: the boss of the town.

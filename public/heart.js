@@ -2430,13 +2430,15 @@
           const has = n => !!e.actions[n];
           // Walk, run or sprint by its speed, feet in step (creatures.js); it rises from the floor with its own
           // getting-up, and strikes with either of its blows.
-          const step = (s === 'roam' || s === 'hunt') && HC ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), 'walk', e.current, e.type === 'mother' ? .25 : .3) : null;
+          const step = (s === 'roam' || s === 'hunt') && HC ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), e.id % 2 ? 'walk2' : 'walk', e.current, e.type === 'mother' ? .25 : .3) : null;
+          // Standing (between blows, listening) it breathes and twitches rather than treading on the spot.
+          const idle = e.id % 2 && has('idle2') ? 'idle2' : 'idle', stands = step && has(idle) && e.spd < (e.current === idle ? .3 : .12);
           if (s === 'dead' || s === 'down') play(e, has('death') ? 'death' : 'walk', has('death'));
           else if (s === 'attack') play(e, has('attack') ? (e.id % 2 && has('attack2') ? 'attack2' : 'attack') : 'walk', has('attack'));
           else if (s === 'rise') play(e, has('rise') ? 'rise' : has('scream') ? 'scream' : has('idle') ? 'idle' : 'walk', has('rise'));
-          else play(e, step ? step.clip : 'walk');
+          else play(e, stands ? idle : step ? step.clip : 'walk');
           const now = e.actions[e.current];
-          if (now) now.timeScale = e.still ? 0 : step ? step.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / (e.type === 'mother' ? 2.6 : 1.5) : 1;
+          if (now) now.timeScale = e.still ? 0 : stands ? 1 : step ? step.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / (e.type === 'mother' ? 2.6 : 1.5) : 1;
           e.mixer.update(mdt * (s === 'dead' && !has('death') ? 0 : 1));
           if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(quality()));
         } else {
