@@ -27,6 +27,7 @@
   const CROWN = Object.freeze({ x: 0, z: 3072, half: 5040, corner: 1500 });
   const GATE = Object.freeze({ x: 0, z: CROWN.z - CROWN.half });
   const WALL = 2;                                    // metres short of the Crown's foot where a survivor is stopped
+  const GATE_HALF = 3.4;                             // half the open gate's width
 
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
@@ -113,6 +114,14 @@
 
   /* ---------------------------------------------------------------- registries */
   const PARTS = new Map(), LANDS = new Map(), LANDMARKS = [], FIXED = [];
+  // The files that describe the country (this one, parts.js, lands-*.js ...), in the order they ran: a worker that makes
+  // blocks beside the game (below, "the maker") loads the same ones. Each names itself by registering something.
+  // A mistake in one land must not stop the game, frame after frame: in a page it is said once and the block stays as far as
+  // it got. In node (the tests) it is thrown.
+  const TESTED = typeof process !== 'undefined' && !!process.versions && !!process.versions.node && typeof document === 'undefined', said = new Set();
+  const careful = (what, fn) => { if (TESTED) return fn(); try { fn(); } catch (e) { if (!said.has(what)) { said.add(what); console.error('[The Hollow] the plain:', what, e); } } };
+  const FILES = [], here = () => { const s = typeof document !== 'undefined' && document.currentScript; if (s && s.src && !FILES.includes(s.src)) FILES.push(s.src); };
+  here();
   // A thing that can stand on the plain. def:
   //   size [w, h, d]   metres, for its stand-in and its silhouette
   //   far              metres at which it has gone into the fog (high quality)
@@ -121,6 +130,7 @@
   //   macro            seen from afar through thinner fog, belongs to no block's range (towers, the Crown)
   //   keep             metres kept clear round it when placed with put() (default from solid)
   function part(name, def) {
+    here();
     const list = !def.solid ? [] : Array.isArray(def.solid) ? def.solid : [def.solid];
     const solids = list.map(s => Object.freeze({ x: 0, z: 0, yaw: 0, y0: 0, ...s }));
     let reach = 0;
@@ -130,12 +140,12 @@
     return p;
   }
   // A kind of country. def: { name (shown on entering), ground: { dry, wet, grass, tall, soil, burnt } each 0..1, make(b) }.
-  function land(id, def) { LANDS.set(id, Object.freeze({ id, ...def, ground: Object.freeze({ dry: .5, wet: .1, grass: .9, tall: .3, soil: 0, burnt: 0, ...def.ground }) })); }
+  function land(id, def) { here(); LANDS.set(id, Object.freeze({ id, ...def, ground: Object.freeze({ dry: .5, wet: .1, grass: .9, tall: .3, soil: 0, burnt: 0, ...def.ground }) })); }
   // A unique place. def: { id, name, x, z, r (metres it keeps for itself), clear (metres swept of grass and scatter,
   // default r), build(b) }: build gets the same tools as a block's make(), with (0, 0) at the landmark's middle.
-  function landmark(def) { LANDMARKS.push(Object.freeze({ clear: def.r, ...def })); }
+  function landmark(def) { here(); LANDMARKS.push(Object.freeze({ clear: def.r, ...def })); }
   // Things fixed to the world rather than to a block: fn({ add(part, x, z, yaw, scale, y, tiltX, tiltZ), seed, api }), world coordinates.
-  function fixed(fn) { FIXED.push(fn); }
+  function fixed(fn) { here(); FIXED.push(fn); }
 
   /* ---------------------------------------------------------------- the country: which land lies where */
   // Middles of the lands, by hand, so the road north and every landmark have their setting; the borders wander.
@@ -152,34 +162,40 @@
     [-1300, 7700, 'orchard', 340], [1700, 7700, 'mire', 400]
   ];
   // The lands round a point, their borders bent by slow noise. Returns the nearest, and with `mix` every land's share.
+  const KINDS = [...new Set(REGIONS.map(r => r[2]))], RN = REGIONS.length;
+  const RX = Float64Array.from(REGIONS, r => r[0]), RZ = Float64Array.from(REGIONS, r => r[1]), RR = Float64Array.from(REGIONS, r => r[3]), RK = Uint8Array.from(REGIONS, r => KINDS.indexOf(r[2]));
+  const _near = new Float64Array(RN), _share = new Float64Array(KINDS.length);
+  // The nearest region's number; with `shares`, _share holds what part of the ground each kind of land has here.
+  function region(x, z, shares) {
+    const u = x / 210, v = z / 210, p = x / 67, q = z / 67;
+    const wx = x + (noise(u, v, 501) - .5) * 260 + (noise(p, q, 503) - .5) * 60, wz = z + (noise(u, v, 505) - .5) * 260 + (noise(p, q, 507) - .5) * 60;
+    let best = 1e9, at = 0;
+    for (let i = 0; i < RN; i++) { const dx = wx - RX[i], dz = wz - RZ[i], d = _near[i] = Math.sqrt(dx * dx + dz * dz) - RR[i]; if (d < best) { best = d; at = i; } }
+    if (shares) {
+      _share.fill(0); let sum = 0;
+      for (let i = 0; i < RN; i++) { const d = _near[i] - best; if (d > 48) continue; const w = (1 - d / 48) * (1 - d / 48); _share[RK[i]] += w; sum += w; }
+      for (let i = 0; i < _share.length; i++) _share[i] /= sum;
+    }
+    return at;
+  }
   function landAt(x, z, mix) {
-    const wx = x + (noise(x / 210, z / 210, 501) - .5) * 260 + (noise(x / 67, z / 67, 503) - .5) * 60;
-    const wz = z + (noise(x / 210, z / 210, 505) - .5) * 260 + (noise(x / 67, z / 67, 507) - .5) * 60;
-    let best = 1e9, id = 'necropolis';
-    for (const r of REGIONS) {
-      const dx = wx - r[0], dz = wz - r[1]; if (dx > best + 900 || dz > best + 900 || dx < -best - 900 || dz < -best - 900) continue;
-      const d = Math.hypot(dx, dz) - r[3]; if (d < best) { best = d; id = r[2]; }
-    }
-    if (mix) {
-      for (const k in mix) mix[k] = 0;
-      let sum = 0;
-      for (const r of REGIONS) {
-        const d = Math.hypot(wx - r[0], wz - r[1]) - r[3] - best; if (d > 48) continue;
-        const w = (1 - d / 48) ** 2; mix[r[2]] = (mix[r[2]] || 0) + w; sum += w;
-      }
-      for (const k in mix) mix[k] /= sum;
-    }
-    return id;
+    const at = region(x, z, !!mix);
+    if (mix) { for (const k in mix) mix[k] = 0; for (let i = 0; i < _share.length; i++) if (_share[i]) mix[KINDS[i]] = _share[i]; }
+    return KINDS[RK[at]];
   }
 
   /* ---------------------------------------------------------------- one world */
   const M = BLOCK;                                  // mask texels a side (one a metre)
   const PAD = 16, CELL = 8, BINS = (BLOCK + PAD * 2) / CELL;
+  const SOLID = 9;                                  // numbers a solid: x, z (from the block's corner), r (0: a box), hx, hz, cos, sin, underside, top
+  let _box = new Uint8Array(4096); const _at = new Uint16Array(BINS * BINS + 1);
   const CHANNELS = Object.freeze({ soil: 0, burnt: 1, asphalt: 2, track: 3, dry: 4, wet: 5, grass: 6, tall: 7 });
 
   function world(worldSeed) {
     const seed = worldSeed | 0 || 1;
-    const cache = new Map(), KEEP = 420;
+    // Blocks made are kept: the latest in a window that wraps (found without a search), all of them in a map that drops
+    // the longest unused.
+    const cache = new Map(), KEEP = 420, NEAR = 32, near = new Array(NEAR * NEAR).fill(null); let clock = 0;
     const key = (bx, bz) => (bx + 512) * 1024 + (bz + 512);
 
     // The fixed things (landmarks, the Crown, pylons), worked out once and dealt to the blocks they stand in or touch.
@@ -187,7 +203,7 @@
     function settle() {
       if (fixedItems) return;
       fixedItems = []; fixedBy = new Map(); fixedPaint = new Map(); fixedSpots = new Map();
-      const near = (map, x, z, r, v) => {
+      const deal = (map, x, z, r, v) => {
         for (let bx = Math.floor((x - r) / BLOCK); bx <= Math.floor((x + r) / BLOCK); bx++) for (let bz = Math.floor((z - r) / BLOCK); bz <= Math.floor((z + r) / BLOCK); bz++) {
           const k = key(bx, bz); let l = map.get(k); if (!l) map.set(k, l = []); l.push(v);
         }
@@ -195,14 +211,14 @@
       const add = (name, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => {
         const p = PARTS.get(name); if (!p) throw new Error('The plain has no part named ' + name);
         const it = { part: p, x, z, yaw, s, y, tx, tz, seed: hash(Math.round(x * 10), Math.round(z * 10), 41, 3) };
-        fixedItems.push(it); near(fixedBy, x, z, p.reach * s + PAD, it);
+        fixedItems.push(it); deal(fixedBy, x, z, p.reach * s + PAD, it);
       };
-      for (const fn of FIXED) fn({ add, seed, api });
+      for (const fn of FIXED) careful('what is fixed', () => fn({ add, seed, api }));
       for (const L of LANDMARKS) {
         const rnd = stream(Math.imul(hash(L.x | 0, L.z | 0, 77, 9) * 4294967296 | 0, 1) ^ seed);
         const spot = v => { const k = key(Math.floor(v.x / BLOCK), Math.floor(v.z / BLOCK)); let l = fixedSpots.get(k); if (!l) fixedSpots.set(k, l = []); l.push(v); };
-        const paint = (r, op) => near(fixedPaint, L.x, L.z, r, op);
-        L.build(Object.freeze({
+        const paint = (r, op) => deal(fixedPaint, L.x, L.z, r, op);
+        careful('the landmark ' + L.id, () => L.build(Object.freeze({
           rnd, seed, landmark: L, x0: L.x, z0: L.z, api,
           rand: (a, b) => a + rnd() * (b - a), pick: list => list[Math.floor(rnd() * list.length)], chance: p => rnd() < p,
           add: (name, x, z, yaw, s, y, tx, tz) => add(name, L.x + x, L.z + z, yaw, s, y, tx, tz),
@@ -211,10 +227,11 @@
           grave: (x, z) => spot({ t: 'grave', x: L.x + x, z: L.z + z }), pyre: (x, z) => spot({ t: 'pyre', x: L.x + x, z: L.z + z }),
           lamp: (x, y, z, color = 0, size = 1) => spot({ t: 'lamp', x: L.x + x, y, z: L.z + z, color, size }),
           loot: (kind, x, z) => spot({ t: 'loot', kind, x: L.x + x, z: L.z + z })
-        }));
+        })));
       }
     }
 
+    const roadsNear = (x, z) => ROADS.filter(r => Math.abs(r.c(r.axis === 'z' ? z : x) - (r.axis === 'z' ? x : z)) < BLOCK + 60);
     const nearMarks = (x, z, margin) => LANDMARKS.filter(l => Math.hypot(l.x - x, l.z - z) < l.r + margin);
 
     // One block: everything that stands on it. Made in a fraction of a millisecond; its ground is painted on demand (masks).
@@ -222,22 +239,15 @@
       settle();
       const x0 = bx * BLOCK, z0 = bz * BLOCK, mx = x0 + BLOCK / 2, mz = z0 + BLOCK / 2;
       const inside = bx >= BX0 && bx < BX0 + SPAN && bz >= BZ0 && bz < BZ0 + SPAN;
-      const id = landAt(mx, mz), items = new Map(), bins = new Array(BINS * BINS), paints = [], graves = [], pyres = [], lamps = [], loot = [];
-      const roads = ROADS.filter(r => Math.abs(r.c((r.axis === 'z' ? mz : mx)) - (r.axis === 'z' ? mx : mz)) < BLOCK + 60);
+      const id = landAt(mx, mz), items = new Map(), solids = [], paints = [], graves = [], pyres = [], lamps = [], loot = [];
+      const roads = roadsNear(mx, mz);
       const marks = nearMarks(mx, mz, BLOCK * .75), crown = crownDepth(mx, mz) < BLOCK + 40;
       const rnd = stream((hash(bx, bz, 1, seed) * 4294967296) >>> 0);
       const taken = [];                             // discs spoken for: [x, z, r]
 
       const solid = (p, x, z, yaw, s, y) => {
-        for (const q of p.solids) {
-          const c = Math.cos(yaw), n = Math.sin(yaw), cx = x + (q.x * c + q.z * n) * s, cz = z + (q.z * c - q.x * n) * s;
-          const o = q.r ? { x: cx, z: cz, r: q.r * s, y0: q.y0 * s + y, y1: q.h * s + y }
-            : { x: cx, z: cz, r: 0, hx: q.hx * s, hz: q.hz * s, c: Math.cos(yaw + q.yaw), n: Math.sin(yaw + q.yaw), y0: q.y0 * s + y, y1: q.h * s + y };
-          const e = (o.r || Math.hypot(o.hx, o.hz)) + 1.6;
-          const i0 = Math.max(0, Math.floor((cx - e + PAD) / CELL)), i1 = Math.min(BINS - 1, Math.floor((cx + e + PAD) / CELL));
-          const j0 = Math.max(0, Math.floor((cz - e + PAD) / CELL)), j1 = Math.min(BINS - 1, Math.floor((cz + e + PAD) / CELL));
-          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) (bins[j * BINS + i] || (bins[j * BINS + i] = [])).push(o);
-        }
+        const c = Math.cos(yaw), n = Math.sin(yaw);
+        for (const q of p.solids) solids.push(x + (q.x * c + q.z * n) * s, z + (q.z * c - q.x * n) * s, (q.r || 0) * s, (q.hx || 0) * s, (q.hz || 0) * s, Math.cos(yaw + q.yaw), Math.sin(yaw + q.yaw), q.y0 * s + y, q.h * s + y);
       };
       let count = 0;
       const add = (name, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => {
@@ -274,7 +284,7 @@
       });
       const L = LANDS.get(id);
       // (a block wholly inside a landmark's own ground is left to it)
-      if (inside && L && crownDepth(mx, mz) > -40 && !marks.some(m => Math.hypot(m.x - mx, m.z - mz) + BLOCK * .72 < m.r)) L.make(tools);
+      if (inside && L && crownDepth(mx, mz) > -40 && !marks.some(m => Math.hypot(m.x - mx, m.z - mz) + BLOCK * .72 < m.r)) careful('the land ' + id, () => L.make(tools));
       const k = key(bx, bz);
       for (const it of fixedBy.get(k) || []) {
         const lx = it.x - x0, lz = it.z - z0;
@@ -284,138 +294,206 @@
         l.push(lx, it.y, lz, it.s, it.yaw, it.tx, it.tz, it.seed); count++;
       }
       for (const v of fixedSpots.get(k) || []) { if (v.t === 'grave') graves.push(v.x, v.z); else if (v.t === 'pyre') pyres.push(v.x, v.z); else if (v.t === 'lamp') lamps.push(v); else loot.push({ kind: v.kind, x: v.x, z: v.z, landmark: true }); }
+      const open = roomy(graves, solids, x0, z0);
       const packed = []; for (const [p, l] of items) packed.push({ part: p, n: l.length / 8, data: Float32Array.from(l) });
-      return { bx, bz, x0, z0, id, inside, count, items: packed, bins, graves, pyres, lamps, loot, roads, marks, paints, masks: null };
+      return finish({ bx, bz, x0, z0, id, inside, count, items: packed, solids: Float32Array.from(solids), graves: open, pyres, lamps, loot, roads, marks, paints, masks: null });
+    }
+    // The graves nothing solid stands on (something may have been put there after the grave was named).
+    function roomy(graves, s, x0, z0) {
+      const out = [];
+      for (let i = 0; i < graves.length; i += 2) {
+        const x = graves[i] - x0, z = graves[i + 1] - z0; let free = true;
+        for (let o = 0; free && o < s.length; o += SOLID) {
+          if (s[o + 7] > 1.7) continue; const dx = x - s[o], dz = z - s[o + 1];
+          if (s[o + 2] > 0) free = dx * dx + dz * dz > (s[o + 2] + .7) * (s[o + 2] + .7); else free = Math.abs(dx * s[o + 5] - dz * s[o + 6]) > s[o + 3] + .7 || Math.abs(dx * s[o + 6] + dz * s[o + 5]) > s[o + 4] + .7;
+        }
+        if (free) out.push(graves[i], graves[i + 1]);
+      }
+      return out;
+    }
+    // Which solids each 8 m square of a block (and of PAD metres round it) must be tested against: `bins` holds, for each
+    // square, where its list starts in `list`. A solid is in every square a circle of radius 1.6 m could touch it from.
+    function finish(b) {
+      const s = b.solids, n = s.length / SOLID, first = new Uint16Array(BINS * BINS + 1), box = _box.length < n * 4 ? (_box = new Uint8Array(n * 4 + 256)) : _box;
+      for (let k = 0; k < n; k++) {
+        const o = k * SOLID, e = (s[o + 2] || Math.sqrt(s[o + 3] * s[o + 3] + s[o + 4] * s[o + 4])) + 1.6;
+        const i0 = box[k * 4] = Math.max(0, Math.floor((s[o] - e + PAD) / CELL)), i1 = box[k * 4 + 1] = Math.max(0, Math.min(BINS, Math.floor((s[o] + e + PAD) / CELL) + 1));
+        const j0 = box[k * 4 + 2] = Math.max(0, Math.floor((s[o + 1] - e + PAD) / CELL)), j1 = box[k * 4 + 3] = Math.max(0, Math.min(BINS, Math.floor((s[o + 1] + e + PAD) / CELL) + 1));
+        for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) first[j * BINS + i + 1]++;
+      }
+      for (let i = 0; i < BINS * BINS; i++) first[i + 1] += first[i];
+      const list = new Uint16Array(first[BINS * BINS]), at = _at; at.set(first);
+      for (let k = 0; k < n; k++) for (let j = box[k * 4 + 2]; j < box[k * 4 + 3]; j++) for (let i = box[k * 4]; i < box[k * 4 + 1]; i++) list[at[j * BINS + i]++] = k * SOLID;
+      b.bins = first; b.list = list;
+      return b;
     }
 
     function block(bx, bz) {
-      const k = key(bx, bz); let b = cache.get(k);
-      if (b) { if (b.touched !== cache.size) { cache.delete(k); cache.set(k, b); } return b; }
-      b = build(bx, bz); cache.set(k, b);
-      if (cache.size > KEEP) cache.delete(cache.keys().next().value);
+      const i = (bz & NEAR - 1) * NEAR + (bx & NEAR - 1); let b = near[i];
+      if (b !== null && b.bx === bx && b.bz === bz) { b.used = ++clock; return b; }
+      b = cache.get(key(bx, bz)) || keep(build(bx, bz));
+      b.used = ++clock; near[i] = b;
+      return b;
+    }
+    function keep(b) {
+      cache.set(key(b.bx, b.bz), b);
+      if (cache.size > KEEP) {
+        let old = null; for (const c of cache.values()) if (c !== b && (old === null || c.used < old.used)) old = c;
+        cache.delete(key(old.bx, old.bz)); const i = (old.bz & NEAR - 1) * NEAR + (old.bx & NEAR - 1); if (near[i] === old) near[i] = null;
+      }
       return b;
     }
 
     // The block's ground, one texel a metre: a { soil, burnt, asphalt, track }, b { dry, wet, grass, tall }, 0..255.
-    const mix = {}, GN = 9, grid = new Float32Array(GN * GN * 6);
+    // The land's own ground, blended with its neighbours' across the borders, is worked out every 16 m and spread between.
+    const GN = 9, grid = new Float32Array(GN * GN * 6), row = new Float32Array(GN * 6);
+    let grounds = null;                             // each kind of land's six numbers, in the grid's order
     function masks(b) {
       if (b.masks) return b.masks;
       settle();
-      const A = new Uint8Array(M * M * 4), B = new Uint8Array(M * M * 4), F = new Float32Array(M * 6);
-      // The land's own ground, blended with its neighbours' across the borders: worked out every 16 m, spread between.
-      for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
-        const x = b.x0 + i * 16, z = b.z0 + j * 16, o = (j * GN + i) * 6;
-        landAt(x, z, mix);
+      if (!grounds) grounds = KINDS.map(id => { const g = (LANDS.get(id) || { ground: DEFAULT }).ground; return [g.dry, g.wet, g.grass, g.tall, g.soil, g.burnt]; });
+      const A = new Uint8Array(M * M * 4), B = new Uint8Array(M * M * 4);
+      for (let j = 0, o = 0; j < GN; j++) for (let i = 0; i < GN; i++, o += 6) {
+        const x = b.x0 + i * 16, z = b.z0 + j * 16;
+        region(x, z, true);
         let dry = 0, wet = 0, grass = 0, tall = 0, soil = 0, burnt = 0;
-        for (const id in mix) { const w = mix[id]; if (!w) continue; const g = (LANDS.get(id) || { ground: DEFAULT }).ground; dry += g.dry * w; wet += g.wet * w; grass += g.grass * w; tall += g.tall * w; soil += g.soil * w; burnt += g.burnt * w; }
+        for (let k = 0; k < _share.length; k++) { const w = _share[k]; if (w === 0) continue; const g = grounds[k]; dry += g[0] * w; wet += g[1] * w; grass += g[2] * w; tall += g[3] * w; soil += g[4] * w; burnt += g[5] * w; }
         const n1 = fbm(x / 70, z / 70, 71) - .5, n2 = fbm(x / 26, z / 26, 73) - .5;
-        grid[o] = clamp01(dry + n1 * .9); grid[o + 1] = clamp01(wet + n2 * (.35 + wet)); grid[o + 2] = grass; grid[o + 3] = clamp01(tall + n1 * .25); grid[o + 4] = clamp01(soil + n2 * soil); grid[o + 5] = clamp01(burnt + n1 * burnt);
+        grid[o] = clamp01(dry + n1 * .9) * 255; grid[o + 1] = clamp01(wet + n2 * (.35 + wet)) * 255; grid[o + 2] = clamp01(grass) * 255;
+        grid[o + 3] = clamp01(tall + n1 * .25) * 255; grid[o + 4] = clamp01(soil + n2 * soil) * 255; grid[o + 5] = clamp01(burnt + n1 * burnt) * 255;
       }
-      for (let j = 0; j < M; j++) {
-        const gz = (j + .5) / 16, jz = Math.floor(gz), fz = gz - jz;
-        for (let i = 0; i < M; i++) {
-          const gx = (i + .5) / 16, ix = Math.floor(gx), fx = gx - ix, p = (jz * GN + ix) * 6, o = (j * M + i) * 4;
-          const w0 = (1 - fx) * (1 - fz), w1 = fx * (1 - fz), w2 = (1 - fx) * fz, w3 = fx * fz, q = p + GN * 6;
-          const v = c => (grid[p + c] * w0 + grid[p + 6 + c] * w1 + grid[q + c] * w2 + grid[q + 6 + c] * w3) * 255 | 0;
-          B[o] = v(0); B[o + 1] = v(1); B[o + 2] = v(2); B[o + 3] = v(3); A[o] = v(4); A[o + 1] = v(5);
-        }
-      }
-      // Roads: the surface, its broken verges, and no grass on it.
-      for (const r of b.roads) {
-        const ch = r.kind === 'asphalt' ? 2 : 3, alongZ = r.axis === 'z';
-        for (let t = 0; t < M; t++) {
-          const w = (alongZ ? b.z0 : b.x0) + t + .5; if (w < r.from || w > r.to) continue;
-          const c = r.c(w), k = (r.c(w + 2) - r.c(w - 2)) / 4, sq = 1 / Math.sqrt(1 + k * k), base = alongZ ? b.x0 : b.z0;
-          const i0 = Math.max(0, Math.floor(c - base - r.half * 1.3 - 5)), i1 = Math.min(M - 1, Math.ceil(c - base + r.half * 1.3 + 5));
-          for (let i = i0; i <= i1; i++) {
-            const e = Math.abs(base + i + .5 - c) * sq - r.half, o = (alongZ ? t * M + i : i * M + t) * 4;
-            const on = clamp01(.5 - e * .55), verge = clamp01(1 - Math.abs(e - .8) / 2.4);
-            A[o + ch] = Math.max(A[o + ch], on * 255); A[o] = Math.max(A[o], verge * 170);
-            B[o + 2] = B[o + 2] * (r.kind === 'asphalt' ? 1 - clamp01(1 - (e - .2) / 1.6) : 1 - .9 * clamp01(1 - (e + .6) / 1.4));
-            // the strip of weeds between a track's ruts
-            if (ch === 3) B[o + 2] = Math.max(B[o + 2], clamp01(1 - Math.abs(e + r.half) / .8) * 120);
+      for (let j = 0, o = 0; j < M; j++) {
+        const jz = j >> 4, fz = ((j & 15) + .5) / 16, p = jz * GN * 6;
+        for (let k = 0; k < GN * 6; k++) row[k] = grid[p + k] + (grid[p + GN * 6 + k] - grid[p + k]) * fz;
+        for (let c = 0; c < GN - 1; c++) {
+          const q = c * 6, s0 = (row[q + 6] - row[q]) / 16, s1 = (row[q + 7] - row[q + 1]) / 16, s2 = (row[q + 8] - row[q + 2]) / 16, s3 = (row[q + 9] - row[q + 3]) / 16, s4 = (row[q + 10] - row[q + 4]) / 16, s5 = (row[q + 11] - row[q + 5]) / 16;
+          let v0 = row[q] + s0 * .5, v1 = row[q + 1] + s1 * .5, v2 = row[q + 2] + s2 * .5, v3 = row[q + 3] + s3 * .5, v4 = row[q + 4] + s4 * .5, v5 = row[q + 5] + s5 * .5;
+          for (let i = 0; i < 16; i++, o += 4) {
+            B[o] = v0; B[o + 1] = v1; B[o + 2] = v2; B[o + 3] = v3; A[o] = v4; A[o + 1] = v5;
+            v0 += s0; v1 += s1; v2 += s2; v3 += s3; v4 += s4; v5 += s5;
           }
         }
       }
-      for (const op of b.paints) stamp(A, B, b, op);
-      for (const m of b.marks) if (m.clear > 0) stamp(A, B, b, { t: 0, ch: 6, x: m.x, z: m.z, r: m.clear, v: m.grass ?? .12, soft: .25, set: true });
-      for (const op of fixedPaint.get(key(b.bx, b.bz)) || []) stamp(A, B, b, op);
+      // What was painted: this block's own and whatever its neighbours' reaches over the border, always in the same
+      // order (north-west to south-east), so both sides of a border come out alike.
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const n = i || j ? block(b.bx + i, b.bz + j) : b;
+        for (const op of n.paints || made(n).paints) if (n === b || over(op, b)) stamp(A, B, b, op);
+      }
+      for (const m of LANDMARKS) if (m.clear > 0 && Math.abs(m.x - b.x0 - M / 2) < m.clear + M / 2 && Math.abs(m.z - b.z0 - M / 2) < m.clear + M / 2) { _clear.x = m.x; _clear.z = m.z; _clear.r = m.clear; _clear.v = m.grass ?? .12; stamp(A, B, b, _clear); }
+      const placed = fixedPaint.get(key(b.bx, b.bz)); if (placed) for (const op of placed) stamp(A, B, b, op);
+      // Roads last: the surface, its broken verges, and no grass on it whatever was painted there.
+      for (const r of b.roads) {
+        const ch = r.kind === 'asphalt' ? 2 : 3, hard = ch === 2, alongZ = r.axis === 'z', base = alongZ ? b.x0 : b.z0;
+        for (let t = 0; t < M; t++) {
+          const w = (alongZ ? b.z0 : b.x0) + t + .5; if (w < r.from || w > r.to) continue;
+          const c = r.c(w), k = (r.c(w + 2) - r.c(w - 2)) / 4, sq = 1 / Math.sqrt(1 + k * k);
+          const i0 = Math.max(0, Math.floor(c - base - r.half * 1.3 - 5)), i1 = Math.min(M - 1, Math.ceil(c - base + r.half * 1.3 + 5));
+          for (let i = i0; i <= i1; i++) {
+            const e = Math.abs(base + i + .5 - c) * sq - r.half, o = (alongZ ? t * M + i : i * M + t) * 4;
+            const on = clamp01(.5 - e * .55) * 255, verge = clamp01(1 - Math.abs(e - .8) / 2.4) * 170;
+            if (on > A[o + ch]) A[o + ch] = on; if (verge > A[o]) A[o] = verge;
+            let g = B[o + 2] * (hard ? 1 - clamp01(1 - (e - .2) / 1.6) : 1 - .9 * clamp01(1 - (e + .6) / 1.4));
+            // the strip of weeds between a track's ruts
+            if (!hard) g = Math.max(g, clamp01(1 - Math.abs(e + r.half) / .8) * 120);
+            B[o + 2] = g;
+          }
+        }
+      }
       return b.masks = { a: A, b: B };
     }
+    const _clear = { t: 0, ch: CHANNELS.grass, x: 0, z: 0, r: 0, v: 0, soft: .25 };
+    // (a block that came from the maker brings no list of paint: it is made again here if this side ever needs one)
+    function made(b) { const m = build(b.bx, b.bz); b.paints = m.paints; return b; }
+    const over = (op, b) => { const x1 = op.t ? op.x1 : op.x, z1 = op.t ? op.z1 : op.z; return Math.max(op.x, x1) + op.r > b.x0 && Math.min(op.x, x1) - op.r < b.x0 + M && Math.max(op.z, z1) + op.r > b.z0 && Math.min(op.z, z1) - op.r < b.z0 + M; };
     // A soft disc (t 0) or a strip (t 1). soil, burnt, asphalt, track and wet rise to v; dry, grass and tall go to v.
     function stamp(A, B, b, op) {
-      const D = op.ch < 4 ? A : B, c = op.ch & 3, set = op.set || op.ch === 4 || op.ch === 6 || op.ch === 7, x1 = op.t ? op.x1 : op.x, z1 = op.t ? op.z1 : op.z;
-      const i0 = Math.max(0, Math.floor(Math.min(op.x, x1) - op.r - b.x0)), i1 = Math.min(M - 1, Math.ceil(Math.max(op.x, x1) + op.r - b.x0));
-      const j0 = Math.max(0, Math.floor(Math.min(op.z, z1) - op.r - b.z0)), j1 = Math.min(M - 1, Math.ceil(Math.max(op.z, z1) + op.r - b.z0));
-      const vx = x1 - op.x, vz = z1 - op.z, vv = vx * vx + vz * vz || 1, edge = Math.max(.05, op.soft), V = op.v * 255;
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const px = b.x0 + i + .5 - op.x, pz = b.z0 + j + .5 - op.z, t = op.t ? clamp01((px * vx + pz * vz) / vv) : 0;
-        const k = clamp01((1 - Math.hypot(px - vx * t, pz - vz * t) / op.r) / edge); if (k <= 0) continue;
-        const o = (j * M + i) * 4 + c;
-        if (set) D[o] = D[o] + (V - D[o]) * k; else if (V * k > D[o]) D[o] = V * k;
+      const D = op.ch < 4 ? A : B, set = op.ch === 4 || op.ch === 6 || op.ch === 7, x1 = op.t ? op.x1 : op.x, z1 = op.t ? op.z1 : op.z, r = op.r;
+      const i0 = Math.max(0, Math.floor(Math.min(op.x, x1) - r - b.x0)), i1 = Math.min(M - 1, Math.ceil(Math.max(op.x, x1) + r - b.x0));
+      const j0 = Math.max(0, Math.floor(Math.min(op.z, z1) - r - b.z0)), j1 = Math.min(M - 1, Math.ceil(Math.max(op.z, z1) + r - b.z0));
+      const vx = x1 - op.x, vz = z1 - op.z, vv = vx * vx + vz * vz || 1, edge = 1 / Math.max(.05, op.soft), V = clamp01(op.v) * 255, r2 = r * r, strip = op.t === 1;
+      for (let j = j0; j <= j1; j++) {
+        const pz = b.z0 + j + .5 - op.z; let o = (j * M + i0) * 4 + (op.ch & 3);
+        for (let i = i0; i <= i1; i++, o += 4) {
+          let dx = b.x0 + i + .5 - op.x, dz = pz;
+          if (strip) { let t = (dx * vx + dz * vz) / vv; t = t < 0 ? 0 : t > 1 ? 1 : t; dx -= vx * t; dz -= vz * t; }
+          const d2 = dx * dx + dz * dz; if (d2 >= r2) continue;
+          let k = (1 - Math.sqrt(d2) / r) * edge; if (k > 1) k = 1;
+          if (set) D[o] += (V - D[o]) * k; else if (V * k > D[o]) D[o] = V * k;
+        }
       }
     }
     const DEFAULT = { dry: .5, wet: .1, grass: .9, tall: .3, soil: 0, burnt: 0 };
 
     /* ---------- solid ground ---------- */
-    // Every block whose reach (its own square and PAD metres round it) takes in the point.
-    function around(x, z, fn) {
+    // Each block whose reach (its own square and PAD metres round it) takes in the point is asked; the point is given
+    // from the block's own corner, where 32-bit numbers are fine to a hundredth of a millimetre.
+    // Returns how far it was pushed in all, there and back too.
+    const _q = { x: 0, z: 0 };
+    function push(x, z, r) {
+      let far = 0;
       const bx0 = Math.floor((x - PAD) / BLOCK), bx1 = Math.floor((x + PAD) / BLOCK), bz0 = Math.floor((z - PAD) / BLOCK), bz1 = Math.floor((z + PAD) / BLOCK);
+      _q.x = x; _q.z = z;
       for (let bx = bx0; bx <= bx1; bx++) for (let bz = bz0; bz <= bz1; bz++) {
         const b = block(bx, bz), i = Math.floor((x - b.x0 + PAD) / CELL), j = Math.floor((z - b.z0 + PAD) / CELL);
         if (i < 0 || j < 0 || i >= BINS || j >= BINS) continue;
-        const l = b.bins[j * BINS + i]; if (l && fn(l, x - b.x0, z - b.z0, b)) return true;
+        const s = b.solids, list = b.list, e = b.bins[j * BINS + i + 1];
+        for (let k = b.bins[j * BINS + i]; k < e; k++) {
+          const o = list[k]; if (s[o + 7] > 1.7) continue;
+          const px = _q.x - b.x0, pz = _q.z - b.z0, dx = px - s[o], dz = pz - s[o + 1];
+          if (s[o + 2] > 0) {
+            const m = s[o + 2] + r, d2 = dx * dx + dz * dz; if (d2 >= m * m) continue;
+            const d = Math.sqrt(d2); if (d > 1e-6) { _q.x += dx / d * m - dx; _q.z += dz / d * m - dz; } else _q.x += m;
+            far += m - d; continue;
+          }
+          const c = s[o + 5], n = s[o + 6], hx = s[o + 3], hz = s[o + 4], u = dx * c - dz * n, v = dx * n + dz * c;
+          const cu = u < -hx ? -hx : u > hx ? hx : u, cv = v < -hz ? -hz : v > hz ? hz : v, eu = u - cu, ev = v - cv, d2 = eu * eu + ev * ev;
+          if (d2 >= r * r) continue;
+          let nu = u, nv = v; const d = Math.sqrt(d2);
+          if (d > 1e-6) { nu = cu + eu / d * r; nv = cv + ev / d * r; }
+          else if (hx - Math.abs(u) < hz - Math.abs(v)) nu = (u < 0 ? -1 : 1) * (hx + r); else nv = (v < 0 ? -1 : 1) * (hz + r);
+          _q.x += (nu - u) * c + (nv - v) * n; _q.z += (nv - v) * c - (nu - u) * n; far += Math.abs(nu - u) + Math.abs(nv - v);
+        }
       }
-      return false;
+      return far;
     }
-    // Pushes a circle of radius r out of whatever it overlaps, and back inside the Crown. Returns p.
-    const _q = { x: 0, z: 0, r: 0 };
-    function pushOut(l, lx, lz) {
-      let x = lx, z = lz; const r = _q.r;
-      for (const o of l) {
-        if (o.y0 > 1.7) continue;
-        const dx = x - o.x, dz = z - o.z;
-        if (o.r) { const d = Math.hypot(dx, dz), m = o.r + r; if (d < m) { if (d > 1e-6) { x = o.x + dx / d * m; z = o.z + dz / d * m; } else x += m; } continue; }
-        const u = dx * o.c - dz * o.n, v = dx * o.n + dz * o.c, cu = clamp(u, -o.hx, o.hx), cv = clamp(v, -o.hz, o.hz);
-        let nu = u, nv = v; const eu = u - cu, ev = v - cv, d = Math.hypot(eu, ev);
-        if (d >= r) continue;
-        if (d > 1e-6) { nu = cu + eu / d * r; nv = cv + ev / d * r; }
-        else if (o.hx - Math.abs(u) < o.hz - Math.abs(v)) nu = (u < 0 ? -1 : 1) * (o.hx + r); else nv = (v < 0 ? -1 : 1) * (o.hz + r);
-        x = o.x + nu * o.c + nv * o.n; z = o.z - nu * o.n + nv * o.c;
-      }
-      _q.x += x - lx; _q.z += z - lz; return false;
-    }
+    // Pushes a circle of radius r (1.6 m at most) out of whatever it overlaps, and back inside the Crown. Returns p.
     function resolve(p, r) {
-      _q.r = r;
-      for (let pass = 0; pass < 2; pass++) {
-        const x = _q.x = p.x, z = _q.z = p.z;
-        around(x, z, pushOut);
-        p.x = _q.x; p.z = _q.z;
-        if (p.x === x && p.z === z) break;
+      const x0 = p.x, z0 = p.z; let pass = 0, off = 0;
+      for (; pass < 8; pass++) { off = push(p.x, p.z, r); p.x = _q.x; p.z = _q.z; if (off < 1e-4) break; }
+      // Between two solids that push it to and fro there is no way out by pushing: the nearest place with room, then.
+      if (off > .02) search: for (let d = .2; d < 12; d += d < 2 ? .2 : .5) for (let k = 0; k < 16; k++) {
+        const x = x0 + Math.cos(k * .3927) * d, z = z0 + Math.sin(k * .3927) * d;
+        if (push(x, z, r) < 1e-4) { p.x = x; p.z = z; break search; }
       }
       const d = crownDepth(p.x, p.z) - WALL - r;
       if (d < 0) {
-        // Through the open gate a survivor may step past the line (eclipse.js opens it); elsewhere the stones hold.
-        if (!(self.gateOpen && Math.abs(p.x - GATE.x) < 3.4 - r && p.z > GATE.z - 14)) { const n = crownNormal(p.x, p.z); p.x -= n.x * d; p.z -= n.z * d; }
+        const n = crownNormal(p.x, p.z);
+        // Through the open gate a survivor may step past the line (eclipse.js opens it), as far as its outer doors and
+        // between its walls; elsewhere the stones hold.
+        if (self.gateOpen && Math.abs(p.x - GATE.x) < GATE_HALF + 1 && p.z > GATE.z - 40) { p.x = clamp(p.x, GATE.x - GATE_HALF + r, GATE.x + GATE_HALF - r); p.z = Math.max(p.z, GATE.z - 14); }
+        else { p.x -= n.x * d; p.z -= n.z * d; }
       }
       return p;
     }
     // Does a bullet, a glance or a helicopter stop at this point?
-    let _y = 0;
-    function holds(l, x, z) {
-      for (const o of l) {
-        if (_y >= o.y1 || _y < o.y0) continue;
-        const dx = x - o.x, dz = z - o.z;
-        if (o.r) { if (dx * dx + dz * dz < o.r * o.r * .8) return true; continue; }
-        if (Math.abs(dx * o.c - dz * o.n) < o.hx && Math.abs(dx * o.n + dz * o.c) < o.hz) return true;
-      }
-      return false;
-    }
     function blocks(x, y, z) {
       if (y < 0) return true;
-      if (crownDepth(x, z) < 0 && !(self.gateOpen && Math.abs(x - GATE.x) < 3.4 && y < 7)) return true;
-      _y = y;
-      return y < 60 && around(x, z, holds);
+      if (crownDepth(x, z) < 0 && !(self.gateOpen && Math.abs(x - GATE.x) < GATE_HALF && y < 7)) return true;
+      if (y >= 60) return false;
+      const bx0 = Math.floor((x - PAD) / BLOCK), bx1 = Math.floor((x + PAD) / BLOCK), bz0 = Math.floor((z - PAD) / BLOCK), bz1 = Math.floor((z + PAD) / BLOCK);
+      for (let bx = bx0; bx <= bx1; bx++) for (let bz = bz0; bz <= bz1; bz++) {
+        const b = block(bx, bz), i = Math.floor((x - b.x0 + PAD) / CELL), j = Math.floor((z - b.z0 + PAD) / CELL);
+        if (i < 0 || j < 0 || i >= BINS || j >= BINS) continue;
+        const s = b.solids, list = b.list, e = b.bins[j * BINS + i + 1];
+        for (let k = b.bins[j * BINS + i]; k < e; k++) {
+          const o = list[k]; if (y >= s[o + 8] || y < s[o + 7]) continue;
+          const dx = x - b.x0 - s[o], dz = z - b.z0 - s[o + 1];
+          if (s[o + 2] > 0) { if (dx * dx + dz * dz < s[o + 2] * s[o + 2] * .8) return true; continue; }
+          if (Math.abs(dx * s[o + 5] - dz * s[o + 6]) < s[o + 3] && Math.abs(dx * s[o + 6] + dz * s[o + 5]) < s[o + 4]) return true;
+        }
+      }
+      return false;
     }
 
     /* ---------- places ---------- */
@@ -436,8 +514,33 @@
       return out;
     }
 
+    /* ---------- carried between threads ---------- */
+    // A block as plain numbers (typed arrays change hands without being copied), and the same block back from them. What
+    // the maker made and what this side would have made are the same to the last bit: tests/plain.test.js holds them to it.
+    function pack(bx, bz) {
+      const b = block(bx, bz), m = masks(b), kinds = new Uint16Array(b.items.length * 2); let n = 0;
+      b.masks = null;
+      b.items.forEach((it, i) => { kinds[i * 2] = it.part.id; kinds[i * 2 + 1] = it.n; n += it.data.length; });
+      const data = new Float32Array(n); n = 0; for (const it of b.items) { data.set(it.data, n); n += it.data.length; }
+      return { seed, bx, bz, id: b.id, inside: b.inside, count: b.count, kinds, data, solids: b.solids.slice(), graves: b.graves, pyres: b.pyres, lamps: b.lamps, loot: b.loot, a: m.a, b: m.b };
+    }
+    // names: the maker's parts in its order. Returns the block, with its masks ready; one already here is kept as it is.
+    function adopt(msg, names) {
+      const { bx, bz } = msg, k = key(bx, bz); let b = cache.get(k);
+      if (!b) {
+        const x0 = bx * BLOCK, z0 = bz * BLOCK, items = []; let n = 0;
+        for (let i = 0; i < msg.kinds.length; i += 2) { const c = msg.kinds[i + 1]; items.push({ part: PARTS.get(names[msg.kinds[i]]), n: c, data: msg.data.subarray(n, n += c * 8) }); }
+        b = keep(finish({ bx, bz, x0, z0, id: msg.id, inside: msg.inside, count: msg.count, items, solids: msg.solids, graves: msg.graves, pyres: msg.pyres, lamps: msg.lamps, loot: msg.loot, roads: roadsNear(x0 + M / 2, z0 + M / 2), marks: nearMarks(x0 + M / 2, z0 + M / 2, BLOCK * .75), paints: null, masks: null }));
+        b.used = ++clock;
+      }
+      if (msg.a) b.masks = { a: msg.a, b: msg.b };
+      return b;
+    }
+
     const self = {
-      seed, block, masks, resolve, blocks, grave, spots, gateOpen: false,
+      seed, block, masks, resolve, blocks, grave, spots, pack, adopt, gateOpen: false,
+      // Is this block made already (so that asking for it costs nothing)?
+      has: (bx, bz) => cache.has(key(bx, bz)),
       at: (x, z) => block(Math.floor(x / BLOCK), Math.floor(z / BLOCK)),
       // Is there room for a circle here (nothing pushes it)?
       clear: (x, z, r) => { const p = { x, z }; resolve(p, r); return Math.abs(p.x - x) + Math.abs(p.z - z) < 1e-6; },
@@ -450,7 +553,20 @@
 
   const api = {
     BLOCK, SPAN, SIZE, MIN, MAX, CENTRE, START, GATE, CROWN, CROWN_LENGTH, WALL, ROADS, REGIONS, CHANNELS, PARTS, LANDS, LANDMARKS,
-    hash, stream, noise, fbm, clamp, clamp01, ease, lerp, crownDepth, crownNormal, crownAt, toRoad, roadAt, landAt, part, land, landmark, fixed, world
+    hash, stream, noise, fbm, clamp, clamp01, ease, lerp, crownDepth, crownNormal, crownAt, toRoad, roadAt, landAt, part, land, landmark, fixed, world, FILES
   };
+
+  /* ---------------------------------------------------------------- the maker */
+  // This same file run as a worker (stream.js starts it as 'world.js#maker'): it loads the files that describe the
+  // country and makes blocks and their ground beside the game, so that no frame ever waits for one.
+  if (typeof importScripts === 'function' && typeof document === 'undefined' && typeof location !== 'undefined' && location.hash === '#maker') {
+    let w = null;
+    self.onmessage = ({ data: m }) => {
+      if (m.files) { importScripts(...m.files); self.postMessage({ names: [...PARTS.keys()] }); return; }
+      if (!w || w.seed !== m.seed) w = world(m.seed);
+      const t = performance.now(), b = w.pack(m.bx, m.bz); b.ms = performance.now() - t;
+      self.postMessage(b, [b.kinds.buffer, b.data.buffer, b.solids.buffer, b.a.buffer, b.b.buffer]);
+    };
+  }
   return api;
 });

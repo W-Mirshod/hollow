@@ -21,7 +21,7 @@ const land = create({ THREE, TSL, renderer, quality });
 const VIEW = window.VIEW = { THREE, TSL, scene, camera, renderer, land, P, quality, errors: [], night: 0 };
 
 if (Q.get('parts')) {
-  /* ---------- a sheet of parts: ?parts=tomb_a,tomb_b  (&lod=0..2, &kit=1 for the packed kit's textures) ---------- */
+  /* ---------- a sheet of parts: ?parts=tomb_a,tomb_b  (&lod=0..2; &kit=1 as pack.mjs made them, thinned levels and all) ---------- */
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'), { TILES } = await (await fetch('/__viewer/tiles')).json();
   scene.fog = null; scene.background = new THREE.Color(0x777c80);
   const hemi = new THREE.HemisphereLight(0xb8c4d0, 0x5a5146, 1.6), sun = new THREE.DirectionalLight(0xffe2b8, 4.2); scene.add(hemi, sun, sun.target);
@@ -37,10 +37,20 @@ if (Q.get('parts')) {
     if (Q.has('clay')) { m.colorNode = tint.rgb.mul(2).mul(TSL.vec3(.42, .4, .38)); m.normalNode = null; m.emissiveNode = TSL.vec3(1, .3, .1).mul(tint.a); }
     cache.set(name, m); return m;
   };
+  // the packed kit: a node a level, cut up again by surface
+  const kit = Q.has('kit') && { info: await (await fetch('/models/plain/kit.json')).json(), scene: await (async () => { const l = new GLTFLoader(); l.setMeshoptDecoder((await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder); return (await l.loadAsync('/models/plain/kit.glb')).scene; })() };
+  const packed = n => {
+    const g = new THREE.Group(), l = Math.min(lod, (kit.info.parts[n] || []).length - 1); if (l < 0) { console.error('no part in the kit', n); return null; }
+    kit.scene.traverse(o => {
+      const m = /^(.+)@(\d)#(tile|atlas)/.exec(o.userData.name || o.name); if (!o.isMesh || !m || m[1] !== n || +m[2] !== l) return;
+      const by = new Map(), a = o.geometry.attributes._layer, ix = o.geometry.index; for (let i = 0; i < ix.count; i += 3) { const k = a.getX(ix.getX(i)); if (!by.has(k)) by.set(k, []); by.get(k).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
+      for (const [k, list] of by) { const q = new THREE.BufferGeometry(); for (const name of ['position', 'normal', 'uv', 'color']) q.setAttribute(name, o.geometry.attributes[name]); q.setIndex(list); const mesh = new THREE.Mesh(q, new THREE.MeshStandardNodeMaterial()); mesh.material.name = kit.info.layers[m[3]][k]; mesh.scale.copy(o.scale); mesh.position.copy(o.position); g.add(mesh); }
+    }); return g;
+  };
   const holder = new THREE.Group(); scene.add(holder); let x = 0, tall = 0, deep = 0;
   for (const n of names) {
-    const g = await new GLTFLoader().loadAsync(`/__viewer/part/${n}.glb`).catch(e => { console.error('no part', n, e.message); return null; }); if (!g) continue;
-    const nodes = []; g.scene.traverse(o => { const m = /@(\d)$/.exec(o.userData.name || o.name); if (m) nodes[+m[1]] = o; }); const node = nodes[Math.min(lod, nodes.length - 1)];
+    const g = kit ? { scene: packed(n) } : await new GLTFLoader().loadAsync(`/__viewer/part/${n}.glb`).catch(e => { console.error('no part', n, e.message); return null; }); if (!g || !g.scene) continue;
+    const nodes = kit ? [g.scene] : []; if (!kit) g.scene.traverse(o => { const m = /@(\d)$/.exec(o.userData.name || o.name); if (m) nodes[+m[1]] = o; }); const node = nodes[Math.min(lod, nodes.length - 1)];
     const jobs = []; node.traverse(o => { if (o.isMesh) jobs.push(material(o.material.name).then(m => { const a = o.geometry.attributes.color; if (a && a.itemSize === 4) o.geometry.setAttribute('color', a); o.material = m; o.castShadow = o.receiveShadow = true; })); }); await Promise.all(jobs);
     const b = new THREE.Box3().setFromObject(node), s = b.getSize(new THREE.Vector3()); node.position.x = x - b.min.x; node.position.z = -(b.min.z + b.max.z) / 2; holder.add(node); x += s.x + Math.max(.25, s.x * .12); tall = Math.max(tall, b.max.y); deep = Math.max(deep, s.z);
   }
@@ -76,7 +86,7 @@ if (Q.get('parts')) {
   await Promise.all(jobs);
   plain.use(world); VIEW.life?.use?.(world); VIEW.ground?.use?.(world); VIEW.sky?.use?.(world);
   const f = new THREE.Vector3();
-  VIEW.go = s => { camera.position.set(s.x, s.y ?? 1.68, s.z); camera.rotation.set(s.pitch || 0, s.yaw || 0, 0, 'YXZ'); camera.fov = s.fov || 72; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); if (s.night !== undefined) VIEW.night = s.night; };
+  VIEW.go = s => { camera.position.set(s.x, s.y ?? 1.68, s.z); camera.rotation.set(s.pitch || 0, s.yaw || 0, 0, 'YXZ'); camera.fov = s.fov || 72; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); if (s.night !== undefined) VIEW.night = s.night; camera.getWorldDirection(f); plain.fill?.(camera.position, f); };
   VIEW.tick = dt => {
     camera.getWorldDirection(f); plain.night.value = VIEW.night;
     plain.update(camera.position, f, dt); VIEW.ground?.update?.(camera.position, dt, VIEW.night); VIEW.sky?.update?.(camera.position, dt, VIEW.night);
@@ -85,7 +95,16 @@ if (Q.get('parts')) {
   };
   VIEW.stats = () => ({ ...plain.stats });
 }
-// Nothing renders on its own: view.mjs asks for frames, so a slow machine never wastes any.
-VIEW.frames = async (n = 1, dt = 1 / 60) => { const js = []; for (let i = 0; i < n; i++) { const t = performance.now(); VIEW.tick(dt); const m = performance.now(); renderer.render(scene, camera); await renderer.backend.device?.queue.onSubmittedWorkDone(); js.push([+(m - t).toFixed(2), +(performance.now() - m).toFixed(1)]); } const r = renderer.info.render; return { js, draws: r.drawCalls, triangles: r.triangles, ...VIEW.stats() }; };
+// Nothing renders on its own: view.mjs asks for frames, so a slow machine never wastes any. Of many frames only the last
+// three are drawn (the world runs through them all): two minutes of a software GPU saved for a picture of 60 frames.
+VIEW.frames = async (n = 1, dt = 1 / 60) => {
+  const js = [];
+  for (let i = 0; i < n; i++) {
+    const t = performance.now(); VIEW.tick(dt); const m = performance.now(); if (i < n - 3) { await new Promise(ok => setTimeout(ok, 1)); continue; }
+    await new Promise(requestAnimationFrame);         // (the engine redraws the sun's shadows once an animation frame)
+    const d = performance.now(); renderer.render(scene, camera); await renderer.backend.device?.queue.onSubmittedWorkDone(); js.push([+(m - t).toFixed(2), +(performance.now() - d).toFixed(1)]);
+  }
+  const r = renderer.info.render; return { js, draws: r.drawCalls, triangles: r.triangles, ...VIEW.stats() };
+};
 VIEW.fps = Q.has('live'); if (VIEW.fps) renderer.setAnimationLoop(() => { VIEW.tick(1 / 60); renderer.render(scene, camera); });
 VIEW.ready = true;

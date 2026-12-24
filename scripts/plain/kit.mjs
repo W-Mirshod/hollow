@@ -132,7 +132,7 @@ export function sheet(fn, nu, nv, { width = 1, height = 1, double = true } = {})
   const m = mesh();
   for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) V(m, fn(i / nu, j / nv), [0, 0, 1], [i / nu * width, j / nv * height]);
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1; m.i.push(a, b, c, b, c + 1, c); }
-  normals(m, 180);
+  Object.assign(m, normals(m, 180));
   if (double) { const k = m.p.length / 3, t = m.i.length; m.p.push(...m.p); m.uv.push(...m.uv); m.n.push(...m.n.map(v => -v)); for (let q = 0; q < t; q += 3) m.i.push(m.i[q] + k, m.i[q + 2] + k, m.i[q + 1] + k); }
   return m;
 }
