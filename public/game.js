@@ -234,6 +234,7 @@ function envModsPost(){
 // Weather (weather.mjs): drizzle, rain and storms on a seeded schedule; lightning that lights the clouds, throws the fog
 // back for a moment and thunders as late as its distance. Optional like the atmosphere. Its look goes through ENV_MODS.
 let weather=null,weatherSentAt=0;
+let _wxRoof=0,_wxUnder=0;const _wxDry=Array.from({length:4},()=>({x0:0,z0:0,x1:0,z1:0,roof:0,d:0}));   // the roofs that keep its rain out
 const _wxTorch={on:false,position:new THREE.Vector3(),direction:new THREE.Vector3()},_wxIn={anchor:{x:0,z:0},authoritative:true,shelter:0,cover:1,wind:{x:0,z:0},torch:_wxTorch,ambient:.05};
 try{weather=window.HollowWeather?.create({THREE,TSL:window.TSL,scene,camera,quality:qualityLevel,effects:preferences.effects,onStrike:weatherStrike})||null;}
 catch(e){console.warn('[The Hollow] weather disabled:',e);weather=null;}
@@ -1052,7 +1053,7 @@ function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='hos
 function weatherArrive(){
   if(!weather)return;
   if(!ENV_MODS.includes(weather.modifier))ENV_MODS.push(weather.modifier);   // after Blood Moon's: a strike flashes white over it
-  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0});
+  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0,profile:openLevel()?.weather});_wxRoof=0;
   weatherSentAt=0;
 }
 function updateWeather(dt){
@@ -1061,6 +1062,12 @@ function updateWeather(dt){
   const live=state==='play'||state==='caught'||state==='spect'||state==='dead'&&NET.inGame;
   const I=_wxIn;I.anchor.x=P.pos.x;I.anchor.z=P.pos.z;I.authoritative=!NET.inGame||NET.role==='host';
   I.shelter=undefined;I.cover=1;I.wind.x=I.wind.z=0;
+  // Among houses: no rain falls through the roofs nearby, and it is heard through the one overhead.
+  const roofed=openLevel()?.world;
+  if(roofed?.roofs){
+    if((_wxRoof-=dt)<=0){_wxRoof=.25;weather.setDry(_wxDry,roofed.roofs(P.pos.x,P.pos.z,30,_wxDry));_wxUnder=roofed.under(P.pos.x,P.pos.z);}
+    if(_wxUnder>0)I.shelter=Math.max(.85,weather.shelter);
+  }
   _wxTorch.on=spot.userData.level>0;camera.getWorldPosition(_wxTorch.position);camera.getWorldDirection(_wxTorch.direction);
   I.ambient=Math.min(.45,.03+hemi.userData.level*.5);I.quiet=!live;
   weather.update(live?dt:0,I);

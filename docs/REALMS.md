@@ -58,6 +58,7 @@ The worker runs the same file: nothing in it may touch the page (`document`, `wi
 | `ahead()` | fetches its files while the level before is played |
 | `free()` | the level is left: gives its memory back. `load()` and `show()` bring it all again |
 | `darkness` | 0 to 1: the film look and the cars' headlights follow it |
+| `weather` | what differs from open country in `weather.mjs` (`{ start: 'drizzle', cloud: .4, thunder: .5 }`; `rain: false` for none). No drop falls under a part's `roof`, and it sounds muffled there |
 | `drives` | cars and helicopters run here |
 | `cinematic`, `camera()`, `skip(s)` | the level's own camera has the survivors |
 | `nav`, `sight` | the Follower walks by it, and sees this far (44 m) |

@@ -57,6 +57,16 @@ test('a landmark has windows that go dark with their lamp too', () => {
   assert.ok(w.strength(t) > 0); const n = b.turned || 0; w.setLamp('attic', false); assert.equal(w.strength(t), 0); assert.ok(b.turned > n, 'and the block is drawn anew');
 });
 
+test('it knows the roof overhead and those nearby, so that no rain falls indoors', () => {
+  const w = P.world(5); w.block(0, 0); assert.equal(w.under(40, 40), 3); assert.equal(w.under(40, 50), 0);
+  const out = Array.from({ length: 2 }, () => ({})), Q = make('rooftown'); assert.equal(w.roofs(40, 60, 30, out), 1);
+  assert.deepEqual([out[0].x0, out[0].z0, out[0].x1, out[0].z1, out[0].roof], [36, 36, 44, 44, 3]); assert.equal(w.roofs(40, 100, 30, out), 0);
+  Q.landmark({ id: 'row', name: 'Row', x: -300, z: -300, r: 40, build(b) { for (const [x, yaw] of [[0, 0], [30, 0], [12, Math.PI / 2], [-20, 0]]) b.roof(x, 0, 6, 2, yaw, 5); } });
+  const v = Q.world(5); for (let i = -4; i < 0; i++) for (let j = -4; j < 0; j++) v.block(i, j);
+  const near = Array.from({ length: 2 }, () => ({})), n = v.roofs(-300, -300, 40, near); assert.equal(n, 2);
+  assert.deepEqual(near.map(o => [o.x0, o.x1, o.z0, o.z1].map(Math.round)), [[-306, -294, -302, -298], [-290, -286, -306, -294]], 'the nearest two, the second one turned');
+});
+
 test('what the story changed can be told to somebody who joins later', () => {
   const w = P.world(5), late = P.world(5); w.setLamp('street', false); w.door('door:0:0', { yaw: 1.2, solid: false }); late.tell(JSON.parse(JSON.stringify(w.story())));
   assert.equal(late.strength({ group: 'street' }), 0); const p = late.resolve({ x: 40, z: 44 }, .3); assert.ok(Math.abs(p.x - 40) + Math.abs(p.z - 44) < 1e-6, 'its door stands open too');

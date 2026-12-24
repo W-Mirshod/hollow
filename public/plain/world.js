@@ -592,6 +592,29 @@
         return out;
       }
 
+      // The height of the roof over (x, z), 0 under the open sky.
+      function under(x, z) {
+        const r = block(Math.floor(x / BLOCK), Math.floor(z / BLOCK)).roofs; let top = 0;
+        for (let i = 0; i < r.length; i += 7) { const dx = x - r[i], dz = z - r[i + 1]; if (Math.abs(dx * r[i + 4] - dz * r[i + 5]) < r[i + 2] && Math.abs(dx * r[i + 5] + dz * r[i + 4]) < r[i + 3] && r[i + 6] > top) top = r[i + 6]; }
+        return top;
+      }
+      // The roofs nearest to (x, z) as boxes that lie along the axes: fills `out` ([{ x0, z0, x1, z1, roof, d }], used again),
+      // nearest first, and returns how many there are within `range`. Only of blocks that are made: it costs nothing to ask.
+      function roofs(x, z, range, out) {
+        let n = 0; const far = range * range;
+        for (let bx = Math.floor((x - range) / BLOCK); bx <= Math.floor((x + range) / BLOCK); bx++) for (let bz = Math.floor((z - range) / BLOCK); bz <= Math.floor((z + range) / BLOCK); bz++) {
+          const b = cache.get(key(bx, bz)); if (!b) continue; const r = b.roofs;
+          for (let i = 0; i < r.length; i += 7) {
+            const c = Math.abs(r[i + 4]), s = Math.abs(r[i + 5]), hx = r[i + 2] * c + r[i + 3] * s, hz = r[i + 2] * s + r[i + 3] * c;
+            const dx = Math.max(0, Math.abs(x - r[i]) - hx), dz = Math.max(0, Math.abs(z - r[i + 1]) - hz), d = dx * dx + dz * dz;
+            if (d > far || n === out.length && d >= out[n - 1].d) continue;
+            let k = n < out.length ? n++ : n - 1; const o = out[k]; for (; k > 0 && out[k - 1].d > d; k--) out[k] = out[k - 1];
+            out[k] = o; o.x0 = r[i] - hx; o.x1 = r[i] + hx; o.z0 = r[i + 1] - hz; o.z1 = r[i + 1] + hz; o.roof = r[i + 6]; o.d = d;
+          }
+        }
+        return n;
+      }
+
       /* ---------- carried between threads ---------- */
       // A block as plain numbers (typed arrays change hands without being copied), and the same block back from them. What
       // the maker made and what this side would have made are the same to the last bit: tests/plain.test.js holds them to it.
@@ -624,7 +647,7 @@
       function round(b, kind, fn) { for (let k = 0; k < 9; k++) { const n = k ? block(b.bx + (k < 5 ? k - 1 : k) % 3 - 1, b.bz + ((k < 5 ? k - 1 : k) / 3 | 0) - 1) : b; for (const v of n[kind]) fn(v, n); } }
 
       const self = {
-        seed, block, masks, glow, resolve, blocks, grave, spots, pack, adopt, round, gateOpen: false, setLamp, door, strength,
+        seed, block, masks, glow, resolve, blocks, grave, spots, under, roofs, pack, adopt, round, gateOpen: false, setLamp, door, strength,
         setSolid: (id, solid) => door(id, { solid }),
         // All of that as plain data, to send to a partner who joins, and to be told of it.
         story: () => ({ lamps: [...lit], doors: [...moved] }), tell(s) { for (const [name, on] of s.lamps) setLamp(name, on); for (const [id, how] of s.doors) door(id, how); },
