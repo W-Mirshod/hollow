@@ -64,7 +64,7 @@
     butcher: Object.freeze({ name: 'The Butcher', height: 2.9, lod: true, head: /^Head$/, eyes: Object.freeze([.081, .088, .397]) }),
     // Every level.
     // Very tall, in a rotten overcoat, with one patient smile. It never hurries.
-    follower: Object.freeze({ name: 'The Follower', height: 2.6, lod: true, head: /^Head$/, eyes: null, speeds: Object.freeze({ walk: 1.3, walk2: 1.7, run: 4.3, sprint: 6 }) })
+    follower: Object.freeze({ name: 'The Follower', height: 2.6, lod: true, head: /^Head$/, eyes: Object.freeze([.053, .128, .15]), speeds: Object.freeze({ walk: 1.3, walk2: 1.7, run: 4.3, sprint: 6 }) })
   });
   const NAMES = Object.freeze(Object.keys(ROSTER));
 

@@ -5335,9 +5335,9 @@ function nemesisBody(){
     dead:false,dormant:false,hang:0,stagger:0,lungeT:0,lungeBoost:0,watched:false,listenT:0,spawned:true,
     stutAcc:0,stutHold:0,stutHeld:false,stutPos:new THREE.Vector3(),stutQ:new THREE.Quaternion(),glint:undefined,moveYaw:0,speedNow:0};
   faceFor(nem,77);
-  // Its body out of the bestiary (creatures.js), taller than any survivor, two cold points where its eyes should be.
+  // Its body out of the bestiary (creatures.js), taller than any survivor, in a dead man's coat, always grinning.
   // The figure above stands in until it comes, and stays if it never does.
-  if(window.HollowCreatures){const CR=HollowCreatures.create(THREE);CR.load('follower',qualityLevel==='low'?'low':'high').then(rig=>{if(nem&&!nem.skin)nem.skin=CR.wear(nem,rig,{size:2.6,look:{tint:[.96,.94,.9],rough:.55},key:'follower',eyeColor:u.eyeColor,eyeSize:.016,glint:GLINT_AT.stalker});}).catch(e=>console.warn('[The Hollow] the Follower keeps its old body:',e));}
+  if(window.HollowCreatures){const CR=HollowCreatures.create(THREE);CR.load('follower',qualityLevel==='low'?'low':'high').then(rig=>{if(nem&&!nem.skin)nem.skin=CR.wear(nem,rig,{size:2.6,look:{tint:[.8,.79,.78]},key:'follower',glint:GLINT_AT.stalker});}).catch(e=>console.warn('[The Hollow] the Follower keeps its old body:',e));}
   return nem;
 }
 function nemesisInit(){
