@@ -12,7 +12,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { THREE, BVH, MeshoptSimplifier, REPO, sharp } from '../../plain/tools.mjs';
-import { Shape, S, box, lathe, tube, sheet, face, fromThree, put, warp, normals, boxUV, thin, compact, carve, extrude, split, TILE, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, S, box, lathe, tube, sheet, face, fromThree, put, warp, normals, boxUV, thin, compact, carve, extrude, split, TILE, rng, noise, fbm, ridged, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const { PI, sin, cos, abs, hypot, max, min, round, floor, atan2, sqrt } = Math, TAU = PI * 2;
 
@@ -146,13 +147,13 @@ const parts = {};
 /* ---------------------------------------------------------------- rubble */
 // A heap of what a white house is made of: the dust and gravel of it, broken stones of the wall, sheets of lime plaster
 // that fell in one piece, a splintered beam. high, reach: see mound(). n: how many of each.
-function heap(s, R, { high, reach, q, stones, sheets = 0, grit = 0, big = [.22, .5], beams = [], seed = 1, size = .6, core = 9, spot }) {
-  s.add(mound((x, z) => high(x, z) + .05 * size * noise(x * 9 / size, 0, z * 9 / size, seed), reach, q ? 6 : core, q ? [.5, 1] : [.3, .55, .8, 1]), 'plaster', { tint: old('plaster', mix(RAW, DUST, .45), { seed, dust: .5, foot: .05, size: .18, mottle: .7 }) });
+function heap(s, R, { high, reach, q, stones, sheets = 0, grit = 0, big = [.22, .5], beams = [], seed = 1, size = .6, core = 9, far = 6, spot }) {
+  s.add(mound((x, z) => high(x, z) + .05 * size * noise(x * 9 / size, 0, z * 9 / size, seed), reach, q ? far : core, q ? [far > 6 ? .86 : .5, 1] : [.3, .55, .8, 1]), 'plaster', { tint: old('plaster', mix(RAW, DUST, .45), { seed, dust: .5, foot: .05, size: .18, mottle: .7 }) });
   const slope = (x, z, e = .15) => [-atan2(high(x, z + e) - high(x, z - e), 2 * e), atan2(high(x + e, z) - high(x - e, z), 2 * e)];
   for (let k = 0; k < stones; k++) {                       // (the heaviest rolled furthest; flat ones lie flat on the slope)
     const [x, z] = spot(k / stones, k, R), g = lerp(big[0], big[1], R() ** 1.6) * (k > stones * .75 ? 1.2 : 1), dressed = R() < .34, w = g * R.range(1, 1.7), h = g * R.range(.38, .72), d = g * R.range(.75, 1.05), [a, b] = slope(x, z), o = { pitch: a * .9 + (R() - .5) * .6, roll: b * .9 + (R() - .5) * .6 };
     const m = put(stone(R, w, h, d, { chips: q ? 0 : 2, broken: q ? 1 : dressed ? 1 : 3, tilt: dressed ? .03 : .22, deep: .42 }), { rot: [0, R() * TAU, 0] });
-    if (q && k % 2) continue; s.add(rest(m, x, z, { ...o, y: max(0, high(x, z)), sink: h * .3, open: false }), dressed ? 'marble' : 'plaster', { tint: old(dressed ? 'marble' : 'plaster', mul(dressed ? CHALK : mix(IVORY, RAW, R() * .7), R.range(.78, 1.08)), { seed: seed + k, size, foot: .07, dust: .45, mottle: .4 }) });
+    if (q && k % 2) continue; s.add(rest(m, x, z, { ...o, y: max(0, high(x, z)), sink: h * (q ? .5 : .3), open: false }), dressed ? 'marble' : 'plaster', { tint: old(dressed ? 'marble' : 'plaster', mul(dressed ? CHALK : mix(IVORY, RAW, R() * .7), R.range(.78, 1.08)), { seed: seed + k, size, foot: .07, dust: .45, mottle: .4 }) });
   }
   for (let k = 0; k < (q ? 0 : grit); k++) {               // what fills the gaps: splinters of five or six sides
     const [x, z] = spot(R(), k + 90, R), g = lerp(.09, .24, R() ** 2) * size / .6, m = cut(Array.from({ length: 5 }, (_, j) => [...unit(j ? [cos(j * 1.57 + R()), (R() - .5) * .9 - .2, sin(j * 1.57 + R())] : [(R() - .5) * .6, 1, (R() - .5) * .6]), g * R.range(.35, .7)]).concat([[0, -1, 0, g * .4]])), yaw = R() * TAU;
@@ -175,7 +176,7 @@ parts.rubble_l = () => rubble(1.6, 1.45, .95, 21, 4, 22, [.2, .66], [[[-1.35, .2
 parts.rubble_corner = () => three(q => {
   const s = new Shape(), seed = 31, high = (x, z) => { const u = x + 1.1, v = z + 1.1; return 1.15 * smooth(2.25, 0, hypot(u, v)) * (1 + .3 * noise(x * 1.2, z * 1.2, 4, seed)) - .02; }, reach = a => { const l = hypot(1, 1), c = cos(a), d = sin(a); return min(c < 0 ? -1.1 / c : 9, d < 0 ? -1.1 / d : 9, 1.02 + .35 * max(0, -cos(a - PI / 4)) + .1 * noise(c * 2, d * 2, 3, seed)); };
   const spot = (t, k, R) => { for (; ;) { const x = R() * 2 - 1, z = R() * 2 - 1, u = x + 1.1, v = z + 1.1; if (hypot(u, v) < 1.25 + t * .7 && x > -.85 && z > -.85) return [x, z]; } };
-  heap(s, rng(seed), { high, reach, q, stones: 16, sheets: 3, grit: 14, big: [.18, .52], beams: [[[-.95, .75, .3], [.7, .12, .75], .12]], seed, size: .6, spot, core: 10 });
+  heap(s, rng(seed), { high, reach, q, stones: 16, sheets: 3, grit: 14, big: [.18, .52], beams: [[[-.95, .75, .3], [.7, .12, .75], .12]], seed, size: .6, spot, core: 10, far: 8 });     // (eight, so that one ray runs into the corner, where it is highest)
   return s;
 }, { rings: [.45, 1], jag: .4, sh: { reach: .6 } });
 // A paving slab or table that was dropped: its pieces still lie as they broke, only further apart.

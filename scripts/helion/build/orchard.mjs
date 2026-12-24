@@ -10,7 +10,8 @@
 // Cloth is drawn as a function of two numbers across it (hang(), drape()), always both sides, hems thick and stiff with salt.
 //
 // usage: /home/user/helion-tools/build orchard [name ...]     (TELL=1: where trunks stand and where things can hang)
-import { Shape, S, carve, box, lathe, tube, face, extrude, sheet, normals, warp, split, put, thin, compact, boxUV, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, S, carve, box, lathe, tube, face, extrude, sheet, normals, warp, split, put, thin, compact, boxUV, rng, noise, fbm, ridged, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 import { THREE, BVH } from '../../plain/tools.mjs';
 
 const TAU = Math.PI * 2, { sin, cos, abs, min, max, hypot, PI } = Math;

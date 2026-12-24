@@ -5,7 +5,8 @@
 // comes from the south, so with the sun standing in the north all shadows of the garden lie the same way: straight to +z.
 // Every maker takes a level of detail (0 fine, 1, 2 coarse). Nothing may read as a cross: rings are held by bows and by
 // three or five uneven arms, never by four.
-import { Shape, box, lathe, cylinder, tube, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, boxUV, put, clamp, lerp, smooth, thin, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, cylinder, tube, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, boxUV, put, clamp, lerp, smooth, thin } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const TAU = Math.PI * 2, RAD = Math.PI / 180, LAT = 27 * RAD, SLOPE = Math.tan(LAT), POLE = [0, Math.sin(LAT), -Math.cos(LAT)], DOWN = [0, -Math.cos(LAT), -Math.sin(LAT)];
 const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], mul3 = (a, b) => typeof b === 'number' ? [a[0] * b, a[1] * b, a[2] * b] : [a[0] * b[0], a[1] * b[1], a[2] * b[2]];

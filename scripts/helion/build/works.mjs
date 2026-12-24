@@ -4,7 +4,8 @@
 // Seen by the hundred, so every face is set by hand: no corner that is not seen, courses that step in and out by a hand so
 // that the low sun draws their joints, and blocks each in a tone of their own. Every maker takes a level of detail
 // (0 fine, 1, 2 coarse). Below the tide line (6.5 m) stone is stained; above it, clean.
-import { Shape, box, lathe, tube, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, put, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, tube, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, put, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const TAU = Math.PI * 2, TIDE = 6.5, { sin, cos, abs, tan, max, min, hypot, floor, round } = Math;
 const mul = (a, k) => typeof k === 'number' ? [a[0] * k, a[1] * k, a[2] * k] : [a[0] * k[0], a[1] * k[1], a[2] * k[2]], mix = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
@@ -544,7 +545,7 @@ for (const [name, poses] of Object.entries(POSES)) parts['arena_spectator_' + na
   s.add(fine(carve(folds, [x0, 0, -.62], [x1, 1.62, .55], by(l, .036, .058), by(l, 1060, 270), { error: by(l, .05, .09), floor: true })), 'salt', { tint });
   for (const { skull: k } of all) if (k) s.add(fine(carve(k.f, k.at.map((v, i) => v - [.16, .22, .17][i]), k.at.map((v, i) => v + [.16, .2, .2][i]), by(l, .02, .036), by(l, 110, 26), { error: .2 })), 'salt', { tint: mul([1.04, 1.02, .97], 1) });
   // crust that joined them to their seat
-  if (!l) s.add(bank(blank(), Array.from({ length: 9 }, (_, i) => [lerp(-1.75, 1.75, i / 8), -.2, 0, 1]), i => .28 * (.6 + noise(i, 1, 1, 186) * .6), i => .52, 1), 'salt', { tint: mul(SALT, .95) });
+  s.add(bank(blank(), Array.from({ length: by(l, 9, 4) }, (_, i) => [lerp(-1.75, 1.75, i / by(l, 8, 3)), -.2, 0, 1]), i => .28 * (.6 + noise(i, 1, 1, 186) * .6), i => .52, 1), 'salt', { tint: mul(SALT, .95) });
   return s.shade({ reach: .5, dark: .25, bias: .01, rays: by(l, 40, 28) });
 });
 

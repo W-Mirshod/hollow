@@ -7,7 +7,8 @@
 //             pushed down by what is a little farther off, until ridges and valleys of one width have found their places
 //   dye()     gives a coarser level the colours of the finest one, baked shade and all, so nothing changes tone as one walks up
 //   crust()   whatever lies below a wavering line near the ground becomes salt
-import { Shape, S, box, lathe, tube, sheet, put, warp, normals, boxUV, thin, compact, carve, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, S, box, lathe, tube, sheet, put, warp, normals, boxUV, thin, compact, carve, rng, noise, fbm, ridged, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const PI = Math.PI, TAU = PI * 2, hyp = Math.hypot;
 const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], mul3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];

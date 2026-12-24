@@ -7,7 +7,8 @@
 // of detail and is written for all three, since thinning by machine eats flutes and petals first. White stone lives by
 // shadow, so joints, reveals and undercuts are real geometry and flat fields are left alone.
 import { THREE } from '../../plain/tools.mjs';
-import { Shape, box, lathe, tube, face, sheet, rng, noise, fbm, ridged, warp, split, normals, boxUV, put, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, tube, face, sheet, rng, noise, fbm, ridged, warp, split, normals, boxUV, put, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const { PI, sin, cos, abs, hypot, max, min, round, floor, atan2, sqrt, tan, asin } = Math, TAU = PI * 2, RAD = PI / 180;
 // (a level of .5 is the finest one of something that stands three times in one part: rounded like level 1, but cut as deep)

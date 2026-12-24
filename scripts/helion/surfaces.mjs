@@ -279,19 +279,18 @@ export const LAYERS = {
   async marble() {
     const { a } = await ivory(1), crack = cracks(4, 5, { wide: 1.2, bend: 46, some: .30 }), swell = noise(7, 41, 5), h = map(crack, (v, i) => swell[i] * 2.4 - v * 2.4);
     drowned(a, h, 40, { grime: .8, pits: .45, streaks: .7 }); stain(a, crack, [.48, .42, .36]);
-    return grade(even(a, 60, .6), { lum: .47, keep: .5, contrast: 1.35, rough: [.66, 1], floor: .5, bump: 1 });
+    return grade(even(a, 60, .6), { lum: .53, keep: .5, contrast: 1.25, rough: [.66, 1], floor: .5, bump: 1 });
   },
   async plaster() {
-    const lime = grain(even(flatten(await lay('acg:PaintedPlaster017', { ao: 1 }), 60, .9, .3), 40, .6), flatten(await lay('white_rough_plaster', { ao: .6 }), 40, .95, .6), .35, .45), stones = level(tone(even(flatten(await lay('plaster_stone_wall_02', { bump: 1.2, ao: 1 }), 50, .8, .3), 50, .6), [1.1, 1, .82], .35), .35);
-    // three coats: the whitewash scales off the lime, the lime falls off the rubble
-    const n26 = noise(26, 145, 4), big = map(noise(6, 143, 5), (v, i) => v + n26[i] * .24), fall = mask(big, .56, .58), n40 = noise(40, 153, 3), scale = mask(map(noise(7, 151, 5), (v, i) => v + n40[i] * .3), .30, .325), left = map(scale, (v, i) => v * (1 - fall[i]));
-    const craze = cracks(6, 155, { wide: 1.2, bend: 40, some: .05 }), swell = noise(5, 157, 4), a = over(lime, stones, fall), h = field((x, y, i) => swell[i] * 5 * (1 - fall[i]) - fall[i] * 9 - left[i] * 1.7 - craze[i] * 2.2 * (1 - fall[i]));
-    stain(a, left, [.80, .75, .67], .03); relief(a, h); const s = sky(h, 1.1, [2, 6, 16]); shade(a, s, .9);
-    const run = noise([38, 3], 161, 4), tall = mask(noise([5, 2], 163, 4), -.2, .6), damp = noise(3, 165, 6);
-    stain(a, map(run, (v, i) => smooth(.05, .75, v) * tall[i] * (1 - fall[i] * .6)), [.68, .61, .52]);
-    stain(a, times(tide(damp, .18, .022), mask(noise(5, 167, 3), -.3, .3)), [.72, .65, .56]); stain(a, mask(damp, .16, .9), [.86, .80, .72]); stain(a, craze, [.55, .48, .42]);
-    stain(a, map(blur(fall, 14), (v, i) => clamp(v * 1.6) * (1 - fall[i])), [.88, .83, .76]);
-    return grade(even(a, 70, .45), { lum: .47, keep: .45, contrast: 1.1, rough: [.9, .7], floor: .5, bump: 1, steep: .75 });
+    const lime = grain(even(flatten(await lay('acg:PaintedPlaster017', { ao: 1 }), 40, .97, .3), 26, .8), flatten(await lay('white_rough_plaster', { ao: .6 }), 40, .95, .6), .30, .45);
+    // A wall ten metres long shows this three times over, so nothing in it may be known again: no patch, no spot. Coats of
+    // whitewash one over the other, whose worn edges are a breath darker; the hand's broad sweeps; crazing; rain. What has
+    // fallen off, what is stained and how white a house is, is the house's own (build/city.mjs).
+    const n9 = noise(9, 143, 5), n34 = noise(34, 145, 4), n80 = noise(80, 147, 3), coats = map(n9, (v, i) => v * .55 + n34[i] * .55 + n80[i] * .2), one = mask(coats, .10, .13), two = mask(coats, .40, .43);
+    const craze = cracks(9, 155, { wide: 1.1, bend: 30, some: .12 }), trowel = noise([7, 15], 157, 4), dents = noise(26, 159, 3), pits = pitted(120, 149, .10), h = field((x, y, i) => trowel[i] * 4.6 + dents[i] * 1.1 - one[i] * .9 - two[i] * 1.1 - craze[i] * 1.5 - pits[i] * 1.6);
+    stain(lime, one, [.945, .935, .915], .02); stain(lime, two, [.90, .88, .845], .03); relief(lime, h); shade(lime, sky(h, 1, [2, 6, 16]), .9);
+    const run = noise([64, 4], 161, 4), tall = mask(noise([11, 3], 163, 3), -.3, .5); stain(lime, map(run, (v, i) => smooth(.05, .8, v) * tall[i]), [.87, .845, .80]); stain(lime, craze, [.74, .69, .63]); stain(lime, pits, [.80, .77, .72]);
+    return grade(even(lime, 34, .85), { lum: .54, keep: .45, contrast: .95, rough: [.9, .7], floor: .5, bump: 1, steep: .75 });
   },
   async glyph() {
     const { a } = await ivory(61), cut = frieze(4), soft = blur(cut, 2), softer = blur(cut, 6), worn = noise(4, 63, 5), n60 = noise(60, 64, 3), arris = map(blur(map(cut, (v, i) => Math.abs(cut[(i + 1) % N] - v) + Math.abs(cut[(i + W) % N] - v)), 3), v => clamp(v * 1.4));
@@ -303,29 +302,29 @@ export const LAYERS = {
     const deep = map(cut, v => smooth(-1, -5, v)), dirt = mask(noise(5, 73, 5), -.45, .30), leaf = mask(noise(38, 75, 4), .15, .25), rich = mask(noise(3, 77, 3), .16, .36);
     stain(a, map(deep, (v, i) => v * dirt[i] * .9), [.58, .515, .435]); coat(a, map(deep, (v, i) => v * (1 - dirt[i]) * .4), [.60, .585, .55], .95, .2);
     coat(a, map(deep, (v, i) => v * leaf[i] * rich[i] * .75), [.50, .33, .12], .5, .3); shade(a, s, .4);
-    return grade(even(a, 70, .4), { lum: .44, keep: .6, contrast: 1.28, rough: [.72, 1], floor: .45, bump: 1 });
+    return grade(even(a, 70, .4), { lum: .50, keep: .6, contrast: 1.22, rough: [.72, 1], floor: .45, bump: 1 });
   },
   async verdigris() {
-    const a = flatten(await lay('acg:Metal058C'), 60, .85, .3), b = flatten(await lay('acg:Metal015'), 60, .9, .3), l = luma(a), lm = mean(l), n = noise(6, 201, 6), run = noise([30, 3], 203, 5), fine = noise(34, 205, 5), dust = noise(110, 206, 3);
+    const a = flatten(await lay('acg:Metal058C'), 60, .85, .3), b = flatten(await lay('acg:Metal015'), 60, .9, .3), l = luma(a), lm = mean(l), n = noise(13, 201, 5), run = noise([42, 5], 203, 5), fine = noise(34, 205, 5), dust = noise(110, 206, 3);
     // the green lies in films, thin over the bronze, thick where brine ran down it; hands and weather keep a few places brown
     const film = map(l, (v, i) => smooth(-.42, .30, (v / lm - 1) * .30 + n[i] * .55 + run[i] * .34 + fine[i] * .26 + .10)), crust = map(film, (v, i) => v * smooth(.12, .62, run[i] * .55 + fine[i] * .55 + n[i] * .25 + dust[i] * .25)), bare = map(n, (v, i) => smooth(.42, .85, -v - run[i] * .3 + fine[i] * .3)), chalky = map(crust, (v, i) => v * smooth(.32, .60, fine[i] * .6 + dust[i] * .5 + n[(i + 70007) % N] * .5));
     const o = plainOf([.050, .040, .028], .58); grain(o, b, .5, .6); grain(o, a, .12, .3); coat(o, bare, [.088, .068, .043], .40, .3);
     coat(o, film, [.062, .098, .078], .82, .55); coat(o, crust, [.098, .172, .138], .93, .4); coat(o, chalky, [.205, .265, .215], .97, .3);
     const pits = pitted(120, 207, .22, mask(noise(6, 208, 4), -.1, .5)), dent = noise(7, 209, 5), h = map(film, (v, i) => v * .8 + crust[i] * 1.4 + chalky[i] * .8 + fine[i] * .7 * v + dust[i] * .5 * crust[i] - pits[i] * 1.6 + dent[i] * 3), s = sky(h, 1.1, [2, 5]); relief(o, h); shade(o, s, 1.1);
     stain(o, map(run, (v, i) => smooth(.1, -.5, v) * .6), [.72, .70, .66]);
-    return grade(even(o, 80, .4), { lum: .112, keep: .97, contrast: 1.12, rough: [.70, 1], floor: .5, bump: 1 });
+    return grade(even(o, 80, .4), { lum: .19, keep: .97, contrast: 1.0, rough: [.66, 1], floor: .5, bump: 1 });
   },
   async gold() {
-    const foil = flatten(await lay('acg:Foil002', { repeat: 2 }), 50, .9, .3), clay = noise(70, 231, 4), big = noise(7, 233, 6), mid = noise(20, 235, 5), n30 = noise(34, 243, 3), n8 = noise(8, 237, 3), m8 = noise(8, 238, 3), o = blank();
+    const foil = flatten(await lay('acg:Foil002', { repeat: 2 }), 50, .9, .3), clay = noise(70, 231, 4), big = noise(15, 233, 5), mid = noise(31, 235, 4), n30 = noise(34, 243, 3), n8 = noise(8, 237, 3), m8 = noise(8, 238, 3), o = blank();
     // leaf comes in squares of a hand's breadth, laid with a lap; each took the light its own way and wore on its own
     const n = 13, w = W / n, lap = new Float32Array(N), one = new Float32Array(N);
     for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const i = y * W + x, Y = wrap(y + m8[i] * 4), j = Math.floor(Y / w), X = wrap(x + hash(j, 3) * w + n8[i] * 5), k = Math.floor(X / w), u = X - k * w, v = Y - j * w; one[i] = hash(j * 31 + k, 9) - .5; lap[i] = Math.max(Math.exp(-(((u - 6) / 2.2) ** 2)), Math.exp(-(((v - 6) / 2.2) ** 2))) * smooth(-.4, .2, mid[i]); }
-    const craze = cells(34, 239, { warp: bendy(20, 241, 3), bend: 9 }), web = map(craze.edge, (e, i) => smooth(1.3, .3, e) * smooth(-.2, .3, big[(i + 517) % N])), worn = map(big, (v, i) => smooth(-.02, .20, v * .75 + mid[i] * .55 + clay[i] * .30 + one[i] * .34 - .08)), chip = map(worn, (v, i) => v * smooth(.52, .56, big[i] * .7 + mid[i] * .6 + n30[i] * .25));
+    const craze = cells(34, 239, { warp: bendy(20, 241, 3), bend: 9 }), web = map(craze.edge, (e, i) => smooth(1.3, .3, e) * smooth(-.2, .3, big[(i + 517) % N])), worn = map(big, (v, i) => smooth(.10, .34, v * .60 + mid[i] * .60 + clay[i] * .34 + one[i] * .34 - .08)), chip = map(worn, (v, i) => v * smooth(.74, .78, big[i] * .7 + mid[i] * .6 + n30[i] * .25));   // (small and everywhere: large bare places are known again a repeat further on)
     const leaf = map(worn, (v, i) => (1 - v) * (1 - web[i] * .8)), lf = luma(foil), lm = mean(lf), thin = map(mid, (v, i) => smooth(-.6, .5, v + big[i] * .5));
-    for (let i = 0; i < N; i++) { const k = leaf[i], g = (1 + one[i] * .30 + lap[i] * .25) * (lf[i] / lm) ** .4 * (1 - .28 * thin[i]), e = 1 + clay[i] * .4, C = [.130 * e, .041 * e, .023 * e], G = [.600 * g, .355 * g, .104 * g], S = [.36, .315, .245]; for (let q = 0; q < 3; q++) o.c[i * 3 + q] = lerp(lerp(C[q], S[q], chip[i]), G[q], k); o.r[i] = lerp(.86, .36 - lap[i] * .05 + thin[i] * .10, k); o.n[i * 2] = foil.n[i * 2] * .55 * k; o.n[i * 2 + 1] = foil.n[i * 2 + 1] * .55 * k; }
+    for (let i = 0; i < N; i++) { const k = leaf[i], g = (1 + one[i] * .30 + lap[i] * .25) * (lf[i] / lm) ** .4 * (1 - .28 * thin[i]), e = 1 + clay[i] * .4, C = [.190 * e, .070 * e, .036 * e], G = [.600 * g, .355 * g, .104 * g], S = [.36, .315, .245]; for (let q = 0; q < 3; q++) o.c[i * 3 + q] = lerp(lerp(C[q], S[q], chip[i]), G[q], k); o.r[i] = lerp(.86, .36 - lap[i] * .05 + thin[i] * .10, k); o.n[i * 2] = foil.n[i * 2] * .55 * k; o.n[i * 2 + 1] = foil.n[i * 2 + 1] * .55 * k; }
     const slow = noise(6, 245, 4), h = map(leaf, (v, i) => v * 1.2 - web[i] * 1.1 - chip[i] * 2.4 + lap[i] * .5 + clay[i] * .6 * (1 - v) + slow[i] * 2.6); relief(o, h); shade(o, sky(h, 1, [2, 6]), 1);
     stain(o, mask(noise(7, 247, 6), -.1, .8), [.62, .54, .46], .10);
-    return grade(even(o, 80, .3), { lum: .205, keep: 1, contrast: 1.05, rough: [mean(o.r), 1], floor: .5, bump: 1 });
+    return grade(even(o, 80, .3), { lum: .29, keep: 1, contrast: 1, rough: [mean(o.r), 1], floor: .5, bump: 1 });
   },
   async salt() {
     const dust = flatten(await lay('acg:Ground029', { ao: .6 }), 30, .97, .6), a = lift(tone(dust, [1.02, 1, .955], .15), .7), r = rng(277), where = noise(4, 273, 5), n12 = noise(14, 275, 4), n60 = noise(64, 276, 3), swell = noise(5, 274, 4);
@@ -355,18 +354,18 @@ export const LAYERS = {
     return grade(even(a, 60, .4), { lum: .43, keep: .35, contrast: 1, rough: [.92, 1], floor: .4, steep: .85 });
   },
   async hull() {
-    const wood = flatten(await lay('acg:Planks023B', { ao: 1, bump: 1.3 }), 60, .85, .2), a = grade(wood, { lum: .036, keep: .12, contrast: 1, rough: [.52, 1.2], floor: .5, dark: unit([1, 1, .97]), mid: unit([1.06, 1, .91]), light: unit([1.10, 1, .86]) }), swell = noise(6, 343, 4), tar = noise(9, 341, 6), n4 = noise(4, 349, 3), n9 = noise(9, 345, 5);
+    const wood = flatten(await lay('acg:Planks023B', { ao: 1, bump: 1.3 }), 60, .85, .2), a = grade(wood, { lum: .036, keep: .12, contrast: 1, rough: [.52, 1.2], floor: .5, dark: unit([1, 1, .97]), mid: unit([1.06, 1, .91]), light: unit([1.10, 1, .86]) }), swell = noise(6, 343, 4), tar = noise(17, 341, 5), n4 = noise(11, 349, 3), n9 = noise(15, 345, 4);
     // pitch, blistered and run; where it has gone the oak is silver grey along its grain; salt stands in the seams
     const grainy = luma(a), gm = mean(grainy), bald = map(tar, (v, i) => smooth(.24, .42, v + (grainy[i] / gm - 1) * .42)); stain(a, bald, [1.95, 1.92, 1.86], .25); const blister = pitted(70, 342, .35, mask(noise(7, 344, 5), 0, .5)), pitch = map(blister, (v, i) => v * 1.6 * (1 - bald[i]) - bald[i] * .8);
-    const l0 = blur(luma(a), 1), l1 = blur(luma(a), 9), seam = map(l0, (v, i) => smooth(.72, .4, v / l1[i])), near = blur(seam, 4), wash = noise([34, 4], 347, 5);
+    const l0 = blur(luma(a), 1), l1 = blur(luma(a), 9), seam = map(l0, (v, i) => smooth(.72, .4, v / l1[i])), near = blur(seam, 4), wash = noise([22, 13], 347, 5);
     coat(a, map(near, (v, i) => clamp(v * 2.2) * smooth(.0, .5, n9[i]) * .65), [.36, .355, .33], .95, .5); coat(a, map(wash, (v, i) => smooth(.25, .8, v) * smooth(-.1, .5, n4[i]) * .45), [.26, .255, .235], .95, .6);
     // barnacles: they settle beside each other, so in crowds; each a little volcano of plates, some shut, some empty
-    const r = rng(351), n18 = noise(18, 355, 3), crowd = map(noise(9, 359, 5), (v, i) => v * .8 + n18[i] * .5), list = [], add = (x, y, R) => { const n = 6, ph = r() * 6, H = R * (.55 + r() * .5), tilt = (r() - .5) * .6, lop = r() * .25, g = .26 + r() * .26, warm = r() * .06, mouth = .24 + r() * .18, shut = r() < .55, dark = shut ? g * .55 : .045, chipped = r() < .25 ? r() * 6 : 99;
+    const r = rng(351), n18 = noise(18, 355, 3), crowd = map(noise(24, 359, 4), (v, i) => v * .62 + n18[i] * .42), list = [], add = (x, y, R) => { const n = 6, ph = r() * 6, H = R * (.55 + r() * .5), tilt = (r() - .5) * .6, lop = r() * .25, g = .26 + r() * .26, warm = r() * .06, mouth = .24 + r() * .18, shut = r() < .55, dark = shut ? g * .55 : .045, chipped = r() < .25 ? r() * 6 : 99;
       list.push({ x, y, w: R, l: R * (.80 + r() * .2), turn: r() * 6.3, sink: .6, rough: .88, z: (u, v) => { const d = Math.hypot(u, v), t = Math.atan2(v, u) + ph, edge = 1 - .09 * Math.abs(Math.cos(t * n / 2)) - lop * .3 * (1 + Math.sin(t)) * .5, lip = mouth * (1 + .15 * Math.cos(t * n)); if (d > edge) return NaN; if (d < lip) return shut ? H * (.72 + .12 * Math.abs(u * 6)) : H * (.2 + .3 * (d / lip) ** 2); return H * (1 - ((d - lip) / (edge - lip)) ** 1.2 * .95) * (1 + u * tilt) * (Math.abs(t - chipped) < .5 ? .6 : 1) - .7 * smooth(.88, 1, Math.cos(t * n)) + .4 * Math.cos(t * n * 3) * smooth(lip, .6, d); }, c: (u, v) => { const d = Math.hypot(u, v), t = Math.atan2(v, u) + ph, k = d < mouth ? dark : g * (.70 + .30 * smooth(1, .75, Math.cos(t * n))) * lerp(1.15, .62, d); return [k * 1.04, k, k * (.92 - warm)]; } }); };
-    for (let k = 0; k < 12000; k++) { const x = r() * W, y = r() * W, c = crowd[Math.floor(y) * W + Math.floor(x)]; if (c < .34 + (r() - .5) * .24) continue; add(x, y, lerp(2.5, 11, r() ** 2.4) * lerp(.8, 1.5, smooth(.35, .8, c))); } for (let k = 0; k < 110; k++) add(r() * W, r() * W, 3 + r() * 6);
+    for (let k = 0; k < 12000; k++) { const x = r() * W, y = r() * W, c = crowd[Math.floor(y) * W + Math.floor(x)]; if (c < .34 + (r() - .5) * .24) continue; add(x, y, lerp(2.5, 11, r() ** 3.4) * lerp(.8, 1.5, smooth(.35, .8, c))); } for (let k = 0; k < 110; k++) add(r() * W, r() * W, 3 + r() * 6);
     list.sort((p, q) => p.w - q.w); const t = strew(map(swell, (v, i) => v * 2 + pitch[i]), list); for (let i = 0; i < N; i++) if (t.on[i]) { a.c.set(t.c.subarray(i * 3, i * 3 + 3), i * 3); a.r[i] = t.r[i]; a.n[i * 2] = a.n[i * 2 + 1] = 0; }
     relief(a, t.h, .9); shade(a, sky(t.h, 1.2, [2, 5, 12]), 1); coat(a, map(blur(t.on, 6), (v, i) => clamp(v * 1.5) * (1 - t.on[i]) * .28), [.17, .165, .145], .95, .4);
-    return grade(a, { lum: .060, keep: .97, contrast: 1.12, rough: [mean(a.r), 1], floor: .5, steep: .88 });
+    return grade(a, { lum: .085, keep: .97, contrast: 1.12, rough: [mean(a.r), 1], floor: .5, steep: .88 });
   },
 
   /* the ground, seen from above (GROUND says how large one repeat is) */

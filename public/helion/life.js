@@ -20,6 +20,7 @@
 //     startle(x, z, r)      birds within r metres of a noise take off (call it on gunshots)
 //     burst(x, z, size, kind)  'salt' something comes up through the crust, 'stone' a slab grinds up, 'gold' the dawn
 //     splash(x, z, size)    a step in brine
+//     still()               whatever burst, splashed or flew is over at once, and mist and light stand where the hour wants them (after a curtain)
 //     collected(x, z)       a cache was taken: its glint goes out
 //     loot                  the caches in range that still shine: [{ kind, x, z }], read only
 //     wind                  { x, z, gust }: metres a second it moves the salt, and how hard it blows just now (0..1)
@@ -261,7 +262,7 @@
     //   bank   iA: place in its 256 m box, width, height; iB: seed, -, -, turn. lying: the same in a 128 m box, on the ground
     //   foot   iA: x, z, width, height; iB: seed, the way in x, z. spray: iA: x, y, z of the lip, width; iB: the same
     //   puff   iA: x, y, z, size; iB: velocity, second it was born; iC.y: 0 salt, 1 stone, 2 brine, 3 gold; iC.z: seconds it lives
-    let veils = null, puffAt = 0, footFrom = 0, sprayFrom = 0, puffFrom = 0;
+    let veils = null, puffAt = 0, footFrom = 0, sprayFrom = 0, puffFrom = 0, lieFrom = 0, lies = 0, lieAt = 0;
     const VEILS = MAX.snakes + MAX.sheets + MAX.mist + MAX.foot + MAX.spray + MAX.puffs, NEAR = 64, FAR = 256;
     function makeVeils() {
       const g = strip(14), d = trio(g, VEILS), m = soft();
@@ -297,7 +298,7 @@
           // Mist comes in from the foot of the wave. Half of it stands: banks some metres tall, never within 20 m of the eye.
           // Half of it lies: sheets at the height of a shin, which may come close.
           const lies = kind.greaterThan(2.5), rel = round(iA.xy, select(lies, float(FAR / 2), float(FAR)), uDrift.zw, eye), mid = eye.add(rel);
-          const thick = tide(mid, iB.x).mul(smoothstep(.1, .5, iB.y.add(uAir.x))).mul(mix(open(mid), float(1), .15)).toVar(), there = smoothstep(0, .02, thick);
+          const thick = tide(mid, iB.x).mul(smoothstep(.1, .5, iB.y.add(uAir.x))).mul(mix(open(mid), float(1), .15)).mul(select(lies, iC.y, float(1))).toVar(), there = smoothstep(0, .02, thick);
           const ax = u.mul(iA.z).mul(.5).mul(there), az = v.sub(.5).mul(iA.z).mul(.62).mul(there), c = cos(iB.w), s = sin(iB.w);
           const xz = mid.add(select(lies, vec2(ax.mul(c).add(az.mul(s)), az.mul(c).sub(ax.mul(s))), vec2(0))), away = length(xz.sub(eye));
           off.assign(vec3(select(lies, float(0), u.mul(iA.z).mul(.5).mul(there)), 0, 0));
@@ -358,10 +359,27 @@
       lay(SNAKE, tier.snakes, (o, i) => { const big = i % 3 === 0; A[o + 2] = big ? D(20, 30) : D(10, 20); A[o + 3] = big ? D(3.4, 6) : D(1, 2.6); });
       lay(SHEET, tier.sheets, o => { A[o + 2] = D(34, 64); A[o + 3] = D(1, 2.7); });
       lay(BANK, tier.mist >> 1, o => { A[o + 2] = D(22, 44); A[o + 3] = D(3, 6.8); });
-      lay(LYING, tier.mist - (tier.mist >> 1), o => { A[o + 2] = D(18, 32); B[o + 3] = D(-.6, .6); });
+      lieFrom = n; lies = tier.mist - (tier.mist >> 1); lay(LYING, lies, o => { A[o + 2] = D(18, 32); B[o + 3] = D(-.6, .6); C[o + 1] = 1; });
       footFrom = n; lay(FOOT, tier.foot, o => { A[o] = A[o + 1] = 1e6; }); sprayFrom = n; lay(SPRAY, tier.spray, o => { A[o] = A[o + 2] = 1e6; A[o + 1] = 1; });
       puffFrom = n; puffAt = 0; lay(PUFF, tier.puffs, o => { A[o] = A[o + 1] = A[o + 2] = 0; A[o + 3] = 1; B[o + 3] = -1e3; });
-      count(veils, n); pushAll(veils, 0, n); shore = -1;
+      count(veils, n); pushAll(veils, 0, n); shore = -1; lieAt = -1;
+    }
+    // A sheet that lies across a wall would be cut off by it in a hard line. Nobody can see the wall's depth from in here, so each
+    // sheet in turn is looked at (one a frame) and the ones that a wall runs into thin away (iC.y).
+    function lieClear(i) {
+      const A = veils.a.array, C = veils.c.array, o = (lieFrom + i) * 4, box = FAR / 2, near = (base, drift, eye) => { const v = (base * box + drift - eye) / box + .5; return (v - Math.floor(v) - .5) * box; };
+      const x = near(A[o], driftV.z, eyeV.x), z = near(A[o + 1], driftV.w, eyeV.z), wide = A[o + 2], turn = veils.b.array[o + 3], cx = eyeV.x + origin.x + x, cz = eyeV.z + origin.z + z, ux = Math.cos(turn) * wide * .22, uz = -Math.sin(turn) * wide * .22, r = wide * .3; let gap = 1;
+      if (x * x + z * z < 70 * 70) for (let bx = Math.floor((cx - wide / 2) / 128); bx <= Math.floor((cx + wide / 2) / 128); bx++) for (let bz = Math.floor((cz - wide / 2) / 128); bz <= Math.floor((cz + wide / 2) / 128); bz++) {
+        if (!world.has(bx, bz)) continue; const q = world.block(bx, bz).solids, lx = cx - bx * 128, lz = cz - bz * 128;
+        for (let j = 0; j < q.length; j += 9) {
+          if (q[j + 7] > .4 || q[j + 8] < .3 || Math.max(q[j + 2], q[j + 3], q[j + 4]) < 1.1) continue;      // (what is thinner than a man is tall may stand in it)
+          for (let k = -1; k <= 1; k += 2) {
+            const dx = lx + ux * k - q[j], dz = lz + uz * k - q[j + 1], u = Math.abs(dx * q[j + 5] - dz * q[j + 6]) - q[j + 3], v = Math.abs(dx * q[j + 6] + dz * q[j + 5]) - q[j + 4];
+            const d = q[j + 2] > 0 ? Math.hypot(dx, dz) - q[j + 2] : Math.hypot(Math.max(0, u), Math.max(0, v)); if (d < r * gap) gap = Math.max(0, d / r);
+          }
+        }
+      }
+      const to = ease(.55, .95, gap), now = first ? to : C[o + 1] + (to - C[o + 1]) * .45; if (Math.abs(now - C[o + 1]) > .004) { C[o + 1] = now; push(veils.c, lieFrom + i, 1); }
     }
 
     /* ---------- the shafts of light ---------- */
@@ -382,13 +400,14 @@
           const s = select(endless, exp(v.mul(6)).sub(1).div(Math.exp(6) - 1), v).mul(long).toVar(), p = iA.xyz.add(dir.mul(s)), rel = p.sub(uEye).toVar(), away = length(rel).max(.01).toVar(), to = rel.div(away);
           const radius = mix(iC.z, iC.w, s.div(long.max(.001))).toVar(), px = pixel(away), core = max(radius, px.mul(.95)), half = max(core.mul(5.2), px.mul(7)).mul(on);
           const c = cross(dir, to), sine = length(c).max(.02), wide = c.div(sine);
-          at.assign(uEye.add(rel.add(wide.mul(u.mul(half))).mul(min(1, float(EDGE).div(away)))));
+          const fit = min(1, float(EDGE).div(away)).toVar(); at.assign(uEye.add(rel.add(wide.mul(u.mul(half))).mul(fit)));
           // seen along itself there is more of it to look through; against the light it burns
           const through = min(float(1).div(sine), 5).sqrt(), towards = onward(dir.dot(to).negate(), .52).mul(.36).add(.52);
           const run = iC.y.mul(1.1), done = fall(run.sub(.1), run, s.div(select(endless, float(2600), long)).min(1)), ends = smoothstep(0, 2.4, s).mul(select(endless, smoothstep(.1, .17, TSL.acos(to.dot(toSun).clamp(-1, 1))), smoothstep(0, 1.6, long.sub(s))));
           const thin = radius.div(core).pow(.55), haze = exp(away.min(9000).div(AIR).negate());
           const tex = select(endless, TSL.log2(s.div(30).add(1)).mul(44), s);
-          where.assign(vec4(u.mul(half), tex, core, smoothstep(170, 40, away))); // (the short one down to the dais is for those who stand before it: from the avenue it would make a cross with the others)
+          // (across it is measured as it is drawn, drawn nearer and all: only then do its threads run straight from row to row)
+          where.assign(vec4(u.mul(half).mul(fit), tex, core.mul(fit), smoothstep(170, 40, away))); // (the short one down to the dais is for those who stand before it: from the avenue it would make a cross with the others)
           const near = select(iB.w.greaterThan(2.5).and(iB.w.lessThan(3.5)), fall(50, 95, length(iA.xz.sub(uEye.xz))), float(1));
           lit.assign(vec4(through.mul(towards), done.mul(ends).mul(near), thin.mul(haze), exp(run.sub(s.div(long)).mul(14).max(0).negate()).mul(fall(.96, 1.06, iC.y))));
         }).ElseIf(kind.lessThan(1.5), () => {
@@ -429,12 +448,14 @@
     const LENS = [P.PLACES.altar.x, P.PLACES.altar.lens, P.PLACES.altar.z], ENDLESS = 40000;
     const goal = new Float32Array(BEAMS), shone = new Float32Array(BEAMS), ran = new Float32Array(BEAMS), given = new Uint8Array(BEAMS), from = [], to = []; let beamDirty = true, struck = 0;
     for (const m of P.MIRRORS) { const l = Math.hypot(m.x - LENS[0], m.z - LENS[2]) || 1; from.push([m.x - (m.x - LENS[0]) / l * 1.2, m.dish, m.z - (m.z - LENS[2]) / l * 1.2]); to.push(LENS.slice()); }
-    from.push(LENS.slice()); to.push([LENS[0], .9, LENS[2]]); from.push(LENS.slice()); to.push([LENS[0] + SUN[0] * ENDLESS, LENS[1] + SUN[1] * ENDLESS, LENS[2] + SUN[2] * ENDLESS]);
+    from.push(LENS.slice()); to.push([LENS[0], P.MACHINES && P.MACHINES.altar ? P.MACHINES.altar.table : .9, LENS[2]]); from.push(LENS.slice()); to.push([LENS[0] + SUN[0] * ENDLESS, LENS[1] + SUN[1] * ENDLESS, LENS[2] + SUN[2] * ENDLESS]);
     const RADII = [[1.15, .8], [1.15, .8], [1.15, .8], [.75, 1.7], [1.5, 520]];   // (as thick as a man; the last opens like a road toward the sun)
     const put3 = (into, v) => { if (!v) return; into[0] = v.x ?? v[0]; into[1] = v.y ?? v[1]; into[2] = v.z ?? v[2]; };
     const beams = {
-      power: 1, floor: .9,
+      power: 1, floor: P.MACHINES && P.MACHINES.altar ? P.MACHINES.altar.table : .9,
       set(i, k, a, b, now = false) { if (!(i >= 0 && i < BEAMS)) return; goal[i] = Math.max(0, +k || 0); given[i] = 1; put3(from[i], a); put3(to[i], b); if (now) { shone[i] = goal[i]; ran[i] = goal[i] > 0 ? 1 : 0; } beamDirty = true; },
+      // (all of them out at once, and the last two follow the mirrors again)
+      release() { goal.fill(0); shone.fill(0); ran.fill(0); given.fill(0); struck = 0; beamDirty = true; },
       // how strongly shaft i burns just now, and how far its light has run (0..1)
       shining: i => shone[i], reached: i => ran[i]
     };
@@ -460,7 +481,7 @@
       }
       for (let i = 0; i < 4; i++) {                  // the three dishes, the lens
         const o = (BEAMS + i) * 4, lens = i === 3, a = lens ? LENS : from[i], k = lens ? (some * .75 + all * .55 + struck * .7) * beams.power : shone[i] * beams.power;
-        A[o] = a[0] - ox; A[o + 1] = a[1]; A[o + 2] = a[2] - oz; A[o + 3] = FLARE; B[o] = lens ? 17 + 15 * all + 9 * struck : 12; B[o + 1] = lens ? 34 : 20; B[o + 2] = 0; B[o + 3] = i; C[o] = k; C[o + 1] = 1; C[o + 2] = C[o + 3] = 1; any = Math.max(any, k);
+        A[o] = a[0] - ox; A[o + 1] = a[1]; A[o + 2] = a[2] - oz; A[o + 3] = FLARE; B[o] = lens ? 15 + 7 * all + 11 * struck : 12; B[o + 1] = lens ? 34 : 20; B[o + 2] = 0; B[o + 3] = i; C[o] = k; C[o + 1] = 1; C[o + 2] = C[o + 3] = 1; any = Math.max(any, k);
       }
       { const o = (BEAMS + 4) * 4, k = shone[3] * ease(.7, 1, ran[3]) * beams.power; A[o] = to[3][0] - ox; A[o + 1] = to[3][1] + .06; A[o + 2] = to[3][2] - oz; A[o + 3] = POOL; B[o] = 13; B[o + 3] = 4; C[o] = k; C[o + 1] = 1; }
       pushAll(light, 0, PIECES); lightOn = any > .001; stats.beams = +any.toFixed(2);
@@ -914,6 +935,10 @@
       const o = ringAt * 4, a = glows.a.array, b = glows.b.array, l = scene.fog.color; ringAt = (ringAt + 1) % RINGS;
       a[o] = x - origin.x; a[o + 1] = .05; a[o + 2] = z - origin.z; a[o + 3] = 1.5 * size; b[o] = l.r * .4 + sunV.x * .06 + .003; b[o + 1] = l.g * .4 + sunV.y * .06 + .004; b[o + 2] = l.b * .4 + sunV.z * .06 + .004; glows.c.array[o + 1] = clockV.x; dirtyRings = true;
     }
+    function still() {
+      if (!loaded) return; const over = (d, from, n) => { const b = d.b.array; for (let i = from; i < from + n; i++) b[i * 4 + 3] = -1e3; push(d.b, from, n); };
+      over(veils, puffFrom, tier.puffs); over(motes, bitsFrom, tier.bits); over(crust, 0, tier.plates); crustUntil = 0; for (let i = 0; i < RINGS; i++) glows.c.array[i * 4 + 1] = -1e3; push(glows.c, 0, RINGS); first = true;
+    }
     function collected(x, z) {
       let best = 16, found = null; for (const v of loot) { const d = (v.x - x) ** 2 + (v.z - z) ** 2; if (d < best) { best = d; found = v; } }
       if (found) { gone.add(keyOf(found.x, found.z)); asked = true; bit(LEAF, 3, found.x, .8, found.z, .02, .2, 1.2, .1, 0); } else gone.add(keyOf(x, z));
@@ -954,6 +979,7 @@
       const ox = Math.round(eye.x / WINDOW) * WINDOW, oz = Math.round(eye.z / WINDOW) * WINDOW, moved = ox !== origin.x || oz !== origin.z, t = clockV.x;
       if (moved) { const dx = ox - origin.x, dz = oz - origin.z, had = origin.x < 1e8; origin.x = ox; origin.z = oz; if (had) shift(dx, dz); seat(); }
       eyeV.set(eye.x - ox, eye.y, eye.z - oz); hour(night);
+      if (first || lieAt < 0) { for (let i = 0; i < lies; i++) lieClear(i); lieAt = 0; } else if (lies) { lieAt = (lieAt + 1) % lies; lieClear(lieAt); }
       // The wind comes from the wave in the north, wanders a little and blows in long breaths; what floats is carried by the sum of it.
       const k = first ? 1 : Math.min(1, dt * .4), a = Math.sin(t * .023) * .2 + Math.sin(t * .061 + 1) * .09, gust = clamp01(.5 + Math.sin(t * .21) * .22 + Math.sin(t * .083 + 2) * .2 + Math.sin(t * .57 + 4) * .1);
       airV.w += (BLOW[now] - airV.w) * k; const speed = (2.6 + gust * 3.4) * (.55 + airV.w * .75), wx = Math.sin(a), wz = now === 4 ? -Math.cos(a) : Math.cos(a);
@@ -992,7 +1018,7 @@
       if (loaded) { arrangeVeils(); arrangeGlows(); arrangeMotes(); arrangeCrust(); arrangeBirds(); }
     }
     function free() { for (const m of meshes) { group.remove(m); m.geometry.dispose(); m.material.dispose(); } field.dispose(); if (group.parent) group.parent.remove(group); meshes.length = 0; loaded = false; world = null; }
-    self = { group, load, use, update, setQuality, stats, startle, burst, splash, collected, loot, heaps, beams, wind, free, ring: { x: 0, z: 0, radius: 0, height: 0 }, hear: null, get stage() { return told ?? now; }, set stage(v) { told = v === null || v === undefined ? null : Math.max(0, Math.min(4, v | 0)); } };
+    self = { group, load, use, update, setQuality, stats, startle, burst, splash, still, collected, loot, heaps, beams, wind, free, ring: { x: 0, z: 0, radius: 0, height: 0 }, hear: null, get stage() { return told ?? now; }, set stage(v) { told = v === null || v === undefined ? null : Math.max(0, Math.min(4, v | 0)); } };
     return self;
   }
   P.life = life;

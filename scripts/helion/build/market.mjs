@@ -9,7 +9,8 @@
 // behind the lining, so that the light shows whichever level either of the two is drawn at.
 // Every maker takes q, the level of detail: 0 near, 1 middle, 2 far. The same seeds at every level.
 // No crosses: bars end on the hoops they meet, frames are trestles and arches, wheels have an odd number of spokes.
-import { Shape, box, lathe, tube, sheet, normals, put, face, warp, split, carve, S, rng, noise, fbm, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, tube, sheet, normals, put, face, warp, split, carve, S, rng, noise, fbm, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 import { THREE } from '../../plain/tools.mjs';
 
 /* ---------------------------------------------------------------- small tools */

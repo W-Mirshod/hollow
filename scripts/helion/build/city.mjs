@@ -11,7 +11,8 @@
 // Every maker takes q, the level of detail: 0 near, 1 middle (openings are painted flat), 2 far (plain blocks).
 // What is solid stands in public/helion/parts-city.js: keep the two in step.
 import fs from 'node:fs';
-import { Shape, box, lathe, tube, carve, S, normals, put, rng, noise, fbm, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, tube, carve, S, normals, put, rng, noise, fbm, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 /* ---------------------------------------------------------------- small tools */
 const abs = Math.abs, max = Math.max, min = Math.min, sin = Math.sin, cos = Math.cos, TAU = Math.PI * 2;
@@ -83,14 +84,14 @@ function mosaic(loops, free = []) {
 }
 
 /* ---------------------------------------------------------------- the palette */
-const TIDE = 6.5, SPREAD = .74;                                // (the plaster's texture laid on a little large: its flaking repeats less)
+const TIDE = 6.5, SPREAD = .74;                                // (the plaster's texture laid on a little large: its trowel marks repeat less)
 const C = {
-  lime: [1.02, 1, .965], dull: [.73, .69, .625], damp: [.56, .5, .43], line: [.36, .29, .225], salt: [1.16, 1.14, 1.11], rubble: [1.52, 1.64, 1.86],
-  wood: [.95, .84, .7], grey: [1.25, 1.18, 1.05], hole: [.03, .03, .034], deep: [.02, .02, .023]
+  lime: [1.02, 1, .965], dull: [.73, .69, .625], damp: [.56, .5, .43], line: [.36, .29, .225], salt: [1.16, 1.14, 1.11], rubble: [1.62, 1.5, 1.34],
+  wood: [1.15, 1.02, .86], grey: [1.25, 1.18, 1.05], hole: [.03, .03, .034], deep: [.02, .02, .023]
 };
 // Lime that stood in the sea: clean above the tide line, dull and blotched below it, crusted with salt at the foot.
 const lime = (base = C.lime, seed = 1, clean = 0) => (x, y, z, nx = 0, ny = 0) => {
-  const c = [base[0], base[1] * 1.025, base[2] * 1.045], big = fbm(x * .32, y * .32, z * .32, seed + 40, 2), k = 1 + big * .13 + noise(x * 1.7, y * 1.7, z * 1.7, seed + 7) * .05; for (let j = 0; j < 3; j++) c[j] *= k;
+  const c = [base[0], base[1] * 1.025, base[2] * 1.045], big = fbm(x * .32, y * .32, z * .32, seed + 40, 2), k = 1 + big * .17 + noise(x * 1.7, y * 1.7, z * 1.7, seed + 7) * .05, old = smooth(.05, .55, noise(x * .21, y * .3, z * .21, seed + 21)); for (let j = 0; j < 3; j++) c[j] *= k * (1 - old * [.03, .08, .2][j]);     // (an older coat has yellowed)
   if (!clean) {
     const low = 1 - smooth(TIDE - .25, TIDE + .15, y + .12 * noise(x * .8, 0, z * .8, seed)); into(c, C.dull, low * (.5 + .4 * smooth(-.4, .5, big)));
     into(c, C.damp, .6 * smooth(3.2, 1.2, y) * smooth(-.15, .5, noise(x * .7, y * .4, z * .7, seed + 3)));
@@ -117,8 +118,18 @@ function outlineOf(o, rnd) {
   if (kind === 't') return [[u - .17, v], [u + .17, v], [u + j(), v + .32]];
   const arch = { a: [.9, 1.7, 4], A: [1.5, 2.6, 5], G: [1.7, 2.2, 5], Y: [2.7, 3, 6] }[kind];
   if (arch) { const [w, h, n] = arch, r = w / 2, l = [[u - r, v], [u + r, v]]; for (let k = 0; k <= n; k++) l.push([u + cos(k / n * Math.PI) * r, v + h - r + sin(k / n * Math.PI) * r]); return l; }
-  if (kind === 'P') { const n = 9, l = []; for (let k = 0; k < n; k++) { const t = (k + rnd() * .5) / n * TAU, r = .72 + rnd() * .5; l.push([u + cos(t) * o.p / 2 * r, v + sin(t) * o.r / 2 * r]); } return l; }
+  if (kind === 'P') { const n = 13, l = [], a = rnd() * TAU, b = rnd() * TAU; for (let k = 0; k < n; k++) { const t = (k + rnd() * .6) / n * TAU, r = .9 + .18 * sin(t * 2 + a) + .14 * sin(t * 3 + b) + (rnd() - .5) * .28;     // (three lobes and a broken edge)
+     l.push([u + cos(t) * o.p / 2 * r, v + sin(t) * o.r / 2 * r]); } return l; }
   return null;
+}
+
+// A patch of fallen plaster gives way to what is set into the wall, and to the wall's own edge: it shrinks until it is clear.
+function fit(cut, loops) {
+  const box2 = l => [min(...l.map(p => p[0])), max(...l.map(p => p[0])), min(...l.map(p => p[1])), max(...l.map(p => p[1]))], [a, b, c, d] = box2(loops.flat()), G = .09;
+  for (const o of cut) if (o.kind === 'P') {
+    const near = cut.filter(e => e !== o && e.loop).map(e => box2(e.loop)), hit = l => { const m = box2(l); return m[0] < a + G || m[1] > b - G || m[2] < c + G || m[3] > d - G || near.some(e => l.some((p, k) => { const r = l[(k + 1) % l.length]; for (let i = 0; i < 6; i++) { const u = lerp(p[0], r[0], i / 6), v = lerp(p[1], r[1], i / 6); if (u > e[0] - G && u < e[1] + G && v > e[2] - G && v < e[3] + G) return true; } return false; })); };
+    for (let k = 0; k < 12 && hit(o.loop); k++) o.loop = o.loop.map(p => [o.u + (p[0] - o.u) * .9, o.v + (p[1] - o.v) * .9]);
+  }
 }
 
 /* ---------------------------------------------------------------- a house in the making */
@@ -126,7 +137,7 @@ class House {
   constructor(spec, q) { Object.assign(this, { spec, q, s: new Shape(), rnd: rng(spec.seed), walls: [], late: [], windows: [], doors: [], through: [], F: [], paint: spec.paint || lime(spec.lime, spec.seed), shift: spec.seed * .73 }); }
   // One sheet of wall: f its frame { map, n, u }, loops its outline, opens what is set into it.
   wall(f, loops, opens = [], { free = [], thick = .42, paint = this.paint, soft = .1, layer = 'plaster', lift = 0 } = {}) {
-    const { q, s, rnd } = this, cut = opens.map(o => ({ ...o, loop: outlineOf(o, rnd) })), holes = cut.filter(o => o.loop && (q === 0 || !(this.spec.plain || 'Ptimn').includes(o.kind)));
+    const { q, s, rnd } = this, cut = opens.map(o => ({ ...o, loop: outlineOf(o, rnd) })); fit(cut, loops); const holes = cut.filter(o => o.loop && (q === 0 || !(this.spec.plain || 'Ptimn').includes(o.kind)));
     const clear = p => holes.every(o => { const b = [min(...o.loop.map(v => v[0])), max(...o.loop.map(v => v[0])), min(...o.loop.map(v => v[1])), max(...o.loop.map(v => v[1]))]; return p[0] < b[0] - .22 || p[0] > b[1] + .22 || p[1] < b[2] - .22 || p[1] > b[3] + .22; });
     const M = mosaic([...loops, ...holes.map(o => o.loop)], free.filter(clear)), m = pen(), from = s.groups.get(layer)?.p.length / 3 || 0;
     // (the hand that smeared it left no true plane: the light wanders over it)
@@ -169,7 +180,8 @@ class House {
     if (kind === 'B') { boxWindow(s, map, u, v, q, rnd); this.late.push(() => this.streak(W, u, v - .35, 1.5, 2.4, .5)); }
     if (kind === 'V' && q === 0) { const k = o.p || 5, step = o.r || 1.1; for (let j = 0; j < k; j++) { const x = u + (j - (k - 1) / 2) * step + (rnd() - .5) * .16, r = .075 + rnd() * .02, out = .32 + rnd() * .3; if (rnd() < .12) continue; const y = v + (rnd() - .5) * .06; block(t, map, x - r, x + r, y - r, y + r, 0, out, { skip: 'kt', grain: 'w' }); quad(t, [map(x - r, y + r, 0), map(x + r, y + r, 0), map(x + r, y + r, out), map(x - r, y + r, out)], up); this.late.push(() => this.streak(W, x, y - r, .2, .7 + rnd() * .9, .5)); } s.add(t, 'planks', { tint: timber(.75) }); }
     if (kind === 'S' && q === 0) { block(t, (a, b, c) => map(u + a, v + b - c * .18, c), -.09, .09, -.08, .07, 0, .62); s.add(t, 'plaster', { tint: tone(C.dull, .9) }); this.late.push(() => this.streak(W, u, v - .1, .34, 3 + rnd() * 2, .85)); }
-    if (kind === 'L') { const x = (o.p || 2) / 2; block(t, map, u - x, u + x, v - .07, v + .07, 0, .16, { skip: 'k' }); s.add(t, 'plaster', { tint: paint }); }
+    // (a ledge: its underside slopes, as a hand with a trowel leaves it, and takes light from the ground: a level one is a black line from the lane)
+    if (kind === 'L') { const x = (o.p || 2) / 2, out = sub(map(0, 0, 1), map(0, 0, 0)), E = [[0, .07], [.15, .06], [.16, -.01], [0, -.15]]; for (let j = 0; j < 3; j++) quad(t, [map(u - x, v + E[j][1], E[j][0]), map(u + x, v + E[j][1], E[j][0]), map(u + x, v + E[j + 1][1], E[j + 1][0]), map(u - x, v + E[j + 1][1], E[j + 1][0])], [up, out, add(out, down, .7)][j]); for (const e of [-1, 1]) quad(t, E.map(p => map(u + e * x, v + p[1], p[0])), sub(map(e, 0, 0), map(0, 0, 0))); s.add(t, 'plaster', { tint: (...a) => tone(paint(...a), 1.12) }); }
     if (kind === 'K' && q === 0) this.late.push(() => this.crack(W, u, v, o.p, o.r));
   }
   // Plaster fallen off: the rubble behind it, five centimetres in, under a lip of white.
@@ -178,7 +190,7 @@ class House {
     const uv = p => [(p[0] + this.shift) * k, p[1] * k], mid = dab(m, map(...c, -D), n, uv(c), [1.05, 1.05, 1.05]), id = big.map(p => dab(m, map(...p, -D), n, uv(p), [.8, .8, .8]));
     id.forEach((a, j) => m.i.push(mid, a, id[(j + 1) % id.length]));
     loop.forEach((p, j) => { const e = loop[(j + 1) % loop.length]; quad(r, [map(...p, 0), map(...e, 0), map(...e, -D), map(...p, -D)], sub(map(...c, 0), map((p[0] + e[0]) / 2, (p[1] + e[1]) / 2, 0))); });
-    const dark = this.paint; this.s.add(m, 'brick', { tint: (x, y, z) => { const a = dark(x, y, z), g = 1 + .2 * noise(x * 3, y * 3, z * 3, 5), l = (a[0] + a[1] + a[2]) / 3 * g; return tone(C.rubble, l); } }); this.s.add(r, 'plaster', { tint: [1.12, 1.1, 1.05] });
+    const dark = this.paint; this.s.add(m, 'stone', { tint: (x, y, z) => { const a = dark(x, y, z), g = 1 + .2 * noise(x * 3, y * 3, z * 3, 5), l = (a[0] + a[1] + a[2]) / 3 * g; return tone(C.rubble, l); } }); this.s.add(r, 'plaster', { tint: [1.12, 1.1, 1.05] });
   }
   // The other face of a wall `t` thick, with the holes that go right through it; and what closes its broken edges (rubble).
   // whole(p, r): which edges of the outline are no break (they stand on the ground, or meet another wall).
@@ -188,14 +200,14 @@ class House {
   }
   rim(f, loops, t, whole = p => p[1] < .02) {
     const m = pen(); for (const l of loops) { let area = 0; l.forEach((p, k) => { const e = l[(k + 1) % l.length]; area += p[0] * e[1] - e[0] * p[1]; }); l.forEach((p, k) => { const e = l[(k + 1) % l.length]; if (whole(p, e) && whole(e, p)) return; const o = f.map(0, 0, 0), d = sub(f.map(e[1] - p[1], p[0] - e[0], 0), o).map(v => v * Math.sign(area)); quad(m, [f.map(...p, 0), f.map(...e, 0), f.map(...e, -t), f.map(...p, -t)], d, { k: .4 }); }); }
-    this.s.add(m, 'brick', { tint: (x, y, z) => tone(C.rubble, .95 + .3 * noise(x * 2, y * 2, z * 2, 5)) });
+    this.s.add(m, 'stone', { tint: (x, y, z) => tone(C.rubble, .95 + .3 * noise(x * 2, y * 2, z * 2, 5)) });
   }
   // A floor (or a roof) of rubble on beams: poly [[x, z], ...] seen from above; broken(p, r): edges that show.
   slab(poly, y, t, broken, { top = [.86, .8, .7], under = [.8, .76, .7] } = {}) {
     const { tris, pts } = mosaic([poly]), m = pen(), b = pen(), e = pen(); for (const l of tris) { quad(m, l.map(i => [pts[i][0], y, pts[i][1]]), [0, 1, 0]); quad(b, l.map(i => [pts[i][0], y - t, pts[i][1]]), [0, -1, 0]); }
     let cx = 0, cz = 0; for (const p of poly) { cx += p[0] / poly.length; cz += p[1] / poly.length; }
     poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length]; if (!broken(p, q)) return; const n = [q[1] - p[1], 0, p[0] - q[0]], s = Math.sign(n[0] * ((p[0] + q[0]) / 2 - cx) + n[2] * ((p[1] + q[1]) / 2 - cz)) || 1; quad(e, [[p[0], y, p[1]], [q[0], y, q[1]], [q[0], y - t, q[1]], [p[0], y - t, p[1]]], n.map(v => v * s), { k: .4 }); });
-    this.s.add(m, 'plaster', { tint: top }); this.s.add(b, 'plaster', { tint: under }); this.s.add(e, 'brick', { tint: C.rubble });
+    this.s.add(m, 'plaster', { tint: top }); this.s.add(b, 'plaster', { tint: under }); this.s.add(e, 'stone', { tint: C.rubble });
   }
   // The wall's own colour and light at a point (after shade()), or nothing where there is a hole.
   sample(W, u, v) {
@@ -206,6 +218,7 @@ class House {
   }
   // A skin over the wall: rows of [u, v, how much]; nothing where any of it would hang over a hole.
   skin(W, rows, col, lift = .018) {
+    for (let r = 1; r < rows.length; r++) for (let i = 0; i <= 4; i++) for (let h = 0; h <= 4; h++) { const at = l => { const [a, b] = [l[0], l[l.length - 1]]; return [lerp(a[0], b[0], i / 4), lerp(a[1], b[1], i / 4)]; }, a = at(rows[r - 1]), b = at(rows[r]); if (!this.sample(W, lerp(a[0], b[0], h / 4), lerp(a[1], b[1], h / 4))) return false; }
     const m = pen(), ids = []; for (const r of rows) { const l = []; for (const [u, v, k] of r) { const a = this.sample(W, u, v); if (!a) return false; const p = W.f.map(u, v, W.lift + (k ? lift : lift * .35)); l.push(dab(m, p, a.n, [(dot(p, W.f.u) + this.shift) * SPREAD, p[1] * SPREAD], a.c.map((c, j) => c * lerp(1, col[j], k)))); } ids.push(l); }
     for (let r = 1; r < ids.length; r++) { const a = ids[r - 1], b = ids[r]; for (let k = 1; k < max(a.length, b.length); k++) { const a0 = a[min(k - 1, a.length - 1)], a1 = a[min(k, a.length - 1)], b0 = b[min(k - 1, b.length - 1)], b1 = b[min(k, b.length - 1)]; if (b0 !== b1) m.i.push(a0, b0, b1); if (a0 !== a1) m.i.push(a0, b1, a1); } }
     this.s.add(m, W.layer); return true;
@@ -237,7 +250,7 @@ class House {
       return [...us].sort((p, e) => p - e).map(u => [u, T.vault && j % 2 === 0 ? T.y1 + T.vault * Math.sqrt(max(0, 1 - (u / f.half) ** 2)) : T.vault ? T.y1 : topAt(j, u)]);
     });
     this.F[k] = F; if (q === 2) return this.block(T, F, tops, foot, none, floor, up);
-    const big = o => (o.kind === 'B' ? 99 : (SIZE[o.kind] || [1.7, 2])[0] * (SIZE[o.kind] || [1.7, 2])[1]), opens = (T.sides || []).map(parse).map(l => q ? l.sort((a, b) => big(b) - big(a)).slice(0, T.mid ?? spec.mid ?? 4) : l), rung = j => [2.4, TIDE + .12].filter(v => v > foot[j] + .4 && v < T.y1 - .4);
+    const big = o => (o.kind === 'B' ? 99 : (SIZE[o.kind] || [1.7, 2])[0] * (SIZE[o.kind] || [1.7, 2])[1]), opens = (T.sides || []).map(parse).map(l => q ? l.sort((a, b) => big(b) - big(a)).slice(0, T.mid ?? spec.mid ?? 6) : l), rung = j => [2.4, TIDE + .12].filter(v => v > foot[j] + .4 && v < T.y1 - .4);
     const ring = [];
     F.forEach((f, j) => {
       if (none.includes(j)) return; const top = tops[j], a = top[0][0], b = top[top.length - 1][0], rungs = q ? [] : rung(j), y0 = foot[j];
@@ -274,9 +287,11 @@ class House {
   tide(f, a, b, j) {
     const n = this.q ? 2 : Math.round((b - a) / 1.5), m = pen(), at = u => { const p = f.map(u, 0, 0); return TIDE + .24 * noise(p[0] * .55, 0, p[2] * .55, this.spec.seed) + .05 * noise(p[0] * 3.1, 0, p[2] * 3.1, 8); }, W = this.walls.filter(w => w.f === f);
     const ends = [], list = [], lift = .024; let last = null;
+    // (nor may it hang over a window that stands between two of its corners)
+    const wide = (b - a) / n, clear = (w, u, low) => { for (let i = -3; i <= 3; i++) { const x = clamp(u + i * .3 * wide, a + .01, b - .01), top = at(x); for (let h = 0; h <= 4; h++) if (!this.sample(w, x, lerp(low, top, h / 4))) return false; } return true; };
     for (let k = 0; k <= n; k++) {
       const u = lerp(a, b, k / n), x = clamp(u, a + .01, b - .01), y = at(u); let q = null;
-      for (const d of [.7 + .7 * abs(noise(u * 1.3, j, 4)), .45, .2]) { if (q) break; for (const w of W) { const c0 = this.sample(w, x, y), c1 = this.sample(w, x, y - d); if (c0 && c1) q = { u, y, low: y - d, c0, c1 }; } } list.push(q);
+      for (const d of [.7 + .7 * abs(noise(u * 1.3, j, 4)), .45, .2]) { if (q) break; for (const w of W) { const c0 = this.sample(w, x, y), c1 = this.sample(w, x, y - d); if (c0 && c1 && clear(w, u, y - d)) q = { u, y, low: y - d, c0, c1 }; } } list.push(q);
     }
     list.forEach((q, k) => {
       if (!q) { last = null; return; } const P = [f.map(q.u, q.y, lift), f.map(q.u, q.low, lift * .3)], uv = P.map(p => [(dot(p, f.u) + this.shift) * SPREAD, p[1] * SPREAD]), cut = k && !list[k - 1] || k < n && !list[k + 1], k0 = cut ? 0 : .8 + .2 * noise(q.u * 2, j, 9);     // (it fades out where a window interrupts it)
@@ -291,16 +306,16 @@ class House {
     F.forEach((f, j) => {
       if (none.includes(j)) return; const h = f.half, Q = (a, b) => quad(m, [f.map(-h, a, 0), f.map(h, a, 0), f.map(h, b, 0), f.map(-h, b, 0)], f.n, { k: SPREAD, shift: this.shift });
       if (T.vault && j % 2 === 0) { quad(m, [f.map(-h, foot[j], 0), f.map(h, foot[j], 0), ...tops[j].slice().reverse().map(p => f.map(...p, 0))], f.n); } else if (low) { Q(foot[j], TIDE); Q(TIDE + .01, y); } else Q(foot[j], y);
-      const l = parse(T.sides?.[j]).filter(o => 'wsoaDAGBXY'.includes(o.kind)).slice(0, T.dots ?? 2); for (const o of l) { const [w, e] = { D: [1.2, 2.2], A: [1.4, 2.5], G: [1.6, 2.1], B: [1.6, 2], a: [.9, 1.6], X: [1.3, 2.3], Y: [2.6, 2.8] }[o.kind] || [.95, 1.2]; quad(d, [f.map(o.u - w / 2, o.v, .3), f.map(o.u + w / 2, o.v, .3), f.map(o.u + w / 2, o.v + e, .3), f.map(o.u - w / 2, o.v + e, .3)], f.n); }
+      const l = parse(T.sides?.[j]).filter(o => 'wsoaDAGBXY'.includes(o.kind)).slice(0, T.dots ?? 3); for (const o of l) { const [w, e] = { D: [1.2, 2.2], A: [1.4, 2.5], G: [1.6, 2.1], B: [1.6, 2], a: [.9, 1.6], X: [1.3, 2.3], Y: [2.6, 2.8] }[o.kind] || [.95, 1.2]; quad(d, [f.map(o.u - w / 2, o.v, .3), f.map(o.u + w / 2, o.v, .3), f.map(o.u + w / 2, o.v + e, .3), f.map(o.u - w / 2, o.v + e, .3)], f.n); }
     });
     if (T.vault) this.vault(T, F, tops); else { const [x0, x1, z0, z1] = T.r; quad(m, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], [0, 1, 0]); }
     this.s.add(m, 'plaster', { tint: (...a) => tone(this.paint(...a), .9) }); if (d.i.length) this.s.add(d, 'plaster', { tint: [.045, .043, .043] });
   }
   // Salt blown and dried against the foot of the walls. tall: how high it stands on each side; low at doors, null: none on that side.
   drift([x0, x1, z0, z1], tall = [.6, .6, .6, .6], doors = []) {
-    const { q, spec } = this, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2, r = .2, ring = [], step = q ? 5 : 2.3;
+    const { q, spec } = this, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2, r = .2, ring = [], step = q ? 5 : 1.7;
     const F = [[hx, (u, w) => [cx + u, z1 + w], [0, 1]], [hz, (u, w) => [x1 + w, cz - u], [1, 0]], [hx, (u, w) => [cx - u, z0 - w], [0, -1]], [hz, (u, w) => [x0 - w, cz + u], [-1, 0]]];
-    F.forEach(([h, map], j) => { const n = max(1, Math.round((2 * h - 2 * r) / step)); for (let k = 0; k <= n; k++) { const u = lerp(-h + r, h - r, k / n), p = map(u, 0), v = noise(p[0] * .55, j, p[1] * .55, spec.seed + 60) * .5 + .5; let y = .08 + (tall[j] ?? .1) * (v * v * 2.5 + .1); for (const [x, z, w = 1] of doors) y = lerp(.04, y, smooth(w * .75, w * 1.9, Math.hypot(p[0] - x, p[1] - z))); if (k === 0 || k === n) y *= .55; const o = min(.72, .12 + y * (.42 + .4 * v)); ring.push({ p, y, open: tall[j] === null && k < n, a: k === 0 || k === n ? map(u + (k ? 1 : -1) * o * .4, o * .75) : map(u, o), b: map(u, o * .34) }); } });
+    F.forEach(([h, map], j) => { const n = max(1, Math.round((2 * h - 2 * r) / step)); for (let k = 0; k <= n; k++) { const u = lerp(-h + r, h - r, k / n), p = map(u, 0), v = noise(p[0] * .3, j, p[1] * .3, spec.seed + 60) * .5 + .5; let y = .09 + (tall[j] ?? .1) * (smooth(.2, .85, v) * .8 + .08 * noise(p[0] * 1.3, j, p[1] * 1.3, 61) + .08); for (const [x, z, w = 1] of doors) y = lerp(.04, y, smooth(w * .75, w * 1.9, Math.hypot(p[0] - x, p[1] - z))); if (k === 0 || k === n) y *= .55; const o = min(.7, .12 + y * (.8 + .45 * v)); ring.push({ p, y, open: tall[j] === null && k < n, a: k === 0 || k === n ? map(u + (k ? 1 : -1) * o * .4, o * .75) : map(u, o), b: map(u, o * .34) }); } });
     const m = pen(), id = ring.map(({ p, y, a, b }) => { const n = unit([a[0] - p[0], .55 * Math.hypot(a[0] - p[0], a[1] - p[1]) / max(y, .1) + .35, a[1] - p[1]]), l = [[p[0], y, p[1]], ...(q ? [] : [[b[0], y * .4, b[1]]]), [a[0], -.02, a[1]]]; return l.map((e, k) => dab(m, e, unit(add(n, [0, 1, 0], k * .55)), [e[0] + e[1] * .4, e[2] + e[1] * .4])); });
     for (let k = 0; k < id.length; k++) { if (ring[k].open) continue; const a = id[k], b = id[(k + 1) % id.length]; for (let e = 1; e < a.length; e++) { m.i.push(a[e - 1], a[e], b[e], a[e - 1], b[e], b[e - 1]); } }
     this.s.add(m, 'salt', { tint: (x, y, z) => tone(C.salt, .95 + .1 * noise(x, y, z, 6)) });
@@ -359,7 +374,7 @@ function house(name, spec) {
 
 // 8 x 8, 11 m. A square house with half a floor more at its back left; a wooden box over the door.
 house('house_a', {
-  seed: 3, lime: [1.03, .99, .92], mid: 6, bend: sway(3), salt: [.55, .9, .5, .7], doorsAt: [[-1.9, 4], [4, .6]],
+  seed: 3, lime: [1.04, .975, .85], mid: 7, bend: sway(3), salt: [.55, .9, .5, .7], doorsAt: [[-1.9, 4], [4, .6]],
   tiers: [
     { r: [-4, 4, -4, 4], y1: 7.75, bite: [[1, 1.6, 1.1, .5]], sides: [
       'D -1.9 0; m .35 1.7; n 2.6 1.45; B 1.35 3.75; w -2.2 3.95; P 2.7 2.75 1.5 .9; S -3.1 6.95',
@@ -372,7 +387,7 @@ house('house_a', {
 });
 // 8 x 8, 15.4 m. The tower: five floors, small windows in tired rows, the top two floors whiter, a hut on its roof. It leans.
 house('house_b', {
-  seed: 11, lime: [1, .955, .87], mid: 6, bend: sway(11, [.16, -.06]), salt: [.8, .45, .7, .4], doorsAt: [[1.7, 4]],
+  seed: 11, lime: [1, .955, .87], mid: 7, bend: sway(11, [.16, -.06]), salt: [.8, .45, .7, .4], doorsAt: [[1.7, 4]],
   tiers: [
     { r: [-4, 4, -4, 4], y1: 13.6, bite: [[0, -2, 1, .45], [2, 1.2, 1.3, .6]], sides: [
       'D 1.7 0; m -1.8 1.8; n -2.6 3.9; w -.6 3.8; m 1.7 4.1; w -2.1 7.15; s .3 7.2; w 2.5 7.05; a -2 10; a 0 10.05; a 2.1 9.95; P -2.2 1.1 2.2 1.3',
@@ -387,47 +402,47 @@ house('house_b', {
 
 // 8 x 12, 11.4 m. Three terraces going down to its front (+z): a street door at each end, an arch onto the middle terrace.
 house('house_c', {
-  seed: 21, lime: [1.04, 1.0, .95], bend: sway(21, [-.05, .05]), salt: [.8, .7, .5, .9], doorsAt: [[1.7, 6], [.8, -6]],
+  seed: 21, lime: [1.0, .995, .975], bend: sway(21, [-.05, .05]), salt: [.8, .7, .5, .9], doorsAt: [[1.7, 6], [.8, -6]],
   tiers: [
-    { r: [-4, 4, -6, 6], y1: 4.35, dots: 1, bite: [[0, -2.2, 1.2, .55]], sides: [
+    { r: [-4, 4, -6, 6], y1: 4.35, dots: 3, bite: [[0, -2.2, 1.2, .55]], sides: [
       'A 1.7 0; w -1.7 1.35; P -.2 2.9 1.6 1.2; S -3.2 3.3', 'm -4.3 1.8; w -.6 1.5; m 2.4 2; P 3.8 1.5 2.6 1.6', 'D -.8 0; m 2.3 1.9; P -2.6 1.6 1.4 1.8', 'w -1 1.5; P 3.4 1.3 2.6 1.6'] },
-    { r: [-4, 4, -6, 2.2], on: 0, y1: 8, dots: 1, bite: [[1, -2.8, .9, .45]], sides: [
+    { r: [-4, 4, -6, 2.2], on: 0, y1: 8, dots: 3, bite: [[1, -2.8, .9, .45]], sides: [
       'A -1.6 3.52; s 1.1 4.6; m 2.8 4.8; V 0 7 5 1.35', 'w -2.4 4.6; o .9 4.5; m 2.9 5; L -.6 6 5', 'w -2.1 4.5; m .2 4.9; w 2.2 4.4; S 3.3 7.2', 's -2.6 4.6; w .4 4.5; m 2.6 4.8; P -.9 7.3 1.9 .9'] },
-    { r: [-4, 1.4, -6, -1.2], on: 1, y1: 11.4, dots: 1, sides: ['w -1.4 8.4; m .9 8.7', 'A .9 7.2; m -1.2 8.8', 'w -1 8.5; w 1.2 8.4', 'B -.2 8.2; m 1.7 8.9; P -1.2 10.05 1.1 .9'] }
+    { r: [-4, 1.4, -6, -1.2], on: 1, y1: 11.4, dots: 3, sides: ['w -1.4 8.4; m .9 8.7', 'A .9 7.2; m -1.2 8.8', 'w -1 8.5; w 1.2 8.4', 'B -.2 8.2; m 1.7 8.9; P -1.2 10.05 1.1 .9'] }
   ],
   more(H, q) { if (q < 2) vent(H.s, 3, 7.15, -4.9, .6, 1.5, q, H.paint, .1); }
 });
 // 8 x 12, 9.3 m. The island house: a room under a barrel vault that looks down its own terrace (+z), a dome beside it.
 house('house_d', {
-  seed: 34, lime: [1.07, 1.04, .99], mid: 3, bend: sway(34, [.04, 0]), salt: [.6, .8, .9, .5], doorsAt: [[-1.4, 6], [4, 3.2]],
+  seed: 34, lime: [1.09, 1.07, 1.03], mid: 5, bend: sway(34, [.04, 0]), salt: [.6, .8, .9, .5], doorsAt: [[-1.4, 6], [4, 3.2]],
   tiers: [
-    { r: [-4, 4, -6, 6], y1: 4.3, dots: 0, bite: [[1, -3.6, 1, .4]], sides: [
+    { r: [-4, 4, -6, 6], y1: 4.3, dots: 2, bite: [[1, -3.6, 1, .4]], sides: [
       'D -1.4 0; w .7 1.4; m 2.6 1.8; L 0 3.25 6.6; P 2.9 .8 1.3 .9', 'D -3.2 0; m -.6 1.8; w 2 1.4; P 4.4 1.4 1.9 1.7', 'w -2.2 1.5; m 0 1.8; P 1.7 1.7 2.5 1.8', 'w -3.9 1.4; n -1.4 1.8; o 2.6 1.4; P .6 1.2 1.7 1.3'] },
-    { r: [-4, .8, -6, 3], on: 0, y1: 6.95, vault: 2.05, para: 0, dots: 0, whole: true, sides: ['D 0 3.46; m -1.45 4.6; m 1.45 4.6; i 0 6.75', 'w -1.8 4.4', 'w -1.1 4.8; w 1 4.7; t 0 7.3', 'w -2.6 4.6; m .2 4.9; w 2.4 4.6; P -.8 6.2 1.6 .8'] },
-    { r: [.8, 4, -6, -1.6], on: 0, y1: 7.6, para: .4, dots: 0, whole: true, sides: ['A -.2 3.46; t 1.1 5', 'w -1.1 4.6; m 1 4.8; S -1.7 6.9', 's 0 4.6', ''] }
+    { r: [-4, .8, -6, 3], on: 0, y1: 6.95, vault: 2.05, para: 0, dots: 2, whole: true, sides: ['D 0 3.46; m -1.45 4.6; m 1.45 4.6; i 0 6.75', 'w -1.8 4.4', 'w -1.1 4.8; w 1 4.7; t 0 7.3', 'w -2.6 4.6; m .2 4.9; w 2.4 4.6; P -.8 6.2 1.6 .8'] },
+    { r: [.8, 4, -6, -1.6], on: 0, y1: 7.6, para: .4, dots: 2, whole: true, sides: ['A -.2 3.46; t 1.1 5', 'w -1.1 4.6; m 1 4.8; S -1.7 6.9', 's 0 4.6', ''] }
   ],
   more(H, q) { cupola(H.s, 2.4, 7.15, -3.8, 1.25, q, H.paint, { drum: .45, rise: .95 }); if (q < 2) { const m = pen(), f = flat(2.6, 5.2, 0, 3.45); block(m, f, -1.1, 1.1, 0, .45, -.35, .35, { skip: 'b' }); H.s.add(m, 'plaster', { tint: H.paint }); } }
 });
 // 12 x 12, 17 m. The great house: two wings round a high court that opens to its front right, a domed tower at the back left.
 house('house_e', {
-  seed: 45, lime: [1.01, .97, .9], bend: sway(45, [-.04, .05]), salt: [.7, .5, .8, .6], doorsAt: [[2.2, 6], [-6, 2.6]], mid: 2,
+  seed: 45, lime: [1.03, .94, .79], bend: sway(45, [-.04, .05]), salt: [.7, .5, .8, .6], doorsAt: [[2.2, 6], [-6, 2.6]], mid: 4,
   tiers: [
-    { r: [-6, 6, -6, 6], y1: 7.6, whole: true, dots: 0, bite: [[0, 3.6, 1.2, .5]], sides: [
+    { r: [-6, 6, -6, 6], y1: 7.6, whole: true, dots: 2, bite: [[0, 3.6, 1.2, .5]], sides: [
       'A 2.2 0; m -.6 1.8; w -4.2 4.1; B -1.2 3.6; w 4.4 4', 'w -3.6 1.6; w -1.8 4; s 1.9 4.1; P 3.6 1.7 3.2 2', 'w 3.4 1.6; w -2.3 4; w 1.1 4.1; P -1.4 1.6 3.6 1.7', 'D 2.6 0; w -4 4; o -.4 4.1; w 3.4 4; S 5 6.6'] },
-    { r: [-6, 6, -6, -1.4], on: 0, sharp: [3], y1: 11.2, dots: 0, mid: 1, sides: ['A .6 6.77; w 3.7 7.9', 'w 0 7.9', 'w -4 7.8; w 1.4 7.9', ''] },
-    { r: [-6, -1.6, -1.4, 6], on: 0, none: [2], sharp: [1, 2], y1: 10.7, dots: 0, mid: 1, sides: ['w -.9 7.8; w 1 7.9', 'A -.8 6.77; m 1.9 8', '', 'w -2 7.9; w 1.4 7.85'] },
-    { r: [-6, -1.6, -6, -1.4], on: 1, y1: 14.9, para: .5, dots: 1, sides: ['a -.8 11.5; a .8 11.5', 'a 0 11.4', 'w -.9 11.8', ''] }
+    { r: [-6, 6, -6, -1.4], on: 0, sharp: [3], y1: 11.2, dots: 2, mid: 3, sides: ['A .6 6.77; w 3.7 7.9', 'w 0 7.9', 'w -4 7.8; w 1.4 7.9', ''] },
+    { r: [-6, -1.6, -1.4, 6], on: 0, none: [2], sharp: [1, 2], y1: 10.7, dots: 2, mid: 3, sides: ['w -.9 7.8; w 1 7.9', 'A -.8 6.77; m 1.9 8', '', 'w -2 7.9; w 1.4 7.85'] },
+    { r: [-6, -1.6, -6, -1.4], on: 1, y1: 14.9, para: .5, dots: 3, sides: ['a -.8 11.5; a .8 11.5', 'a 0 11.4', 'w -.9 11.8', ''] }
   ],
   more(H, q) { cupola(H.s, -3.8, 14.35, -3.7, 1.72, q, H.paint, { drum: .5, rise: 1 }); if (q < 2) vent(H.s, 4.7, 10.35, -4.6, .62, 1.6, q, H.paint); }
 });
 // 12 x 12, 12.4 m. The upper floors jut .8 m over the street (+z) on beams; on the roof an arcade.
 house('house_f', {
-  seed: 52, lime: [1.0, .96, .89], bend: sway(52, [.03, .08]), salt: [.35, .8, .6, .9], doorsAt: [[-3.4, 5.2, 1.4], [6, 1]], mid: 2,
+  seed: 52, lime: [.95, .95, .925], bend: sway(52, [.03, .08]), salt: [.35, .8, .6, .9], doorsAt: [[-3.4, 5.2, 1.4], [6, 1]], mid: 4,
   tiers: [
-    { r: [-6, 6, -6, 5.2], y1: 3.5, para: 0, dots: 1, sides: ['A -3.4 0; m -1 1.7; D 2.6 0', 'D -1.4 0; P -3.6 1.5 2.4 1.7', 'w -3.6 1.4; m 1.6 1.8; P -1 1.5 2.6 1.6', 'w -1 1.4; P 2.6 1.6 3.4 1.8'] },
-    { r: [-6, 6, -6, 6], y0: 3.5, on: 0, y1: 8.7, whole: true, dots: 1, bite: [[1, 2, 1.3, .5]], sides: [
+    { r: [-6, 6, -6, 5.2], y1: 3.5, para: 0, dots: 3, sides: ['A -3.4 0; m -1 1.7; D 2.6 0', 'D -1.4 0; P -3.6 1.5 2.4 1.7', 'w -3.6 1.4; m 1.6 1.8; P -1 1.5 2.6 1.6', 'w -1 1.4; P 2.6 1.6 3.4 1.8'] },
+    { r: [-6, 6, -6, 6], y0: 3.5, on: 0, y1: 8.7, whole: true, dots: 3, bite: [[1, 2, 1.3, .5]], sides: [
       'w -4.5 4.6; s -2.4 4.5; B .4 4.3; w 3.3 4.6', 'w -3.7 4.5; w 3.4 4.6; S -.2 7.7', 'w -4 4.6; o -.8 4.5; w 4 4.5; V -2 7.6 4 1.5', 'w -4.2 4.5; s -1.4 4.6; w 2.5 4.5; P .5 7.5 2.8 1.2'] },
-    { r: [-6, 2.6, -6, .6], on: 1, y1: 12.4, dots: 2, sides: ['G -2.9 8.75; G -.6 8.75; G 1.7 8.75; L 0 11.35 8', 'G 0 8.75', 'w 1.9 9.2', 'G -1.5 9; w 1.4 9.2'] }
+    { r: [-6, 2.6, -6, .6], on: 1, y1: 12.4, dots: 3, sides: ['G -2.9 8.75; G -.6 8.75; G 1.7 8.75; L 0 11.35 8', 'G 0 8.75', 'w 1.9 9.2', 'G -1.5 9; w 1.4 9.2'] }
   ],
   more(H, q) {
     if (q === 2) return; const m = pen(), f = flat(0, 5.2); for (let k = 0; k < (q ? 4 : 8); k++) { const x = -5.5 + k * (q ? 3.6 : 1.57); block(m, f, x - .1, x + .1, 3.26, 3.49, 0, .92, { skip: 'kt', grain: 'w' }); } H.s.add(m, 'planks', { tint: timber(.7) });
@@ -436,13 +451,13 @@ house('house_f', {
 });
 // 16 x 8, 10.8 m. The long house: a stair up its front (+z) to a door on the annex roof.
 house('house_g', {
-  seed: 63, lime: [1.05, 1.0, .93], bend: sway(63, [0, .04]), salt: [.5, .7, .9, .5], doorsAt: [[-5.6, 2.5], [4.6, 4], [3.9, -4]], mid: 3,
+  seed: 63, lime: [1.06, .96, .87], bend: sway(63, [0, .04]), salt: [.5, .7, .9, .5], doorsAt: [[-5.6, 2.5], [4.6, 4], [3.9, -4]], mid: 5,
   tiers: [
-    { r: [-8, 8, -4, 2.5], y1: 7.5, dots: 1, bite: [[0, 6, 1.3, .5], [2, 3, 1.2, .4]], sides: [
+    { r: [-8, 8, -4, 2.5], y1: 7.5, dots: 3, bite: [[0, 6, 1.3, .5], [2, 3, 1.2, .4]], sides: [
       'D -5.6 0; m -3.8 1.8; w -5.8 3.9; w -2.7 4.1; s .2 4; D 3.6 3.36; w 6 4.2; S -7 6.7', 'w -1 1.5; w 1.2 4', 'D -3.9 0; w -6.4 1.5; w -5 4; o -1.7 4; w 1.4 4.1; w 6.2 4; P 3.6 1.6 4 1.9', 'm -1.4 1.8; w 1 4; P 1.2 1.4 2.4 1.7'] },
-    { r: [1.6, 8, 2.5, 4], y1: 4.2, none: [2], sharp: [1, 2], bite: [[3, .1, 1.1, .82]], dots: 1, sides: ['A -.2 0; m 2.2 1.7', '', '', ''] },
-    { r: [-8, -.6, -4, 2.5], on: 0, y1: 10.8, dots: 1, whole: true, sides: ['w -2 7.9; a .2 7.6; w 2.2 8', 'A 0 6.67', 'B -1.6 7.7; w 1.8 7.9', 'w -1.2 8; w 1.4 7.9'] },
-    { r: [4.3, 8, -4, -.2], on: 0, y1: 10, para: .45, dots: 0, sides: ['A -.6 6.67', 'w 0 7.9', 'w 0 7.9', 'm 0 8'] }
+    { r: [1.6, 8, 2.5, 4], y1: 4.2, none: [2], sharp: [1, 2], bite: [[3, .1, 1.1, .82]], dots: 3, sides: ['A -.2 0; m 2.2 1.7', '', '', ''] },
+    { r: [-8, -.6, -4, 2.5], on: 0, y1: 10.8, dots: 3, whole: true, sides: ['w -2 7.9; a .2 7.6; w 2.2 8', 'A 0 6.67', 'B -1.6 7.7; w 1.8 7.9', 'w -1.2 8; w 1.4 7.9'] },
+    { r: [4.3, 8, -4, -.2], on: 0, y1: 10, para: .45, dots: 2, sides: ['A -.6 6.67', 'w 0 7.9', 'w 0 7.9', 'm 0 8'] }
   ],
   more(H, q) {
     const m = pen(), f = flat(-3, 2.5); if (q) { const S = [[0, 0], [4.6, 0], [4.6, 3.35]]; quad(m, S.map(p => f(p[0], p[1], 1.35)), [0, 0, 1]); quad(m, [f(0, 0, 0), f(0, 0, 1.35), f(4.6, 3.35, 1.35), f(4.6, 3.35, 0)], [-.6, .8, 0]); } else steps(m, f, 13, 3.35 / 13, 4.6 / 13, 0, 1.35);
@@ -483,7 +498,7 @@ function heap(s, cx, cz, hx, hz, h, q, seed, { stones = 26, lumps = 6, beams = 4
   const make = (L, R, q) => (a, b, ya, yb, rungs) => { const l = few(L, q), r2 = few(R, q); return [[[a, 0], ...l, [a, ya], ...rungs.slice().reverse().map(v => [a, v])], [...r2.slice().reverse(), [b, 0], ...rungs.map(v => [b, v]), [b, yb]]]; };
   const mid = (x, y, z) => { const f = clamp((z + 4) / 8); return lerp(-(at(BL, y) + at(BR, y)) / 2, (at(FL, y) + at(FR, y)) / 2, f); };
   parts.house_h = () => lods(q => {
-    const spec = { seed: 72, lime: [1.02, .98, .91], mid: 2, bend: (x, y, z) => { const r = x > mid(x, min(y, 12.3), z) ? 1 : 0; return [x + (r ? .05 : -.012) * y, y - (r ? .035 * max(0, x) * min(1, y / 3) : 0), z + (r ? .012 : 0) * y]; }, tiers: [{ r: [-4, 4, -4, 4], y1: 12.3, bare: true, dry: true, gap: [[0, -2.15, 2.45], [2, -2, .85]], bite: [[1, .8, 1.3, .7]], loops: { 0: make(FL, FR, q), 2: make(BL, BR, q) }, sides: [
+    const spec = { seed: 72, lime: [1.03, .955, .84], mid: 4, bend: (x, y, z) => { const r = x > mid(x, min(y, 12.3), z) ? 1 : 0; return [x + (r ? .05 : -.012) * y, y - (r ? .035 * max(0, x) * min(1, y / 3) : 0), z + (r ? .012 : 0) * y]; }, tiers: [{ r: [-4, 4, -4, 4], y1: 12.3, bare: true, dry: true, gap: [[0, -2.15, 2.45], [2, -2, .85]], bite: [[1, .8, 1.3, .7]], loops: { 0: make(FL, FR, q), 2: make(BL, BR, q) }, sides: [
       'w -2.7 3.8; m -2.6 1.7; w -2.9 7.3; m -3 10.4; m 2.6 1.8; w 3 4; w 3.05 7.4; P -1.7 5.7 1 .9', 'w -2.4 1.6; w -1.9 4; s 1.6 3.9; w -2.2 7.2; w 2.1 7.1; w -.6 10; P 2 1.3 2.6 1.7', 'm -2.6 1.8; w -2.9 4; w 2.4 3.9; m 2.6 7.4; w -3 7.2; w 2.5 10', 'D .6 0; o -1.7 3.9; w 1.9 4; w -2.3 7.2; w .5 7.1; a 1.4 9.8; P -1.6 9.6 2 1.4'] }] };
     const H = new House(spec, q), t = .45; H.tier(spec.tiers[0], 0); if (q === 2) { heap(H.s, .4, 4, 1.3, 1.1, 1.3, 2, 5); const m = pen(); for (const e of [1, -1]) quad(m, [[-3.9, 0, e * 1.5], [3.9, 0, e * 1.5], [3.9, 11.6, e * 1.5], [-3.9, 11.6, e * 1.5]], [0, 0, e]); H.s.add(m, 'plaster', { tint: [.3, .28, .25] }); return H.done(); }
     const F = H.F[0], top = 11.75, levels = [0, 3.25, 6.35, 9.4];
@@ -507,7 +522,7 @@ function heap(s, cx, cz, hx, hz, h, q, seed, { stones = 26, lumps = 6, beams = 4
   const fl = [3.2, 6.3, 9.35], top = 11.85, zf = 2.4, zb = -1.7;
   const stubs = q => (a, b, ya, yb, rungs) => { const l = [[a, 0], [-3.05, 0], [-3.2, 1.6], [-2.75, 2.9], [-3.25, 4.3], [-3.1, 6.1], [-3.4, 7.6], [-3.3, 9.6], [-3.45, 10.4], [-3.4, ya]], g = [[3.3, yb], [3.2, 11], [2.5, 10.7], [2.7, 9.2], [3.3, 8.4], [3.1, 6.6], [2.4, 5.6], [2.6, 3.6], [3.2, 2.5], [2.9, 1.2], [3, 0]]; const t = l => q === 2 ? [l[0], l[1], l[l.length - 1]] : q ? l.filter((_, k) => k % 2 === 0 || k === l.length - 1) : l; return [[...t(l), [a, ya], ...rungs.slice().reverse().map(v => [a, v])], [...(q === 2 ? [g[0], g[10]] : t(g)), [b, 0], ...rungs.map(v => [b, v]), [b, yb]]]; };
   parts.house_i = () => lods(q => {
-    const spec = { seed: 83, lime: [1.03, .98, .9], mid: 2, bend: sway(83, [.05, .04], .03), tiers: [{ r: [-4, 4, -6, zf], y1: 12.6, dots: 1, bare: true, gap: [[0, -3.4, 3.3]], bite: [[1, -2.6, 1.6, 1.3], [3, 2.6, 1.5, 1], [2, 1, 1, .5]], loops: { 0: stubs(q) }, sides: [
+    const spec = { seed: 83, lime: [.98, .97, .92], mid: 4, bend: sway(83, [.05, .04], .03), tiers: [{ r: [-4, 4, -6, zf], y1: 12.6, dots: 3, bare: true, gap: [[0, -3.4, 3.3]], bite: [[1, -2.6, 1.6, 1.3], [3, 2.6, 1.5, 1], [2, 1, 1, .5]], loops: { 0: stubs(q) }, sides: [
       '', 'w -1.2 1.5; w 2.6 3.9; s 2.4 7.1; w -.6 7; w 1.8 10; P .8 1.3 2.6 1.7', 'D -1.4 0; w -2.2 4; w 2.3 3.9; o -1.8 7; w 1.4 7.1; w -.2 10; S -3 11.6', 'w .6 1.5; w -2.2 4; w 1.7 3.9; w -2.6 7.1; B -1.6 9.6'] }] };
     const H = new House(spec, q), t = .45, e = 4 - t; H.tier(spec.tiers[0], 0); const m = pen(), levels = [0, ...fl], F = H.F[0];
     if (q < 2) H.rim(F[0], stubs(q)(-3.74, 3.74, 12.6, 12.6, []), t, (p, r) => abs(p[0]) > 3.5 || p[1] < .02 && r[1] < .02);
@@ -527,12 +542,12 @@ function heap(s, cx, cz, hx, hz, h, q, seed, { stones = 26, lumps = 6, beams = 4
 }
 // 8 x 8, 10.2 m. The one that sags: it leans on two buttresses at its right (+x), its roof dips, cracks run from every sill.
 house('house_j', {
-  seed: 97, lime: [.99, .945, .86], salt: [.9, .5, .6, .8], doorsAt: [[-2.6, 4]],
+  seed: 97, lime: [1.0, .925, .8], salt: [.9, .5, .6, .8], doorsAt: [[-2.6, 4]],
   bend: (x, y, z) => { const k = y / 10, e = smooth(3, -4, z) * .1; return [x + (x < 3.1 || y > 4.7 ? .5 * k + .22 * k * k : .1 * k) + .05 * noise(y * .4, z * .3, 3), y * (1 - .035 * smooth(-4, 4, x) - .03 * smooth(3.4, 0, abs(x + .6)) * smooth(3, 8, y)) , z + e * k + .06 * noise(x * .3, y * .4, 9) * min(1, k * 2)]; },
   tiers: [
     { r: [-4, 3.1, -4, 4], y1: 7.5, bite: [[0, .8, 1.5, .5], [1, 1, 1.2, .4]], sides: [
       'D -2.1 0; w .9 1.5; m 2.7 1.9; w -2.2 4; B .5 4; m 2.6 4.4; P -.4 5.9 1.5 .8; K 1 1.4 .1 .05; K -2.3 6.9 5.2 .06', 'w 0 1.4; w -2.2 4.7; s .2 4.8; w 2.3 4.6; P 0 3.7 2.6 1.3', 'w -1.8 1.5; m .5 1.8; w 2.1 3.9; o -.9 4; P 1.6 1.4 2 1.6; K -1.6 6.8 5.2 .05', 'm -2.3 1.8; w .2 1.5; w -1.4 3.9; m 1.1 4.3; w 2.7 4; P -1.2 5.9 1.6 1; K .3 1.4 .1 .05'] },
-    { r: [-4, 1.3, -4, .6], on: 0, y1: 10.5, dots: 1, bite: [[0, 1.2, 1, .5]], sides: ['w -1 7.7; A 1.3 6.67', 'w -.6 7.8; m 1.3 8.1', 'w .8 7.8; m -1.3 8', 'w -1 7.8; w 1.3 7.9; P .1 9.75 1.5 .7'] }
+    { r: [-4, 1.3, -4, .6], on: 0, y1: 10.5, dots: 3, bite: [[0, 1.2, 1, .5]], sides: ['w -1 7.7; A 1.3 6.67', 'w -.6 7.8; m 1.3 8.1', 'w .8 7.8; m -1.3 8', 'w -1 7.8; w 1.3 7.9; P .1 9.75 1.5 .7'] }
   ],
   more(H, q) { for (const z of [2.6, -2.5]) pier(H, flat(3.02, z, Math.PI / 2), 1.3, 4.6, .98, q); }
 });
@@ -567,10 +582,10 @@ function openHouse(name, spec, inside) {
 }
 // 8 x 8, 10.9 m. Door in front (+z, x -1.4), two windows; a bench, niches, a stair that breaks off under the ceiling.
 openHouse('house_open_a', {
-  seed: 104, lime: [1.03, .99, .92], bend: sway(104, [.02, 0], .03), salt: [.6, .8, .5, .7], doorsAt: [[-1.4, 4, 1.4]], mid: 5,
+  seed: 104, lime: [1.05, .96, .87], bend: sway(104, [.02, 0], .03), salt: [.6, .8, .5, .7], doorsAt: [[-1.4, 4, 1.4]], mid: 5,
   tiers: [
     { r: [-4, 4, -4, 4], y1: 7.7, thick: THICK, bite: [[0, 2.2, 1.2, .5]], sides: ['X -1.4 0; W 1.7 1.25; w -2.4 4.2; s 0 4; w 2.3 4.1; P .3 3.2 1.6 .8; S 3.2 6.9', 'W .6 1.3; w -1.9 4; m 1.4 4.4; P -2.1 1.4 1.9 1.6', 'w -1.8 4; m .4 4.3; o 2.4 4; P .4 1.5 3 1.7', 'm -2 4.4; w .8 4; P 1.4 1.6 2 1.8; V 0 5.9 5 1.3'] },
-    { r: [-1, 4, -4, 1.6], on: 0, y1: 10.9, dots: 1, sides: ['A -1.2 6.87; m 1.2 8.2', 'w -.9 8; w 1.1 8.1', 'w 0 8', 'm .2 8.2'] }
+    { r: [-1, 4, -4, 1.6], on: 0, y1: 10.9, dots: 3, sides: ['A -1.2 6.87; m 1.2 8.2', 'w -.9 8; w 1.1 8.1', 'w 0 8', 'm .2 8.2'] }
   ]
 }, (H, q) => {
   room(H, H.spec.tiers[0], 0, q, { opens: ['', '', 'i -2.2 1.2; i -.9 1.3; i .6 1.15', ''], wash: 1 });
@@ -580,10 +595,10 @@ openHouse('house_open_a', {
 });
 // 8 x 12, 11.2 m. A house one can walk through: a door in front (+z, x 1.3) and one behind (x -1.2), an arch between its two rooms.
 openHouse('house_open_b', {
-  seed: 113, lime: [1.0, .96, .885], bend: sway(113, [-.04, .02], .03), salt: [.7, .9, .4, .6], doorsAt: [[1.3, 6, 1.4], [-1.2, -6, 1.4]], mid: 3,
+  seed: 113, lime: [.98, .965, .92], bend: sway(113, [-.04, .02], .03), salt: [.7, .9, .4, .6], doorsAt: [[1.3, 6, 1.4], [-1.2, -6, 1.4]], mid: 5,
   tiers: [
-    { r: [-4, 4, -6, 6], y1: 7.6, thick: THICK, dots: 1, bite: [[1, 3.2, 1.3, .5]], sides: ['X 1.3 0; W -1.7 1.3; w -2.3 4; B .9 3.9; P -.9 3.1 1.5 .8', 'W -3 1.3; w -3.8 4; m -.9 4.3; w 2.6 4; P 1.6 1.7 3 2; S 4.6 6.8', 'X 1.2 0; w -1.9 4; s 1.4 4.1; P -2 1.6 2 1.6', 'W 2.9 1.3; o -3.4 4; w .2 4.1; m 3 4.4; P -1.7 1.5 3 1.6'] },
-    { r: [-4, 4, -6, -.6], on: 0, y1: 11.2, dots: 1, sides: ['A 1.4 6.77; w -1.6 7.9', 'w 0 7.9; L 0 10.2 4', 'w -1.8 7.9; w 1.2 8; V 0 10.1 4 1.7', 'B .4 7.7'] }
+    { r: [-4, 4, -6, 6], y1: 7.6, thick: THICK, dots: 3, bite: [[1, 3.2, 1.3, .5]], sides: ['X 1.3 0; W -1.7 1.3; w -2.3 4; B .9 3.9; P -.9 3.1 1.5 .8', 'W -3 1.3; w -3.8 4; m -.9 4.3; w 2.6 4; P 1.6 1.7 3 2; S 4.6 6.8', 'X 1.2 0; w -1.9 4; s 1.4 4.1; P -2 1.6 2 1.6', 'W 2.9 1.3; o -3.4 4; w .2 4.1; m 3 4.4; P -1.7 1.5 3 1.6'] },
+    { r: [-4, 4, -6, -.6], on: 0, y1: 11.2, dots: 3, sides: ['A 1.4 6.77; w -1.6 7.9', 'w 0 7.9; L 0 10.2 4', 'w -1.8 7.9; w 1.2 8; V 0 10.1 4 1.7', 'B .4 7.7'] }
   ]
 }, (H, q) => {
   room(H, H.spec.tiers[0], 0, q, { opens: ['', 'i -1.6 1.2; i -3 1.3', '', 'i 3.6 1.2'], wash: 2 });
@@ -592,10 +607,10 @@ openHouse('house_open_b', {
 });
 // 8 x 8, 8.4 m. The shop: a wide arch onto the street (+z, 2.7 m clear), a counter, shelves cut into the wall, a side door (+x).
 openHouse('house_open_c', {
-  seed: 121, lime: [1.05, 1.01, .95], bend: sway(121, [.03, -.03], .03), salt: [.4, .6, .8, .8], doorsAt: [[-.7, 4, 2], [4, 1.8, 1.4]], mid: 5,
+  seed: 121, lime: [1.07, 1.045, 1.0], bend: sway(121, [.03, -.03], .03), salt: [.4, .6, .8, .8], doorsAt: [[-.7, 4, 2], [4, 1.8, 1.4]], mid: 5,
   tiers: [
-    { r: [-4, 4, -4, 4], y1: 4.5, thick: THICK, dots: 1, bite: [[0, -3, .9, .4]], sides: ['Y -.7 0; m 2.7 1.8; L 0 3.45 7.4', 'X -1.8 0; m 1.2 1.9; P 2.4 2.9 1.8 1', 'w -1 1.4; m 2 1.8; P .5 1.4 1.4 1.8', 'W .6 1.3; P -2 1.5 2 1.8; S 2.7 3.8'] },
-    { r: [-4, 2, -4, 1.2], on: 0, y1: 8.4, dots: 1, sides: ['A -1.2 3.67; s 1.4 4.7', 'w 0 4.8; P -1.3 6 1.2 1', 'w -1.6 4.7; m 1 5', 'B 0 4.6'] }
+    { r: [-4, 4, -4, 4], y1: 4.5, thick: THICK, dots: 3, bite: [[0, -3, .9, .4]], sides: ['Y -.7 0; m 2.7 1.8; L 0 3.45 7.4', 'X -1.8 0; m 1.2 1.9; P 2.4 2.9 1.8 1', 'w -1 1.4; m 2 1.8; P .5 1.4 1.4 1.8', 'W .6 1.3; P -2 1.5 2 1.8; S 2.7 3.8'] },
+    { r: [-4, 2, -4, 1.2], on: 0, y1: 8.4, dots: 3, sides: ['A -1.2 3.67; s 1.4 4.7', 'w 0 4.8; P -1.3 6 1.2 1', 'w -1.6 4.7; m 1 5', 'B 0 4.6'] }
   ]
 }, (H, q) => {
   room(H, H.spec.tiers[0], 0, q, { opens: ['', 'i -1.4 1.3', 'i -2.5 1.95; i -1.3 1.95; i -.1 1.95; i -1.9 .85; i -.7 .85', ''], wash: 0 });
@@ -650,7 +665,7 @@ parts.arch_lane = () => lods(q => {
 parts.lane_passage = () => lods(q => {
   const n = [8, 6, 4][q], arc = []; for (let k = 0; k <= n; k++) { const a = Math.PI * (1 - k / n); arc.push([cos(a) * 2.5, 2.6 + sin(a) * 1.6]); }
   const cut = (a, b, ya, yb, r) => [[[a, 0], [-2.5, 0], ...arc, [2.5, 0], [b, 0], ...r.map(v => [b, v]), [b, yb], [a, ya], ...r.slice().reverse().map(v => [a, v])]];
-  const T = { r: [-3.3, 3.3, -4, 4], y1: 8.3, para: .7, soft: .12, loops: { 0: cut, 2: cut }, mid: 2, sides: ['B -.3 4.95; m 2 5.4; m -2.3 5.3; S 2.6 7.5', '', 'w -1.4 5; s .9 5.1; P -2.5 5.8 .9 1', ''] }, H = solo(171, { lime: [1.03, .985, .91], tiers: [T], bend: sway(171, [0, 0], .03) })(q); H.tier(T, 0);
+  const T = { r: [-3.3, 3.3, -4, 4], y1: 8.3, para: .7, soft: .12, loops: { 0: cut, 2: cut }, mid: 4, sides: ['B -.3 4.95; m 2 5.4; m -2.3 5.3; S 2.6 7.5', '', 'w -1.4 5; s .9 5.1; P -2.5 5.8 .9 1', ''] }, H = solo(171, { lime: [1.03, .985, .91], tiers: [T], bend: sway(171, [0, 0], .03) })(q); H.tier(T, 0);
   if (q === 2) { const d = pen(); for (const e of [1, -1]) quad(d, [[-2.5, 0, e * 4.05], [2.5, 0, e * 4.05], ...arc.slice().reverse().map(p => [p[0], p[1], e * 4.05])], [0, 0, e]); H.s.add(d, 'plaster', { tint: [.2, .19, .175] }); return H.done(); }
   const m = pen(), z = q ? [-4, 4] : [-4, -1.4, 1.3, 4], N = p => unit([-p[0], -(p[1] - 2.6) * 1.5, 0]); for (let j = 1; j < z.length; j++) { for (let k = 1; k < arc.length; k++) { const a = arc[k - 1], b = arc[k]; quad(m, [[...a, z[j]], [...b, z[j]], [...b, z[j - 1]], [...a, z[j - 1]]], [-(a[0] + b[0]), -2, 0], { ns: [N(a), N(b), N(b), N(a)] }); } for (const x of [-2.5, 2.5]) quad(m, [[x, 0, z[j]], [x, 2.6, z[j]], [x, 2.6, z[j - 1]], [x, 0, z[j - 1]]], [-x, 0, 0]); }
   if (!q) { for (const a of [-1.35, 1.3]) { for (let k = 1; k < arc.length; k++) { const p = [arc[k - 1], arc[k]].map(v => [v[0] * .93, 2.6 + (v[1] - 2.6) * .91]); quad(m, [[...p[0], a + .25], [...p[1], a + .25], [...p[1], a - .25], [...p[0], a - .25]], [-(p[0][0] + p[1][0]), -2, 0]); for (const e of [1, -1]) quad(m, [[...p[0], a + e * .25], [...p[1], a + e * .25], [...arc[k], a + e * .25], [...arc[k - 1], a + e * .25]], [0, 0, e]); } for (const x of [-1, 1]) block(m, flat(x * 2.42, a), -.1, .1, 0, 2.62, -.25, .25, { skip: 'tb' }); } const b = pen(); block(b, flat(-2.5, -2.7, Math.PI / 2), -1, 1, 0, .45, 0, .45); H.s.add(b, 'plaster', { tint: H.paint }); }

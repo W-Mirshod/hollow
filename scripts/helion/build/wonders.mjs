@@ -2,7 +2,8 @@
 //   /home/user/helion-tools/build wonders [name ...]
 // Every maker takes a level of detail (0 fine, 1, 2 coarse) and is written for all three. The sun stands in the north, 21
 // degrees up, and does not move: some of these places are built round that one ray. Nothing here may read as a cross.
-import { Shape, box, lathe, cylinder, tube, sheet as kitSheet, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, boxUV, put, clamp, lerp, smooth, thin, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, cylinder, tube, sheet as kitSheet, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, boxUV, put, clamp, lerp, smooth, thin } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const { sin, cos, tan, abs, min, max, hypot, atan2, sqrt, floor, ceil, round, PI } = Math, TAU = PI * 2, UP = 21 * PI / 180;
 const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], mul3 = (a, b) => typeof b === 'number' ? [a[0] * b, a[1] * b, a[2] * b] : [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
@@ -525,17 +526,17 @@ const token = (kind, n, both) => { const m = blankMesh(), P = [], N = kind === 1
 parts.suns_heap = levels(l => {
   const s = new Shape(), H = 15.6, R = 20, cleft = (x, z) => z > 9 ? smooth(1.55, 3.1, abs(x)) : smooth(1.55, 3.1, hypot(x, z - 9 - 1.4)), high = (x, z) => { const a = atan2(x, z), edge = R * (1 + noise(sin(a) * 1.6, cos(a) * 1.6, 0, 111) * .16), k = clamp(1 - hypot(x, z) / edge); return H * Math.pow(sin(k * PI / 2), 1.32) * (1 + noise(x * .22, z * .22, 1, 112) * .26) * cleft(x, z); };
   const nu = by(l, 44, 22, 9), nv = by(l, 13, 7, 4), m = sheet((u, v) => { const a = -u * TAU, q = Math.pow(v, .85) * R * 1.06, x = sin(a) * q, z = cos(a) * q, h = high(x, z); return [x, h - (v === 1 || h < .15 ? .3 : 0), z]; }, nu, nv, { hard: 60 });
-  s.add(boxUV(m), 'gold', { tint: (x, y, z) => mul3(goldTint(7)(x * .4, y * .4, z * .4), l > 1 ? .75 : .5 + noise(x * 1.4, y * 1.4, z * 1.4, 114) * .4) });
+  s.add(boxUV(m), 'gold', { tint: (x, y, z) => mul3(goldTint(7)(x * .4, y * .4, z * .4), l > 1 ? 1.3 : 1 + noise(x * 1.4, y * 1.4, z * 1.4, 114) * .4) });
   const pile = new Shape(), n = by(l, 420, 150, 30), kinds = [0, 1, 2].map(k => [token(k, by(l, [11, 9, 13][k], [7, 6, 7][k], [6, 5, 6][k]), false), token(k, by(l, [11, 9, 13][k], [7, 6, 7][k], [6, 5, 6][k]), true)]);
   for (let i = 0; i < n; i++) { const a = i * 2.39996 + dice(i, 1) * .5, q = sqrt((i + .5) / n) * R * 1.04, x = sin(a) * q, z = cos(a) * q; if (cleft(x, z) < .97) continue;
     const y = high(x, z), k = lerp(1, 2.7, dice(i, 2) ** 2) * by(l, 1, 1.55, 3), e = .7, gx = (high(x + e, z) - high(x - e, z)) / 2 / e, gz = (high(x, z + e) - high(x, z - e)) / 2 / e, slope = atan2(hypot(gx, gz), 1), yaw = atan2(-gx, -gz), stand = dice(i, 3) < .13 && l < 2, lean = (dice(i, 4) - .4) * .8, tilt = stand ? -.3 - dice(i, 4) * .5 : -PI / 2 + slope + lean;
-    pile.add(put(kinds[floor(dice(i, 7) * 3)][stand ? 1 : 0], { rot: [0, 0, dice(i, 6) * 6], scale: k }), 'gold', { rot: [tilt, yaw + (dice(i, 5) - .5) * 1.5, 0], at: [x, y + (stand ? k * .35 : k * (.1 + abs(lean) * .45) + .06), z], tint: goldTint(i % 5 + 5, .72 + dice(i, 8) * .42) }); }
+    pile.add(put(kinds[floor(dice(i, 7) * 3)][stand ? 1 : 0], { rot: [0, 0, dice(i, 6) * 6], scale: k }), 'gold', { rot: [tilt, yaw + (dice(i, 5) - .5) * 1.5, 0], at: [x, y + (stand ? k * .35 : k * (.1 + abs(lean) * .45) + .06), z], tint: goldTint(i % 5 + 5, 1.1 + dice(i, 8) ** 2 * .95) }); }
   // great ones that broke the outline, whole and finely made; and the roof of the cleft, pairs leaning brow to brow
   if (l < 2) { const [F, G] = [l, 1].map(q => [parts.sun_flame, parts.sun_spear, parts.sun_plain].map(f => f()[q]));
     for (const [x, z, k, w, r, yaw] of [[1.4, -1.2, 2.4, 0, -.16, .2], [-7.5, 4.2, 2.1, 1, -.5, -.6], [8.4, 5.6, 2.3, 0, -.62, .9], [-3.4, -9.5, 2.2, 0, -.5, 2.9], [11.5, -6, 2, 1, -.4, 2.1]]) s.join(G[w], { scale: k, rot: [r, yaw, r * .6], at: [x, high(x, z) - k * .45, z] });
     for (const [z, f, k, t, w] of [[18.4, -1, 2.9, .5, 0], [17.6, 1, 3, .56, 2], [14.6, -1, 3, .6, 2], [13.8, 1, 2.8, .52, 0], [10.8, -1, 3, .5, 1], [10.6, 1, 3, .58, 0]]) s.join(F[w], { scale: k, rot: [-t, f * -PI / 2 + PI, 0], at: [f * 2.55, -.35, z] }); }
   // (the small ones are shaded among themselves: against the mound they lie on, their hidden edges would blacken them)
-  s.shade({ reach: 2, dark: .3, rays: by(l, 32, 28, 20) }); return s.join(pile.shade({ reach: 1.4, dark: .5, ground: false, rays: by(l, 28, 24, 16) }));
+  s.shade({ reach: 2, dark: .45, rays: by(l, 32, 28, 20) }); return s.join(pile.shade({ reach: 1.4, dark: .66, ground: false, rays: by(l, 28, 24, 16) }));
 });
 
 /* ================================================================ 8. the Brine Mirror */
@@ -705,7 +706,7 @@ parts.wonder_idol_face = levels(l => {
   // two solids, one sunk into the other along the border: the finished half gets the finer net
   const rough = (x, y, z) => { const b = border(x, y), d = min(b > 0 ? stepped(x, y, z) : 1 - b * .2, plinth(x, y, z), back(x, y, z), y > 28 ? stepTop(crown, x, y, z) : 9); return max(d, -gallery(x, y, z), -7.9 - z); };
   const done = (x, y, z) => max(smoothHalf(x, y, z), border(x, y) * .5 - .5, 4 - y, -4.6 - z);
-  const m = merge(carve(rough, [-13.4, -.4, -8.5], [13.4, 39.6, 14.6], by(l, .32, .52, 1.05), by(l, 4900, 1350, 250), { floor: true, error: by(l, .009, .03, .12), hard: 30 }), carve(done, [-11, 3.4, -5.4], [8, 35, 13.2], by(l, .25, .42, .8), by(l, 5500, 1650, 210), { error: by(l, .0045, .012, .1), hard: 62 }));
+  const m = merge(carve(rough, [-13.4, -.4, by(l, -8.5, -8.5, -10.6)], [13.4, 39.6, 14.6], by(l, .32, .52, 1.05), by(l, 4900, 1350, 430), { floor: true, error: by(l, .009, .03, .05), hard: 30 }), carve(done, [-11, 3.4, -5.4], [8, 35, 13.2], by(l, .25, .42, .8), by(l, 5500, 1650, 260), { error: by(l, .0045, .012, .04), hard: 62 }));
   const tint = sea({ seed: 154, size: 2.4, foot: 1.4, rain: .75, patch: .16, crust: .5 });
   s.add(m, 'marble', { tint: (x, y, z, nx, ny, nz) => { let c = tint(x, y, z, nx, ny, nz); const b = border(x, y), raw = z < 0 || y < 4.5 || y > 32 || b > 0; if (raw) return mul3(c, .84 + noise(x * .6, y * 5, z * .6, 155) * .1);
     // on the finished half: dark in every fold, a charcoal line across each lid where the chisel was to go

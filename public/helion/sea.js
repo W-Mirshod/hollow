@@ -15,7 +15,7 @@
 //   cleft    behind the Sun Gate the water is parted: two sheer walls that lead away north
 //   spray    what falls from the lip when it is shaken; drawn only then
 //
-// HollowHelion.sea(env) -> { group, load(), use(world), update(eye, dt, night), setQuality(q), stats,
+// HollowHelion.sea(env) -> { group, load(), use(world), update(eye, dt, night), setQuality(q), free(), stats,
 //   state: { deep 0..1    water runs down its face
 //            lean 0..1    the crest leans up to 12 m further in
 //            fall 0..1    dawn: it sinks back into white mist, and at 1 it is gone
@@ -196,7 +196,7 @@
     const rowsOf = section().map(r => new THREE.Vector4(...r)), rowTable = uniformArray(rowsOf, 'vec4');
     const columnsData = new Float32Array(1024 * 4), columnTex = new THREE.DataTexture(columnsData, 1024, 1, THREE.RGBAFormat, THREE.FloatType);
     columnTex.magFilter = columnTex.minFilter = THREE.NearestFilter; columnTex.generateMipmaps = false; columnTex.needsUpdate = true;
-    let coastTex = null, pictures = null, mats = null, table = null;
+    let coastTex = null, pictures = null, mats = null, table = null, gone = false;
     const highp = TSL.highpModelViewMatrix;
 
     /* ---------- the wave's shape, on the graphics card ---------- */
@@ -465,7 +465,8 @@
         const small = quality === 'low', s = small ? 512 : 1024, a = small ? 2 : 8;
         const [foam, normal, deep] = await Promise.all([picture('sea_foam/f-' + s, a), picture('sea_foam/n-' + s, a), picture('sea_deep/d-' + (small ? 2048 : 4096), a)]);
         deep.wrapT = THREE.ClampToEdgeWrapping; pictures = { foam, normal, deep };
-        table = await coast(); const lines = Math.ceil(startOf(LEVELS) / WIDE), data = new Float32Array(WIDE * lines * 3 * 4);
+        table = await coast(); if (gone) { self.free(); return; }   // (left before it was there)
+        const lines = Math.ceil(startOf(LEVELS) / WIDE), data = new Float32Array(WIDE * lines * 3 * 4);
         for (let i = 0; i < startOf(LEVELS); i++) for (let k = 0; k < 3; k++) { const to = ((Math.floor(i / WIDE) * 3 + k) * WIDE + i % WIDE) * 4; for (let c = 0; c < 4; c++) data[to + c] = table[i * 12 + k * 4 + c]; }
         coastTex = new THREE.DataTexture(data, WIDE, lines * 3, THREE.RGBAFormat, THREE.FloatType); coastTex.magFilter = coastTex.minFilter = THREE.NearestFilter; coastTex.generateMipmaps = false; coastTex.needsUpdate = true;
         ARC = rowsOf[(ROWS - 1) * PER + 4].z; mats = materials(); const m = mats[tier.full];
@@ -508,6 +509,11 @@
         U.move.value.set(clamp(state.lean) * 12, ease(fall), deep, run); U.jolt.value.set(since < 14 ? k : 0, since * 260, since, clock % 1000);
         spray.visible = tier.spray > 0 && (since < 9 || warm > 0); if (warm > 0) warm--;   // (drawn once at the start, too small to see, so that its shader is ready)
         light(night);
+      },
+      free() {
+        gone = true; if (group.parent) group.parent.remove(group); const shapes = new Set([...group.children.map(m => m.geometry), ...Object.values(ribbons)]); for (const g of shapes) g.dispose();
+        if (mats) for (const k in mats) for (const n in mats[k]) mats[k][n].dispose(); for (const t of [coastTex, columnTex, ...Object.values(pictures || {})]) if (t && t.isTexture) { if (t.image && t.image.close) t.image.close(); t.dispose(); }
+        group.clear(); loaded = false; table = null;
       }
     };
     return self;

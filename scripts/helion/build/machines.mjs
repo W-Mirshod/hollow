@@ -8,7 +8,8 @@
 // stone laid in great blocks, bronze gone green, gold leaf where the sun should look. Nothing here may read as a cross:
 // spokes come in threes, sixes and twelves, ribs wind one way only, no bars over openings.
 import { MeshoptSimplifier, THREE } from '../../plain/tools.mjs';
-import { Shape, box, lathe, cylinder, tube, sheet as kitSheet, face, carve, S, rng, noise, fbm, warp, split, normals, boxUV, put, compact, clamp, lerp, smooth, thin, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, cylinder, tube, sheet as kitSheet, face, carve, S, rng, noise, fbm, warp, split, normals, boxUV, put, compact, clamp, lerp, smooth, thin } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const TAU = Math.PI * 2, PI = Math.PI, hyp = Math.hypot, sin = Math.sin, cos = Math.cos;
 const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], mul3 = (a, b) => typeof b === 'number' ? [a[0] * b, a[1] * b, a[2] * b] : [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
@@ -238,7 +239,7 @@ part('helio_yoke', l => {
 const dish = dull => l => {
   const s = new Shape(), r = rng(51), seg = by(l, 60, 24, 12);
   const salted = (x, y, z) => dull ? smooth(-.12, .3, fbm(x / 1.1, y / 1.1, z, 61, 3) + (-.1 - y * .09)) : 0;
-  const coat = (t, shine = 0) => (x, y, z, ...n) => { let c = t(x, y, z, ...n); if (dull) c = mix3(mul3(c, [.62, .64, .64]), [1.05, 1.03, 1], salted(x, y, z) * .85); return c; };
+  const coat = (t, shine = 0) => (x, y, z, ...n) => { let c = t(x, y, z, ...n); if (dull) c = mix3(mul3(c, [.82, .84, .84]), [1.05, 1.03, 1], salted(x, y, z) * .85); return c; };
   const br = coat(bronze({ seed: 52, size: 1, base: dull ? [1, 1, 1] : [1.1, 1, .86], worn: dull ? null : () => .25 })), gold = coat(leaf({ seed: 53, base: dull ? [.9, .9, .9] : [1.25, 1.15, 1] })), front = m => put(m, { rot: [PI / 2, 0, 0] });
   // rim and back
   s.add(front(lathe(by(l, [[2.98, -.13], [3.12, -.18], [3.22, -.13], [3.25, -.04], [3.25, .1], [3.21, .17], [3.12, .2], [3.03, .17], [2.98, .08], [2.98, -.13]], [[2.98, -.14], [3.2, -.15], [3.25, .1], [3.12, .2], [2.98, .1], [2.98, -.14]], [[2.95, -.15], [3.25, -.05], [3.1, .2], [2.95, .1]]), seg, { hard: 46 })), 'verdigris', { tint: br });
@@ -248,7 +249,7 @@ const dish = dull => l => {
   if (l < 2) {
     const n = 24, gone = dull ? [5, 11, 12, 16, 17] : [], caked = a => cos(a) + noise(a * 3, 1, 1, 65) * .9 < -.12; for (const k of range(n)) {
       const a = k / n * TAU, bent = dull && (k === 4 || k === 18) ? .16 : 0;
-      if (!gone.includes(k)) s.add(spin(put(blade(by(l, [[1.36, .15, .1], [1.7, .22, .15], [2.3, .3, .15], [2.75, .31, .11], [2.98, .2, .07], [3.1, .04, .05]], [[1.36, .15, .1], [2.4, .32, .15], [3.08, .05, .05]])), { rot: [bent, 0, dull ? (r() - .5) * .03 : 0] }), a, [0, 0, .02]), dull && !l && caked(a) ? 'salt' : 'gold', { tint: dull ? caked(a) ? (x, y, z) => mul3([.98, .96, .92], .85 + noise(x * 3, y * 3, z, 64) * .25) : (...p) => mul3(gold(...p), [.62, .58, .55]) : gold, glow: dull ? 0 : (x, y) => .1 * smooth(3.1, 1.3, hyp(x, y)) });
+      if (!gone.includes(k)) s.add(spin(put(blade(by(l, [[1.36, .15, .1], [1.7, .22, .15], [2.3, .3, .15], [2.75, .31, .11], [2.98, .2, .07], [3.1, .04, .05]], [[1.36, .15, .1], [2.4, .32, .15], [3.08, .05, .05]])), { rot: [bent, 0, dull ? (r() - .5) * .03 : 0] }), a, [0, 0, .02]), dull && !l && caked(a) ? 'salt' : 'gold', { tint: dull ? caked(a) ? (x, y, z) => mul3([.98, .96, .92], .85 + noise(x * 3, y * 3, z, 64) * .25) : (...p) => mul3(gold(...p), [.86, .82, .76]) : gold, glow: dull ? 0 : (x, y) => .1 * smooth(3.1, 1.3, hyp(x, y)) });
       if (dull && (k === 7 || k === 15 || k === 22)) continue;
       s.add(spin(blade(by(l, [[1.34, .1, .15], [1.62, .16, .2], [1.95, .13, .19], [2.35, .02, .14]], [[1.34, .12, .16], [1.8, .14, .2], [2.35, .02, .14]])), a + PI / n, [0, 0, .02]), 'verdigris', { tint: dull ? br : coat(bronze({ seed: 54, worn: () => .8 })) });
     }
@@ -270,8 +271,13 @@ const dish = dull => l => {
   if (l < 2) for (const a of [PI / 4, PI / 2, PI * 3 / 4]) s.add(tube([[...P(a, .3), .075], [...P(a, 1.2), .06], [...P(a, A - .15), .085]], by(l, 7, 4), { cap: false }), 'verdigris', { tint: br });
   // salt: it runs over the lower half and hangs from every edge
   if (dull && l < 2) {
-    const cake = (cx, cy, rad, sq, seed, up = 1) => { const m = lathe([[1, 0], [.94, .07], [.72, .13], [.36, .17], [0, .15]], 18); return warp(front(m), (x, y, z) => { const q = Math.atan2(x, y), k = 1 + noise(sin(q) * .7, cos(q) * .7, seed, 3) * .4 + noise(sin(q) * 5, cos(q) * 5, seed, 8) * .07; return [cx + x * rad * k, cy + y * rad * sq * k - (y < 0 ? .3 * rad * -y * Math.max(0, .3 + noise(x * 2.6, 1, seed, 9)) : 0), .16 + (up - 1) * .1 + z * up * (1 + noise(x * 2.2, y * 2.2, seed, 4) * .5)]; }, 70); };
-    if (!l) { s.add(merge(cake(-1.35, -2.1, 1.05, .55, 1), cake(.62, -2.32, 1.15, .52, 7, 1.5), cake(2.0, -1.4, .6, .8, 3), cake(-.35, -.85, .7, .5, 4)), 'salt', { tint: SALT });
+    // (one crust, thick at the foot of the bowl, that dives under the petals where it ends: its edge is wherever they come through)
+    const thick = (x, y) => { const f = fbm(x * .9, y * .9, 1, 66, 3) * .75 + noise(x * 3.1, y * 3.1, 2, 67) * .16; return smooth(.12, .85, f + .32 - y * .34 - 1.05 * smooth(2.95, 3.3, hyp(x, y))) * (.34 + .16 * noise(x * 2.3, y * 2.3, 3, 68)); };
+    if (!l) { const U = 34, V = 9, m = { p: [], n: [], uv: [], i: [] }; for (let j = 0; j <= V; j++) for (let i = 0; i <= U; i++) { const a = PI + (i / U - .5) * 3.7, r = lerp(.75, 3.12, (j / V) ** .8) + noise(i * .9, j * 1.3, 0, 69) * .09, x = sin(a) * r, y = cos(a) * r; m.p.push(x, y, .02 + thick(x, y)); m.n.push(0, 0, 1); m.uv.push(x, y); if (i < U && j < V) { const k = j * (U + 1) + i, q = k + U + 1; m.i.push(...((i + j) % 2 ? [k, q, k + 1, k + 1, q, q + 1] : [k, q, q + 1, k, q + 1, k + 1])); } }
+      // (what lies wholly under the petals is not made)
+      const over = v => m.p[v * 3 + 2] > .1, kept = []; for (let k = 0; k < m.i.length; k += 3) if (over(m.i[k]) || over(m.i[k + 1]) || over(m.i[k + 2])) kept.push(m.i[k], m.i[k + 1], m.i[k + 2]);
+      const A = m.i.slice(0, 3).map(v => m.p.slice(v * 3, v * 3 + 3)), up = (A[1][0] - A[0][0]) * (A[2][1] - A[0][1]) - (A[1][1] - A[0][1]) * (A[2][0] - A[0][0]); if (up < 0) for (let k = 0; k < kept.length; k += 3) [kept[k + 1], kept[k + 2]] = [kept[k + 2], kept[k + 1]];
+      s.add(normals(compact({ ...m, i: kept }), 60), 'salt', { tint: (x, y, z, ...n) => mul3(SALT, .82 + .5 * smooth(.02, .4, z) + noise(x * 4, y * 4, 1, 70) * .12) });
       s.add(thorns(range(30).map(k => { const a = PI + (r() - .5) * 2.1; return [sin(a) * 3.14, cos(a) * 3.14 - .04, .02 + (r() - .5) * .2, .2 + r() ** 2 * 1, .04 + r() * .04]; })), 'salt', { tint: SALT }); }
   }
   return s.shade({ reach: .9, dark: .26, ground: false });
@@ -308,7 +314,7 @@ part('altar_dais', l => {
 const TABLE = { tip: .56, at: [0, .93, .1], r: .4, x: [-1.12, 0, 1.12] };
 part('altar_table', l => {
   const s = new Shape(), { tip, at, r, x: X } = TABLE, n = [0, cos(tip), sin(tip)], g = (x, y, z) => { y -= at[1]; z -= at[2]; return [x, y * cos(tip) + z * sin(tip), z * cos(tip) - y * sin(tip)]; };      // into the slope's own space: x, up from it, down along it
-  const black = (x, y, z, nx, ny, nz) => { const f = fbm(x * 1.3, y * 1.3, z * 1.3, 81, 3), e = smooth(.25, 0, y + noise(x * 3, 0, z * 3, 82) * .15); return mix3(mul3([.05, .046, .054], 1 + f * .5), mul3(SALT, .8), clamp(e * .9 + smooth(.42, .65, noise(x * 2.4, y * 1.2, z * 2.4, 83)) * .07)); };
+  const black = (x, y, z, nx, ny, nz) => { const f = fbm(x * 1.3, y * 1.3, z * 1.3, 81, 3), e = smooth(.25, 0, y + noise(x * 3, 0, z * 3, 82) * .15); return mix3(mul3([.13, .12, .13], 1 + f * .5), mul3(SALT, .8), clamp(e * .9 + smooth(.42, .65, noise(x * 2.4, y * 1.2, z * 2.4, 83)) * .07)); };
   if (l > 1) { s.add(warp(box(3.8, 1.32, 1.7), (x, y, z) => [x, y > 1 ? at[1] - (z - at[2]) * Math.tan(tip) : y, z], 30), 'marble', { tint: [.1, .09, .1] }); for (const x of X) s.add(put(lathe([[r + .1, .05], [r - .05, .06], [0, .05]], 6), { rot: [tip, 0, 0], at: [x, at[1], at[2]] }), 'gold', { tint: [.8, .7, .6] }); return s.shade({ reach: 1 }); }
   const body = S.both(S.box([1.9, .8, .85], [0, .6, 0], .05), (x, y, z) => (x * 0 + g(x, y, z)[1])), foot = S.box([2.05, .11, 1], [0, .1, 0], .03), neck = S.box([1.86, .035, .81], [0, .245, 0], 0);
   const waist = S.shell(S.box([1.93, .035, .88], [0, .28, 0], 0), .02), bowls = X.map(x => (a, b, c) => { const q = g(a, b, c); return Math.max(hyp(q[0] - x, (q[1] - .05) * 1.35, q[2]) - r, -1); });

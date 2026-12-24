@@ -10,7 +10,8 @@
 // sides (fit): there are hundreds of them in one picture.
 import fs from 'node:fs';
 import { MeshoptSimplifier, THREE } from '../../plain/tools.mjs';
-import { Shape, S, box, lathe, split, put, warp, normals, carve, compact, tube, boxUV, rng, noise, fbm, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, S, box, lathe, split, put, warp, normals, carve, compact, tube, boxUV, rng, noise, fbm, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const PI = Math.PI, hyp = Math.hypot, K = .024;             // a life-size figure is worked in units of 24 mm (a head is ten of them), where the cloth behaves
 
@@ -355,7 +356,7 @@ function people(list, more = {}) {
   const top = o.crust ?? 13, cr = crust(top, o.amp ?? 1.1, o.seed + 40), bodies = who.map(w => { const f = (x, y, z) => { let d = w.r.L(x, y, z); if (w.own) d = Math.min(d, w.own(x, y, z)); return w.lost && d > -3 ? Math.max(d, -w.lost(x, y, z)) : d; }; return w.still ? f : S.move(f, w.at, w.yaw, w.pitch, w.roll); });
   // (a crust would close the edges where somebody is eaten away, so there it is laid on before)
   const form = (x, y, z) => { let d = 1e9; for (const f of bodies) { const v = f(x, y, z); if (v < d) d = v; } if (o.mound) { const m = o.mound(x, y, z), k = o.soft ?? 3, h = clamp(.5 + .5 * (m - d) / k); d = lerp(m, d, h) - k * h * (1 - h); } if (d > 6 || d < -2.5) return o.shut ? Math.max(d, o.shut(x, y, z)) : d; const c = cr(x, y, z); d -= who[0].lost && who.length === 1 ? Math.min(c, Math.max(0, who[0].lost(x, y, z) + .4)) : c; if (o.shut) d = Math.max(d, o.shut(x, y, z)); return d + fbm(x / 3, y / 4, z / 3, o.seed + 9, 2) * .18; }, F = lattice(form, ...cage);
-  const tint = stain(o.seed, top), main = paint(weld(carve(F, cage[0], cage[1], cage[2], 0, { floor: true })), F, tint), n = l => l.reduce((a, m) => a + m.i.length / 3, 0), at = { scale: K }, near = who.length > 1 ? who.map(w => [place(w.at, w.yaw, w.pitch, w.roll)(...w.p.head[0]), 9, 1.7]) : o.near || [o.head[0], 11, 2.2], nearer = k => Array.isArray(near[0][0]) ? near : [near[0], near[1], near[2] * k];
+  const tint = stain(o.seed, top), main = paint(weld(carve(F, cage[0], cage[1], cage[2], 0, { floor: true })), F, tint), n = l => l.reduce((a, m) => a + m.i.length / 3, 0), at = { scale: K }, near = who.length > 1 ? who.map(w => [place(w.at, w.yaw, w.pitch, w.roll)(...w.p.head[0]), 9, 1.7]) : o.near || [o.head[0], 11, 2.2], nearer = k => Array.isArray(near[0][0]) ? near.map(q => [q[0], q[1], q[2] * k]) : [near[0], near[1], near[2] * k];
   const extra = who.flatMap(w => (w.p.extra ? w.p.extra(w.r) : []).map(e => lod => { const m = e(lod); return m && !w.still ? { ...put(m, { at: w.at, rot: w.turn }), salt: m.salt, bone: m.bone } : m; })); if (o.things) extra.push(...o.things(F));
   extra.push(lod => lod ? null : icicles(...drips(main, o.drips ?? 8, o.seed + 60, o.drip && o.drip(who[0].r)), ...sprouts(main, o.sprouts ?? 6, o.seed + 61)));
   const small = lod => extra.map(e => e(lod)).filter(Boolean).map(m => Object.assign(paint(m, F, m.salt ? (x, y, z, nx, ny, nz, open) => mul3(SALT, lerp(.62, 1, open)) : tint), { salt: m.salt, bone: m.bone }));
@@ -370,7 +371,7 @@ function people(list, more = {}) {
   const mid = fit(weld(reduce(main, second - n(small1) - faces.reduce((a, f) => a + low(f), 0), { wn: .2, wc: .4, near: nearer(1.1) })), main, { R: 60, rounds: 5, step: 1.1, size: b });
   clothe(s1, borrow(mid, main, 1.3)); for (const m of small1) little(s1, m); for (const f of faces) little(s1, reduce(f.m, low(f))); eyes(s1, 1); if (o.dress0) o.dress0(s1, 1, F);
   const leaves = (o.leaves ? o.leaves(who[0].r) : []).map(([a, b, w, k = 1, side = [1, 0, 0]]) => leaf(a, b, w, k, side, tint, F)), whole = joined(main, ...(leaves.length ? [] : small0), ...faces.map(f => f.m)), most = third - 2 * leaves.length;
-  const nets = (o.net || o.rings ? [headed(o.net ? o.net(who[0].r) : rings(whole, o.headless ? null : o.head[0], o.rings), whole, o.head)] : [[.05, 1.2], [.02, .8]].map(([wn, k]) => weld(reduce(main, most, { wn, wc: .1, near: nearer(k) })))).map(m => fit(m, whole, m.hold ? { R: 54, size: b, rounds: 40, step: 1.8, tie: .15 } : { size: b })), net = nets.sort((a, b) => a.error[1] - b.error[1])[0]; console.log('  second off by', mid.error.join(' -> '), '% third', nets.map(m => m.error.join(' -> ')).join(' or '), '%');
+  const nets = (o.net || o.rings ? [headed(o.net ? o.net(who[0].r) : rings(whole, o.headless ? null : o.head[0], o.rings), whole, o.head)] : [[.05, 1.5], [.02, 1.15], [.02, .8]].map(([wn, k]) => weld(reduce(main, most, { wn, wc: .1, near: nearer(k) })))).map(m => fit(m, whole, m.hold ? { R: 54, size: b, rounds: 40, step: 1.8, tie: .15 } : { size: b })), net = nets.sort((a, b) => a.error[1] - b.error[1])[0]; console.log('  second off by', mid.error.join(' -> '), '% third', nets.map(m => m.error.join(' -> ')).join(' or '), '%');
   clothe(s2, borrow(net, whole, 3.4 * b)); for (const l of leaves) little(s2, l); if (o.dress0) o.dress0(s2, 2, F); return [s0, s1, s2];
 }
 // The net of one who kneels closed in his mantle, laid round the fine figure itself: rings at the heights `ys` (the ground, the
@@ -492,7 +493,7 @@ const DEAD = {
     dress0(s, lod) { const at = { scale: K }, pole = [[4, -2, 15.4], [1.4, 56, 15.2], [-.4, 98, 14.6]]; s.add(tube(pole.map(p => [...p, .62]), lod > 1 ? 3 : 5, { cap: false }), 'planks', { ...at, tint: (x, y) => mul3([1.05, 1, .9], .8 + .3 * noise(x, y * 8, 1, 3)) });
       if (lod < 2) s.add(put(lathe([[0, 0], [.7, .5], [.9, 3], [1.9, 5], [1.5, 8], [0, 14]], 4, { squash: .3 }), { at: [-.4, 96, 14.6], rot: [-.01, 0, .04] }), 'verdigris', at); s.add(spike([[3.8, 2, 15.4, 2.6], [3.6, 8, 15.4, 1.1], [3.2, 17, 15.4, 0]], lod ? 3 : 6), 'salt', { ...at, tint: SALT }); } },
   // an old man on a block, his beard run out in needles
-  seated: { seed: 113, bare: true, hip: [0, 22, -6.4], chest: [0, 33, -4.6], neck: [0, 41, -.6], head: [[.2, 45.6, 3.4], .12, .42, .06], knees: [[-6, 20.4, 9.6], [6.6, 20.8, 9]], ankles: [[-5.6, 3, 8.4], [6.4, 3, 6.6]], toes: [[-6.4, 1.3, 15], [8, 1.3, 13]], skull: 200, mouth: .35, cage: [[-25, 0, -26], [25, 62, 31], .5], count: 1300, second: 340, third: 40, crust: 11, drips: 14, near: [[0, 43, 2], 12, 1.8],
+  seated: { seed: 113, bare: true, hip: [0, 22, -6.4], chest: [0, 33, -4.6], neck: [0, 41, -.6], head: [[.2, 45.6, 3.4], .12, .42, .06], knees: [[-6, 20.4, 9.6], [6.6, 20.8, 9]], ankles: [[-5.6, 3, 8.4], [6.4, 3, 6.6]], toes: [[-6.4, 1.3, 15], [8, 1.3, 13]], skull: 200, mouth: .35, cage: [[-25, 0, -26], [25, 62, 31], .5], count: 1300, second: 340, third: 64, crust: 11, drips: 14, near: [[0, 43, 2], 12, 1.8],
     arms: [[[-7.6, 39, -2.4], [-10.6, 28, .6], [-6.6, 24, 11]], [[7.6, 39, -2.4], [11, 28.4, .4], [7.6, 24.6, 11]]], sleeves: [[.75, 3.8], [.8, 3.8]],
     lower: [ring([0, 24, 6], [0, 22, -13.4], 10), ring([0, 18, 15.6], [0, 14, -14.6], 12.4), ring([0, 6, 15.4], [0, 5, -15.4], 12.8), ring([0, 1, 18], [0, 1, -17.6], 14)],
     more: r => S.blend(.9, chain(curve([[0, 38.6, 3.6, 1], [-4.8, 40.6, 1, 1.5], [-6, 41, -3, 2], [-3.4, 39.6, -7, 2.4], [.6, 38.6, -8, 2.5], [4.2, 39.8, -6.4, 2.3], [6, 41, -2.4, 1.8], [4.6, 40.6, 1, 1.4], [0, 38.6, 3.6, 1]], 3)), S.rough(S.box([13.4, 8, 10], [0, 7, -8.4], 1), .8, 5, 4), chain([[...r.b.H(0, -4.4, 2.4), 2], [...r.b.H(0, -9, 3.4), 1.6], [...add(r.b.H(0, -9, 3.4), [0, -6, .4]), .4]])),
@@ -531,7 +532,8 @@ function carved({ field, cage, k = K, counts, layer = 'marble', tint, salt = 0, 
     if (a.length) s.add(metres(compact({ ...m, i: a }), k, 1.6), 'salt'); if (b.length) s.add(metres(compact({ ...m, i: b }), k), layer);
   };
   const b = Math.max(cage[1][0] - cage[0][0], cage[1][1], cage[1][2] - cage[0][2]) / 66, out = counts.map((n, lod) => {
-    const s = new Shape(); let m = reduce(main, n, { wn: lod ? .15 : .3, wc: lod ? .3 : .5, near }); if (lod) { const f = fit(weld(m), main, lod > 1 ? { size: b } : { R: 60, rounds: 5, step: 1.1, size: b }); console.log('  level', lod, 'off by', f.error.join(' -> '), '%'); m = borrow(f, main, (lod > 1 ? 3.4 : 1.4) * b); }
+    const s = new Shape(); let m = reduce(main, n, { wn: lod ? .15 : .3, wc: lod ? .3 : .5, near: near && lod > 1 ? [near[0], near[1], near[2] * 1.6] : near });     // (far off a head is all there is to a statue)
+     if (lod) { const f = fit(weld(m), main, lod > 1 ? { size: b } : { R: 60, rounds: 5, step: 1.1, size: b }); console.log('  level', lod, 'off by', f.error.join(' -> '), '%'); m = borrow(f, main, (lod > 1 ? 3.4 : 1.4) * b); }
     crusted(s, m); for (const [f, l, t] of all) { const q = f(lod); if (q) s.add(metres(paint({ ...q, c: [] }, F, typeof t === 'function' ? t : (x, y, z, nx, ny, nz, open) => mul3(t, lerp(.4, 1.05, open))), k), l); } return s;
   });
   return out;
@@ -594,7 +596,7 @@ const STATUES = {
     const veil = kept('sphinx' + drape + list.map(f => f(1)), () => drape({ surf, closed: true, full: (u, v) => full(v), pin: (u, v) => !v, pleat: waves(13, full, 1.3, 9), body: under, nu: 190, nv: 96, steps: 1100, wind: cling, gap: .3 }));
     const L = soften(solid([veil], S.blend(1.2, lion, S.move(S.ellipsoid([3, 4.4, 3.6], [0, .4, -1]), ...H)), [-20, 0, -40], [20, 54, 42], .5, { thick: .8, ball: y => 1.6 })), sole = S.box([15.6, 2.3, 41], [0, 2.3, 0], .4), UP = 4;
     const field = (x, y, z) => { const Y = y - UP; let d = L(x, Y, z); if (Y > 28) { const f = x * .3 + noise(x * .16, Y * .07, 2, 5) * .9 + .2, g = f - Math.floor(f), m = smooth(17.4, 19.6, z) * smooth(33.4, 36, Y) * smooth(49.4, 47, Y) * smooth(5.4, 4.2, Math.abs(x)), face = head(x, Y, z) - .3 - .3 * Math.exp(-(((g - .5) * 6.5) ** 2)); d = lerp(Math.min(d, face), face, m); } if (Y < 12) { d = Math.min(d, S.carve(.4, paws, toes)(x, Y, z), tail(x, Y, z)); } if (Y > 0) d -= ribs(x, Y, z); return Math.min(Y > -1 ? d : 9, sole(x, y, z)); }, gold = [0, 12.6 + UP, 33.4];
-    return carved({ field, cage: [[-20, 0, -44], [20, 58, 44], .55], k: .0585, counts: [3300, 800, 120], tint: marbled(211, 6, 1, .65), salt: 6.5, seed: 212, near: [[0, 40 + UP, 20], 11, 2.1], drip: 12, dripOk: (x, y) => y > 14 && y < 32, more: [[lod => put(sun(6.4, lod, { rays: 14, long: .42, seed: 8 }), { at: gold, rot: [-.1, 0, 0] }), 'gold', GILT], [lod => lod ? null : put(box(5, 7, 2, .3), { at: [0, 4, 32.2], rot: [-.1, 0, 0] }), 'marble', [.9, .87, .8]]] });
+    return carved({ field, cage: [[-20, 0, -44], [20, 58, 44], .55], k: .0585, counts: [3300, 800, 118], tint: marbled(211, 6, 1, .65), salt: 6.5, seed: 212, near: [[0, 40 + UP, 20], 11, 2.1], drip: 12, dripOk: (x, y) => y > 14 && y < 32, more: [[lod => put(lod > 1 ? sun(8, lod, { rays: 0 }) : sun(6.4, lod, { rays: 14, long: .42, seed: 8 }), { at: gold, rot: [-.1, 0, 0] }), 'gold', GILT], [lod => lod ? null : put(box(5, 7, 2, .3), { at: [0, 4, 32.2], rot: [-.1, 0, 0] }), 'marble', [.9, .87, .8]]] });
   },
   // A king's head of three metres, a crack through it, half sunk in salt. It looks up and out toward +z.
   fallen_head() {
@@ -603,7 +605,7 @@ const STATUES = {
     const broken = (x, y, z) => { const c = cut(x, y, z), far = c > 0, d = Math.max(far ? whole(x - .12, y + .1, z + .2) : whole(x, y, z), neck(x, y, z)); return Math.max(d, .1 + .05 * smooth(-2, 5, y) - Math.abs(c) * .8, S.sphere(1.5, [2.6, 4.6, 2.2])(x, y, z) * -1 + noise(x, y, z, 9) * .5); };
     const AT = [[-.2, 4, -.6], .12, -.3, .62], lie = S.move(broken, ...AT), ground = (x, y, z) => (y - 1.5 - noise(x / 3, 0, z / 3, 11) * .9 + smooth(3.4, 8.4, hyp(x, z)) * 2.6) * .8, field = (x, y, z) => { const d = lie(x, y, z), g = ground(x, y, z), h = clamp(.5 + .5 * (g - d) / .7); return lerp(g, d, h) - .7 * h * (1 - h); };
     const H = place(...AT), stubs = lod => lod > 1 ? null : joined(...[-1.3, -.8, -.28, .25, .8, 1.3].map((a, i) => { const d = unit([Math.sin(a) * .9, .75, Math.cos(a) * .75]), p = [Math.sin(a) * 4.5, 2.7 + Math.cos(a) * -1.35, Math.cos(a) * 4.2 - .9], l = [2.4, .7, 3, 1.1, .6, 2.2][i], w = add(H(...p), H(...add(p, d)), 0); return { ...spike([[...w, .5], [...H(...add(p, d, l * .9)), l > 2 ? .22 : .36], [...H(...add(p, d, l)), 0]], 4), c: [] }; }));
-    return carved({ field, cage: [[-8, 0, -7.4], [8, 9.4, 7.6], .15], k: .285, counts: [2700, 680, 120], tint: scaled(marbled(221, 1.5, 1, .8), 5), salt: 0, seed: 222, rough: .03, near: [H(0, -.6, 3.4), 3.6, 1.7], more: [[stubs, 'verdigris', [1, 1, 1]]], saltTo: ground });
+    return carved({ field, cage: [[-8, 0, -7.4], [8, 9.4, 7.6], .15], k: .285, counts: [2700, 680, 132], tint: scaled(marbled(221, 1.5, 1, .8), 5), salt: 0, seed: 222, rough: .03, near: [H(0, -.6, 3.4), 3.6, 1.7], more: [[stubs, 'verdigris', [1, 1, 1]]], saltTo: ground });
   },
   // A hand of two and a half metres that came up out of the ground, or never went down
   hand_reaching() {
@@ -654,7 +656,7 @@ const parts = {
   one_awake: () => people([[AWAKE]]),
   // shoulder to shoulder, grown together, and the salt drifted up behind them: for the backs of rows
   kneel_row: () => people([[POSE.e, [-46, 0, 1], .05], [{ ...POSE.f, extra: undefined }, [-23, 0, -1], -.06], [{ ...POSE.d, extra: undefined, face: 0 }, [-1, 0, 1], .02], [{ ...POSE.h, lost: undefined, extra: undefined }, [23.4, 0, -1.4], -.04], [{ ...POSE.b, hip: POSE.b.hip }, [46.6, 0, 4], .06]].slice(0, 5), {
-    seed: 141, cage: [[-68, 0, -40], [70, 60, 40], .6], count: 1380, second: 420, third: 90, crust: 15, amp: 1.4, soft: 6, near: [[-10, 38, 4], 60, 1.15], drips: 14, sprouts: 16, leaves: undefined, net: undefined, rings: undefined, lost: undefined,
+    seed: 141, cage: [[-68, 0, -40], [70, 60, 40], .6], count: 1380, second: 420, third: 134, crust: 15, amp: 1.4, soft: 6, near: [[-10, 38, 4], 60, 1.15], drips: 14, sprouts: 16, leaves: undefined, net: undefined, rings: undefined, lost: undefined,
     mound: (x, y, z) => { const top = 10 + noise(x / 16, 0, z / 14, 6) * 6 - Math.max(0, z + 6) * .8 - Math.max(0, -z - 16) * .75 - Math.max(0, Math.abs(x) - 44) * .5; return (y - top) * .78; } }),
   dead_sentry: () => people([[DEAD.sentry]]),
   dead_seated: () => people([[DEAD.seated]]),
@@ -667,7 +669,7 @@ const parts = {
   dead_embrace: () => people([
     [{ ...POSE.e, seed: 151, hip: [0, 18.8, -1.4], chest: [0, 31, 1], neck: [0, 39.4, 3.4], head: [[-4, 43.6, 6.6], -.35, .3, .34], face: 0, arms: [[[-7.6, 38, 1.8], [-9.4, 30, 9.6], [-3, 33.4, 18]], [[7.8, 37.6, 1.8], [9.6, 28, 9], [4, 27.6, 18.4]]], extra: r => [lod => hand(r.o.arms[0][2], [.9, .2, .5], [0, 0, -1], { left: 1, lod }), lod => hand(r.o.arms[1][2], [-.9, .3, .4], [0, 0, -1], { left: -1, lod })] }, [-8.4, 0, 0], PI / 2],
     [{ ...POSE.e, seed: 157, hip: [0, 18, -1.8], chest: [0, 30, .6], neck: [0, 38, 3.2], head: [[-3.8, 41, 7], -.3, .5, .4], face: 0, arms: [[[-7.6, 36.6, 1.6], [-9.6, 27, 9.4], [-4, 26.4, 18]], [[7.8, 36.4, 1.6], [9.6, 29.6, 9.4], [3, 34, 17.6]]], extra: r => [lod => hand(r.o.arms[1][2], [-.8, .5, .4], [0, 0, -1], { left: -1, lod })] }, [8.8, 0, 0], -PI / 2]
-  ], { seed: 151, cage: [[-38, 0, -28], [38, 58, 28], .5], count: 1600, second: 420, third: 60, near: [[0, 42, 0], 16, 1.6], crust: 14, drips: 14, sprouts: 9, net: undefined, rings: undefined }),
+  ], { seed: 151, cage: [[-38, 0, -28], [38, 58, 28], .5], count: 1600, second: 420, third: 90, near: [[0, 42, 0], 16, 1.6], crust: 14, drips: 14, sprouts: 9, net: undefined, rings: undefined }),
   // a heap where they pressed against a door that did not open: its back (-z) is flat, for the door
   dead_heap: () => people([
     [{ ...DEAD.door_a, face: 0 }, [-10, 0, -17], PI + .1], [{ ...AWAKE, skull: 0, bare: false, eyes: false, more: undefined, head: [[0, 45, 3], .5, .3, .2], face: 0, extra: undefined }, [17, 0, -14], PI - .35], [{ ...POSE.d, face: 0, extra: undefined }, [-26, 0, 0], PI * .8], [{ ...POSE.b }, [8, 5, 12], PI + .5, .16, .12], [{ ...POSE.c, extra: undefined, skull: 150 }, [30, -9, 6], 2.2, -.7, .3]

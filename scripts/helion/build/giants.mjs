@@ -8,7 +8,8 @@
 // How they are made: a body of signed distance fields, carved once at a fine grain, thinned three times. Bronze is then
 // cut along the seams of its plates, and each plate gets its own age. Everything small is colour and normals.
 import { MeshoptSimplifier } from '../../plain/tools.mjs';
-import { Shape, S, box, extrude, lathe, cylinder, tube, sheet as kitSheet, split, put, normals, carve, thin, compact, boxUV, warp, rng, noise, fbm, ridged, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, S, box, extrude, lathe, cylinder, tube, sheet as kitSheet, split, put, normals, carve, thin, compact, boxUV, warp, rng, noise, fbm, ridged, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const { sin, cos, abs, min, max, hypot, atan2, floor, PI, sqrt } = Math, TAU = PI * 2, by = (l, ...v) => v[min(l, v.length - 1)];
 const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], mul3 = (a, b) => typeof b === 'number' ? [a[0] * b, a[1] * b, a[2] * b] : [a[0] * b[0], a[1] * b[1], a[2] * b[2]];

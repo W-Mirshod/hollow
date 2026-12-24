@@ -23,8 +23,8 @@
   /* ---------- whole houses ---------- */
   // 8 x 8
   P.part('house_a', { size: [9.1, 11.6, 9.4], far: 420, solid: [box(4, 4, 7.7), span(-4, 1.2, -4, 1.4, 11, 6.9)] });         // a wooden box beside the door, a room on the roof
-  P.part('house_b', { size: [9.6, 15.9, 8.8], far: 440, solid: [box(4, 4, 13.5), span(-.6, 4, -4, -.6, 15.7, 12.7)] });     // the tower: five floors, three arches high in its front; leans to the right
-  P.part('house_h', { size: [9.1, 12.5, 9.8], far: 420, solid: [box(4, 4, 12)] });                                          // split from roof to street, its rooms open in front, a narrower gap behind; do not put it wall to wall on its right (+x), which leans out .6 m
+  P.part('house_b', { size: [9.6, 15.9, 9.3], far: 440, solid: [box(4, 4, 13.5), span(-.6, 4, -4, -.6, 15.7, 12.7)] });     // the tower: five floors, three arches high in its front; leans to the right
+  P.part('house_h', { size: [9.1, 12.5, 10.4], far: 420, solid: [box(4, 4, 12)] });                                          // split from roof to street, its rooms open in front, a narrower gap behind; do not put it wall to wall on its right (+x), which leans out .6 m
   P.part('house_j', { size: [9, 10.6, 9.4], far: 420, solid: [span(-4, 3.3, -4, 4, 7.4), span(-4, 1.6, -4, .6, 10, 6.6), box(.5, .65, 3.4, { x: 3.5, z: 2.6 }), box(.5, .65, 3.4, { x: 3.5, z: -2.5 })] });   // sags to the right onto two buttresses
   // 8 x 12 (12 deep)
   P.part('house_c', { size: [9.2, 11.5, 13], far: 420, solid: [box(4, 6, 4.3), span(-4, 4, -6, 2.2, 7.9, 3.5), span(-4, 1.4, -6, -1.2, 11.4, 7.1)] });   // three terraces going down to the front

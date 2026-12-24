@@ -6,7 +6,8 @@
 // each a field of slanting pick rows as strips of their own), and sculpture (fields meshed fine, painted, shaded, thinned
 // last, so that all levels carry the same light). Architecture is written for every level of detail by hand.
 import { MeshoptSimplifier } from '../../plain/tools.mjs';
-import { Shape, S, lathe, tube, extrude, face, put, warp, split, normals, carve, compact, TILE, rng, noise, fbm, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, S, lathe, tube, extrude, face, put, warp, split, normals, carve, compact, TILE, rng, noise, fbm, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const { PI, sin, cos, abs, hypot, max, min, round, floor, ceil, atan2, sqrt } = Math, TAU = PI * 2;
 const mix = (a, b, k) => { k = clamp(k); return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; };
@@ -174,6 +175,12 @@ function lifts(rows, l, { amp = .07, seed = 1, open = [], fine = true } = {}) {
       if (a && b) for (const s of [0, 1]) { const p = s ? a.b : a.f, q = s ? b.b : b.f; if (abs(p - q) < 1e-4 && !A) continue; wall(z(min(p, q) - A * 1.1, s), z(max(p, q), s), p > q ? 1 : -1, A > 0); }
       else if (a || b) { const c = a || b, e = a ? 1 : -1; if (k === 0 && open.includes('left') || k === ys.length - 1 && open.includes('right')) return; wall(-c.b, c.f, e); if (A) wall(c.f - A * 1.1, c.f, -e, false, 2.2); }
     });
+  }
+  // A lining, a hand behind the faces: the wander and the thinning open a slit here and there, and the sun stands behind.
+  if (l < 2 && rows.length > 1) for (const [j, row] of rows.entries()) for (const c of row.cells) if (c.f !== undefined) {
+    const G = .3, near = [], air = { l: true, r: true, t: true }; for (const [i, o] of [[j - 1, rows[j - 1]], [j, row], [j + 1, rows[j + 1]]]) if (o) for (const d of o.cells) if (d.f !== undefined && d.x0 < c.x1 + G && d.x1 > c.x0 - G) { near.push(d); if (i === j && d.x1 === c.x0) air.l = false; if (i === j && d.x0 === c.x1) air.r = false; } if (rows[j + 1]) air.t = rows[j + 1].cells.some(d => d.f === undefined && d.x0 < c.x1 + G && d.x1 > c.x0 - G);
+    const X0 = c.x0 + (air.l ? .1 : -G), X1 = c.x1 + (air.r ? -.1 : G), Y0 = row.y0 - (j ? G : 0), Y1 = row.y1 + (air.t ? -.1 : G), F = min(...near.map(d => d.f)) - G, B = G - min(...near.map(d => d.b)); if (F < B) continue;
+    poly(m, [[X0, Y0, F], [X1, Y0, F], [X1, Y1, F], [X0, Y1, F]], .5); poly(m, [[X1, Y0, B], [X0, Y0, B], [X0, Y1, B], [X1, Y1, B]], .5);
   }
   return m;
 }

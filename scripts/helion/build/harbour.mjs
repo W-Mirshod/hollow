@@ -8,7 +8,8 @@
 // ship is rolled over, sunk into the ground and given what the sea floor gives: a bank of salt, coral, bleaching.
 // What is solid stands in public/helion/parts-harbour.js: keep the two in step.
 // No mast here carries a yard, no brace crosses another: nothing may read as a cross.
-import { Shape, box, lathe, cylinder, tube, sheet as kitSheet, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, put, thin, clamp, lerp, smooth, build } from '../../plain/kit.mjs';
+import { Shape, box, lathe, cylinder, tube, sheet as kitSheet, face, extrude, carve, S, rng, noise, fbm, warp, split, normals, put, thin, clamp, lerp, smooth } from '../../plain/kit.mjs';
+import { build } from './seams.mjs';
 
 const TAU = Math.PI * 2, { sin, cos, abs, max, min, PI, sqrt, hypot, floor, round } = Math;
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], sub = (a, b) => add(a, b, -1), mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -570,7 +571,7 @@ const WALL = 3.4, COURSE = .62, COPE = .3, CW = [1.02, 1, .95];
 // The colours of a harbour wall: black weed as high as the water stood, salt below, rain and rust from above.
 const quayTint = (seed = 1) => (x, y, z, nx, ny) => {
   const weed = smooth(2.5, 2.45, y) * smooth(.2, 1.5, y + .7 * noise(x * 1.6, 1, z * 1.6, seed + 2)), hang = smooth(-.5, .4, noise(x * 4.2, y * .5, z * 4.2, seed + 3)); let c = mul(CW, 1 + .16 * fbm(x * .7, y * .9, z * .7, seed + 4, 3));
-  c = mix3(c, [.13, .125, .11], weed * (.66 + .3 * hang)); c = mix3(c, [.8, .76, .68], smooth(.7, .1, y) * .6); c = mul(c, 1 - .34 * smooth(.1, .55, noise(x * 2.4, y * .2, z * 2.4, seed + 6)) * smooth(3.4, 2, y) * (1 - abs(ny))); return ny > .6 ? mul(c, .96) : c;
+  c = mix3(c, [.27, .255, .21], weed * (.62 + .3 * hang)); c = mix3(c, [.8, .76, .68], smooth(.7, .1, y) * .6); c = mul(c, 1 - .34 * smooth(.1, .55, noise(x * 2.4, y * .2, z * 2.4, seed + 6)) * smooth(3.4, 2, y) * (1 - abs(ny))); return ny > .6 ? mul(c, .96) : c;
 };
 function ashlar(m, { u0, u1, y0 = 0, y1 = WALL - COPE, block = 1.45, at, l, seed = 1, gone = () => false, joint = .035 }) {
   const n = max(1, round((y1 - y0) / COURSE)), r = rng(seed);
@@ -578,7 +579,7 @@ function ashlar(m, { u0, u1, y0 = 0, y1 = WALL - COPE, block = 1.45, at, l, seed
     const a = lerp(y0, y1, j / n), b = lerp(y0, y1, (j + 1) / n), k = max(1, round((u1 - u0) / block)), odd = j % 2, us = [u0]; for (let q = 1; q < k + odd; q++) us.push(lerp(u0, u1, clamp((q - odd * .5 + (r() - .5) * .22) / k))); us.push(u1);
     for (let q = 0; q + 1 < us.length; q++) {
       const p = us[q], e = us[q + 1], lost = gone((p + e) / 2, (a + b) / 2, j), d = lost ? -.42 : (r() - .5) * .05, c = lost ? 0 : joint * (.8 + r() * .7), O = [r() * 3, r() * 3], uv = (u, y) => [u + O[0], y + O[1]], U = (u, y, dd) => at(u, y, dd), mid = [(p + e) / 2, (a + b) / 2], N = sub(U(mid[0], mid[1], 1), U(mid[0], mid[1], 0)), Q = (A, B, C, D, no) => quad(m, U(...A), U(...B), U(...C), U(...D), no || N, [A, B, C, D].map(v => uv(v[0], v[1])));
-      if (l) { Q([p, a, l > 1 ? 0 : d], [e, a, l > 1 ? 0 : d], [e, b, l > 1 ? 0 : d], [p, b, l > 1 ? 0 : d]); if (lost) Q([p, a, d], [e, a, d], [e, a, 0], [p, a, 0], [0, 1, 0]); continue; }
+      if (l) { const D = lost && l < 2 ? d : 0, E = [[p, a], [e, a], [e, b], [p, b]]; Q(...E.map(v => [...v, D])); if (D) for (let t = 0; t < 4; t++) { const A = E[t], B = E[(t + 1) % 4]; Q([...A, 0], [...B, 0], [...B, D], [...A, D], sub(U(mid[0], mid[1], 0), U((A[0] + B[0]) / 2, (A[1] + B[1]) / 2, 0))); } continue; }     // (flush, stone by stone: there is nothing behind them, and one would see through between two that do not meet)
       const g = lost ? 0 : -.05, k0 = r(), hit = !lost && k0 < .16 ? r.range(.12, .3) : 0, I = [[p + c, a + c], [e - c, a + c], [e - c, b - c], [p + c, b - c]], E = [[p, a], [e, a], [e, b], [p, b]];
       if (hit) {                                              // a corner knocked off: the upper one on the left or the right
         const right = k0 < .08, X = right ? e : p, s = right ? -1 : 1, F = [[X + s * c, b - c - hit], [X + s * (c + hit * 1.2), b - c]], poly = right ? [I[0], I[1], F[0], F[1], I[3]] : [I[0], I[1], I[2], F[1], F[0]], id = poly.map(v => { const w = U(v[0], v[1], d), o = m.p.length / 3; m.p.push(...w); m.n.push(...unit(N)); m.uv.push(...uv(v[0], v[1])); return o; }); const S0 = sub(U(I[1][0], I[1][1], d), U(I[0][0], I[0][1], d)), S1 = sub(U(I[3][0], I[3][1], d), U(I[0][0], I[0][1], d)), ok = dot(cross(S0, S1), N) > 0; for (let t = 1; t + 1 < id.length; t++) m.i.push(id[0], id[ok ? t : t + 1], id[ok ? t + 1 : t]);
@@ -596,11 +597,11 @@ function coping(s, x0, x1, l, { seed = 5, z = 0, deep = 2.24, y = WALL - COPE, l
 }
 // An iron ring in the wall, a staple, and the rust that has run from it.
 function ring(s, p, l, yaw = 0) { if (l > 1) return; const c = [0, -.24, .1], n = by(l, 10, 7), pts = span(0, TAU, n).map(a => [c[0] + sin(a) * .26, c[1] + cos(a) * .26, c[2] + .05 * cos(a), .034]), g = new Shape(); g.add(tube(pts, by(l, 5, 3), { cap: false }), 'iron', { tint: [.8, .72, .66] }); if (l < 1) g.add(tube([[-.07, 0, -.05, .035], [-.07, 0, .12, .035], [.07, 0, .12, .035], [.07, 0, -.05, .035]], 4, { cap: false }), 'iron', { tint: [.8, .72, .66] }); s.join(g, { at: p, rot: [0, yaw, 0] }); }
-// Weed dried black: flat ribbons that hang from the joints.
+// Weed dried brown: broad ribbons that hang from the joints (thin black ones read as needles).
 function weed(s, at, us, l, seed = 1, long = 1) {
   if (l > 1) return; const m = blank(), r = rng(seed);
-  if (l) { for (const [u, y] of us) for (const e of [-.34, .02, .33]) { const x = u + e, w = r.range(.12, .2), L = long * r.range(.5, .95), n = sub(at(x, y, 1), at(x, y, 0)); quad(m, at(x - w, y, .07), at(x + w, y, .07), at(x + r.range(-.1, .1), y - L, .08), at(x + r.range(-.1, .1), y - L, .08), n, [[0, 0], [.3, 0], [.15, 1], [.15, 1]]); } s.add(m, 'bark', { tint: [.24, .24, .22] }); return; }     // from afar three dark tongues for each bush
-  for (const [u, y] of us) for (let k = 0; k < 7; k++) { const x = u + r.range(-.5, .5), L = long * r.range(.3, 1), w = r.range(.018, .05), sway = r.range(-.1, .1), P = [[x - w, y, .05], [x + w, y, .05], [x + w * .8 + sway * .6, y - L * .55, .09], [x - w * .8 + sway * .6, y - L * .55, .09], [x + sway, y - L, .06]].map(p => at(...p)), n = sub(at(x, y, 1), at(x, y, 0)); quad(m, P[0], P[1], P[2], P[3], n, [[0, 0], [.1, 0], [.1, .5], [0, .5]]); quad(m, P[3], P[2], P[4], P[4], n, [[0, .5], [.1, .5], [.05, 1], [.05, 1]]); } s.add(merge(m, flip(m)), 'bark', { tint: [.17, .17, .16], sway: .12 }); }
+  for (const [u, y] of us) for (let k = 0; k < 4; k++) { const x = u + (k - 1.5) * .25 + r.range(-.1, .1), L = long * r.range(.35, .95), w = r.range(.05, .12), sway = r.range(-.1, .1); if (l) { const q = at(x + sway * .5, y - L * .92, .08); quad(m, at(x - w, y, .07), at(x + w, y, .07), q, q, sub(at(x, y, 1), at(x, y, 0)), [[0, 0], [.1, 0], [.05, 1], [.05, 1]]); continue; }     // (from afar a tongue for each)
+    const P = [[x - w, y, .05], [x + w, y, .05], [x + w * .8 + sway * .6, y - L * .55, .09], [x - w * .8 + sway * .6, y - L * .55, .09], [x + sway, y - L, .06]].map(p => at(...p)), n = sub(at(x, y, 1), at(x, y, 0)); quad(m, P[0], P[1], P[2], P[3], n, [[0, 0], [.1, 0], [.1, .5], [0, .5]]); quad(m, P[3], P[2], P[4], P[4], n, [[0, .5], [.1, .5], [.05, 1], [.05, 1]]); } s.add(l ? m : merge(m, flip(m)), 'bark', { tint: (x, y, z) => mul([1.05, .9, .62], 1 + .4 * noise(x * 7, y * 3, z * 7, seed)), sway: .12 }); }
 const quayFoot = (s, x0, x1, l, { h = .34, d = .9, z = 1, seed = 3 } = {}) => { for (const g of [1, -1]) { const xs = span(x0, x1, by(l, 12, 6, 1)), m = blank(), w = x => { const a = (x + 4) / 8 * TAU; return .75 + .45 * noise(cos(a) * 1.4, sin(a) * 1.4, g * 3, seed); }, P = xs.map(x => by(l, [[-.02, 1], [.25, .62], [1, -.06]], [[-.02, 1], [1, -.06]], [[-.02, 1], [1, -.06]]).map(([q, e]) => [x, max(-.05, h * w(x) * e), g * (z + q * d * w(x + .7))])); for (let k = 0; k + 1 < xs.length; k++) for (let j = 0; j + 1 < P[0].length; j++) quad(m, P[k][j], P[k + 1][j], P[k + 1][j + 1], P[k][j + 1], [0, 1, 0], [P[k][j], P[k + 1][j], P[k + 1][j + 1], P[k][j + 1]].map(p => [p[0], p[2]])); s.add(normals(m, 80), 'salt', { tint: SALT }); } };
 const straight = (g = 1) => (u, y, d) => [u * g, y, g * (1 + d - .06 * y / WALL)];
 // 8 m of it, x -4 .. 4, faces at z = 1 and -1. Pieces join end to end; both sides may be seen.

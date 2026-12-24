@@ -13,13 +13,14 @@
 // a frame. night: 0 a bite is out of the sun, .34 deep, .67 turning, 1 totality. dawn is a value of its own: 0..1 over
 // whatever hour it was when the sun was freed, and the moon goes on the way it was going.
 //
-// P.sky(env) -> { group, load(), use(world), update(eye, dt, night), setQuality(q), recipe(night), sunScreen(camera, to), stats,
+// P.sky(env) -> { group, load(), use(world), update(eye, dt, night), setQuality(q), recipe(night), sunScreen(camera, to), free(), stats,
 //   dawn       0..1, set by the story
 //   hiccup(s)  time slips: the clouds lurch into the sun, the light gutters, the corona flares; over in a second and a half
 //   air        a fog node for scene.fogNode: the scene's fog, but its colour is P.haze's. Set at once where nobody has one
 //   seen       uniforms others may read: night, dawn, sun (what is left of its light: a colour), jolt (a hiccup, 1..0) }
 // P.skyRecipe(night)  the same recipe, before there is a sky
 // P.haze(env)   a node: the air's colour where a material looks, to use as fog in place of the scene's one colour
+// P.air(env, d) the same in a direction (a unit vector as a node), for what is drawn flat on the horizon
 // P.bands(env)  a node round 1: the shadow bands that crawl over all that is flat just before and after totality; a ground
 //               multiplies its colour by it (it is 1, and free, at any other hour)
 (function (root, factory) {
@@ -49,20 +50,20 @@
   //   away, toward: what the haze's colour is multiplied by, away from the sun and toward it.
   //   disc: the sun's face; glare: what spills. corona, stars, black (how black the moon is), bands. twist: the whirl.
   const HOURS = [
-    { at: 0, hemi: [.80, .85, .94], ground: [.80, .74, .70], hemiK: .50, sun: [1, .335, .105], sunK: 6.4, fog: [.150, .112, .098], density: .0034, thin: .20, exposure: 1.0, body: [.80, .76, .74], lamps: 9,
-      front: [.50, .185, .095], back: [.165, .185, .23], over: [.125, .135, .155], ring: [.085, .074, .070], under: [.135, .103, .084],
+    { at: 0, hemi: [.74, .85, 1], ground: [.78, .77, .78], hemiK: .80, sun: [1, .51, .235], sunK: 6.3, fog: [.150, .112, .098], density: .0034, thin: .20, exposure: 1.0, body: [.80, .76, .74], lamps: 9,
+      front: [.44, .205, .115], back: [.205, .245, .32], over: [.125, .135, .155], ring: [.080, .080, .084], under: [.125, .112, .104],
       zen: [.062, .060, .063], low: [.150, .117, .106], warm: [.170, .062, .034], near: [.27, .052, .012], band: [.110, .062, .046], ice: [.36, .265, .225], iceK: .92, dark: [.040, .036, .039], rim: [.60, .245, .130], bankK: .80,
       away: [.86, .84, .88], toward: [1.8, 1.25, .95], disc: [1.50, .026, .002], glare: [.130, .0175, .0030], corona: 0, stars: 0, black: .70, twist: .30 },
-    { at: .46, hemi: [.82, .82, .90], ground: [.80, .70, .66], hemiK: .54, sun: [1, .46, .25], sunK: 4.2, fog: [.100, .030, .022], density: .0036, thin: .20, exposure: 1.06, body: [.78, .72, .70], lamps: 10,
-      front: [.46, .110, .058], back: [.165, .160, .190], over: [.135, .102, .106], ring: [.115, .054, .046], under: [.110, .085, .077],
+    { at: .46, hemi: [.78, .83, .98], ground: [.76, .72, .72], hemiK: .74, sun: [1, .55, .32], sunK: 4.5, fog: [.100, .030, .022], density: .0036, thin: .20, exposure: 1.06, body: [.78, .72, .70], lamps: 10,
+      front: [.46, .110, .058], back: [.185, .208, .265], over: [.135, .102, .106], ring: [.108, .058, .054], under: [.105, .092, .090],
       zen: [.021, .0088, .0102], low: [.074, .0185, .0148], warm: [.235, .0265, .0092], near: [.36, .045, .0085], band: [.150, .026, .0105], ice: [.33, .057, .030], iceK: .95, dark: [.0125, .0062, .0074], rim: [.54, .080, .028], bankK: .90,
       away: [.70, .86, .98], toward: [2.3, 1.45, 1.10], disc: [3.6, .40, .035], glare: [.150, .0165, .0032], corona: 0, stars: 0, black: .84, twist: .42 },
-    { at: .80, hemi: [.80, .80, .96], ground: [.68, .62, .70], hemiK: .50, sun: [1, .72, .58], sunK: 1.75, fog: [.040, .0215, .031], density: .0036, thin: .18, exposure: 1.18, body: [.72, .70, .76], lamps: 11,
-      front: [.23, .085, .090], back: [.128, .130, .178], over: [.100, .096, .140], ring: [.115, .060, .056], under: [.078, .067, .075],
+    { at: .80, hemi: [.76, .80, 1], ground: [.68, .65, .74], hemiK: .66, sun: [1, .72, .58], sunK: 1.75, fog: [.040, .0215, .031], density: .0036, thin: .18, exposure: 1.18, body: [.72, .70, .76], lamps: 11,
+      front: [.23, .085, .090], back: [.148, .166, .228], over: [.100, .096, .140], ring: [.115, .060, .056], under: [.078, .067, .075],
       zen: [.0072, .0060, .0150], low: [.0270, .0125, .0230], warm: [.072, .0170, .0215], near: [.170, .046, .0220], band: [.185, .054, .0125], ice: [.088, .036, .050], iceK: .92, dark: [.0056, .0042, .0082], rim: [.175, .050, .040], bankK: .92,
       away: [.86, .92, 1.08], toward: [2.0, 1.40, 1.15], disc: [5.0, 2.0, .70], glare: [.085, .0215, .0100], corona: .06, stars: .14, black: .94, twist: .56 },
-    { at: 1, hemi: [.66, .80, 1], ground: [.50, .52, .62], hemiK: .44, sun: [.70, .84, 1], sunK: .92, fog: [.0290, .0135, .0165], density: .0033, thin: .15, exposure: 1.24, body: [.54, .62, .74], lamps: 13,
-      front: [.10, .125, .17], back: [.078, .098, .14], over: [.08, .11, .165], ring: [.200, .058, .032], under: [.038, .043, .058],
+    { at: 1, hemi: [.66, .80, 1], ground: [.52, .56, .68], hemiK: .57, sun: [.70, .84, 1], sunK: .92, fog: [.0290, .0135, .0165], density: .0033, thin: .15, exposure: 1.24, body: [.54, .62, .74], lamps: 13,
+      front: [.10, .125, .17], back: [.098, .132, .186], over: [.08, .11, .165], ring: [.170, .062, .042], under: [.038, .043, .058],
       zen: [.0030, .0042, .0095], low: [.0080, .0073, .0135], warm: [.0070, .0078, .0125], near: [.022, .026, .034], band: [.62, .098, .0215], ice: [.022, .023, .032], iceK: .70, dark: [.0024, .0024, .0042], rim: [.040, .028, .032], bankK: .88,
       away: [1.0, 1.0, 1.0], toward: [1.12, 1.08, 1.12], disc: [6, 4, 2.4], glare: [.020, .023, .030], corona: 1, stars: 1, black: 1, twist: .70 }
   ];
@@ -119,6 +120,7 @@
   const common = env => shared || (shared = { away: env.TSL.uniform(new env.THREE.Color(1, 1, 1)), toward: env.TSL.uniform(new env.THREE.Color(1, 1, 1)), bands: env.TSL.uniform(0), waveA: env.TSL.uniform(new env.THREE.Vector4()), waveB: env.TSL.uniform(new env.THREE.Vector4()) });
   const toSun = d => d.y.mul(SUN[1]).add(d.z.mul(SUN[2]));
   function air(env, fog, d) { const { mix, exp } = env.TSL, U = common(env); return fog.mul(mix(U.away, U.toward, exp(toSun(d).sub(.95).mul(1.9)))); }
+  const airIn = (env, d) => air(env, env.TSL.reference('color', 'color', env.scene.fog), d);
   function haze(env) {
     const { TSL, scene } = env;
     return air(env, TSL.reference('color', 'color', scene.fog), TSL.normalize(TSL.positionWorld.sub(TSL.cameraPosition)));
@@ -139,7 +141,7 @@
     const { Fn, If, vec2, vec3, vec4, float, uint, mix, smoothstep, exp, log, uniform, positionLocal, pow, atan, length, fract, floor, sin, normalize, texture, max, min } = TSL;
     let quality = env.quality || 'high';
     const group = new THREE.Group(); group.name = 'helion-sky'; scene.add(group);
-    const color = () => uniform(new THREE.Color()), U = { fog: TSL.reference('color', 'color', scene.fog), pixel: uniform(.0015), flow: uniform(new THREE.Vector4()), moon: uniform(new THREE.Vector2(2, 1)), bead: uniform(new THREE.Vector3()), whole: uniform(1), jolt: uniform(0), time: uniform(0) };
+    const color = () => uniform(new THREE.Color()), U = { fog: TSL.reference('color', 'color', scene.fog), lip: uniform(-1e4), pixel: uniform(.0015), flow: uniform(new THREE.Vector4()), moon: uniform(new THREE.Vector2(2, 1)), bead: uniform(new THREE.Vector3()), whole: uniform(1), jolt: uniform(0), time: uniform(0) };
     const COLORS = ['zen', 'low', 'warm', 'near', 'band', 'ice', 'dark', 'rim', 'disc', 'glare'], NUMBERS = ['iceK', 'bankK', 'corona', 'stars', 'black', 'twist'];
     for (const k of COLORS) U[k] = color(); for (const k of NUMBERS) U[k] = uniform(0);
     const seen = { night: uniform(0), dawn: uniform(0), sun: color(), jolt: U.jolt };
@@ -225,7 +227,9 @@
       const halo = exp(r.mul(-.62)).mul(1.15).add(exp(r.mul(r).mul(-.42)).mul(1.1)).toVar();
       // where the moon stands before the sun there is less of it, and at totality none over the black
       const less = float(1).sub(fall(MOON * .7, MOON * 1.25, length(at.mul(Math.tan(WIDE_ANGLE) / SUN_R).sub(U.moon))).mul(U.black).mul(.92).mul(max(exp(r.sub(1).max(0).mul(-5)), smoothstep(.85, 1, U.black))));
-      return vec4(U.glare.mul(halo).mul(end).mul(less), 1);
+      // (the light that spills lies before the water too, but no moon stands there: under the wave's lip nothing is cut out of it)
+      const over = smoothstep(-7, 7, TSL.positionWorld.y.sub(U.lip));
+      return vec4(U.glare.mul(halo).mul(end).mul(mix(float(1), less, over)), 1);
     })();
     const glare = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), spill); glare.frustumCulled = false; glare.renderOrder = 910; glare.name = 'helion-glare';
     { const x = new THREE.Vector3(1, 0, 0), z = new THREE.Vector3(-SUN[0], -SUN[1], -SUN[2]), y = z.clone().cross(x).normalize(); glare.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); }
@@ -236,17 +240,17 @@
     const lightProbe = gain => { for (let i = 0; i < 9; i++) probe.sh.coefficients[i].set(LEAN[i * 3] * gain, LEAN[i * 3 + 1] * gain, LEAN[i * 3 + 2] * gain); };
 
     /* ---------- pictures ---------- */
-    const wanted = new Map();                        // each is fetched once, when a quality first needs it
+    let gone = false; const wanted = new Map();      // each is fetched once, when a quality first needs it
     const image = (t, name) => { if (!wanted.has(name)) wanted.set(name, (async () => {
       const url = stamped(new URL('../textures/helion/' + name + '.webp', SCRIPT || location.href).href), r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
-      t.image = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); t.needsUpdate = true;
+      const bitmap = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); if (gone) { bitmap.close(); return; } t.image = bitmap; t.needsUpdate = true;
     })()); return wanted.get(name); };
     const pictures = q => Promise.all([image(T.corona, 'sky_corona/corona-2048'), ...(q === 'low' ? [image(T.veilLow, 'sky_drain/veil-2048'), image(T.bankLow, 'sky_drain/bank-1024')] : [image(T.veil, 'sky_drain/veil-4096'), image(T.bank, 'sky_drain/bank-2048')])]).catch(e => console.warn('[The Hollow] the sky of Helion has no clouds:', e.message));
 
     // The scene's own fog, in the air's colours. A game that has a fog node of its own sets this one while Helion is played.
     const fogNode = TSL.fog(haze(env), TSL.densityFogFactor(TSL.reference('density', 'float', scene.fog))); if (!scene.fogNode) scene.fogNode = fogNode;
 
-    let clock = 0, high = 0, low = 0; const size = new THREE.Vector2(), wrapTo = (a, n) => a - Math.floor(a / n) * n;
+    let clock = 0, high = 0, low = 0, lipX = 1e9, lipY = 0; const size = new THREE.Vector2(), wrapTo = (a, n) => a - Math.floor(a / n) * n;
     const set = (u, name) => { const o = AT[name]; u.value.setRGB(now[o], now[o + 1], now[o + 2]); };
     return {
       group, dome, glare, probe, air: fogNode, seen, textures: T, recipe, get sun() { return SUN; }, get stats() { return { draws: 2 }; },
@@ -278,6 +282,9 @@
         const flick = 1 + joltK * 1.4 * Math.abs(Math.sin(clock * 31)); U.glare.value.multiplyScalar(flick);
         // the glare hangs just before the wave's lip; far from it, or where there is none, far out
         const off = Math.min(camera.far * .80, Math.max(40, (eye.z - LIP) / -SUN[2] * .93)); glare.position.set(eye.x + SUN[0] * off, eye.y + SUN[1] * off, eye.z + SUN[2] * off); glare.scale.setScalar(off * Math.tan(WIDE_ANGLE));
+        // (how high the lip is where the glare hangs: seen from here, not as it stands)
+        if (P.crest && Math.abs(eye.x - lipX) > 6) { lipX = eye.x; const s = Math.abs(eye.x) > P.SEA.halfX - P.SEA.corner ? 0 : (eye.x + P.SEA.length) % P.SEA.length; lipY = (P.crest(s).y + P.crest((s + 24) % P.SEA.length).y + P.crest((s - 24 + P.SEA.length) % P.SEA.length).y) / 3; }
+        U.lip.value = eye.z > LIP ? eye.y + (lipY - eye.y) * off * -SUN[2] / Math.max(1, eye.z - LIP) : -1e4;
         lightProbe(1 - .2 * joltK);
         // shadow bands: strongest while the sickle is a thread, and for a breath after the sun is free
         const b = Math.max(ease((n - .70) / .16) * (1 - ease((n - .965) / .02)) * (dawnK > 0 ? 0 : 1), ease(dawnK / .1) * (1 - ease((dawnK - .2) / .3))); C.bands.value = b;
@@ -285,9 +292,14 @@
         seen.night.value = n; seen.dawn.value = dawnK; seen.sun.value.setRGB(r.sun.color[0], r.sun.color[1], r.sun.color[2]).multiplyScalar(r.sun.intensity);
         if (env.plain) { if (env.plain.thin) env.plain.thin.value = r.fog.thin; if (env.plain.lamps && env.plain.lamps.gain) env.plain.lamps.gain.value = r.lamps; }
         renderer.getDrawingBufferSize(size); U.pixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, size.y);
+      },
+      // Left for good: pictures, shapes and shaders go. (What all skies share, the hour and the air, begins anew.)
+      free() {
+        gone = true; if (group.parent) group.parent.remove(group); if (scene.fogNode === fogNode) scene.fogNode = null;
+        for (const k in T) { if (T[k].image && T[k].image.close) T[k].image.close(); T[k].dispose(); } dome.geometry.dispose(); glare.geometry.dispose(); spill.dispose(); for (const k in mats) mats[k].dispose(); shared = null; dawnK = joltK = held = 0;
       }
     };
   }
-  P.sky = sky; P.skyRecipe = recipe; P.haze = haze; P.bands = bands; P.SKY_HOURS = { HOURS, DAWN, tune() { ROWS = HOURS.map(row); DAWN_ROW = row(DAWN); }, at(night, dawn = 0) { const was = dawnK, o = {}; dawnK = dawn; hour(night); dawnK = was; for (const k in DAWN) o[k] = Array.isArray(DAWN[k]) ? [now[AT[k]], now[AT[k] + 1], now[AT[k] + 2]] : now[AT[k]]; return o; } };
+  P.sky = sky; P.skyRecipe = recipe; P.haze = haze; P.air = airIn; P.bands = bands; P.SKY_HOURS = { HOURS, DAWN, tune() { ROWS = HOURS.map(row); DAWN_ROW = row(DAWN); }, at(night, dawn = 0) { const was = dawnK, o = {}; dawnK = dawn; hour(night); dawnK = was; for (const k in DAWN) o[k] = Array.isArray(DAWN[k]) ? [now[AT[k]], now[AT[k] + 1], now[AT[k] + 2]] : now[AT[k]]; return o; } };
   return P;
 });
