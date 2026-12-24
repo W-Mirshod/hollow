@@ -8,6 +8,6 @@
   "attack2": {"seconds": 1.0, "loop": false, "what": "warning: wings high, head down; .34-.40 s chest thrown back, face snaps at the player, mouth opens too far, trembles; from .80 it tips forward into dive"},
   "dive":    {"seconds": 1.0, "loop": true,  "what": "wings folded back and rattling, arms out in front snatching in turn, mouth first"},
   "hit":     {"seconds": 0.6, "loop": false, "what": "thrown back, one wing buckles, catches itself"},
-  "death":   {"seconds": 1.5, "loop": false, "what": "wings go up as the body drops out of them, then fold over it; hold the last frame"}
+  "death":   {"seconds": 1.5, "loop": false, "what": "wings go up as the body drops out of them, lands on its back at .6 s, bounces once, sinks flat with the wings open; hold the last frame"}
  }
 }
