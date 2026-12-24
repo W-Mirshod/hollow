@@ -5,6 +5,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 export const TOOLS = process.env.PLAIN_TOOLS || '/home/user/plain-tools';
@@ -21,7 +22,23 @@ export * as functions from '@gltf-transform/functions';
 export const { THREE, BVH, MeshoptEncoder, MeshoptSimplifier, MeshoptDecoder, sharp, core, ALL_EXTENSIONS, functions } = await import(pathToFileURL(hub).href);
 await MeshoptEncoder.ready; await MeshoptSimplifier.ready; await MeshoptDecoder.ready;
 export const io = () => new core.NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
-// Where built parts are kept between the builders and pack.mjs (one GLB a part), and where downloads are cached.
-export const PARTS_DIR = process.env.PLAIN_PARTS || path.join(os.homedir() === '/root' ? '/home/user' : os.homedir(), 'plain-parts');
-export const RAW_DIR = process.env.PLAIN_RAW || path.join(os.homedir() === '/root' ? '/home/user' : os.homedir(), 'plain-raw');
 export const REPO = path.resolve(new URL('../..', import.meta.url).pathname);
+// The world worked on: PLAIN_REALM=helion for the one of public/helion, scripts/helion, models/helion and textures/helion.
+export const REALM = process.env.PLAIN_REALM || 'plain';
+// Where built parts are kept between the builders and pack.mjs (one GLB a part), and where downloads are cached.
+const HOME = os.homedir() === '/root' ? '/home/user' : os.homedir();
+export const PARTS_DIR = process.env.PLAIN_PARTS || path.join(HOME, REALM + '-parts');
+export const RAW_DIR = process.env.PLAIN_RAW || path.join(HOME, 'plain-raw');
+// The files that say what the world is, in the order they run: the shared rules, map.js (the realm), its parts, then the
+// rest by name. dir: another copy of its folder.
+const SHARED = ['world.js', 'light.js', 'nav.js', 'horizon.js', 'floor.js', 'stream.js'], LAST = ['ground.js', 'sky.js', 'life.js'];
+export function files(dir = path.join(REPO, 'public', REALM)) {
+  const plain = path.join(REPO, 'public/plain'), has = d => fs.existsSync(d) ? fs.readdirSync(d).filter(f => f.endsWith('.js')).sort() : [], own = has(dir).filter(f => !SHARED.includes(f)), first = own.filter(f => f === 'map.js' || /^parts/.test(f)).sort((a, b) => (b === 'map.js') - (a === 'map.js'));
+  return { shared: SHARED.filter(f => has(plain).includes(f)).map(f => 'plain/' + f), own: [...first, ...own.filter(f => !first.includes(f) && !LAST.includes(f)), ...own.filter(f => LAST.includes(f))].map(f => REALM + '/' + f) };
+}
+// The world with its parts, in node: what pack.mjs holds the shapes against.
+export function country() {
+  const require = createRequire(import.meta.url), at = f => path.join(REPO, 'public', f), { shared, own } = files();
+  const plain = require(at(shared[0])); for (const f of own) if (/\/(map|parts[^/]*)\.js$/.test(f)) require(at(f));
+  const P = plain.realms.get(REALM); if (!P) throw new Error(`public/${REALM}/map.js makes no realm named ${REALM}`); return P;
+}

@@ -5,10 +5,16 @@
 // A mesh is { p: [x, y, z ...], n: [...], uv: [...] in metres, i: [...] }. Metres, y up, the front toward +z, the foot at y = 0.
 import fs from 'node:fs';
 import path from 'node:path';
-import { THREE, BVH, MeshoptSimplifier, core, io, PARTS_DIR } from './tools.mjs';
+import { pathToFileURL } from 'node:url';
+import { THREE, BVH, MeshoptSimplifier, core, io, PARTS_DIR, REPO, REALM } from './tools.mjs';
 
 // The tileable surfaces, and how many metres one repeat covers. Every material name in a part file is one of these
-// (or the name of an atlas skin, for scanned props with a texture of their own: see scans.mjs).
+// (or the name of an atlas skin, for scanned props with a texture of their own: see scans.mjs). Another world has these
+// and up to eight of its own (textures/<realm>/<name>/), named in scripts/<realm>/tiles.mjs:
+//   export const TILE = { marble: 2.4, bronze: 1.5 };       metres a repeat
+//   export const METAL = { bronze: .9 };                    how much of a metal a surface is (none when not named)
+const own = path.join(REPO, 'scripts', REALM, 'tiles.mjs'), more = REALM !== 'plain' && fs.existsSync(own) ? await import(pathToFileURL(own).href) : {};
+export const OWN = Object.freeze({ ...more.TILE }), METAL = Object.freeze({ ...more.METAL });
 export const TILE = Object.freeze({
   stone: 2.2,     // carved, weathered limestone: headstones, tombs, statues, the cathedral
   rock: 5,        // raw dark basalt: the Crown, menhirs, cliffs, boulders
@@ -21,7 +27,8 @@ export const TILE = Object.freeze({
   bone: 1.6,      // old bone, chalk and ivory
   cloth: 1.2,     // burial linen, sacking, canvas
   earth: 2.5,     // turned clay with roots and small stones
-  straw: 1.5      // straw, thatch, dead reed (stalks run along v)
+  straw: 1.5,     // straw, thatch, dead reed (stalks run along v)
+  ...OWN
 });
 
 /* ---------------------------------------------------------------- numbers */

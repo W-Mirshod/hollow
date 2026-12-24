@@ -27,7 +27,7 @@
     ['mound', [1.1, .84, 2.2], undefined], ['pit', [1.7, .36, 2.75], undefined], ['pit_long', [3.5, 1.2, 14.1], undefined],
     ['shroud', [.52, .36, 1.95], undefined], ['shroud_pile', [2.2, .8, 2.1], round(1, .75)], ['candles', [.55, .3, .55], undefined], ['lantern', [.3, .5, .3], undefined]
   ], (size, solid) => ({ size, solid, far: 130, shadow: size[1] > .3 }));
-  P.part('shroud_hung', { size: [.6, 2.2, .6], far: 170, keep: .3 });             // origin where the rope is tied; hangs down 2.2 m
+  P.part('shroud_hung', { size: [.6, 2.2, .6], far: 170, keep: .3, hangs: true });             // origin where the rope is tied; hangs down 2.2 m
   T([['iron_fence', [2.9, 1.95, .13], 1.45, 1.95], ['iron_fence_broken', [3.05, 1.95, .62], 1.45, 1.2], ['iron_post', [.4, 2.4, .4], .2, 2.4]],
     (size, hx, h) => ({ size, solid: box(hx, .1, h), far: 150 }));
   P.part('gate_arch', { size: [6.1, 5.2, 1.35], solid: [box(.5, .45, 5.4, { x: -2.5 }), box(.5, .45, 5.4, { x: 2.5 })], far: 300 });  // the cemetery's own small gate, 4 m clear

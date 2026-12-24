@@ -1,4 +1,4 @@
-// The Hollow: draws the plain of The Eclipse round the survivor. Blocks ahead are made in a worker long before they come
+// The Hollow: draws a world of world.js round the survivor. Blocks ahead are made in a worker long before they come
 // out of the fog, and dropped once they are far behind; no frame waits for one.
 //
 // How it stays smooth however far one goes:
@@ -11,35 +11,41 @@
 //   - a thing is on that list if it can be seen, or if its shadow can fall into the sun's shadow map, or both: each
 //     pass draws its own part of the list;
 //   - things rise out of the ground over the last stretch of fog instead of popping in;
+//   - lamps light the ground, the walls and whoever stands there without being lights of the engine's: light.js;
 //   - matrices are worked out near a local origin and in 64 bits on the CPU, so nothing trembles ten kilometres out.
 //
-// HollowPlain.stream({ THREE, TSL, renderer, scene, land, quality }) ->
+// P.stream({ THREE, TSL, renderer, scene, land, quality, live }) ->        (P: HollowPlain, or another realm)
 //   { group, load(), use(world), update(eye, forward, dt), setQuality(q), night (uniform 0..1), masks, wrap, stats, loaded,
 //     prepare(x, z) -> promise   makes what is needed round a place beforehand, in the worker (before a jump, at a level's start)
 //     fill(eye, forward)         makes it all at once, here and now (behind a loading screen only)
 //     warm(camera, draw) -> promise   builds every pipeline, so that none is built in play
 //     move(list)                 things of the kit that something else moves (the gate's leaves)
-//     memory() }                 megabytes on the GPU
-// land: the landscape kit (landscape.mjs). Shapes: models/plain/kit.glb, nodes '<part>@<lod>#<tile|atlas>', and kit.json.
+//     lamps                      the light of all lamps (light.js; nothing in a world without): lamps.gain.value, its strength
+//     memory()                   megabytes on the GPU
+//     free() }                   gives everything back, when the level is left; the stream is of no use after it
+// land: the landscape kit (landscape.mjs). Shapes: models/<realm>/kit.glb, nodes '<part>@<lod>#<tile|atlas>', and kit.json.
+// live: what beats or flickers: a function (the place in the world, a node) -> a node; it multiplies the light of the lamps
+// that are `live`, and the glow of the parts that are.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./world.js'));
   else factory(root.HollowPlain);
-})(typeof self !== 'undefined' ? self : this, function (P) {
+})(typeof self !== 'undefined' ? self : this, function (Plain) {
   'use strict';
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
   const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
-  const BLOCK = P.BLOCK, WINDOW = 1024, TILES = WINDOW / BLOCK;   // the ground masks: a window of 8 x 8 blocks, wrapped
+  const BLOCK = Plain.BLOCK, WINDOW = 1024, TILES = WINDOW / BLOCK;   // the ground masks: a window of 8 x 8 blocks, wrapped
 
   // range: how much of each part's own distance is drawn. lod: at how many of its own sizes a shape gives way to the next
   // coarser one. near: metres within which things cast shadows, until the sun's own shadow box is known. view: metres of
   // blocks kept. slip: pixels a coarser shape may stray from the finer one before it takes its place. most: triangles the
-  // plain may draw, shadows included (when there are more, shapes give way sooner). tile, atlas: texture sizes. room: how many things can be drawn at once. speck: a thing that would look
-  // smaller than this many pixels (on a screen 1080 high) is not drawn. shadows: whether anything casts one.
+  // world may draw, shadows included (when there are more, shapes give way sooner). tile, atlas: texture sizes. room: how many
+  // things can be drawn at once. speck: a thing that would look smaller than this many pixels (on a screen 1080 high) is not
+  // drawn. shadows: whether anything casts one. fine: texels a metre of the lamps' light. A realm may have its own (def.tiers).
   const TIERS = Object.freeze({
-    high: Object.freeze({ range: 1, lod: [9, 26], near: 64, view: 440, slip: 1.5, most: 7e5, tile: 1024, atlas: 512, lamps: 160, room: 8192, speck: 2.5, shadows: true }),
-    medium: Object.freeze({ range: .82, lod: [6.5, 19], near: 50, view: 380, slip: 2.5, most: 4.2e5, tile: 1024, atlas: 512, lamps: 120, room: 6144, speck: 3, shadows: true }),
-    low: Object.freeze({ range: .62, lod: [0, 11], near: 22, view: 300, slip: 4, most: 1.4e5, tile: 512, atlas: 256, lamps: 60, room: 3072, speck: 4, shadows: false })
+    high: Object.freeze({ range: 1, lod: [9, 26], near: 64, view: 440, slip: 1.5, most: 7e5, tile: 1024, atlas: 512, lamps: 160, room: 8192, speck: 2.5, shadows: true, fine: 2 }),
+    medium: Object.freeze({ range: .82, lod: [6.5, 19], near: 50, view: 380, slip: 2.5, most: 4.2e5, tile: 1024, atlas: 512, lamps: 120, room: 6144, speck: 3, shadows: true, fine: 2 }),
+    low: Object.freeze({ range: .62, lod: [0, 11], near: 22, view: 300, slip: 4, most: 1.4e5, tile: 512, atlas: 256, lamps: 60, room: 3072, speck: 4, shadows: false, fine: 1 })
   });
   const BUDGET = 1.5;                                // milliseconds a frame for taking in blocks and painting their ground
   const STEP = 2, TURN = .09, LOOSE = .15;           // metres moved and radians turned before the list is made anew; radians it reaches past the view
@@ -133,22 +139,29 @@
   /* ================================================================ the maker: blocks made in a worker */
   // world.js run as a worker with the files it named (P.FILES). Without one (an old browser, a test) blocks are made
   // here, a little a frame.
-  function startMaker() {
+  function startMaker(P, fine) {
     if (typeof Worker === 'undefined' || !P.FILES || !P.FILES.length || !/world\.js/.test(P.FILES[0])) return null;
-    const m = { ready: false, dead: false, names: null, inbox: [], asked: [], ask, drop: () => { m.asked.length = 0; m.inbox.length = 0; } }; let w;
-    try { w = new Worker(P.FILES[0].split('#')[0] + '#maker', { name: 'plain-maker' }); } catch (e) { return null; }
+    const m = { ready: false, dead: false, names: null, inbox: [], asked: [], relit: [], told: 0, ask, relight, tell, drop, end: () => { m.dead = true; m.ready = false; w.terminate(); } }; let w;
+    try { w = new Worker(P.FILES[0].split('#')[0] + '#maker', { name: P.id + '-maker' }); } catch (e) { return null; }
     w.onmessage = ({ data }) => { if (data.names) { m.names = data.names; m.ready = true; } else m.inbox.push(data); };
-    w.onerror = e => { if (!m.dead) console.warn('[The Hollow] the plain makes its blocks without a worker:', e.message || e); m.dead = true; m.ready = false; m.asked.length = 0; w.terminate(); };
-    w.postMessage({ files: P.FILES.slice(1) });
-    function ask(seed, bx, bz) { m.asked.push(bx, bz); w.postMessage({ seed, bx, bz }); }
+    w.onerror = e => { if (!m.dead) console.warn('[The Hollow] the country makes its blocks without a worker:', e.message || e); m.asked.length = m.relit.length = 0; m.end(); };
+    w.postMessage({ files: P.FILES.slice(1), realm: P.id });
+    function ask(seed, bx, bz) { m.asked.push(bx, bz); w.postMessage({ seed, bx, bz, fine, told: m.told }); }
+    function relight(seed, bx, bz) { m.relit.push(bx, bz); w.postMessage({ seed, bx, bz, fine, told: m.told, relight: true }); }
+    // What the story has done to lamps and doors, which the maker's own world must know to bake the light.
+    function tell(world) { m.told = world.changes; w.postMessage({ seed: world.seed, lit: [...world.lit], moved: [...world.moved] }); }
+    function drop() { m.asked.length = m.relit.length = m.inbox.length = 0; m.told = 0; w.postMessage({ fresh: true }); }
     return m;
   }
+  const forget = (l, bx, bz) => { for (let i = 0; i < l.length; i += 2) if (l[i] === bx && l[i + 1] === bz) { l.splice(i, 2); return; } };
+  const listed = (l, bx, bz) => { for (let i = 0; i < l.length; i += 2) if (l[i] === bx && l[i + 1] === bz) return true; return false; };
 
-  function stream(env) {
-    const { THREE, TSL, renderer, scene, land } = env;
+  const tiersOf = P => P.limits ? Object.freeze(Object.fromEntries(Object.entries(TIERS).map(([k, t]) => [k, Object.freeze({ ...t, ...P.limits[k] })]))) : TIERS;
+  function stream(P, env) {
+    const { THREE, TSL, renderer, scene, land, live = null } = env, TIER = P.TIERS, NAME = P.id;
     const { Fn, attribute, positionGeometry, normalLocal, positionLocal, uv, vec2, vec3, vec4, ivec2, float, int, mix, sin, cos, smoothstep, texture, textureLoad, varying, uniform, time, length, exp, output, fract, floor, instanceIndex, drawIndex } = TSL;
-    const group = new THREE.Group(); group.name = 'plain';
-    let quality = TIERS[env.quality] ? env.quality : 'high', tier = TIERS[quality], world = null, loaded = false, loading = null;
+    const group = new THREE.Group(); group.name = NAME;
+    let quality = TIER[env.quality] ? env.quality : 'high', tier = TIER[quality], world = null, loaded = false, loading = null;
     const origin = new THREE.Vector3();              // the local origin all instances are measured from (whole kilometres and a bit)
     const eyeU = uniform(new THREE.Vector3()), night = uniform(0);
     const wrap = uniform(new THREE.Vector2());       // the local origin inside the 1024 m window the masks and ground repeat in (always 0: it moves by whole windows)
@@ -158,7 +171,7 @@
     const highp = TSL.highpModelViewMatrix;
     const precise = m => { if (highp) m.setupPositionView = () => highp.mul(positionLocal).xyz; return m; };
     const fogColor = TSL.reference('color', 'color', scene.fog), fogDensity = TSL.reference('density', 'float', scene.fog);
-    // Towers and the Crown stand through the fog: it thickens far more slowly for them.
+    // Towers and the border stand through the fog: it thickens far more slowly for them.
     const THIN = uniform(.34);
     const thinFog = out => { const d = TSL.positionView.length().mul(fogDensity).mul(THIN); return vec4(mix(out.rgb, fogColor, float(1).sub(exp(d.mul(d).negate())).min(.965)), out.a); };
 
@@ -200,9 +213,10 @@
     // One material per texture set and detail; `flat` drops the normal map (far shapes).
     function solid(arr, { flat = false, macro = false } = {}) {
       const m = precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 }));
-      m.name = 'plain-' + (macro ? 'macro' : flat ? 'far' : 'near');
+      m.name = NAME + '-' + (macro ? 'macro' : flat ? 'far' : 'near');
       m.positionNode = placed(macro);
       const layer = varying(attribute('_layer', 'vec4').x.mul(255), 'vLayer').setInterpolation('flat'), seed = varying(fract(numbers()[1].w), 'vSeed').setInterpolation('flat');
+      const kind = metals || lives ? varying(attribute('_layer', 'vec4').zw, 'vKind').setInterpolation('flat') : null;   // (x: its glow is `live`; y: how much of a metal it is)
       const tint = varying(attribute('color', 'vec4').mul(vec4(2, 2, 2, 1)), 'vTint');   // (stored halved, so a tint may brighten)
       const L = int(layer.add(.5));
       const col = arr ? texture(arr.color, uv()).depth(L) : vec4(.5, .5, .5, 1), det = arr ? texture(arr.detail, uv()).depth(L) : vec4(.5, .5, .85, 1);   // (color.a: how rough; detail: the normal's x and y)
@@ -215,11 +229,13 @@
         const x = det.r.mul(2).sub(1), y = det.g.mul(2).sub(1), z = TSL.sqrt(TSL.max(float(.02), float(1).sub(x.mul(x)).sub(y.mul(y))));
         m.normalNode = TSL.normalMap(vec3(det.r, det.g, z.mul(.5).add(.5)), float(1));
       }
-      m.emissiveNode = base.mul(tint.a).mul(night.mul(5).add(.8));
-      if (macro) { m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; m.customProgramCacheKey = () => 'plain-macro-' + m.id; }
+      if (metals) m.metalnessNode = kind.y;
+      const glow = base.mul(tint.a).mul(night.mul(5).add(.8));
+      m.emissiveNode = lives ? glow.mul(mix(float(1), live(TSL.positionWorld), kind.x)) : glow;
+      if (macro) { m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; m.customProgramCacheKey = () => NAME + '-macro-' + m.id; }
       return m;
     }
-    let mats = null;
+    let mats = null, metals = false, lives = false;   // (whether any surface of the kit is a metal, any part `live`)
 
     /* ---------- many shapes in one object ---------- */
     // three draws a BatchedMesh as a list of draws from shared buffers: on WebGPU each with its count of instances, one
@@ -273,7 +289,7 @@
     const batches = new Map(), kinds = [];           // part -> { part, id, lods: [{ level, pieces, n }], size, far, d1, d2, ... }; the same in a row
     let info = null, joined = null, list = null, pack = null, meshes = [];   // info: kit.json
     function standIn(p) {                            // until its shape is in the kit: a block of its size
-      const [w, h, d] = p.size, g = new THREE.BoxGeometry(w, h, d); g.translate(0, p.name === 'shroud_hung' ? -h / 2 : h / 2, 0);
+      const [w, h, d] = p.size, g = new THREE.BoxGeometry(w, h, d); g.translate(0, p.hangs ? -h / 2 : h / 2, 0);
       const n = g.attributes.position.count, color = new Float32Array(n * 4).fill(.31); for (let i = 0; i < n; i++) color[i * 4 + 3] = 0;
       g.setAttribute('color', new THREE.BufferAttribute(color, 4)); g.setAttribute('_layer', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
       return [[{ geometry: g, set: 'tile' }]];
@@ -299,13 +315,14 @@
     // the second: the list of things follows that order, so what is near is drawn first.
     async function join() {
       const parts = [...P.PARTS.values()], all = parts.map(p => { const l = (shapes.get(p.name) || standIn(p)).filter(Boolean); return lean && l.length > 1 ? l.slice(1) : l; }), skip = parts.map((p, i) => lean && (shapes.get(p.name) || []).filter(Boolean).length > 1 ? 1 : 0);
-      let V = 0, I = 0; const seenG = new Set(); for (const lods of all) for (const l of lods) for (const { geometry: g } of l) { if (seenG.has(g)) continue; seenG.add(g); V += g.attributes.position.count; I += g.index.count; }
+      const alive = new Set(), metalOf = info && info.metal ? info.layers.tile.map(n => Math.round((info.metal[n.split('/').pop()] || 0) * 255)) : []; metals = metalOf.some(v => v > 0); lives = !!live && parts.some(p => p.live);
+      let V = 0, I = 0; const seenG = new Set(); for (const [i, lods] of all.entries()) for (const l of lods) for (const { geometry: g, set } of l) { if (parts[i].live) alive.add(g); if (set === 'tile') g.userData.tile = true; if (seenG.has(g)) continue; seenG.add(g); V += g.attributes.position.count; I += g.index.count; }
       const pos = new Float32Array(V * 3), nor = new Int8Array(V * 4), st = new Float32Array(V * 2), col = new Uint8Array(V * 4), lay = new Uint8Array(V * 4), idx = V > 65535 ? new Uint32Array(I + 3) : new Uint16Array(I + 3);   // (three over: a triangle of no size, for write())
       let v = 0, i = 0, t0 = performance.now(); const place = new Map(), m3 = new THREE.Matrix3();
       for (const g of seenG) {
         if (performance.now() - t0 > 10) { await breathe(); t0 = performance.now(); }
         const n = g.attributes.position.count, m = g.userData.matrix, e = m && m.elements, p = reader(g.attributes.position), q = reader(g.attributes.normal), u = reader(g.attributes.uv), c = reader(g.attributes.color), l = reader(g.attributes._layer), k = e && m3.getNormalMatrix(m).elements;
-        const sway = l.from instanceof Float32Array ? 255 : 1;       // (the layer is a whole number; how far it sways 0..1, or 0..255 in bytes)
+        const glows = alive.has(g) ? 255 : 0, tiled = g.userData.tile, sway = l.from instanceof Float32Array ? 255 : 1;       // (the layer is a whole number; how far it sways 0..1, or 0..255 in bytes)
         for (let j = 0; j < n; j++) {
           const po = p.off + j * p.step, no = q.off + j * q.step, uo = u.off + j * u.step, co = c.off + j * c.step, lo = l.off + j * l.step, o = v + j;
           let x = p.from[po] * p.unit, y = p.from[po + 1] * p.unit, z = p.from[po + 2] * p.unit, a = q.from[no], b = q.from[no + 1], d = q.from[no + 2];
@@ -314,7 +331,7 @@
           pos[o * 3] = x; pos[o * 3 + 1] = y; pos[o * 3 + 2] = z; nor[o * 4] = Math.round(a * w); nor[o * 4 + 1] = Math.round(b * w); nor[o * 4 + 2] = Math.round(d * w);
           st[o * 2] = u.from[uo] * u.unit; st[o * 2 + 1] = u.from[uo + 1] * u.unit;
           for (let h = 0; h < 4; h++) col[o * 4 + h] = Math.round(c.from[co + h] * c.unit * 255);
-          lay[o * 4] = l.from[lo] + .5; lay[o * 4 + 1] = l.from[lo + 1] * sway;
+          lay[o * 4] = l.from[lo] + .5; lay[o * 4 + 1] = l.from[lo + 1] * sway; lay[o * 4 + 2] = glows; lay[o * 4 + 3] = tiled && metalOf[lay[o * 4]] || 0;
         }
         const from = g.index.array; for (let j = 0; j < from.length; j++) idx[i + j] = from[j] + v;
         place.set(g, { start: i, count: from.length, v0: v, vn: n }); v += n; i += from.length;
@@ -324,7 +341,7 @@
       kinds.length = 0; batches.clear();
       const kind = (p, l, macro, skip) => {
         const [w, h, d] = p.size, size = Math.max(w, h, d), first = level;
-        const bt = { part: p, id: kinds.length, macro, lods: l.map(x => new Level(level++, x.map(y => ({ set: y.set, ...place.get(y.geometry) })))), size, seen: Math.sqrt(h * Math.max(w, d)), skip, off: (info && info.off && info.off[p.name] || []).slice(skip).map(v => v / 100), far: p.far, d1: 0, d2: 0, r: Math.sqrt(w * w + h * h + d * d) / 2 * 1.08, mid: (p.name === 'shroud_hung' ? -h : h) / 2, casts: !!p.shadow, first, levels: l.length, local: 0 };
+        const bt = { part: p, id: kinds.length, macro, lods: l.map(x => new Level(level++, x.map(y => ({ set: y.set, ...place.get(y.geometry) })))), size, seen: Math.sqrt(h * Math.max(w, d)), skip, off: (info && info.off && info.off[p.name] || []).slice(skip).map(v => v / 100), far: p.far, d1: 0, d2: 0, r: Math.sqrt(w * w + h * h + d * d) / 2 * 1.08, mid: (p.hangs ? -h : h) / 2, casts: !!p.shadow, first, levels: l.length, local: 0 };
         kinds.push(bt); reach(bt); return bt;
       };
       // (a tower that a land puts in one of its blocks is an ordinary thing there: it goes into the fog with its block)
@@ -352,7 +369,7 @@
         for (const x of l.pieces) {
           // a shadow is as good from a coarser level that strays less than its blur (and a quarter of the work); in a tree's
           // twigs nobody finds the difference
-          const fair = TWIGS.test(bt.part.name) ? .17 : .05; let c = x;
+          const fair = bt.part.airy || TWIGS.test(bt.part.name) ? .17 : .05; let c = x;
           for (let j = lod + 1; j < bt.levels; j++) if (bt.off[j - 1] <= fair) c = bt.lods[j].pieces.find(y => y.set === x.set) || c;
           piles[x.set][how].push({ level: l.level, start: x.start, count: x.count, castStart: c.start, castCount: c.count }); pieces++;
         }
@@ -371,7 +388,7 @@
         const g = new THREE.InstancedBufferGeometry(); for (const k in joined.attributes) g.setAttribute(k, joined.attributes[k]); g.setIndex(joined.index); g.instanceCount = 1;
         if (webgpu) { g.setAttribute('iA', new THREE.InterleavedBufferAttribute(things, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(things, 4, 4)); }
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-        const m = new Batch(g, mats[set][how], pile); m.name = 'plain-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows;
+        const m = new Batch(g, mats[set][how], pile); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows;
         m.seen.table = at; at += pile.length; m.cast.table = at; at += pile.length; m.draw(m.seen);
         if (!webgpu) m._multiDrawBytesPerElement = joined.index.array.BYTES_PER_ELEMENT;
         group.add(m); meshes.push(m);
@@ -389,7 +406,7 @@
         else for (let y = 0; y < H; y++) for (let x = 0, p = from + y * 2 * row; x < W; x++, p += 8) { out[o++] = d[p] + d[p + 4] + d[p + row] + d[p + row + 4] + 2 >> 2; out[o++] = d[p + 1] + d[p + 5] + d[p + row + 1] + d[p + row + 5] + 2 >> 2; }
         await breathe();
       }
-      const t = new THREE.DataArrayTexture(out, W, H, n); t.format = THREE.RGFormat; t.type = THREE.UnsignedByteType; t.unpackAlignment = 1; t.name = 'plain-normals';
+      const t = new THREE.DataArrayTexture(out, W, H, n); t.format = THREE.RGFormat; t.type = THREE.UnsignedByteType; t.unpackAlignment = 1; t.name = NAME + '-normals';
       for (const k of ['wrapS', 'wrapT', 'generateMipmaps', 'minFilter', 'magFilter', 'anisotropy', 'colorSpace']) t[k] = detail[k];
       color.needsUpdate = t.needsUpdate = true; detail.dispose(); return { color, detail: t };
     }
@@ -399,17 +416,17 @@
       if (loading) return loading;
       return loading = (async () => {
         const old = { meshes, pictures, lamps }; pictures = [];
-        const base = new URL('../models/plain/', SCRIPT || location.href);
+        const base = new URL('../models/' + NAME + '/', SCRIPT || location.href);
         let gltf = null;
         try {
           info = await (await fetch(stamped(new URL('kit.json', base).href))).json();
           const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
           const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
           gltf = await loader.loadAsync(stamped(new URL('kit.glb', base).href));
-        } catch (error) { console.warn('[The Hollow] the plain has no shapes yet, plain blocks stand in:', error.message || error); }
+        } catch (error) { console.warn('[The Hollow] ' + NAME + ' has no shapes yet, plain blocks stand in:', error.message || error); }
         const sets = async (names, size) => {
-          const s = names && names.length && land ? await land.layers(names.map(n => 'plain/' + n), size).catch(e => { console.warn('[The Hollow] plain surfaces unavailable:', e); return null; }) : null;
-          const r = s && await fold(s, tier === TIERS.low); if (r) pictures.push(r.color, r.detail); return r;
+          const s = names && names.length && land ? await land.layers(names.map(n => n.includes('/') ? n : 'plain/' + n), size).catch(e => { console.warn('[The Hollow] surfaces unavailable:', NAME, e); return null; }) : null;
+          const r = s && await fold(s, tier === TIER.low); if (r) pictures.push(r.color, r.detail); return r;
         };
         const [tile, atlas] = await Promise.all([sets(info && info.layers.tile, tier.tile), sets(info && info.layers.atlas, tier.atlas)]);
         webgpu = renderer.backend.isWebGPUBackend === true; tell();
@@ -426,6 +443,7 @@
         // (from here to the end of join() nothing waits: what was drawn before, if anything, gives way in one go)
         lean = quality === 'low'; await join(); makeMaterials(tile, atlas); build(); makeLamps();
         for (const m of [...old.meshes, old.lamps && old.lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); } for (const t of old.pictures) t.dispose();
+        if (gone) { free(); return; }                // (left before it was ready)
         loaded = moved = dirty = true; towersOf = moverPack = null;
       })();
     }
@@ -437,9 +455,9 @@
     }
 
     /* ---------- lamps: a glow for each candle, lantern and window ---------- */
-    let lamps = null; const LAMP_COLORS = [[1, .52, .16], [1, .1, .04], [.62, .8, 1], [.45, 1, .55]], LAMP_FAR = 330;
+    let lamps = null; const LAMP_FAR = 330, colorOf = P.lampColor || (() => [1, .52, .16]);
     function makeLamps() {
-      const N = TIERS.high.lamps, g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1);
+      const N = TIER.high.lamps, g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1);
       g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setIndex(q.index);
       const data = new THREE.InstancedInterleavedBuffer(new Float32Array(N * 8), 8, 1); data.setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('iA', new THREE.InterleavedBufferAttribute(data, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(data, 4, 4)); g.instanceCount = 1; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
@@ -449,9 +467,10 @@
       m.setupPositionView = () => (highp || TSL.modelViewMatrix).mul(vec4(iA.xyz, 1)).xyz.add(vec3(positionGeometry.xy.mul(iA.w), 0));
       const fade = varying(exp(length(iA.xz.sub(eyeU.xz)).mul(fogDensity).mul(.8).pow(2).negate()), 'vLampFade');
       const soft = float(1).sub(r).max(0), core = soft.pow(6).mul(2.4).add(soft.pow(2).mul(.34));
-      m.colorNode = varying(iB.xyz, 'vLamp').mul(core).mul(flick).mul(fade).mul(night.mul(.9).add(.25));
-      m.customProgramCacheKey = () => 'plain-lamps';
-      const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.matrixAutoUpdate = false; mesh.name = 'plain-lamps'; mesh.raycast = () => {};
+      let shine = iB.xyz; if (live) shine = shine.mul(mix(float(1), live(TSL.modelWorldMatrix.mul(vec4(iA.xyz, 1)).xyz), iB.w));
+      m.colorNode = varying(shine, 'vLamp').mul(core).mul(flick).mul(fade).mul(night.mul(.9).add(.25));
+      m.customProgramCacheKey = () => NAME + '-lamps';
+      const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.matrixAutoUpdate = false; mesh.name = NAME + '-lamps'; mesh.raycast = () => {};
       group.add(mesh); lamps = { mesh, data, far: new Uint16Array(34) };
     }
     // The nearest lamps, as many as the quality allows: counted by distance first, so none is sorted.
@@ -462,7 +481,7 @@
       let limit = 0; for (let sum = 0; limit < 33 && (sum += rings[limit]) <= tier.lamps; limit++);
       for (let i = 0; i < activeN; i++) {
         const l = active[i].lamps;
-        for (let k = 0; k < l.length && n < tier.lamps; k++) { const v = l[k]; if (ring(v) >= limit) continue; const c = LAMP_COLORS[v.color] || LAMP_COLORS[0], o = n++ * 8; a[o] = v.x - ox; a[o + 1] = v.y; a[o + 2] = v.z - oz; a[o + 3] = v.size * 1.6; a[o + 4] = c[0]; a[o + 5] = c[1]; a[o + 6] = c[2]; a[o + 7] = 0; }
+        for (let k = 0; k < l.length && n < tier.lamps; k++) { const v = l[k]; if (ring(v) >= limit) continue; const on = world.strength(v); if (on <= 0) continue; const c = colorOf(v.color), o = n++ * 8; a[o] = v.x - ox; a[o + 1] = v.y; a[o + 2] = v.z - oz; a[o + 3] = v.size * 1.6; a[o + 4] = c[0] * on; a[o + 5] = c[1] * on; a[o + 6] = c[2] * on; a[o + 7] = +v.live || 0; }
       }
       if (!n) a[3] = 0;                               // (one of no size stays, so its pipeline exists from the start)
       lamps.mesh.geometry.instanceCount = Math.max(1, n); send(lamps.data, Math.max(1, n) * 8);
@@ -471,24 +490,32 @@
     function send(data, count) { data.updateRanges.length = 0; const r = data.range || (data.range = { start: 0, count: 0 }); r.count = count; data.updateRanges.push(r); data.needsUpdate = true; stats.bytes += count * 4; }
 
     /* ---------- the ground's masks: a wrapped window of the world round the survivor ---------- */
-    const maskTex = () => {
-      const t = new THREE.DataTexture(new Uint8Array(WINDOW * WINDOW * 4), WINDOW, WINDOW, THREE.RGBAFormat, THREE.UnsignedByteType);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t;
+    const picture = (n, clamped) => {
+      const t = new THREE.DataTexture(new Uint8Array(n * n * 4), n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+      if (!clamped) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; } t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace; return t;
     };
-    const maskA = maskTex(), maskB = maskTex();
-    const patch = [0, 1].map(() => { const t = new THREE.DataTexture(new Uint8Array(BLOCK * BLOCK * 4), BLOCK, BLOCK, THREE.RGBAFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace; return t; });
+    const maskA = picture(WINDOW), maskB = picture(WINDOW), patch = [picture(BLOCK, true), picture(BLOCK, true)];
+    // The lamps' light lies in a window of its own like it, finer (light.js). Its size is settled at the start.
+    const fine = P.light && P.lampField ? tier.fine : 0, lightA = fine ? picture(WINDOW * fine) : null, lightB = fine ? picture(WINDOW * fine) : null, spot = fine ? [picture(BLOCK * fine, true), picture(BLOCK * fine, true)] : null;
+    if (fine) for (let i = 0, d = lightB.image.data; i < d.length; i += 4) d[i] = d[i + 1] = 128;
+    const field = fine ? P.lampField({ ...env, TSL }, { a: lightA, b: lightB, size: WINDOW, live, cheap: quality === 'low' }) : null; if (field) group.add(field);
     const SHOWN = (WINDOW - BLOCK) / 2 - 1;           // metres: farther blocks would share a place in the window with nearer ones
-    const painted = new Array(TILES * TILES).fill(null), to = new THREE.Vector2();
+    const painted = new Array(TILES * TILES).fill(null), lit = new Array(TILES * TILES).fill(null), to = new THREE.Vector2();
     let bulk = true;                                 // the first fill goes in one upload of the whole window
     const slot = b => (b.bz & TILES - 1) * TILES + (b.bx & TILES - 1);
     function lay(t, p, src, tx, tz) {
-      if (bulk) { for (let j = 0; j < BLOCK; j++) t.image.data.set(src.subarray(j * BLOCK * 4, (j + 1) * BLOCK * 4), ((tz * BLOCK + j) * WINDOW + tx * BLOCK) * 4); return; }
-      p.image.data = src; p.needsUpdate = true; renderer.copyTextureToTexture(p, t, null, to.set(tx * BLOCK, tz * BLOCK)); stats.bytes += src.length;
+      const n = p.image.width, wide = t.image.width;
+      if (bulk) { for (let j = 0; j < n; j++) t.image.data.set(src.subarray(j * n * 4, (j + 1) * n * 4), ((tz * n + j) * wide + tx * n) * 4); return; }
+      p.image.data = src; p.needsUpdate = true; renderer.copyTextureToTexture(p, t, null, to.set(tx * n, tz * n)); stats.bytes += src.length;
     }
     function paint(b) {
       const m = world.masks(b), s = slot(b), tx = s % TILES, tz = (s - tx) / TILES;
       lay(maskA, patch[0], m.a, tx, tz); lay(maskB, patch[1], m.b, tx, tz);
       painted[s] = b; b.masks = null; stats.painted++;   // (asked for again if it ever comes back)
+    }
+    function shine(b) {
+      const g = world.glow(b, fine), s = slot(b), tx = s % TILES, tz = (s - tx) / TILES; if (!g) return;
+      lay(lightA, spot[0], g.a, tx, tz); lay(lightB, spot[1], g.b, tx, tz); lit[s] = b; b.glow = null; stats.lit++;
     }
 
     /* ---------- which blocks ---------- */
@@ -498,9 +525,9 @@
     const seat = new Array(SEATS * SEATS).fill(null), order = new Int32Array(MOST), dist = new Float32Array(MOST), wantX = new Int32Array(MOST), wantZ = new Int32Array(MOST); let wantN = 0;
     const seatOf = (bx, bz) => (bz & SEATS - 1) * SEATS + (bx & SEATS - 1);
     const last = { x: 1e9, y: 0, z: 1e9, fx: 0, fy: 0, fz: 0, angle: 0 };
-    const stats = { blocks: 0, waiting: 0, missing: 1e9, instances: 0, triangles: 0, draws: 0, shadowDraws: 0, shadowTriangles: 0, objects: 0, refills: 0, refillMs: 0, makeMs: 0, worstMake: 0, painted: 0, bytes: 0, clipped: 0, maker: false };
+    const stats = { blocks: 0, waiting: 0, missing: 1e9, instances: 0, triangles: 0, draws: 0, shadowDraws: 0, shadowTriangles: 0, objects: 0, lit: 0, refills: 0, refillMs: 0, makeMs: 0, worstMake: 0, painted: 0, bytes: 0, clipped: 0, maker: false };
     const edgeDistance = (bx, bz, x, z) => { const dx = Math.max(bx * BLOCK - x, 0, x - (bx + 1) * BLOCK), dz = Math.max(bz * BLOCK - z, 0, z - (bz + 1) * BLOCK); return Math.sqrt(dx * dx + dz * dz); };
-    const maker = env.maker === false ? null : startMaker();
+    const maker = env.maker === false ? null : startMaker(P, fine);
     // The blocks needed from here, nearest first (those ahead before those behind).
     function plan(x, z, fx, fz) {
       const ahead = tier.view + 70, n = Math.ceil(ahead / BLOCK), bx0 = Math.floor(x / BLOCK), bz0 = Math.floor(z / BLOCK); let c = 0;
@@ -525,14 +552,33 @@
       const p = pack(b.x0, b.z0, BLOCK, b.items.filter(it => batches.has(it.part)).map(it => ({ kind: batches.get(it.part).local, data: it.data })));
       p.version = version; p.list = list; return b.drawn = p;
     };
-    const waiting = (bx, bz) => { const l = maker.asked; for (let i = 0; i < l.length; i += 2) if (l[i] === bx && l[i + 1] === bz) return true; return false; };
+    // What a block has that may change: doors, and things that show only while their lamp burns. Packed anew when one did.
+    const lively = b => {
+      if (b.lively && b.livelyAt === b.turned && b.lively.version === version && b.lively.list === list) return b.lively;
+      const by = new Map(), put = (name, ...v) => { const p = P.PARTS.get(name), k = batches.has(p) ? batches.get(p).local : -1; if (k < 0) return; if (!by.has(k)) by.set(k, []); by.get(k).push(...v); };
+      for (const d of b.doors) { const m = world.moved.get(d.id) || STILL; if (!m.gone) put(d.part, d.x - b.x0 + (m.x || 0), d.y + (m.y || 0), d.z - b.z0 + (m.z || 0), d.s, d.yaw + (m.yaw || 0), m.tx || 0, m.tz || 0, .5); }
+      for (const t of b.tied) if (world.strength(t) > 0) put(t.part, ...t.at);
+      const p = pack(b.x0, b.z0, BLOCK, [...by].map(([kind, data]) => ({ kind, data }))); p.version = version; p.list = list; b.livelyAt = b.turned; return b.lively = p;
+    };
+    const STILL = {};
+    // What the story did since the last frame: the maker hears of it, light that is no longer true is baked again.
+    let heard = 0;
+    function hear() {
+      if (world.changes === heard) return; heard = world.changes; dirty = true; if (maker && fine) maker.tell(world);
+      for (const k of world.stale) { const bz = k % 1024 - 512, bx = Math.floor(k / 1024) - 512, s = (bz & TILES - 1) * TILES + (bx & TILES - 1), b = lit[s]; if (b && b.bx === bx && b.bz === bz) lit[s] = null; } world.stale.clear();
+    }
+    // Takes in one answer of the maker's; returns its block, unless it was only light.
+    function receive(msg) {
+      forget(msg.relit ? maker.relit : maker.asked, msg.bx, msg.bz); if (msg.seed !== world.seed) return null;
+      if (msg.glow && msg.told !== maker.told) msg.glow = null;      // (baked before the last lamp went out)
+      if (msg.relit) { if (msg.glow && world.has(msg.bx, msg.bz)) world.block(msg.bx, msg.bz).glow = msg.glow; return null; }
+      return world.adopt(msg, maker.names);
+    }
     // Takes in what the maker has sent and asks it for more; without one, makes blocks here. `limit`: milliseconds.
     function make(limit, x, z) {
       const t0 = performance.now(), over = () => performance.now() - t0 > limit, help = limit < 1e3 && maker && maker.ready; let n = 0; stats.maker = !!(maker && maker.ready);
       if (help) while (maker.inbox.length && !(n && over())) {
-        const msg = maker.inbox.shift(), l = maker.asked; for (let i = 0; i < l.length; i += 2) if (l[i] === msg.bx && l[i + 1] === msg.bz) { l.splice(i, 2); break; }
-        if (msg.seed !== world.seed) continue;
-        const b = world.adopt(msg, maker.names); n++; stats.makerMs = msg.ms;
+        const msg = maker.inbox.shift(), b = receive(msg); if (!b) continue; n++; stats.makerMs = msg.ms;
         for (let i = 0; i < wantN; i++) if (wantX[i] === b.bx && wantZ[i] === b.bz) { for (let j = i + 1; j < wantN; j++) { wantX[j - 1] = wantX[j]; wantZ[j - 1] = wantZ[j]; } wantN--; takeIn(b); drawn(b); break; }
       }
       // what is made already, or cannot wait for the maker
@@ -541,16 +587,23 @@
         if ((!help || world.has(bx, bz) || edgeDistance(bx, bz, x, z) < 32) && !(n && over())) { const b = world.block(bx, bz); drawn(b); takeIn(b); n++; wantN--; continue; }
         wantX[w] = bx; wantZ[w++] = bz;
       }
-      if (help) for (let i = 0; i < wantN && maker.asked.length < 8; i++) if (!waiting(wantX[i], wantZ[i])) maker.ask(world.seed, wantX[i], wantZ[i]);
+      if (help) for (let i = 0; i < wantN && maker.asked.length < 8; i++) if (!listed(maker.asked, wantX[i], wantZ[i])) maker.ask(world.seed, wantX[i], wantZ[i]);
       // their ground, once they are near enough for the wrapped window to hold them
       let pale = 0;
       for (let i = 0; i < activeN; i++) {
         const b = active[i]; if (painted[slot(b)] === b || edgeDistance(b.bx, b.bz, x, z) > SHOWN) continue;
         if (n && over()) { pale++; continue; }
-        if (!b.masks && help) { pale++; if (maker.asked.length < 8 && !waiting(b.bx, b.bz)) maker.ask(world.seed, b.bx, b.bz); continue; }
+        if (!b.masks && help) { pale++; if (maker.asked.length < 8 && !listed(maker.asked, b.bx, b.bz)) maker.ask(world.seed, b.bx, b.bz); continue; }
         // (paint reaches over a block's border, so its neighbours come first: here one by one, as time allows)
         if (!b.masks && limit < 1e3) { let all = true; for (let k = 0; k < 9 && all; k++) { const nx = b.bx + k % 3 - 1, nz = b.bz + (k / 3 | 0) - 1; if (world.has(nx, nz)) continue; if (n && over()) all = false; else { world.block(nx, nz); n++; } } if (!all || over()) { pale++; continue; } }
         paint(b); n++;
+      }
+      // and the light of their lamps
+      if (fine) for (let i = 0; i < activeN; i++) {
+        const b = active[i]; if (lit[slot(b)] === b || edgeDistance(b.bx, b.bz, x, z) > SHOWN) continue;
+        if (n && over()) { pale++; continue; }
+        if (!b.glow && help) { pale++; if (maker.relit.length < 8 && !listed(maker.relit, b.bx, b.bz)) maker.relight(world.seed, b.bx, b.bz); continue; }
+        shine(b); n++;
       }
       stats.waiting = wantN + pale;
       const ms = performance.now() - t0; stats.makeMs = ms; if (limit < 1e3) stats.worstMake = Math.max(stats.worstMake, ms);
@@ -585,7 +638,7 @@
         for (const f of world.fixed) { if (!f.part.macro || !batches.has(f.part)) continue; const i = Math.floor(f.x / 1024), j = Math.floor(f.z / 1024), k = i * 4096 + j; let s = squares.get(k); if (!s) squares.set(k, s = { x0: i * 1024, z0: j * 1024, by: new Map() }); const id = batches.get(f.part).id; if (!s.by.has(id)) s.by.set(id, []); s.by.get(id).push(f.x - s.x0, f.y, f.z - s.z0, f.s, f.yaw, f.tx, f.tz, f.seed); }
         for (const s of squares.values()) towers.push(pack(s.x0, s.z0, 1024, [...s.by].map(([kind, data]) => ({ kind, data }))));
       }
-      let n = 0; for (let i = 0; i < activeN; i++) packs[n++] = drawn(active[i]); for (let i = 0; i < towers.length; i++) packs[n++] = towers[i];
+      let n = 0; for (let i = 0; i < activeN; i++) { const b = active[i]; packs[n++] = drawn(b); if (b.doors.length || b.tied.length) packs[n++] = lively(b); } for (let i = 0; i < towers.length; i++) packs[n++] = towers[i];
       if (movers.length) packs[n++] = moverPack || (moverPack = pack(movers[0].x - 512, movers[0].z - 512, 1024, movers.map(m => ({ kind: batches.get(P.PARTS.get(m.part)).id, data: [m.x - movers[0].x + 512, m.y || 0, m.z - movers[0].z + 512, m.s || 1, m.yaw || 0, 0, 0, 0] }))));
       see.angle = Math.min(1.55, lens + LOOSE); last.angle = lens + LOOSE - TURN;
       if (!sunKnown) { sun.hw = sun.hh = tier.near; sun.reach = tier.near * 1.42; }
@@ -649,9 +702,9 @@
       if (!world || !loaded) return;
       stats.bytes = 0; look(eye, forward);
       if (fresh) { fill(eye, forward); return; }     // the level's start, nothing drawn yet: everything at once
-      const planned = replan();
+      hear(); const planned = replan();
       if (planned && activeN < 4) { fill(eye, forward); return; }   // a jump: nothing of the place is there yet (prepare() makes this cheap)
-      if (planned || wantN || stats.waiting || maker && maker.inbox.length) make(BUDGET, see.x, see.z);
+      if (planned || wantN || stats.waiting || dirty || maker && maker.inbox.length) make(BUDGET, see.x, see.z);
       stats.missing = 1e9; for (let i = 0; i < wantN; i++) stats.missing = Math.min(stats.missing, edgeDistance(wantX[i], wantZ[i], see.x, see.z));
       const dx = see.x - last.x, dy = see.y - last.y, dz = see.z - last.z;
       if (dirty || dx * dx + dy * dy + dz * dz > STEP * STEP * .9 || see.fx * last.fx + see.fy * last.fy + see.fz * last.fz < COS_TURN) refill();
@@ -659,8 +712,8 @@
     const COS_TURN = Math.cos(TURN);
     function fill(eye, forward) {
       if (!world || !loaded) return;
-      look(eye, forward); at.bx = 1e9; replan(); make(1e9, see.x, see.z);
-      if (bulk) { bulk = false; maskA.needsUpdate = maskB.needsUpdate = true; }
+      look(eye, forward); hear(); at.bx = 1e9; replan(); make(1e9, see.x, see.z);
+      if (bulk) { bulk = false; maskA.needsUpdate = maskB.needsUpdate = true; if (fine) lightA.needsUpdate = lightB.needsUpdate = true; }
       fresh = false; stats.missing = 1e9; if (list) list.ease = 1; refill();
     }
     // Everything round (x, z) made in the worker, for a jump or a level's start. Resolves when a fill() there would cost next to nothing.
@@ -668,12 +721,12 @@
       if (!world || !maker) return; const w = world, seed = w.seed, ahead = tier.view + 70, n = Math.ceil(ahead / BLOCK), bx0 = Math.floor(x / BLOCK), bz0 = Math.floor(z / BLOCK), need = [], t0 = performance.now();
       while (!maker.ready && !maker.dead && performance.now() - t0 < 8000) await breathe();
       if (!maker.ready) return;
-      for (let bx = bx0 - n; bx <= bx0 + n; bx++) for (let bz = bz0 - n; bz <= bz0 + n; bz++) if (edgeDistance(bx, bz, x, z) <= ahead && !(w.has(bx, bz) && w.block(bx, bz).masks)) need.push([bx, bz]);
-      need.sort((a, b) => edgeDistance(a[0], a[1], x, z) - edgeDistance(b[0], b[1], x, z));
+      for (let bx = bx0 - n; bx <= bx0 + n; bx++) for (let bz = bz0 - n; bz <= bz0 + n; bz++) if (edgeDistance(bx, bz, x, z) <= ahead && !(w.has(bx, bz) && w.block(bx, bz).masks && (!fine || w.block(bx, bz).glow))) need.push([bx, bz]);
+      hear(); need.sort((a, b) => edgeDistance(a[0], a[1], x, z) - edgeDistance(b[0], b[1], x, z));
       for (const [bx, bz] of need) maker.ask(seed, bx, bz);
       while (world === w && !maker.dead && maker.asked.length && performance.now() - t0 < 15000) {
         await breathe(); const t = performance.now();
-        while (maker.inbox.length && performance.now() - t < 4) { const msg = maker.inbox.shift(), l = maker.asked; for (let i = 0; i < l.length; i += 2) if (l[i] === msg.bx && l[i + 1] === msg.bz) { l.splice(i, 2); break; } if (msg.seed === seed && world === w) { const b = w.adopt(msg, maker.names); if (loaded) drawn(b); } }
+        while (maker.inbox.length && performance.now() - t < 4 && world === w) { const b = receive(maker.inbox.shift()); if (b && loaded) drawn(b); }
       }
     }
     // Every pipeline this module will ever need belongs to one of its six objects or the lamps, in the colour or the shadow
@@ -686,30 +739,39 @@
       if (draw) draw(); else renderer.render(scene, camera);
     }
     function use(w) {
-      world = w; active = []; activeN = 0; spare = []; wantN = 0; seat.fill(null); painted.fill(null); bulk = fresh = moved = dirty = true; at.bx = at.bz = 1e9; towersOf = null; stats.worstMake = stats.painted = 0; stats.waiting = 0; if (maker) maker.drop();
+      world = w; active = []; activeN = 0; spare = []; wantN = 0; seat.fill(null); painted.fill(null); lit.fill(null); heard = 0; bulk = fresh = moved = dirty = true; at.bx = at.bz = 1e9; towersOf = null; stats.worstMake = stats.painted = 0; stats.waiting = 0; if (maker) maker.drop();
     }
     function setQuality(q) {
-      if (q === quality || !TIERS[q]) return;
-      quality = q; tier = TIERS[q]; version++; for (const bt of kinds) reach(bt); if (list) list.tune(); for (const m of meshes) m.castShadow = tier.shadows;
+      if (q === quality || !TIER[q]) return;
+      quality = q; tier = TIER[q]; version++; for (const bt of kinds) reach(bt); if (list) list.tune(); for (const m of meshes) m.castShadow = tier.shadows;
       at.bx = 1e9; dirty = true;
       if (lean && loaded && q !== 'low') { loading = null; load(); }   // the finer shapes and pictures come after, and take the coarse ones' place
     }
     // Things of the kit that something else moves (the gate's leaves): [{ part, x, z, y, yaw, s }], all within 500 m of the
     // first. Call it again when one has moved: it costs what a refill costs, a fifth of a millisecond.
     function move(list) { movers = list || []; moverPack = null; dirty = true; }
+    // The level is left: every buffer and picture of the world goes, and the worker with it.
+    let gone = false;
+    function free() {
+      gone = true; if (maker && !maker.dead) maker.end(); world = null; if (loading && !loaded) return;
+      for (const m of [...meshes, lamps && lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
+      for (const t of [...pictures, maskA, maskB, ...patch, lightA, lightB, ...(spot || []), things && things.isTexture ? things : null]) if (t) t.dispose();
+      if (field) { group.remove(field); field.dispose(); } if (group.parent) group.parent.remove(group);
+      meshes = []; pictures = []; lamps = joined = list = null; kinds.length = 0; batches.clear(); shapes.clear(); active = []; activeN = 0; seat.fill(null); painted.fill(null); lit.fill(null); loaded = false;
+    }
     function memory() {
       const mb = v => +(v / 1048576).toFixed(1), tex = t => t.image.width * t.image.height * (t.image.depth || 1) * (t.format === THREE.RGFormat ? 2 : 4) * (t.generateMipmaps ? 4 / 3 : 1); let shapesB = 0;
       if (joined) { for (const k in joined.attributes) shapesB += joined.attributes[k].array.byteLength; shapesB += joined.index.array.byteLength; }
-      return { surfaces: mb(pictures.reduce((n, t) => n + tex(t), 0)), masks: mb(tex(maskA) + tex(maskB)), shapes: mb(shapesB), things: mb(list ? list.room * 32 : 0), triangles: joined ? joined.index.count / 3 - 1 : 0 };
+      return { surfaces: mb(pictures.reduce((n, t) => n + tex(t), 0)), masks: mb(tex(maskA) + tex(maskB)), light: mb(fine ? tex(lightA) + tex(lightB) : 0), shapes: mb(shapesB), things: mb(list ? list.room * 32 : 0), triangles: joined ? joined.index.count / 3 - 1 : 0 };
     }
     return {
-      group, load, use, update, setQuality, night, stats, eye: eyeU, origin, thin: THIN, wrap, prepare, fill, warm, move, memory,
-      masks: { a: maskA, b: maskB, size: WINDOW },
+      group, load, use, update, setQuality, night, stats, eye: eyeU, origin, thin: THIN, wrap, prepare, fill, warm, move, memory, free,
+      masks: { a: maskA, b: maskB, size: WINDOW }, light: fine ? { a: lightA, b: lightB, size: WINDOW } : null, lamps: field,
       materials: () => mats, batches, get loaded() { return loaded; }, get active() { return active; }, get quality() { return quality; }, precise,
       // the sun's shadow box, as { right, left, top, bottom } half sides: what it holds is what casts
       get sun() { return sun; }
     };
   }
-  P.stream = stream; P.TIERS = TIERS; P.lister = lister; P.packer = packer;
-  return P;
+  Plain.tool(P => ({ stream: env => typeof env === 'number' ? P.dice(env) : stream(P, env), TIERS: tiersOf(P), lister, packer }));
+  return Plain;
 });
