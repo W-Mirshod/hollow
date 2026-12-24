@@ -59,7 +59,7 @@
     // model: the creature it is drawn as (creatures.js); size: metres tall.
     lurker: Object.freeze({ name: 'The Lurker', model: 'lurker', kind: 'stalker', hp: 6.5, walk: 1.35, chase: 4.25, reach: 1.6, damage: 24, cooldown: 1.4, radius: .36, height: 2.2, head: 1.92, size: 2.2, vision: 19, hearing: 1, death: 'The Lurker took you in a house with no light left in it.' }),
     grinner: Object.freeze({ name: 'The Grinner', model: 'grin', kind: 'shrieker', hp: 4.6, walk: 1.8, chase: 5.2, reach: 1.45, damage: 19, cooldown: 1.2, radius: .34, height: 1.85, head: 1.6, size: 1.85, vision: 16, hearing: 1.1, death: 'The Grinner caught you out in the street, grinning all the way.' }),
-    hound: Object.freeze({ name: 'The Sewer Hound', model: 'sewer', kind: 'crawler', hp: 3.4, walk: 1.7, chase: 5.6, reach: 1.45, damage: 15, cooldown: 1, radius: .38, height: 1.4, head: 1.15, size: 1.4, vision: 12, hearing: 1.3, death: 'Something ran you down in the tunnels under the town.' }),
+    hound: Object.freeze({ name: 'The Sewer Hound', model: 'sewer', kind: 'crawler', hp: 3.4, walk: 1.7, chase: 5.6, reach: 1.95, damage: 15, cooldown: 1, radius: .38, height: 1.4, head: 1.15, size: 1.4, vision: 12, hearing: 1.3, death: 'Something ran you down in the tunnels under the town.' }),
     brute: Object.freeze({ name: 'The Butcher', model: 'butcher', kind: 'warden', hp: 60, walk: 1.6, chase: 3.7, reach: 2.2, damage: 42, cooldown: 1.9, radius: .62, height: 2.9, head: 2.5, size: 2.9, vision: 26, hearing: 2, boss: true, down: 9, blows: Object.freeze([.45, 1.1, 1.6]), death: 'The Butcher came for the radio, and you were standing by it.' }),
     // In a survivor's body (the game's own partner rigs); found out, it sheds the body for a Lurker's.
     mimic: Object.freeze({ name: 'The Mimic', model: null, kind: 'stalker', hp: 5, walk: 1.3, chase: 1.3, reach: 1.2, damage: 0, cooldown: 2, radius: .32, height: 1.8, head: 1.62, size: 1.8, vision: 14, hearing: 0, death: '' })
@@ -962,7 +962,7 @@
     const creepy = () => !env.creepy || !!env.creepy();
     const EYES = { lurker: { at: [.06, 0, .08], size: .06, color: 0xe6eed8 }, grinner: { at: [.05, 0, .08], size: .06, color: 0xffd080 }, hound: { at: [.05, 0, .12], size: .05, color: 0xc4f0dc }, brute: { at: [.12, 0, .16], size: .1, color: 0xff6040 }, mimic: { at: [.05, 0, .08], size: .04, color: 0xffffff } };
     // The night town's own creatures keep their painted skins, darker under the town's lifted fill.
-    const LOOK = { lurker: { tint: [.62, .6, .6], rough: .5 }, grinner: { tint: [.62, .58, .56], rough: .55 }, hound: { tint: [.52, .56, .58], rough: .42 }, brute: { tint: [.6, .56, .55], rough: .65 } };
+    const LOOK = { lurker: { tint: [.62, .6, .6], rough: .5 }, grinner: { tint: [.62, .58, .56], rough: .55 }, hound: { tint: [.52, .56, .58], rough: .42 }, brute: { tint: [.54, .55, .58], rough: .65 } };
     const rigs = new Map(); let loading = null;
     function load() {
       if (loading) return loading;
@@ -1422,6 +1422,9 @@
         const lay = (s === 'dead' || s === 'down') && !(e.actions && e.actions.death) ? Math.min(1, e.t * 2 + (e.deadT || 0)) : 0;
         e.inner.rotation.z = lay * 1.45; e.inner.position.x = lay * K.size * .25;
         f.position.y = s === 'dead' ? -Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && !(e.actions && e.actions.rise) ? -Math.max(0, 1 - e.t / 1.2) * K.size : 0;
+        // (one whose rise begins lying down comes up out of the ground the first time; brought down, it gets up from where it lies)
+        if (s === 'down') e.fell = true;
+        if (s === 'rise' && !e.fell && e.cr && e.actions.rise && !e.cr.info.deep) f.position.y = -Math.max(0, 1 - e.t / 1.2) * K.size * .54;
         if (e.climbT > 0) { e.climbT -= dt; f.position.y -= e.climbT * 1.2; }
         if (e.hitAt > vis - .12) e.inner.position.x += Math.sin(vis * 80) * .03;
       }

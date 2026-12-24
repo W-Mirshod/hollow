@@ -75,11 +75,12 @@
 
   // The creatures (creatures.js, models/creatures): size: metres tall in the world; model: the creature it is drawn as.
   // models: the several it is drawn as, picked by its id (the same one for every player).
+  // neck: how far in front of itself a four-legged one carries its head (it stops and strikes that much sooner).
   // voice: the existing creature voice it borrows. Kinds are sent by index between co-op players, so only append.
   const KINDS = Object.freeze({
     zombie: { name: 'The Hollowed', model: 'burial', models: Object.freeze(['burial', 'ribcage']), size: 1.85, r: .4, hp: 4.5, speed: 1.4, dmg: 15, voice: 'stalker', rise: 3.4 },
     ghoul: { name: 'The Glutton', model: 'glutton', size: 2.3, r: .5, hp: 7, speed: 2.5, dmg: 22, voice: 'warden', rise: 2.8 },
-    crawler: { name: 'The Fetch', model: 'fetch', size: 1.9, r: .65, hp: 3.5, speed: 2.2, dmg: 12, voice: 'crawler', rise: 2.2, climb: 'scream' },
+    crawler: { name: 'The Fetch', model: 'fetch', size: 1.9, r: .65, neck: .7, hp: 3.5, speed: 2.2, dmg: 12, voice: 'crawler', rise: 2.2, climb: 'scream' },
     burnt: { name: 'The Cinder', model: 'cinder', size: 2, r: .4, hp: 4, speed: 5.1, dmg: 20, voice: 'shrieker', rise: 1.6 },
     colossus: { name: 'The Congregation', model: 'congregation', size: 8.5, r: 1.6, hp: 100, speed: 2.4, dmg: 45, voice: 'warden', rise: 6, boss: true },
     wraith: { name: 'The Shroud', model: 'shroud', size: 2.5, r: .75, hp: 3.5, speed: 10, dmg: 16, voice: 'shrieker', fly: true },
@@ -386,7 +387,7 @@
       colossus: { tint: [.38, .37, .37], grey: 0, wet: .65, rim: .5 },
       wraith: { tint: [.4, .41, .43], grey: 0, wet: .75, rim: .5 },
       fiend: { tint: [.4, .39, .39], grey: 0, wet: .65, rim: .5 },
-      skull: { tint: [.42, .41, .41], grey: 0, wet: .7, rim: .5 },
+      skull: { tint: [.42, .41, .41], grey: 0, wet: .6, rim: .35 },
       maw: { tint: [.4, .38, .38], grey: 0, wet: .6, rim: .5 },
       stonewing: { tint: [.4, .4, .41], grey: 0, wet: .95, rim: .45 }
     };
@@ -541,11 +542,13 @@
       e.spd += (Math.min(moved, K.speed * 2) - e.spd) * k6;
       if (K.fly) {
         if (e.dead) {
+          // It drops out of the air, levelling out: its own death crumples it where it lands, and the ground takes it.
           e.vel.y -= 14 * dt; e.pos.addScaledVector(e.vel, dt);
-          if (e.pos.y < .25) { e.pos.y = .25; e.vel.set(0, 0, 0); } else { g.rotation.z += dt * 1.6; g.rotation.x += dt; }
-          g.position.copy(e.pos); g.scale.setScalar(Math.max(.01, 1 - ramp(1.6, 3, e.t)));
-          if (b.mixer) b.mixer.update(b.actions.death ? dt : dt * .2);
-          return e.t < 3;
+          const lie = b.actions.death ? K.size / 2 : .25; if (e.pos.y < lie) { e.pos.y = lie; e.vel.set(0, 0, 0); }
+          const k5 = Math.exp(-dt * 5); e.bank *= k5; e.tilt *= k5;
+          g.position.copy(e.pos); g.position.y -= ramp(2.7, 3.7, e.t) * K.size * .7; g.rotation.set(e.tilt, e.yaw, e.bank, 'YXZ');
+          if (b.mixer) b.mixer.update(dt);
+          return e.t < 3.7;
         }
         g.scale.setScalar(1);
         const glide = e.state === 'circle' && Math.sin(clockAll * .6 + e.id * 1.7) > .35;
@@ -556,7 +559,8 @@
         g.rotation.set(e.tilt + e.kp, e.yaw, e.bank + e.kr, 'YXZ');
         // Its own clips: folded in the dive, the threat before it, frantic beats climbing away, long glides, a slow hover.
         const pose = e.state === 'dive' ? 'dive' : e.state === 'warn' ? 'attack2' : glide ? 'glide' : e.state === 'retreat' || e.spd > K.speed * .35 ? 'fly' : 'idle';
-        play(b, b.actions[pose] ? pose : 'idle', e.state === 'dive' ? .16 : .3, false, pose === 'fly' && e.state === 'retreat' ? 1.35 : 1);
+        if (e.hitT > 0) { e.hitT -= dt; play(b, 'hit', .06, true, 1.3, e.hitNew); e.hitNew = false; }
+        else play(b, b.actions[pose] ? pose : 'idle', e.state === 'dive' ? .16 : .3, false, pose === 'fly' && e.state === 'retreat' ? 1.35 : 1);
         if (b.mixer) b.mixer.update(dt);
         return true;
       }
@@ -701,7 +705,7 @@
       }
       // The horde stands and watches until its time.
       if (phase === 'dawn' && dawn < HORDE.charge) { e.yaw = angle(e.yaw, to, Math.min(1, dt * 2)); return; }
-      const reach = K.r + (K.boss ? 2.2 : 1.05);
+      const reach = K.r + (K.boss ? 2.2 : 1.05) + (K.neck || 0);
       if (e.state === 'attack') {
         const strike = K.boss ? 1 : .45, end = K.boss ? 1.9 : 1.05;   // (when the arm lands in its clip, at the rate below)
         if (e.t < strike) e.yaw = angle(e.yaw, to, Math.min(1, dt * 5));
@@ -1022,7 +1026,7 @@
           const p = ctx.local;
           if (p && !e.dead) {
             const flat = Math.hypot(p.x - e.pos.x, p.z - e.pos.z);
-            const hit = e.K.fly ? Math.hypot(flat, p.y + 1.35 - e.pos.y) < 2.4 : flat < e.K.r + (e.K.boss ? 3 : 1.7) && p.y < (e.type === 'crawler' ? .7 : 1.8);
+            const hit = e.K.fly ? Math.hypot(flat, p.y + 1.35 - e.pos.y) < 2.4 : flat < e.K.r + (e.K.boss ? 3 : 1.7) + (e.K.neck || 0) && p.y < (e.type === 'crawler' ? .7 : 1.8);
             if (hit) env.hurt(e, e.K.dmg);
           }
         }
@@ -1213,7 +1217,7 @@
       } else e.kv -= push * .7;
       // The body takes the round: a hit reaction (not mid-strike, nor the boss, which only shudders).
       const reel = e.body.actions.hit;
-      if (reel && !e.K.boss && !e.K.fly && e.state === 'walk') { e.hitT = reel.getClip().duration / 1.3 * .8; e.hitNew = true; }
+      if (reel && !e.K.boss && e.state !== 'dive' && (e.K.fly || e.state === 'walk')) { e.hitT = reel.getClip().duration / 1.3 * .8; e.hitNew = true; }
       const y = e.K.fly ? e.pos.y : e.K.size * .62;
       env.blood(e.pos.x, y, e.pos.z, dir, Math.min(2, damage * .5));
       if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; }

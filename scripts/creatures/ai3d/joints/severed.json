@@ -1,0 +1,11 @@
+{"skull": [0, -0.037, 0.573], "crown": [0, -0.1, 0.85], "hinge": [0, -0.125, 0.592], "chin": [0, -0.268, 0.42],
+ "shoulder_l": [0.155, 0.03, 0.585], "wrist_l": [0.262, -0.085, 0.712], "mid_l": [0.435, 0.055, 0.81], "tip_l": [0.6, 0.19, 0.885],
+ "sk0_l": [0.25, 0.04, 0.64], "sk1_l": [0.33, 0.2, 0.55],
+ "sp0": [0, 0.045, 0.45], "sp1": [0, 0.05, 0.35], "sp2": [0, 0.035, 0.255], "sp3": [0.012, -0.012, 0.185], "sp4": [-0.005, -0.028, 0.105], "sp5": [0, -0.004, 0.003],
+ "tl0": [0, 0.175, 0.412], "tl1": [0, 0.26, 0.335], "tl2": [0.005, 0.293, 0.262], "tl3": [0.035, 0.238, 0.186],
+ "_opt": {"blur": 0.012, "blur_iters": 1, "island_min": 0.01, "bones": [
+  ["Head", "skull", "crown", null], ["jaw", "hinge", "chin", "Head"],
+  ["wing1_l", "shoulder_l", "wrist_l", "Head"], ["wing2_l", "wrist_l", "mid_l", "wing1_l"], ["wing3_l", "mid_l", "tip_l", "wing2_l"], ["skin_l", "sk0_l", "sk1_l", "wing1_l"],
+  ["wing1_r", "shoulder_r", "wrist_r", "Head"], ["wing2_r", "wrist_r", "mid_r", "wing1_r"], ["wing3_r", "mid_r", "tip_r", "wing2_r"], ["skin_r", "sk0_r", "sk1_r", "wing1_r"],
+  ["spine_1", "sp0", "sp1", "Head"], ["spine_2", "sp1", "sp2", "spine_1"], ["spine_3", "sp2", "sp3", "spine_2"], ["spine_4", "sp3", "sp4", "spine_3"], ["spine_5", "sp4", "sp5", "spine_4"],
+  ["tail_1", "tl0", "tl1", "spine_1"], ["tail_2", "tl1", "tl2", "tail_1"], ["tail_3", "tl2", "tl3", "tail_2"]]}}

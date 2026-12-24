@@ -2447,11 +2447,11 @@
         const lay = (s === 'dead' || s === 'down') && !(e.actions && e.actions.death) ? Math.min(1, e.t * 2 + (e.deadT || 0)) : 0;
         e.inner.rotation.z = lay * 1.45; e.inner.position.x = lay * K.size * .25;
         // (one with a getting-up of its own lies on the floor and gets up instead)
-        const sink = s === 'dead' ? Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && e.type !== 'mother' && !(e.actions && e.actions.rise) ? Math.max(0, 1 - e.t / 1.2) * K.size : 0;
+        const sink = s === 'dead' ? Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && !(e.actions && e.actions.rise) ? Math.max(0, 1 - e.t / 1.2) * K.size : 0;
         f.position.y = -sink;
-        // (she comes up out of the floor the first time; brought down, she gets up from where she lies)
+        // (one whose rise begins lying down, like the Mother's, comes up out of the floor the first time; brought down, it gets up from where it lies)
         if (s === 'down') e.fell = true;
-        if (e.type === 'mother' && s === 'rise' && !e.fell) f.position.y = -Math.max(0, 1 - e.t / 2.4) * 3;
+        if (s === 'rise' && !e.fell && e.cr && e.actions.rise && !e.cr.info.deep) f.position.y = -Math.max(0, 1 - e.t / (e.type === 'mother' ? 2.4 : 1.2)) * K.size * .54;
         f.visible = !(s === 'dead' && e.deadT > 6.5);
         if (e.hitAt > vis - .12 && e.inner.children[0]) e.inner.position.x += Math.sin(vis * 80) * .03;
       }

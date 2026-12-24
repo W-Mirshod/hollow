@@ -35,8 +35,8 @@
     seraph: Object.freeze({ name: 'The Seraph', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // Seven screaming faces on one swollen body, on four ragged wings; the mouths open together before it dives.
     choir: Object.freeze({ name: 'The Choir', height: 2, lod: true, head: /^Head$/, eyes: null }),
-    // A head that tore its own ears and cheeks into wings, spine trailing.
-    severed: Object.freeze({ name: 'The Severed', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    // A torn-off head that flies on wings of its own skin, one eye white, the other a hole, its spine for a tail.
+    severed: Object.freeze({ name: 'The Severed', height: .9, lod: true, fly: true, head: /^Head$/, eyes: null }),
     // A graveyard angel of stone with three heads: two weep, the middle one opens its mouth. Grinds, stops, grinds.
     mourner: Object.freeze({ name: 'The Mourner', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // Blood Eclipse.
@@ -61,7 +61,7 @@
     // Something between a man and a rat, long and hairless; its whole face is one hole full of human teeth.
     sewer: Object.freeze({ name: 'The Sewer Hound', height: 1.4, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // Aproned in skin, dragging its cleaver: the boss of the town.
-    butcher: Object.freeze({ name: 'The Butcher', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    butcher: Object.freeze({ name: 'The Butcher', height: 2.9, lod: true, head: /^Head$/, eyes: Object.freeze([.081, .088, .397]) }),
     // Every level.
     // Very tall, in a rotten overcoat, with one patient smile. It never hurries.
     follower: Object.freeze({ name: 'The Follower', height: 2, lod: true, head: /^Head$/, eyes: null })

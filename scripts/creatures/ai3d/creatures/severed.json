@@ -1,0 +1,16 @@
+{
+ "height": 0.9, "lo": 1800, "lo_tex": 1024, "root": "Head", "head": "Head",
+ "wings": [["wing1", "wing2", "wing3"]],
+ "jaws": {"jaw": [1, 0, 0]},
+ "chains": [
+  {"bones": ["spine_1", "spine_2"], "stiff": 0.5, "drag": 0.35, "gravity": 7, "limit": 12},
+  {"bones": ["spine_3", "spine_4", "spine_5"], "stiff": 0.11, "drag": 0.45, "gravity": 7, "limit": 28},
+  {"bones": ["tail_1", "tail_2", "tail_3"], "stiff": 0.22, "drag": 0.3, "gravity": 6, "limit": 20},
+  {"bones": ["skin_l"], "stiff": 0.45, "drag": 0.8, "gravity": 4, "limit": 24},
+  {"bones": ["skin_r"], "stiff": 0.45, "drag": 0.8, "gravity": 4, "limit": 24}
+ ],
+ "clips": {
+  "idle": {"frames": 72, "wind": 0.4}, "fly": {"frames": 30, "wind": 7}, "glide": {"frames": 60, "wind": 6},
+  "dive": {"frames": 30, "wind": 13}, "attack2": {"frames": 26, "wind": 0.4}, "hit": {"frames": 18, "jaw": [-6, 15], "throw": 32}, "death": {"frames": 45, "crumple": 62, "jaw": [-8, 16]}
+ }
+}
