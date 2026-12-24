@@ -398,7 +398,7 @@
     const glow = new THREE.Color(0, 0, 0), lit = [], T = o.TSL || (typeof window !== 'undefined' && window.TSL) || null, fill = T && T.uniform ? T.uniform(new THREE.Color(0, 0, 0)) : null;
     function age(mesh) {
       const m = mesh.material; if (!m || m.transparent || !m.isMeshStandardMaterial || m.userData.aged) return; m.userData.aged = true;
-      m.metalness *= .3; m.roughness = Math.max(m.roughness, .5); m.color.multiplyScalar(.6);
+      m.metalnessMap = m.roughnessMap = null; m.metalness = Math.min(.12, m.metalness); m.roughness = .74; m.color.multiplyScalar(.6);
       if (m.map || !fill || !THREE.MeshStandardNodeMaterial || m.color.getHex() !== 0) { if (m.map) m.emissiveMap = m.map; lit.push(m); shine(m); return; }
       const { positionLocal, positionWorld, normalWorld, vec3, sin, smoothstep, mix } = T, e = mesh.matrixWorld.elements, size = k => Math.hypot(e[k * 4], e[k * 4 + 1], e[k * 4 + 2]);
       const p = positionLocal.mul(vec3(size(0), size(1), size(2))), wave = (a, b, c) => sin(p.x.mul(a).add(sin(p.y.mul(b)).mul(1.7)).add(sin(p.z.mul(c)).mul(2.1)));

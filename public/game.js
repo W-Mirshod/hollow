@@ -872,9 +872,7 @@ function buildEclipse(){
     VEH.fuelStops(land.PUMPS);
     for(const p of [...VEH.PUMPS,...land.PUMPS.filter((q,i)=>i%2===0)]){const g=new THREE.Group(),label=worldLabel('FUEL','#f0c27a',1.9);label.scale.y=.42;label.position.y=2.6;g.position.set(p.x,0,p.z);g.add(label);dynamicWorld.add(g);}
   }
-  const box=(x,z)=>{const g=new THREE.Group(),at={x,z};world.resolve(at,.5);x=at.x;z=at.z;
-    const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
-    const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
+  const box=(x,z)=>{const g=new THREE.Group(),at={x,z};world.resolve(at,.5);x=at.x;z=at.z;g.add(ammoCrate());
     g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
   for(let i=0;i<10;i++){const a=(i+.3)/10*Math.PI*2;box(E.CENTRE.x+Math.sin(a)*12.5,E.CENTRE.z+Math.cos(a)*12.5);}
   for(const d of [28,48,70,96])box(E.CENTRE.x+(d%3-1),E.CENTRE.z+d);
@@ -1654,6 +1652,13 @@ function crateModel(key,w,h,d,fill){
   }
   return crateModels.get(key).clone();
 }
+// Ammunition: loose rounds on the straw, and a tin of them.
+const ammoCrate=()=>crateModel('ammo',.56,.26,.36,(g,y)=>{
+  const brass=shellMat(0xb98a3a,.38,.4),copper=shellMat(0x8a4526,.45,.4),tin=shellMat(0x4b5230,.7,.15),put=(geo,m,x,h,z,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,h,z);o.rotation.set(rx,ry,rz);o.castShadow=o.receiveShadow=true;g.add(o);};
+  put(new THREE.BoxGeometry(.2,.11,.12),tin,.13,y+.035,-.05,0,.24);put(new THREE.BoxGeometry(.206,.02,.126),tin,.13,y+.075,-.05,0,.24);
+  for(let i=0;i<13;i++){const x=-.2+(i%7)*.036+(i>6?.02:0),z=i>6?.04:-.075,t=.1*Math.sin(i*2.3);put(new THREE.CylinderGeometry(.0125,.0135,.085,8),brass,x,y+.014,z,Math.PI/2,0,t);put(new THREE.ConeGeometry(.0118,.036,8),copper,x-t*.06,y+.014,z+.06,Math.PI/2,0,t);}
+  for(let i=0;i<4;i++){const u=.05+i*.055;put(new THREE.CylinderGeometry(.0125,.0135,.085,8),brass,u,y+.012,.1,1.57,.0,1.1+i*.5);}
+});
 // What a grenade looks like in its crate: the frag an iron egg, the rest a banded can, each with its fuse head and lever.
 function shellMat(color,rough=.55,metal=.35){const k=color+rough;if(!shellMats.has(k))shellMats.set(k,new THREE.MeshStandardMaterial({color:lin(color),roughness:rough,metalness:metal}));return shellMats.get(k);}
 function layGrenade(g,kind,x,y,z,tilt,turn){
