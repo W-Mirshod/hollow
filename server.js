@@ -19,10 +19,10 @@ const THREE_ADDON_RE = /^\/vendor\/three\/addons\/((?:[A-Za-z0-9_-]+\/){0,8}[A-Z
 const THREE_VERSIONED_RE = /^\/vendor\/three@([0-9A-Za-z.+-]{1,32})(\/.*)$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt']);
-// Models are mostly pictures, already compressed. An open world's kit (kit.glb) is all shape: a third smaller on the way. The creatures
+// Models are mostly pictures, already compressed. An open world's kit (kit.glb, kit_lo.glb) is all shape: a third smaller on the way. The creatures
 // carry their motion and skeletons besides: an eighth smaller, and a quarter for the phone's files.
 const CREATURES = path.join('models', 'creatures') + path.sep;
-const compressible = filename => COMPRESSIBLE.has(path.extname(filename).toLowerCase()) || path.basename(filename) === 'kit.glb'
+const compressible = filename => COMPRESSIBLE.has(path.extname(filename).toLowerCase()) || /^kit(_lo)?\.glb$/.test(path.basename(filename))
   || filename.endsWith('.glb') && filename.includes(CREATURES);
 // Files above this size are streamed from disk as before, uncompressed and uncached.
 const MAX_CACHED_FILE = 12 * 1024 * 1024;

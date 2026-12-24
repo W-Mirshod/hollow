@@ -1,8 +1,9 @@
 // The Hollow: packs the plain's parts (one GLB each, from build/*.mjs and scans.mjs) into what the game loads:
 //   public/models/plain/kit.glb    every shape, node '<part>@<lod>#<tile|atlas>', meshopt-compressed
+//   public/models/plain/kit_lo.glb the same without the finest levels, for phones
 //   public/models/plain/kit.json   { layers: { tile: [names], atlas: [names] }, parts: { name: [triangles a lod] },
 //                                    off: { name: [how many centimetres the second and third level stray from the first] },
-//                                    metal: { surface: 0..1 } }
+//                                    metal: { surface: 0..1 }, grain: { how many of the whole numbers in kit.glb make one }, lo: there is a kit_lo.glb }
 // PLAIN_REALM=<realm> packs another world's: models/<realm>/. Its layers are given with their folder ('helion/marble',
 // 'plain/stone'), and of the plain's surfaces only those its parts use.
 // A part file's nodes are '<part>@<lod>'; levels of detail it does not bring are thinned from its finest. Its materials name
@@ -10,6 +11,8 @@
 // `off` is measured, for levels made by hand too: stream.js gives way to a coarser level where that error is about a pixel.
 //
 // usage: node scripts/plain/pack.mjs [part ...] [--quiet]     (PLAIN_OUT: where to, default public/models/plain; PLAIN_PARTS: from where)
+//        node scripts/plain/pack.mjs --again     the kit already there, written anew as this file writes them now: for a world
+//                                                whose part files are gone. Its shapes stay as they are.
 import fs from 'node:fs';
 import path from 'node:path';
 import { io, THREE, BVH, MeshoptSimplifier, MeshoptEncoder, PARTS_DIR, REPO, REALM, country } from './tools.mjs';
@@ -19,7 +22,8 @@ const OUT = process.env.PLAIN_OUT || path.join(REPO, 'public/models', REALM), qu
 const ROWS = country().PARTS, PLAIN = REALM === 'plain';
 const LODS = [[.26, .03, 40], [.06, .12, 12]];      // the second and third level: share of the triangles, error allowed (of its size), at least so many
 const MOST = p => p.macro || Math.max(...p.size) > 12 ? 12000 : Math.max(...p.size) > 5.5 ? 6000 : Math.max(...p.size) > 1.5 ? 2500 : 700;
-const files = fs.readdirSync(PARTS_DIR).filter(f => f.endsWith('.glb') && (!only.length || only.includes(f.slice(0, -4)))).sort();
+const again = process.argv.includes('--again');
+const files = again ? [] : fs.readdirSync(PARTS_DIR).filter(f => f.endsWith('.glb') && (!only.length || only.includes(f.slice(0, -4)))).sort();
 const HANGS = new Set([...ROWS.values()].filter(p => p.hangs).map(p => p.name)), SETS = ['tile', 'atlas'], warnings = [], warn = (name, text) => warnings.push(name.padEnd(20) + ' ' + text);
 
 const shapes = [], report = {}, off = {};      // shapes: [{ name, lod, set, size, g }], every level of every part
@@ -152,7 +156,21 @@ for (const f of files) {
     report[name].push(tris);
   }
 }
-if (!only.length) { const gone = atlas.filter(s => !used.has(s)); if (gone.length) warn('skins', 'not used by any part any more, still loaded: ' + gone.join(' ') + ' (delete kit.json and pack again to renumber)'); }
+if (again) {
+  const old = JSON.parse(fs.readFileSync(path.join(OUT, 'kit.json'), 'utf8')); if (old.grain) throw new Error('this kit is in whole numbers already');
+  Object.assign(report, old.parts); Object.assign(off, old.off); tile.splice(0, tile.length, ...old.layers.tile.map(s => s.split('/').pop())); for (const s of atlas) used.add(s);
+  const nodes = (await (await io()).read(path.join(OUT, 'kit.glb'))).getRoot().listNodes().filter(n => n.getMesh()), first = {};
+  for (const n of nodes) {
+    const [, name, lod, set] = /^(.+)@(\d)#(tile|atlas)$/.exec(n.getName()), pr = n.getMesh().listPrimitives()[0], s = n.getScale(), g = blank(), e = [];
+    const all = (key, to, k, by = 1) => { const a = pr.getAttribute(key); for (let v = 0; v < a.getCount(); v++) { a.getElement(v, e); for (let q = 0; q < k; q++) to.push(e[q] * by); } };
+    all('POSITION', g.p, 3, s[0]); all('NORMAL', g.n, 3); all('TEXCOORD_0', g.uv, 2); all('COLOR_0', g.c, 4); all('_LAYER', g.l, 2); for (const v of pr.getIndices().getArray()) g.i.push(v);
+    if (+lod === 0) (first[name] = first[name] || { tile: blank(), atlas: blank() })[set] = g;
+    shapes.push({ name, lod: +lod, set, g });
+  }
+  for (const s of shapes) s.size = Math.max(...bounds(first[s.name]).size);
+  shapes.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : a.lod - b.lod || (a.set < b.set ? 1 : -1));
+}
+if (!only.length && !again) { const gone = atlas.filter(s => !used.has(s)); if (gone.length) warn('skins', 'not used by any part any more, still loaded: ' + gone.join(' ') + ' (delete kit.json and pack again to renumber)'); }
 for (const s of tile) if (!home(s)) warn('skins', `the surface '${s}' has no pictures yet: textures/${REALM}/${s}/`);
 if (Object.keys(OWN).length > 8) warn('skins', 'a world may add eight surfaces of its own');
 if (tile.length > 16) warn('skins', `${tile.length} tileable surfaces, at most 16 fit the memory of a phone`);
@@ -203,8 +221,8 @@ const rows = o => '{\n' + Object.keys(o).sort().map(k => `  ${JSON.stringify(k)}
 const named = list => PLAIN ? list : list.map(s => (home(s) || REALM) + '/' + s), metal = Object.fromEntries(Object.entries(METAL).filter(([s]) => tile.includes(s)));
 fs.writeFileSync(path.join(OUT, 'kit.json'), `{\n "layers": {\n  "tile": ${JSON.stringify(named(tile))},\n  "atlas": ${JSON.stringify(named(atlas))}\n },${PLAIN ? '' : `\n "metal": ${JSON.stringify(metal)},`}\n "parts": ${rows(report)},\n "off": ${rows(off)},\n "grain": ${JSON.stringify(GRAIN)},\n "lo": true\n}\n`);
 const kb = f => (fs.statSync(path.join(OUT, f)).size / 1024).toFixed(0) + ' KB', total = [0, 1, 2].map(l => Object.values(report).reduce((n, t) => n + (t[l] || 0), 0));
-console.log(files.length, 'parts', kb('kit.glb'), '(phones ' + kb('kit_lo.glb') + ')', total.map(n => (n / 1000).toFixed(0) + 'k').join(' / '), 'triangles, atlas', atlas.join(' ') || 'none');
+console.log(Object.keys(report).length, 'parts', kb('kit.glb'), '(phones ' + kb('kit_lo.glb') + ')', total.map(n => (n / 1000).toFixed(0) + 'k').join(' / '), 'triangles, atlas', atlas.join(' ') || 'none');
 if (!quiet) for (const [n, t] of Object.entries(report)) console.log(' ', n.padEnd(22), t.join(' / ').padEnd(20), off[n].map(v => v + ' cm').join(' / '));
-if (fs.statSync(path.join(OUT, 'kit.glb')).size > 8 * 1048576) warn('kit.glb', 'is over 8 MB: server.js neither compresses nor stamps files that big (MAX_CACHED_FILE)');
+if (fs.statSync(path.join(OUT, 'kit.glb')).size > 12 * 1048576) warn('kit.glb', 'is over 12 MB: server.js neither compresses nor stamps files that big (MAX_CACHED_FILE)');
 if (warnings.length) console.log('\nLook at these:\n  ' + warnings.join('\n  '));
 if (!only.length) { const none = [...ROWS.keys()].filter(n => !report[n]); if (none.length) console.log(`\nStill plain blocks (${none.length}): ` + none.join(' ')); }
