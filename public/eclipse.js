@@ -385,7 +385,7 @@
       crawler: { tint: [.6, .57, .55], grey: .05, wet: .6, rim: .6 },
       burnt: { tint: [.9, .87, .87], grey: 0, wet: .75, rim: .6, emit: 1 },
       colossus: { tint: [.5, .47, .46], grey: 0, wet: .6, rim: .5 },
-      wraith: { tint: [.4, .41, .43], grey: 0, wet: .75, rim: .5 },
+      wraith: { tint: [.38, .38, .4], grey: .2, wet: .6, rim: .45 },
       fiend: { tint: [.4, .39, .39], grey: 0, wet: .65, rim: .5 },
       skull: { tint: [.42, .41, .41], grey: 0, wet: .6, rim: .35 },
       maw: { tint: [.4, .38, .38], grey: 0, wet: .6, rim: .5 },

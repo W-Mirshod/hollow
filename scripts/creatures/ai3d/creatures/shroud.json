@@ -1,0 +1,61 @@
+{
+ "model": "shroud",
+ "script": "motion_shroud.py",
+ "fps": 30,
+ "inPlace": true,
+ "build": "blender -b bound.blend -P assemble.py -- built.blend built.glb",
+ "clips": {
+  "idle": {
+   "frames": 120,
+   "seconds": 4.0,
+   "loop": true,
+   "speed": 0,
+   "what": "hangs, slow sway, head lolls late, fingers stir"
+  },
+  "fly": {
+   "frames": 54,
+   "seconds": 1.8,
+   "loop": true,
+   "speed": 0,
+   "what": "leans well forward, arms trail, hair and gown stream, two shudders a loop"
+  },
+  "glide": {
+   "frames": 72,
+   "seconds": 2.4,
+   "loop": true,
+   "speed": 0,
+   "what": "flat and still, only the cloth moves"
+  },
+  "dive": {
+   "frames": 40,
+   "seconds": 1.33,
+   "loop": true,
+   "speed": 0,
+   "what": "both arms and spread fingers reach for the face, jaw dropped"
+  },
+  "attack2": {
+   "frames": 33,
+   "seconds": 1.1,
+   "loop": false,
+   "speed": 0,
+   "what": "warning: snaps upright, arms jerk wide, head back then forward, silent scream; 0.85 s used, may be held"
+  },
+  "hit": {
+   "frames": 18,
+   "seconds": 0.6,
+   "loop": false,
+   "speed": 0,
+   "what": "folds round the blow"
+  },
+  "death": {
+   "frames": 45,
+   "seconds": 1.5,
+   "loop": false,
+   "speed": 0,
+   "what": "goes limp and crumples, gown and hair fall last"
+  }
+ },
+ "chains": {
+  "note": "gown_01..05 and hair_l/r 1..2 are damped chains hung from the keyed body, 5 steps a frame, loops warmed up 4 rounds; settings in CH in motion_shroud.py"
+ }
+}

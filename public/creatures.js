@@ -30,7 +30,7 @@
     // A mass grave that stood up and walks, grown to a house: the boss of the plain.
     congregation: Object.freeze({ name: 'The Congregation', height: 8.5, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.164, .455, .085]) }),
     // A drowned bride hanging in the air, her jaw torn down to her collarbones.
-    shroud: Object.freeze({ name: 'The Shroud', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    shroud: Object.freeze({ name: 'The Shroud', height: 2.5, lod: true, fly: true, head: /^Head$/, eyes: null }),
     // A parody of an angel: flayed, its legs withered into a tail, wings of its own stretched skin.
     seraph: Object.freeze({ name: 'The Seraph', height: 1.9, lod: true, fly: true, head: /^Head$/, eyes: null }),
     // Many screaming faces on one swollen body, on four ragged wings and six thin arms; it opens its great mouth and dives.
