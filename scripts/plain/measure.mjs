@@ -11,6 +11,7 @@ import { serve, launch, open, once } from './view.mjs';
 
 const argv = process.argv.slice(2), flag = (n, d) => { const i = argv.indexOf('--' + n); if (i < 0) return d; const v = argv[i + 1]; return v && !v.startsWith('--') ? v : true; };
 const tiers = String(flag('q', 'high,medium,low')).split(','), every = +flag('every', 40), scale = +flag('seconds', 1), gl = flag('gl', false), wanted = flag('routes', null);
+// (In another world the same routes run from its own start, drawn in until they lie inside its border.)
 // A route: seconds, and where the eye is at time t: [x, y, z, yaw, pitch]. The walk looks about, the machine flies high.
 const ROUTES = {
   walk: [10, t => [0, 1.68, 128 - 5 * t, Math.sin(t * .9) * .9, Math.sin(t * .4) * .12]],
@@ -43,11 +44,12 @@ const spy = () => {
 // for the maker's thread meanwhile, so each frame yields once to let its answers in.
 const drive = async ({ id, body, seconds, every, ahead }) => {
   const at = eval('(' + body + ')'), plain = VIEW.plain, cam = VIEW.camera, r = VIEW.renderer, info = r.info, N = Math.round(seconds * 60), S = plain.stats, js = [], hand = [], draws = [], tris = [], shadowTris = [], shadowDraws = [], inst = [], drops = [];
+  const W = VIEW.P, S0 = W.START || { x: 0, z: 128 }, place = (x, z) => { x -= 0; z -= 128; for (let k = 0; k < 8 && !(W.edgeDepth(S0.x + x, S0.z + z) > 30); k++) { x *= .6; z *= .6; } return [S0.x + x, S0.z + z]; };
   const channel = new MessageChannel(); let go = null; channel.port1.onmessage = () => go(); const breathe = () => new Promise(ok => { go = ok; channel.port2.postMessage(0); });
   const refills0 = S.refills, c0 = { ...SPY }, heap = () => performance.memory ? performance.memory.usedJSHeapSize : 0; let garbage = 0, lack = 1e9, late = 0, made = 0, maxRefill = 0, maxMake = 0, seen = new Set(plain.active), pipelines = 0, last = 0;
   const casts = VIEW.scene.children.filter(o => o.isDirectionalLight && o.castShadow);
   for (let i = 0; i < N; i++) {
-    const [x, y, z, yaw, pitch] = at(i / 60); cam.position.set(x, y, z); cam.rotation.set(pitch, yaw, 0, 'YXZ'); cam.updateMatrixWorld();
+    const [x0, y, z0, yaw, pitch] = at(i / 60), [x, z] = place(x0, z0); cam.position.set(x, y, z); cam.rotation.set(pitch, yaw, 0, 'YXZ'); cam.updateMatrixWorld();
     if (ahead && i % 60 === 0) await plain.prepare?.(x, z);
     const h0 = heap(), t0 = performance.now(); VIEW.tick(1 / 60); const t1 = performance.now(), h1 = heap();
     js.push(t1 - t0); if (h1 > h0) garbage += h1 - h0;
@@ -74,7 +76,7 @@ await once(async () => {
   try {
     for (const q of tiers) {
       const t0 = Date.now(), page = await open(b, srv.url + '?' + new URLSearchParams({ q, seed: flag('seed', 7), ...(gl ? { gl: 1 } : {}) }), flag('size', '640x360'), spy);
-      const first = await page.evaluate(async () => { const t = performance.now(); VIEW.go({ x: 0, z: 128, yaw: 0 }); await VIEW.plain.warm?.(VIEW.camera); VIEW.tick(1 / 60); const m = performance.now() - t; await VIEW.frames(2); return { ms: Math.round(m), pipelines: SPY.pipelines, textureMB: Math.round(SPY.textures / 1048576), backend: VIEW.renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2', memory: VIEW.plain.memory?.() }; });
+      const first = await page.evaluate(async () => { const t = performance.now(); const S = VIEW.P.START; VIEW.go({ x: S ? S.x : 0, z: S ? S.z : 128, yaw: S && S.yaw || 0 }); await VIEW.plain.warm?.(VIEW.camera); VIEW.tick(1 / 60); const m = performance.now() - t; await VIEW.frames(2); return { ms: Math.round(m), pipelines: SPY.pipelines, textureMB: Math.round(SPY.textures / 1048576), backend: VIEW.renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2', memory: VIEW.plain.memory?.() }; });
       console.log(`\n${q} (${first.backend}): ready in ${Date.now() - t0 - first.ms} ms, first place ${first.ms} ms, ${first.pipelines} pipelines, textures ${first.textureMB} MB in all`, first.memory ? JSON.stringify(first.memory) : '');
       const rows = [];
       for (const id of names) {
