@@ -50,10 +50,10 @@
   P.part('amphora_broken', { size: [1.2, .42, .8], far: 100, keep: .5 });
   P.part('amphora_rack', { size: [2.44, 1.05, .8], solid: box(1.06, .28, 1), far: 170 });
   P.part('bales', { size: [2.4, 1.1, 1.3], solid: [box(.98, .36, .58), box(.44, .3, 1.04, { x: -.12, yaw: .38 })], far: 180 });
-  P.part('baskets', { size: [2, .66, 1.6], solid: box(.62, .34, .4, { x: -.1, z: -.08 }), far: 110 });
+  P.part('baskets', { size: [2, .66, 1.6], shadow: false, solid: box(.62, .34, .4, { x: -.1, z: -.08 }), far: 110 });
   P.part('birdcage', { size: [.5, .65, .46], solid: post(.21, .6), far: 90, shadow: false });
   P.part('cage_man', { size: [1.1, 2.95, 1.1], solid: { r: .4, y0: -2.55, h: -.4 }, far: 220, hangs: true, keep: .7, shadow: true });   // empty, as tall as a man: hang it at 5 m over a lane, or at 3 to look into it
-  P.part('rugs', { size: [2.36, .64, 1.5], solid: box(.95, .5, .5), far: 150 });
+  P.part('rugs', { size: [2.36, .64, 1.5], shadow: false, solid: box(.95, .5, .5), far: 150 });
   P.part('scales', { size: [.8, .66, .4], far: 80, keep: .4, shadow: false });
   P.part('crates', { size: [2.1, 1.04, 1.2], solid: [box(.84, .34, .54), box(.32, .26, 1, { x: -.36, yaw: .42 })], far: 170 });
   P.part('market_cart', { size: [2, 1.34, 3.18], solid: [box(.72, .95, 1.25, { z: -.42 }), box(.45, .62, .5, { z: 1.05 })], far: 220 });     // two wheels, its shafts on the ground toward +z
@@ -61,7 +61,7 @@
 
   /* ---------- on the floor of the market, and on its walls ---------- */
   P.part('canopy_fallen', { size: [4.56, 1.08, 3.48], solid: box(.5, .45, .8, { x: -.72, z: -.25 }), far: 200, keep: 1.8 });
-  P.part('jars_spilled', { size: [2.1, .7, 2.1], solid: box(.62, .3, .5, { z: -.2 }), far: 120 });
+  P.part('jars_spilled', { size: [2.1, .7, 2.1], shadow: false, solid: box(.62, .3, .5, { z: -.2 }), far: 120 });
   P.part('changer_table', { size: [1.9, 1.2, 1.66], solid: box(.68, .32, .66), far: 130 });
   P.part('sign_sun', { size: [.16, .98, .93], far: 150, hangs: true, keep: .2, shadow: false });       // on a wall, at 3 m and more: a sun that looks both ways along the lane
 

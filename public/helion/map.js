@@ -89,7 +89,7 @@
     tiers: {
       high: { range: .92, lod: [7, 18], slip: 2.2, most: 4e5, speck: 3 },
       medium: { range: .78, lod: [5.5, 14], slip: 3, most: 3e5, speck: 3.5 },
-      low: { range: .58, lod: [0, 9], view: 290, slip: 5, most: 1.2e5, speck: 5 }
+      low: { range: .56, lod: [0, 9], view: 290, slip: 5, most: 1.1e5, speck: 6.5 }
     },
     // How far the borders between lands wander: not at all in the core, which is laid out by hand.
     warp: (x, z) => ease((Math.hypot(x, z - 100) - 620) / 300),
