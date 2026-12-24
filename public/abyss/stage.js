@@ -185,7 +185,7 @@
       each((piece, name) => { if (piece.update) try { piece.update(eye, dt, 0, state); } catch (error) { failed(name)(error); if (piece.group) group.remove(piece.group); delete pieces[name]; } });
       // In the Narthex, before the bronze door gives, nothing of the country outside can be seen: it is not drawn.
       const open = !(warm && ajar === 0 && Math.abs(eye.x) < 8 && eye.z > P.DOOR.z + 1.6 && eye.z < 357);
-      for (const o of [pieces.vault && pieces.vault.group, pieces.heart && pieces.heart.group, lake]) if (o) o.visible = open;
+      for (const o of [pieces.vault && pieces.vault.group, pieces.heart && pieces.heart.group, pieces.floor && pieces.floor.group, lake]) if (o) o.visible = open;
     }
     // Flames within twelve metres (their crackle: sound.js), counted a few times a second.
     function lampsNear(x, z) {

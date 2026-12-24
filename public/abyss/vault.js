@@ -127,7 +127,9 @@
       const c = U.fog.mul(bell(k).mul(1.1).add(1).sub(smoothstep(.12, .75, e).mul(.42)).mul(round));
       // the Heart low in it, and the morning
       const h = max(dot(d, U.toHeart.xyz), 0), m = max(dot(d, U.toTear.xyz), 0);
-      return c.add(vec3(.085, .0065, .0045).mul(pow(h, 14)).mul(U.toHeart.w)).add(vec3(.62, .70, .68).mul(pow(m, 9).mul(.10).add(pow(m, 60).mul(.32))).mul(U.toTear.w));
+      const h2 = h.mul(h), h4 = h2.mul(h2), all = c.add(vec3(.085, .0065, .0045).mul(h4.mul(h4).mul(h4).mul(h2)).mul(U.toHeart.w)).toVar();
+      If(U.toTear.w.greaterThan(0), () => { all.addAssign(vec3(.62, .70, .68).mul(pow(m, 9).mul(.10).add(pow(m, 60).mul(.32))).mul(U.toTear.w)); });
+      return all;
     };
     const thick = t => max(float(1).sub(exp(pow(t.div(U.deep), 1.25).negate())), smoothstep(.66, .97, t.div(U.rim)));
 
@@ -135,7 +137,7 @@
     // sit on a grid whose cells keep a certain size on the screen: each scale melts into the next, coarser one. Every cell
     // has one worm or none.
     const worms = (p, slope, d, t, thickly, salt, cell, turn) => {
-      const c = Math.cos(turn), s = Math.sin(turn), q = vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).toVar(), dot1 = t.mul(U.pixel).toVar(), size = max(TSL.log2(dot1.div(max(d.y, .05)).mul(6.6 / cell)), 0).toVar(), at = floor(size).toVar(), k = smoothstep(.1, .9, size.sub(at)).toVar();
+      const c = Math.cos(turn), s = Math.sin(turn), q = vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).toVar(), dot1 = t.mul(U.pixel).toVar(), size = max(TSL.log2(dot1.div(max(d.y, .05)).mul(6.6 / cell)), 0).toVar(), at = floor(fine ? size : size.add(.5)).toVar(), k = smoothstep(.1, .9, size.sub(at)).toVar();      // (phones draw one scale at a time)
       const one = j => {
         const wide = TSL.exp2(at.add(j)).mul(cell).toVar(), v = q.div(wide).toVar(), i = floor(v).toVar(), id = uint(int(i.x).add(16384)).add(uint(int(i.y).add(16384)).mul(uint(32768))).add(uint(at.add(j)).mul(uint(7919))).add(uint(salt)).toVar();
         const a = hash(id).toVar(), b = hash(id.add(uint(1299709))).toVar(), m = fract(a.mul(57.31)).toVar();
@@ -146,7 +148,7 @@
         const light = exp(off.mul(off).mul(-1.15)).add(exp(off.mul(-1.05)).mul(.075)).mul(here).mul(mag).mul(live);
         return mix(vec3(.05, .92, .62), vec3(.08, .76, 1), b).mul(light);
       };
-      return one(0).mul(float(1).sub(k)).add(one(1).mul(k));
+      return fine ? one(0).mul(float(1).sub(k)).add(one(1).mul(k)) : one(0);
     };
 
     // The tear: metres from a place to its edge (less than nothing: within). It runs in jerks, and an arm of it goes east.
