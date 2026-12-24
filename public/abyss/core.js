@@ -205,18 +205,23 @@
       g.setIndex(ix); g.computeBoundingSphere(); return g;
     }
     const draw = (g, m, name) => { const q = new THREE.Mesh(g, m); q.name = name; q.castShadow = false; q.receiveShadow = quality !== 'low'; g.boundingSphere.radius += 14; q.raycast = () => {}; group.add(q); meshes.push(q); q.onAfterRender = () => { q.drawn = true; }; return q; };   // (shown until it has been drawn once, so that its pipeline exists)
-    let loading = null, gone = false;
+    let loading = null, gone = false; const pairs = [], CLOSE = 40;    // metres from an artery's middle within which its fine shape is drawn
     const load = () => loading || (loading = (async () => {
       const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]), loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
       const [file, c, n, t, wc, wn, g] = await Promise.all([got('../models/abyss/' + FILE).then(r => r.arrayBuffer()).then(b => loader.parseAsync(b, '')), picture(OWN + 'c-' + SKIN, { srgb: true }), picture(OWN + 'n-' + SKIN), picture(OWN + 't-' + SKIN / 2), picture('wall-c-' + WALL, { srgb: true, tiled: true }), picture('wall-n-' + WALL, { tiled: true }), GRAIN ? picture('grain-512', { tiled: true }) : null]);
       if (gone) { free(); return; }
       const maps = { c, n, t, wc, wn, g }, parts = new Map(); file.scene.traverse(o => { if (o.isMesh) parts.set(o.name, shape(o)); });
       draw(parts.get('heart'), flesh(maps), 'heart'); const wall = hose(maps), tubes = [0, 1, 2, 3].map(k => parts.get('artery' + k));
-      if (quality === 'low') { draw(join([tubes[0], tubes[1]]), wall, 'arteries-north'); draw(join([tubes[2], tubes[3]]), wall, 'arteries-south'); } else tubes.forEach((g, k) => draw(g, wall, 'artery' + k));
+      if (quality === 'low') { draw(join([tubes[0], tubes[1]]), wall, 'arteries-north'); draw(join([tubes[2], tubes[3]]), wall, 'arteries-south'); }
+      else {
+        // An artery nobody stands near is drawn in the phones' shape, a fifth of the triangles; both are drawn once behind the curtain.
+        const light = await got('../models/abyss/' + TIERS.low[0]).then(r => r.arrayBuffer()).then(b => loader.parseAsync(b, '')); if (gone) { free(); return; } const far = new Map(); light.scene.traverse(o => { if (o.isMesh && o.name !== 'heart') far.set(o.name, shape(o)); });
+        tubes.forEach((g, k) => { const line = []; for (let s = ARTERIES[k].from; s <= ARTERIES[k].to; s += 8) { const q = ARTERIES[k].at(s); line.push(q.x, q.z); } pairs.push({ line, near: draw(g, wall, 'artery' + k), far: draw(far.get('artery' + k), wall, 'artery-far' + k), close: true }); });
+      }
       const h = halo(); group.add(h); meshes.push(h); h.onAfterRender = () => { h.drawn = true; };
       self.stats.triangles = meshes.reduce((n, m) => n + m.geometry.index.count / 3, 0); self.stats.draws = meshes.length;
     })());
-    function free() { gone = true; scene.remove(group); for (const m of meshes) { m.geometry.dispose(); m.material.dispose(); } for (const t of pictures) { t.dispose(); if (t.image && t.image.close) t.image.close(); } meshes.length = pictures.length = 0; }
+    function free() { gone = true; scene.remove(group); for (const m of meshes) { m.geometry.dispose(); m.material.dispose(); } for (const t of pictures) { t.dispose(); if (t.image && t.image.close) t.image.close(); } meshes.length = pictures.length = pairs.length = 0; }
 
     /* ---------- every frame ---------- */
     let phase = .6, pace = 0, clock = 0, last = .6;
@@ -240,6 +245,10 @@
         for (let i = 0; i < 5; i++) { const o = OPEN[i], wide = ease(o[2], o[2] + .28, b), hang = ease(o[2] + .26, .95, b); flaps[i].x = wide * (o[0] + (o[1] - o[0]) * hang) + Math.sin(clock * (.5 + i * .09) + i * 2) * .035 * wide; flaps[i].y = wide * (.62 - hang * .3) * o[3]; }
         // gone into the fog altogether: nothing of it is drawn
         const d = Math.hypot(eye.x - HEART.x, eye.z - HEART.z) * scene.fog.density * THIN.value; for (const m of meshes) m.visible = !m.drawn || d - (m.geometry.boundingSphere ? 300 * scene.fog.density * THIN.value : 0) < 2.6;
+        for (const p of pairs) {
+          let near = 1e9; for (let i = 0; i < p.line.length; i += 2) near = Math.min(near, (p.line[i] - eye.x) ** 2 + (p.line[i + 1] - eye.z) ** 2);
+          p.close = Math.sqrt(near) < CLOSE + (p.close ? 4 : 0); if (p.near.drawn && p.far.drawn) { p.near.visible = p.near.visible && p.close; p.far.visible = p.far.visible && !p.close; }
+        }
       }
     };
     return self;

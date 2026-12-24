@@ -83,6 +83,12 @@
   const P = E.realm({
     id: 'abyss', min: MIN, max: MAX, regions: REGIONS, warp: .6, ceiling: 70,
     edge: { depth: edge, wall: 2 }, gates: [{ id: 'stair', x: STAIR.x, z: STAIR.z, half: STAIR.half, inX: 0, inZ: 1, deep: 46, tall: 34 }],
+    // The fog of the hall lets 5 % through at 300 metres, so nothing is drawn as far or as fine as on the open plain.
+    tiers: {
+      high: { range: .85, lod: [7, 19], view: 350, slip: 2, most: 3.6e5, speck: 3 },
+      medium: { range: .72, lod: [5.5, 15], view: 320, slip: 3, most: 2.6e5, speck: 3.5 },
+      low: { range: .56, lod: [0, 9], view: 270, slip: 5, most: 1e5, speck: 5 }
+    },
     // (silt, wax and loam go to the value painted, the others only ever rise to it)
     channels: ['flags', 'ash', 'bone', 'skin', 'silt', 'wet', 'wax', 'loam'], sets: ['silt', 'wax', 'loam'],
     roads(road) {

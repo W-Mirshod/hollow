@@ -31,7 +31,7 @@
   P.part('silk_column', { size: [4.8, 18, 4.6], solid: { r: 1.45, h: 16 }, far: 260, keep: 2.4 });
   P.part('silk_arch', { size: [9, 6.6, 2.4], solid: [-1, 1].map(q => ({ x: q * 3.85, hx: .7, hz: .85, h: 4 })), far: 230 });
   P.part('silk_tunnel', { size: [9.3, 4.4, 9.1], solid: [-1, 1].map(q => ({ x: q * 2.95, hx: .22, hz: 4.3, h: 3 })), far: 210 });
-  P.part('silk_span', { size: [14, 4.3, .4], hangs: true, far: 210 });
+  P.part('silk_span', { size: [14, 5.1, .4], hangs: true, far: 210 });
   P.part('silk_rope', { size: [.25, 30, .25], far: 190, shadow: false });
   P.part('silk_harp', { size: [5.4, 19, 1], far: 230, shadow: false });
   P.part('silk_sheet', { size: [5, 6, .4], far: 190 });

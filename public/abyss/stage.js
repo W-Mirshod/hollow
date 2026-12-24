@@ -23,7 +23,7 @@
   const FAR = 2600;                                  // metres the eye reaches: the towers and the Climb stand in the haze to there
   const OPENS = 7;                                   // seconds the bronze door takes
   const TEARS = 2.5;                                 // seconds from the last altar to the moment the Heart gives
-  const SHADOW = { high: [2048, 62, 62], medium: [1024, 46, 46] };   // the shadow map, and metres to each side of the survivor it holds
+  const SHADOW = { high: [1536, 46, 46], medium: [1024, 38, 38] };   // the shadow map, and metres to each side of the survivor it holds
   const RED = ['heart', 'artery0', 'artery1', 'artery2', 'artery3'];   // the lamps that burn with its light
 
   // What the story sets about the country beside the doors its pages have: a flame on every altar ('flame0' ..), the two bells
@@ -204,5 +204,7 @@
     }
     return { group, state, load, use, update, moment, show, keepSky, prewarm, prepare, lampsNear, drop, free, get strokes() { return strokes; }, get pieces() { return pieces; }, get plain() { return plain; }, get ajar() { return ajar; }, get stats() { return plain ? plain.stats : null; } };
   };
+  // For the map: every place that has a name.
+  let named = null; Object.defineProperty(P, 'PLACES', { get: () => named || (named = Object.freeze(P.LANDMARKS.filter(l => l.name && !l.quiet).map(l => Object.freeze({ id: l.id, name: l.name, x: l.x, z: l.z, r: l.r, kind: 'ruin' })))) });
   return P;
 });
