@@ -1,0 +1,9 @@
+# blender -b --factory-startup -P prep0.py -- full.glb cut.png view.json hi.blend [top] [span] : the generated model, picture laid back on, stood up in metres (top of the head at 2.5)
+import bpy, sys, json, numpy as np; from mathutils import Matrix
+a = sys.argv[sys.argv.index('--') + 1:]; top, span = float(a[4]) if len(a) > 4 else 2.5, float(a[5]) if len(a) > 5 else 2.36
+i = bpy.data.images.load(a[1]); w, h = i.size; p = np.empty(w * h * 4, np.float32); i.pixels.foreach_get(p); al = p.reshape(h, w, 4)[::-1, :, 3] > .8; ys, xs = np.where(al); x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max(); hh = int((max(x1 - x0, y1 - y0) // 2 + 1) * 1.10); V = dict(q=w / 832, cx=int((x0 + x1) // 2), cy=int((y0 + y1) // 2), h=hh)
+bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=a[0]); ms = [o for o in bpy.context.scene.objects if o.type == 'MESH']; bpy.ops.object.select_all(action='DESELECT'); [o.select_set(True) for o in ms]; bpy.context.view_layer.objects.active = ms[0]; bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM'); bpy.ops.object.transform_apply()
+b = max(ms, key=lambda o: len(o.data.vertices)); c = np.empty(len(b.data.vertices) * 3, np.float32); b.data.vertices.foreach_get('co', c); c = c.reshape(-1, 3); lo, hi = c.min(0), c.max(0); k = span / (hi[2] - lo[2]); hd = c[c[:, 2] > hi[2] - .08 * (hi[2] - lo[2])]; cx = float((hd[:, 0].min() + hd[:, 0].max()) / 2); tz = c[(c[:, 2] > lo[2] + .35 * (hi[2] - lo[2])) & (c[:, 2] < lo[2] + .8 * (hi[2] - lo[2])) & (abs(c[:, 0] - cx) < .05)]; cy = float(np.median(tz[:, 1]))
+off = [-cx, -cy, float(top / k - hi[2])]; V.update(scale=float(k), off=off); json.dump(V, open(a[2], 'w'))
+for o in ms: o.data.transform(Matrix.Scale(k, 4) @ Matrix.Translation(off)); o.name = 'hi_' + o.name
+print('SCALE', V, 'tris', [len(o.data.polygons) for o in ms], 'depth', float((hi[1] - lo[1]) * k)); bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=a[3])

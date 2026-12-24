@@ -1,0 +1,17 @@
+# head2.png -> cut_head.png (head and neck alone, for its own 3D run) and design.png / cut_body.png (the whole picture wearing it)
+import cv2, numpy as np, subprocess, os
+im = cv2.imread('head2.png').astype(np.float32); h, w = im.shape[:2]; gy, gx = np.mgrid[0:h, 0:w].astype(np.float32)
+q = np.hypot((gx - 422) / 62, (gy - 345) / 88); dk = np.clip((52 - im.max(-1)) / 30, 0, 1) * np.clip((1 - q) / .2, 0, 1); dk = cv2.GaussianBlur(dk, (0, 0), 2)[..., None]; fl = 44 + 12 * np.cos(q * 18) - 12 * np.clip(1 - q * 1.6, 0, 1); im = im * (1 - dk) + np.dstack([fl * .34, fl * .24, fl * 1.2]) * dk
+cv2.imwrite('head3.png', im.clip(0, 255).astype(np.uint8)); print(subprocess.run(['python3', '-I', os.path.expanduser('~/kit/cutout.py'), 'head3.png', 'hc.png'], capture_output=True, text=True).stdout)
+c = cv2.imread('hc.png', -1); k = np.zeros((h, w), np.uint8); cv2.fillPoly(k, [np.array([(0, 0), (831, 0), (831, 470), (560, 470), (520, 500), (516, 560), (500, 640), (478, 690), (360, 690), (338, 640), (322, 560), (318, 500), (270, 470), (0, 470)])], 255)
+a = np.minimum(c[..., 3], cv2.GaussianBlur(k, (0, 0), 1.5)); H = c.copy(); H[..., 3] = a; H[a == 0] = 0; cv2.imwrite('cut_head.png', H)
+# back into the whole picture
+x0, y0, s = 505, 72, 264; full = cv2.imread('d2.png').astype(np.float32); body = cv2.imread('cut_body.png', -1); f = np.ones((h, w), np.float32); f *= np.clip((600 - gy) / 90, 0, 1); f *= np.clip((gx - 30) / 60, 0, 1) * np.clip((800 - gx) / 60, 0, 1)
+side = np.where(gy > 470, np.clip((130 - abs(gx - 420)) / 30, 0, 1), 1); f *= side; S = lambda i: cv2.resize(i, (s, s), interpolation=cv2.INTER_AREA); f = S(f)[..., None]; r = full[y0:y0 + s, x0:x0 + s]; r[:] = r * (1 - f) + S(im) * f; cv2.imwrite('design.png', full.clip(0, 255).astype(np.uint8))
+print(subprocess.run(['python3', '-I', os.path.expanduser('~/kit/cutout.py'), 'design.png', 'c2.png'], capture_output=True, text=True).stdout); c2 = cv2.imread('c2.png', -1); body[y0:y0 + 215, x0:x0 + s] = c2[y0:y0 + 215, x0:x0 + s]; cv2.imwrite('cut_body2.png', body)
+g = lambda c: (c[..., :3] * (c[..., 3:] / 255.) + np.array([60, 230, 240]) * (1 - c[..., 3:] / 255.)).astype(np.uint8); cv2.imwrite('chk.jpg', np.hstack([g(H), cv2.resize(g(body)[60:480, 320:940], None, fx=832 / 420, fy=832 / 420)]))
+# the close-up's grey skin fools the cutter: its outline comes from the whole picture's instead, pulled onto the nearest edge
+a = cv2.resize(c2[y0:y0 + s, x0:x0 + s, 3], (w, h), interpolation=cv2.INTER_CUBIC).astype(np.float32); bgc = im[40:300, 30:200].reshape(-1, 3).mean(0); dist = np.linalg.norm(cv2.GaussianBlur(im, (0, 0), 1.2) - bgc, axis=-1)
+core = a > 128; band = cv2.dilate(core.astype(np.uint8), np.ones((9, 9))) - cv2.erode(core.astype(np.uint8), np.ones((13, 13))); mk = np.where(core, cv2.GC_PR_FGD, cv2.GC_PR_BGD).astype(np.uint8); mk[(band == 0) & core] = cv2.GC_FGD; mk[(band == 0) & ~core] = cv2.GC_BGD
+cv2.grabCut(im.clip(0, 255).astype(np.uint8), mk, None, np.zeros((1, 65)), np.zeros((1, 65)), 3, cv2.GC_INIT_WITH_MASK); m = np.isin(mk, (1, 3)).astype(np.uint8); m = cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((7, 7))), cv2.MORPH_CLOSE, np.ones((9, 9))); m = cv2.GaussianBlur(cv2.erode(m, np.ones((3, 3))).astype(np.float32) * 255, (0, 0), 1.6)
+a = np.minimum(m, cv2.GaussianBlur(k, (0, 0), 1.5)); H = np.dstack([im.clip(0, 255), a]).astype(np.uint8); H[H[..., 3] == 0] = 0; cv2.imwrite('cut_head.png', H); cv2.imwrite('chk.jpg', g(H))

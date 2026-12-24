@@ -1,0 +1,81 @@
+{
+ "pelvis": [
+  0,
+  0.97
+ ],
+ "spine1": [
+  0,
+  1.06
+ ],
+ "spine2": [
+  0,
+  1.18
+ ],
+ "spine3": [
+  0,
+  1.33
+ ],
+ "neck": [
+  0,
+  1.5
+ ],
+ "head": [
+  0,
+  1.61
+ ],
+ "headtop": [
+  0,
+  1.84
+ ],
+ "clav": [
+  0.04,
+  1.455
+ ],
+ "shoulder": [
+  0.172,
+  1.445
+ ],
+ "elbow": [
+  0.255,
+  1.165
+ ],
+ "wrist": [
+  0.352,
+  0.9
+ ],
+ "handtip": [
+  0.36,
+  0.76
+ ],
+ "hip": [
+  0.095,
+  0.92
+ ],
+ "knee": [
+  0.13,
+  0.5
+ ],
+ "ankle": [
+  0.162,
+  0.105
+ ],
+ "ball": [
+  0.212,
+  0.035
+ ],
+ "toe": [
+  0.232,
+  0.02
+ ],
+ "_opt": {
+  "r": 0.12,
+  "auto_feet": false,
+  "refine_ball": false,
+  "blur": 0.028,
+  "blur_iters": 2,
+  "heat_proxy": 40000,
+  "proxy_merge": 0.004,
+  "island_min": 0.03,
+  "heat_file": "/root/m/grin/b/heat.npz"
+ }
+}

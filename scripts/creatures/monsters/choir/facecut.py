@@ -1,0 +1,7 @@
+# the great face alone, three times larger, for its own 3D model: python3 facecut.py -> cut_face.png (outline drawn by hand on cut.png)
+import cv2, numpy as np
+P = [(705,237),(740,241),(765,254),(782,275),(795,295),(801,320),(801,350),(801,385),(803,405),(800,428),(788,450),(788,480),(781,503),(767,524),(759,560),(753,598),(745,629),(738,655),(722,667),(705,663),(690,655),(680,635),(672,600),(664,560),(655,530),(645,510),(636,490),(625,465),(620,440),(612,425),(608,400),(610,380),(609,350),(610,320),(618,295),(630,275),(650,258),(675,243)]
+X0, Y0, W, H, S = 580, 215, 260, 480, 3; a = cv2.imread('cut.png', -1); c = a[Y0:Y0 + H, X0:X0 + W, :3]; q = cv2.resize(c, None, fx=S, fy=S, interpolation=cv2.INTER_LANCZOS4); q = cv2.addWeighted(q, 1.35, cv2.GaussianBlur(q, (0, 0), 2.2), -.35, 0)
+p = np.array([((x - X0 + .5) * S, (y - Y0 + .5) * S) for x, y in P], np.float32); n = len(p); t = np.arange(n * 12) / 12; i = t.astype(int); f = (t - i)[:, None]; b = lambda k: p[(i + k) % n]; r = .5 * (2 * b(0) + (b(1) - b(-1)) * f + (2 * b(-1) - 5 * b(0) + 4 * b(1) - b(2)) * f ** 2 + (3 * b(0) - b(-1) - 3 * b(1) + b(2)) * f ** 3)
+m = np.zeros(q.shape[:2], np.uint8); cv2.fillPoly(m, [np.round(r * 16).astype(np.int32)], 255, cv2.LINE_AA, 4); al = cv2.erode(cv2.resize(a[Y0:Y0 + H, X0:X0 + W, 3], None, fx=S, fy=S, interpolation=cv2.INTER_CUBIC), np.ones((7, 7))); m = np.minimum(m, al); cv2.imwrite('cut_face.png', np.dstack([q, m])); print(q.shape)
+q[m < 128] = 90; cv2.imwrite('/tmp/c_face.jpg', q)

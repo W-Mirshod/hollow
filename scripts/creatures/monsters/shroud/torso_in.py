@@ -1,0 +1,7 @@
+# python3 -I torso_in.py nh0.png t1.png nh1.png : lays the repainted torso (crop 250,165,340 of the 832 picture) in under the head; the strap that bridges the viewer's left armpit is cut away
+import sys, numpy as np, cv2
+im = cv2.imread(sys.argv[1])[..., :3].astype(np.float32); t = cv2.imread(sys.argv[2])[..., :3].astype(np.float32); X, Y, s = 500, 330, 680; bgT = np.median(t[250:500, 2:40].reshape(-1, 3), 0) if 0 else np.median(np.concatenate([t[100:200, 5:60].reshape(-1, 3), t[100:200, -60:-5].reshape(-1, 3)]), 0)
+R = im[Y:Y + s, X:X + s]; bgR = np.median(np.concatenate([R[60:140, 4:50].reshape(-1, 3), R[60:140, -50:-4].reshape(-1, 3)]), 0); g = cv2.fillPoly(np.zeros((832, 832), np.float32), [np.int32([(197, 402), (212, 398), (219, 470), (228, 520), (215, 560), (172, 520), (186, 460)])], 1); g = cv2.GaussianBlur(g, (0, 0), 1.6)[..., None]; bg = cv2.GaussianBlur(np.full_like(t, 1.) * bgT, (0, 0), 1)
+t = t * (1 - g) + bg * g; t = t * (bgR / bgT); t = cv2.resize(t, (s, s), interpolation=cv2.INTER_AREA); k = s / 832
+m = cv2.fillPoly(np.zeros((s, s), np.float32), [np.int32([(int(x * k), int(y * k)) for x, y in ((14, 80), (300, 84), (334, 88), (348, 140), (385, 158), (420, 163), (455, 158), (482, 140), (496, 88), (530, 84), (818, 80), (818, 780), (14, 780))])], 1); m = cv2.GaussianBlur(m, (0, 0), 11 * k)[..., None]
+im[Y:Y + s, X:X + s] = R * (1 - m) + t * m; cv2.imwrite(sys.argv[3], im.clip(0, 255).astype(np.uint8))

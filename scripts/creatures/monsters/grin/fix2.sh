@@ -1,0 +1,1 @@
+. /root/env.sh; cd /root/m/grin/b; python3 -I ../mk/proj2.py fx fx/base.png fx/base3.png && $BLENDER -b --factory-startup -P /root/kit/repo-scripts/ai3d/finish.py -- ../raw.glb fx fx/base3.png full.glb 2>&1 | grep -E "Error|HOLE|HAIR|EYE|TRIS"

@@ -1,0 +1,7 @@
+{"height": 3.5, "lo": 5000, "clips": [
+ ["m_walk", "s:TogetherStep_FW", {"loop": true, "face": "travel", "gait": true}, "plant"],
+ ["m_walk2", "s:Monk_FW", {"loop": true, "face": "travel", "gait": true}, "plant"],
+ ["m_run", "s:SlideFeet_FR", {"loop": true, "face": "travel", "gait": true}, "lift"],
+ ["m_sprint", "s:OnToesCrouched_FR", {"loop": true, "face": "travel", "gait": true}, "lift"],
+ ["m_run2", "s:GracefulArms_FW", {"loop": true, "face": "travel", "gait": true}, "lift"],
+ ["m_run3", "s:Monk_FR", {"loop": true, "face": "travel", "gait": true}, "lift"]]}

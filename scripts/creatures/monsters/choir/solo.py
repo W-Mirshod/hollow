@@ -1,0 +1,3 @@
+# blender ... -P solo.py -- body_full.glb out.blend : the coloured shape as one object named "body"
+import bpy, sys, os
+f, out = sys.argv[sys.argv.index('--') + 1:]; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=f); S = bpy.context.scene; o = next(x for x in S.objects if x.type == 'MESH'); bpy.context.view_layer.objects.active = o; o.select_set(True); bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM'); bpy.ops.object.transform_apply(); [bpy.data.objects.remove(x) for x in list(S.objects) if x != o]; o.name = 'body'; bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(out))

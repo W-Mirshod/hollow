@@ -1255,7 +1255,7 @@
     // The Shades and the Eclipsed are creatures of the shared bestiary (creatures.js): the Unlit, a shadow that has grown
     // flesh, and the high priest who came down out of the sun with its halo of bones.
     const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
-    const LOOK = { shade: { tint: [1, 1, 1], rough: .8 }, eclipsed: { tint: [.6, .54, .54], rough: .6 } };
+    const LOOK = { shade: { tint: [1, 1, 1], rough: .8 }, eclipsed: { tint: [1, 1, 1], rough: .95 } };
     // Stand-ins for the props, in each model's own size, until (unless) the models load.
     const STAND = {
       lantern: () => [[new THREE.BoxGeometry(.2, .36, .2).translate(0, .18, 0), 'glass']],
@@ -1783,7 +1783,11 @@
       const prof = [[.9, 0], [.8, .4], [.55, 1.6], [.45, 2.4], [.3, 2.8], [.05, 3.1]].map(([r, y]) => new THREE.Vector2(r, y));
       const parts = [{ geo: new THREE.LatheGeometry(prof, 20), m: M(), c: [1, 1, 1] }, { geo: new THREE.SphereGeometry(.26, 12, 10), m: M(0, 2.95, .12, 0, 0, 0, 1, 1.15, 1), c: [1, 1, 1] }];
       for (const s of [-1, 1]) parts.push({ geo: new THREE.CapsuleGeometry(.08, 1.6, 4, 8), m: M(s * .55, 2, .35, -.7, 0, s * .4), c: [1, 1, 1] });
-      const gr = new THREE.Group(), mesh = new THREE.Mesh(merge(parts), materials().dark); mesh.castShadow = true; gr.add(mesh); return gr;
+      const gr = new THREE.Group(), mesh = new THREE.Mesh(merge(parts), materials().dark); mesh.castShadow = true; gr.add(mesh);
+      // its halo: a black sun with a burning rim behind its head (the real body wears a wheel of bones instead)
+      const halo = new THREE.Mesh(new THREE.RingGeometry(.75, 1.05, 40), materials().halo); halo.position.set(0, ECLIPSED.head + .1, -.45);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(.76, 40), new THREE.MeshBasicMaterial({ color: 0x000000 })); disc.position.set(0, ECLIPSED.head + .1, -.46);
+      gr.add(halo, disc); return gr;
     }
     function dressEclipsed(e) {
       e.body.clear(); e.mixer = null; e.actions = {}; e.headBone = null; e.current = null; e.cr = null; e.rig = null;
@@ -1797,16 +1801,12 @@
         if (b.headBone) { b.model.updateMatrixWorld(true); headY = b.model.worldToLocal(b.headBone.getWorldPosition(new THREE.Vector3())).y * b.model.scale.y + .12; }
         play(e, e.state === 'down' ? 'death' : 'idle2', e.state === 'down');
       } else e.body.add(standInEclipsed());
-      // the black sun and its glow sit behind whichever head it has (inside its own ring of bones, where it wears one)
-      e.halo.position.y = e.disc.position.y = headY + .1; e.glowY = headY;
+      e.glowY = headY;
     }
     function spawnEclipsed(x, z, id) {
       const gr = new THREE.Group(), inner = new THREE.Group(), body = new THREE.Group(); gr.add(inner); inner.add(body); group.add(gr);
-      // its halo: a black sun with a burning rim behind its head
-      const halo = new THREE.Mesh(new THREE.RingGeometry(.75, 1.05, 40), materials().halo); halo.position.set(0, ECLIPSED.head + .1, -.45); inner.add(halo);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(.76, 40), new THREE.MeshBasicMaterial({ color: 0x000000 })); disc.position.set(0, ECLIPSED.head + .1, -.46); inner.add(disc);
       const head = new THREE.Object3D(); head.position.set(0, ECLIPSED.head, .2); gr.add(head); gr.userData.head = head; gr.userData.headHeight = ECLIPSED.head;
-      const e = { id: id || nextId++, kind: 'warden', voiceKind: 'warden', type: 'eclipsed', eclipse: true, ossuary: true, g: gr, inner, body, halo, disc, glow: eclipsedGlow, glowY: ECLIPSED.head,
+      const e = { id: id || nextId++, kind: 'warden', voiceKind: 'warden', type: 'eclipsed', eclipse: true, ossuary: true, g: gr, inner, body, glow: eclipsedGlow, glowY: ECLIPSED.head,
         stats: { name: ECLIPSED.name, damage: ECLIPSED.damage, head: ECLIPSED.head, radius: ECLIPSED.radius, height: ECLIPSED.height },
         deathLine: 'The Eclipsed put out your light.',
         pos: new THREE.Vector3(x, 0, z), yaw: Math.PI, hp: ECLIPSED.hp, state: 'descend', t: 0, attackN: 0, seenAttack: 0, cool: 2, voiceT: 3,
@@ -2102,8 +2102,8 @@
         const st = E.state;
         // (a body of its own falls with its own death and gets up again; the stand-in sinks and tips)
         const own = !!E.mixer;
-        E.inner.position.y = st === 'descend' ? 30 * (1 - clamp01(E.t / 5)) ** 2 + .4 : st === 'down' ? (own ? 0 : -.9) : st === 'rise' && own ? .45 * clamp01((E.t - 1.6) / .9) : st === 'gone' ? -E.t * 1.2 : .45 + Math.sin(clock * 1.7) * .18;
-        E.inner.rotation.x = st === 'down' ? (own ? 0 : -.5) : st === 'attack' ? Math.sin(clamp01(E.t / .7) * Math.PI) * (own ? .15 : .35) : 0;
+        E.inner.position.y = st === 'descend' ? 30 * (1 - clamp01(E.t / 5)) ** 2 + .4 : st === 'down' ? (own ? .45 * (1 - clamp01(E.t / .3)) : -.9) : st === 'rise' && own ? .45 * clamp01((E.t - 1.6) / .9) : st === 'gone' ? -E.t * 1.2 : .45 + Math.sin(clock * 1.7) * .18;
+        E.inner.rotation.x = st === 'down' ? (own ? 0 : -.5) : st === 'attack' && !own ? Math.sin(clamp01(E.t / .7) * Math.PI) * .35 : 0;
         if (own) {
           // Arms wide as it floats; its blows; down and up again; writhing as the dawn takes it.
           if (st === 'attack' && E.current !== 'attack' && E.current !== 'attack2') E.blow = (E.blow || 0) + 1;
@@ -2112,7 +2112,7 @@
           E.mixer.update(dt);
           CR.setFar(E.cr, !eye || Math.hypot(eye.x - E.pos.x, eye.z - E.pos.z) > HC.farAt(env.quality ? env.quality() : 'high'));
         }
-        E.halo.rotation.z += dt * .4; E.g.visible = !(st === 'gone' && E.t > 2.5);
+        E.g.visible = !(st === 'gone' && E.t > 2.5);
         eclipsedGlow.position.set(E.pos.x - Math.sin(E.yaw) * .6, E.inner.position.y + (E.glowY || ECLIPSED.head), E.pos.z - Math.cos(E.yaw) * .6);
         light(eclipsedGlow, st === 'down' || st === 'gone' ? 0 : 2.2 + Math.sin(clock * 6) * .4);
       } else light(eclipsedGlow, 0);

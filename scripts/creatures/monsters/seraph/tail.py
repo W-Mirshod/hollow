@@ -1,0 +1,24 @@
+# blender -b --factory-startup -P tail.py -- fixb(mapsdir with pic.png) tail.blend : the generator lost the thin end of the tail, so the bare spine is built here:
+# a row of vertebrae with back spikes and a barb, on a curve out of the torn stump, coloured from the same rows of the picture. Generator units.
+import bpy, sys, os, numpy as np
+W, out = sys.argv[sys.argv.index('--') + 1:]; bpy.ops.wm.read_factory_settings(use_empty=True); S = bpy.context.scene; F0, D = 3821.6, 1.8660254
+K = np.array([[-.004, .030, -.128], [-.004, .058, -.147], [-.003, .088, -.172], [.001, .112, -.205], [.004, .127, -.245], [.003, .146, -.292]]); t = np.linspace(0, 1, 6)
+def spline(u):   # Catmull-Rom through K
+    x = u * 5; i = np.clip(x.astype(int), 0, 4); f = (x - i)[:, None]; P = np.vstack([2 * K[0] - K[1], K, 2 * K[-1] - K[-2]]); a, b, c, d = (P[i + j] for j in range(4)); return .5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f ** 2 + (3 * b - a - 3 * c + d) * f ** 3)
+n, m, seg = 300, 40, 17; u = np.linspace(0, 1, n); c = spline(u); T = np.gradient(c, axis=0); T /= np.linalg.norm(T, axis=1)[:, None]; X = np.cross(np.tile([0, .8, .6], (n, 1)), T); X /= np.linalg.norm(X, axis=1)[:, None]; Y = np.cross(T, X)   # Y: towards the back
+v = u * seg; ph = v % 1; body = np.sin(np.pi * ph) ** .6; r0 = np.interp(u, [0, .15, .5, .86, 1], [.0135, .0115, .0088, .006, .0008]); end = np.clip((u - .88) / .05, 0, 1); r = r0 * (1 - (1 - end) * .30 * (1 - body)); A = np.linspace(0, 2 * np.pi, m, endpoint=False)
+rng = np.random.default_rng(4); jit = rng.normal(0, 1, (seg + 1, 3)); q = np.clip(v.astype(int), 0, seg); X = X + Y * (jit[q, 0] * .07 * (1 - end))[:, None]
+back = np.exp(-(np.angle(np.exp(1j * (A - np.pi / 2))) / .30) ** 2); side = np.exp(-(np.angle(np.exp(1j * (A - np.pi))) / .34) ** 2) + np.exp(-(np.angle(np.exp(1j * A)) / .34) ** 2); spike = np.exp(-((ph - .62) / .20) ** 2) * (1 - end)
+R = r[:, None] * (1 + (1.25 + .35 * jit[q, 1])[:, None] * spike[:, None] * back[None] + .55 * spike[:, None] * side[None] - .10 * np.cos(2 * A)[None]); P = c[:, None] + X[:, None] * (np.cos(A) * R)[..., None] + Y[:, None] * (np.sin(A) * R)[..., None] + T[:, None] * ((R - r[:, None]) * back[None] * .9)[..., None]   # the spikes lean down the tail
+P = P.reshape(-1, 3); quads = [(i * m + j, i * m + (j + 1) % m, (i + 1) * m + (j + 1) % m, (i + 1) * m + j) for i in range(n - 1) for j in range(m)]; me = bpy.data.meshes.new('tail'); me.from_pydata(P.tolist(), [], quads + [tuple(range((n - 1) * m, n * m)), tuple(range(m))[::-1]]); me.update(); o = bpy.data.objects.new('tail', me); S.collection.objects.link(o)
+no = np.empty(len(me.polygons) * 3, np.float32); me.polygons.foreach_get('normal', no); no = no.reshape(-1, 3)[: (n - 1) * m]
+if (no * np.repeat(X[:-1] * 0 + 1, m, 0) * (P.reshape(n, m, 3)[:-1] - c[:-1, None]).reshape(-1, 3)).sum() < 0: me.flip_normals()
+im = bpy.data.images.load(os.path.abspath(W + '/pic.png')); h, w = im.size[1], im.size[0]; a = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(h, w, 4)[::-1]
+py = np.clip(1023.5 - F0 * c[:, 2] / (D + c[:, 1]), 0, 2047); row = np.interp(py, [1270, 1330, 1600], [1345, 1352, 1562]).astype(int); al = a[:, 960:1090, 3] > .9; C = np.zeros((n, m, 3))
+for i, y in enumerate(row):
+    x = np.where(al[y])[0] + 960; x0, x1 = (x.min(), x.max()) if len(x) > 4 else (1018, 1034); mid, hw = (x0 + x1) / 2, (x1 - x0) / 2 * .78; C[i] = a[y, np.clip(mid + np.cos(A) * hw, 0, 2047).astype(int), :3]
+C = C.reshape(n, m, 3); lum = C.mean(2, keepdims=True); bone = np.array([.70, .62, .53]); red = np.array([.20, .035, .03]); tip = np.clip(spike[:, None] * (back + side * .6)[None], 0, 1)[..., None] ** .8   # bone shows on the spikes and barb, raw flesh between the vertebrae
+C = C * 1.9 + .04; C = C * (1 - .75 * tip) + bone * (.62 + lum) * tip; g = ((1 - body) ** 1.3 * (1 - end))[:, None, None]; C = C * (1 - g) + red * g; e = end[:, None, None]; C = C * (1 - .8 * e) + bone * np.linspace(.9, .45, n)[:, None, None] * .8 * e; C *= rng.normal(1, .05, (n, m, 1))
+C = np.clip(C, 0, 1); lin = np.where(C < .04045, C / 12.92, ((C + .055) / 1.055) ** 2.4); ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.c_[lin.reshape(-1, 3), np.ones(n * m)].astype(np.float32).ravel()); me.color_attributes.active_color = ca
+me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); mt = bpy.data.materials.new('tail'); mt.use_nodes = True; me.materials.append(mt); x = mt.node_tree.nodes.new('ShaderNodeVertexColor'); x.layer_name = 'Col'; b = mt.node_tree.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = .55; mt.node_tree.links.new(x.outputs['Color'], b.inputs['Base Color'])
+bpy.data.images.remove(im); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(out)); print('TAIL', len(me.polygons), P.min(0).round(3), P.max(0).round(3))

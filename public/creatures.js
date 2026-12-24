@@ -43,7 +43,7 @@
     // A shadow that has grown flesh: one upright mouth for a face, a second pair of arms folded on its heart.
     unlit: Object.freeze({ name: 'The Unlit', height: 2.2, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // A dead high priest, his face burnt away, a halo of bones turning round what is left: the boss.
-    eclipsed: Object.freeze({ name: 'The Eclipsed', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    eclipsed: Object.freeze({ name: 'The Eclipsed', height: 3.5, lod: true, head: /^Head$/, eyes: null }),
     // The Hollow Heart.
     // A starved monk with his head forced up into the cracked bell; its weight swings him.
     ringer: Object.freeze({ name: 'The Bellringer', height: 2.25, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.06, .304, .195]) }),

@@ -1,0 +1,5 @@
+# blender -b hi0.blend -P viewshot.py -- outdir az,az,.. : straight-on (orthographic) pictures of the full model, 832x1248, 2.6 m high, for painting over
+import bpy, sys, math; from mathutils import Vector
+d, az = sys.argv[sys.argv.index('--') + 1:]; S = bpy.context.scene; S.render.engine = 'BLENDER_WORKBENCH'; h = S.display.shading; h.light = 'FLAT'; h.color_type = 'TEXTURE'; h.show_cavity = False; S.render.film_transparent = False; S.world = S.world or bpy.data.worlds.new('w'); S.world.color = (.52, .52, .52); S.view_settings.view_transform = 'Standard'; S.display.render_aa = '16'
+c = bpy.data.cameras.new('c'); c.type = 'ORTHO'; c.ortho_scale = 2.6; o = bpy.data.objects.new('c', c); S.collection.objects.link(o); S.camera = o; S.render.resolution_x, S.render.resolution_y = 832, 1248; S.render.image_settings.file_format = 'PNG'
+for a in az.split(','): r = math.radians(float(a)); o.location = (math.sin(r) * 9, -math.cos(r) * 9, 1.27); o.rotation_euler = (Vector((0, 0, 1.27)) - o.location).to_track_quat('-Z', 'Y').to_euler(); S.render.filepath = f'{d}/v{a}.png'; bpy.ops.render.render(write_still=True)
