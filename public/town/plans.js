@@ -18,9 +18,12 @@
 //   lamps           [{ x, y, z, color, reach, power }]: the first is the living room's
 //   rooms           [{ id, x, z, hx, hz }]: for whoever stands in one, and for what is left lying there
 //   insides         { a: [solids of its furniture], b: [...] }: { x, z, r, h } or { x, z, hx, hz, h, yaw }
+//                   (P.stuff('sofa', x, z, yaw) makes one that is drawn too: parts-stuff.js; what is `soft` is not solid)
 //   lits            how many '<id>_lit_*' there are (default ['a', 'b'])
 //   finds           [[x, z], ...]: where something may lie (a table, a shelf's foot)
 //   far, farIn      metres at which shell and rooms are given up (420, 70)
+//   like            the id of a house of the same plan whose rooms this one shares (the same house in other colours: only its
+//                   shell and its lit windows are parts of its own)
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./map.js')); else factory(root.HollowTown);
 })(typeof self !== 'undefined' ? self : this, function (P) {
@@ -39,12 +42,16 @@
     }
     box(u, b, 0, top); return out;
   }
+  // Does a thing lower than a man's shoulder stand along a wall? It throws no lamp shadow then (light.js passes over what is
+  // under .4 m high): that map is flat, and the shadow of a sofa blackened the wall over it up to the ceiling. For the rules
+  // nothing changes: they look over such things anyhow.
+  const along = (plan, e) => (e.h ?? 3) < 1.5 && (e.h ?? 3) > .39 && [...plan.out, ...(plan.in || [])].some(([axis, at, a, b]) => { const u = axis === 'x' ? e.x : e.z, v = axis === 'x' ? e.z : e.x; return u > a && u < b && Math.abs(v - at) < (e.r || Math.max(e.hx, e.hz)) + .7; });
   function house(id, plan) {
     if (HOUSES.has(id)) throw new Error('Two houses named ' + id);
     const { w, d, h = 2.6, storeys = 2 } = plan, tall = plan.tall ?? h * storeys, size = plan.size || [w, tall + 3, d], far = plan.far ?? 420, farIn = plan.farIn ?? 70;
     const shell = plan.out.flatMap(o => wallSolids(o, tall)), rooms = (plan.in || []).flatMap(o => wallSolids(o, h)), insides = plan.insides || { a: [] }, lits = plan.lits || ['a', 'b'];
-    P.part(id, { size, far, keep: Math.hypot(w, d) / 2, solid: [...shell, ...(plan.extra || [])], roof: plan.roof || { hx: w / 2 - .1, hz: d / 2 - .1, h } });
-    for (const [v, list] of Object.entries(insides)) P.part(`${id}_in_${v}`, { size: [w - .3, h, d - .3], far: farIn, shadow: false, keep: 0, solid: [...rooms, ...list] });
+    P.part(id, { size, far, keep: Math.hypot(w, d) / 2, solid: [...shell, ...(plan.extra || [])], roof: plan.roof || { hx: w / 2 - .06, hz: d / 2 - .06, h: storeys > 1 ? Math.max(h, tall - .5) : h } });      // (higher than the ceiling: the map of roofs fades over half a metre, and a pale wedge of sky stood in every corner of a room)
+    if (!plan.like) for (const [v, list] of Object.entries(insides)) P.part(`${id}_in_${v}`, { size: [w - .3, h, d - .3], far: farIn, shadow: false, keep: 0, solid: [...rooms, ...list.filter(e => !e.soft).map(e => along(plan, e) ? { ...e, h: .39 } : e)] });
     for (const v of lits) P.part(`${id}_lit_${v}`, { size: [w, tall, d], far, shadow: false, keep: 0 });
     const it = Object.freeze({ far, id, h, storeys, tall, doors: [], lamps: [], rooms: [], finds: [], ...plan, size, variants: Object.freeze(Object.keys(insides)), lits });
     HOUSES.set(id, it); return it;

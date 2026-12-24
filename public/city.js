@@ -1,60 +1,34 @@
-// The Hollow: "Who is alive?", the co-op town. A dead little town at night: every house can be walked into, and
-// hatches in the cellars and manholes in the streets drop into the tunnels under it. Find the four fuses (two in the
-// houses, two underground), power the radio mast in the square, hold out while it calls, and get on the helicopter.
-// While you search, a siren asks WHO IS ALIVE? and whoever is not standing in a lit house when it stops is given away
-// to everything that hunts here; the Lurker breaks the lamps one house at a time; and the Mimic walks the streets in a
-// partner's body, with a partner's name over its head, until you come close.
-// Built for frame rate first: the town is a fine grid (0.75 m cells) that is the collision, the line of sight and the
-// creatures' paths at once; its walls, floors and roofs are a handful of merged meshes; windows, doors, lamps and
-// glows are instanced; and only a few real lights move between the nearest lamps.
-// The top half is pure rules (layout, collision, paths, the night's state) and runs in node for tests/city.test.js;
-// create() builds the town, the creatures and the sound on the game's own scene.
+// The Hollow: "Who is alive?", the co-op town, folded shut (docs/TOWN.md). Two in the morning, an hour after rain, in a town
+// whose streets stand up at its edge and close over the roofs. Ten errands on foot: the map in the bus, a key, a fuse in a
+// boarded house, one in a place everybody knew, the breaker for half the town, two fuses in the tunnels, the radio mast, the
+// stand on the market, three flares, and the helicopter that comes down through the one hole in the sky.
+// With the first fuse in somebody's hand a siren begins to ask WHO IS ALIVE? The street lamps go out all over town, and whoever
+// is not in a lit house when it stops is given away to everything that hunts here. The Lurker breaks the lamps of those houses
+// one after another; and the Mimic knocks from inside a door, in a partner's body, with a partner's name over its head.
+// The town itself (public/town/) is made block by block round the survivors and walked by its own field (plain/nav.js); this file
+// is what happens in it. The first half is pure rules and runs in node for tests/city.test.js; create() hosts the world
+// (stream, sky, ground, life, sound), moves the creatures and shows the night on the game's own scene.
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.HollowCity = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) { require('./plain/light.js'); require('./plain/nav.js'); module.exports = factory(require('./town/all.js')); }
+  else root.HollowCity = factory(root.HollowTown);
+})(typeof self !== 'undefined' ? self : this, function (P) {
   'use strict';
 
   /* ================================================================ rules */
-  const CELL = 0.75;                 // metres per grid cell
-  const W = 152;                     // town width and depth in cells (114 m)
-  const UZ = 168;                    // first row of the tunnels (they lie south of the town, out of sight)
-  const UH = 64;                     // tunnel rows
-  const D = UZ + UH;                 // grid depth in cells
-  const WALL_H = 3.2, FENCE_H = 1.05, DOOR_H = 2.25, TUNNEL_H = 3;
-  const ROADS = Object.freeze([[2, 11], [48, 57], [94, 103], [140, 149]]);
-  const BLOCKS = Object.freeze([[12, 47], [58, 93], [104, 139]]);
-  // Cell kinds.
-  const OPEN = 0, WALL = 1, FENCE = 2, PROP = 3, DOOR = 4, ROCK = 9;
-  const at = c => (c + .5) * CELL;
-  const cellOf = v => Math.floor(v / CELL);
-  const idx = (cx, cz) => cz * W + cx;
-  const underground = z => z > (UZ - 4) * CELL;
-
-  function stream(seed) {
-    let a = seed | 0 || 1;
-    return function () {
-      a = a + 0x6D2B79F5 | 0;
-      let t = Math.imul(a ^ a >>> 15, 1 | a);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
-
-  // The night's rules.
+  const { BLOCK, isUnder } = P, TAU = Math.PI * 2;
   const FUSES = 4;                                   // fuses the mast needs
   const HOLD = Object.freeze({ solo: 60, coop: 80 }); // seconds the mast must call before the helicopter comes
   const EVAC = 100;                                  // seconds the helicopter waits (it lands once the flares burn)
   const FLARES = 3;                                  // flares round the pad that bring it down
-  const LAND = 5;                                    // seconds from the last flare to the skids on the pad
+  const LAND = 8;                                    // seconds from the last flare to the skids on the pad: down through the hole
+  const RIDE = 13;                                   // seconds the town is seen from above before the night is over
   const PAD_R = 4.2;                                 // reach of the landing pad
-  const ROLL = Object.freeze({ first: 70, every: 115, window: 32, marked: 24 });
-  const LURK = Object.freeze({ first: 45, every: [38, 60] }); // the Lurker breaking a lamp
-  const MIMIC = Object.freeze({ after: 35, reveal: 3.2, stare: 1.1, look: 10 });
+  const ROLL = Object.freeze({ first: 5, every: 120, window: 32, marked: 24 }); // first: after the first fuse is in hand
+  const LURK = Object.freeze({ first: 45, every: [38, 60], keep: 3, round: 95 }); // the Lurker breaking a lamp; lit houses it leaves within so many metres
+  const MIMIC = Object.freeze({ after: 35, again: 90, reveal: 2.6, stare: 1.6, look: 10 });
   const USE_REACH = 1.9;
   const STAGES = Object.freeze(['search', 'call', 'evac', 'gone']);
-  const NOISE = Object.freeze({ shot: 36, run: 11, walk: 4.5, crouch: 1.2, door: 9, bash: 22, siren: 0, mast: 60, laser: 30, fuse: 8 });
+  const NOISE = Object.freeze({ shot: 60, run: 13, walk: 5, crouch: 1.2, door: 9, bash: 22, mast: 90, laser: 40, fuse: 8 });
   const KINDS = Object.freeze({
     // model: the creature it is drawn as (creatures.js); size: metres tall.
     lurker: Object.freeze({ name: 'The Lurker', model: 'lurker', kind: 'stalker', hp: 6.5, walk: 1.35, chase: 4.25, reach: 1.6, damage: 24, cooldown: 1.4, radius: .36, height: 2.2, head: 1.92, size: 2.2, vision: 19, hearing: 1, death: 'The Lurker took you in a house with no light left in it.' }),
@@ -68,1478 +42,959 @@
   // A blow's timing, seconds from its start: when the arm lands, and last when it is over (a kind's own `blows` instead).
   const BLOWS = Object.freeze([.3, .9]);
   const STATES = Object.freeze(['rise', 'roam', 'hunt', 'attack', 'bash', 'down', 'dead']);
+  const gap = (a, b) => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
 
-  /* ---------- the town ---------- */
-  // Everything about the town that the seed decides: the grid, the houses and their rooms, doors, lamps and windows,
-  // the hatches and manholes and where they come out underground, where the fuses may lie, the props.
-  function layout(seed) {
-    const r = stream(seed * 7919 + 17);
-    const rnd = (a, b) => a + r() * (b - a), irnd = (a, b) => Math.floor(rnd(a, b + 1)), pick = list => list[Math.floor(r() * list.length)];
-    const g = new Uint8Array(W * D);
-    const zone = new Int16Array(W * D).fill(-1);    // -1 street, -2 square, -3 tunnel, -4 yard, >=0 the house
-    const doorOf = new Int16Array(W * D).fill(-1);
-    const height = new Float32Array(W * D);          // how tall a prop cell stands
-    const set = (x0, z0, x1, z1, v, h = 0) => { for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const i = idx(x, z); g[i] = v; if (h) height[i] = h; } };
-    const setZone = (x0, z0, x1, z1, v) => { for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) zone[idx(x, z)] = v; };
-    const houses = [], doors = [], windows = [], lamps = [], hatches = [], spots = [], props = [], fences = [], walls = [], floors = [];
-    // The border: rows of dead buildings all round (drawn as a skyline), and solid rock round the tunnels.
-    set(0, 0, W - 1, 1, ROCK); set(0, W - 2, W - 1, W - 1, ROCK); set(0, 0, 1, W - 1, ROCK); set(W - 2, 0, W - 1, W - 1, ROCK);
-    set(0, W, W - 1, D - 1, ROCK);
-    // Walls as runs (x0, z0)-(x1, z1) inclusive, so they draw as long boxes, split round their doors.
-    const wall = (x0, z0, x1, z1, house, kind = 'wall') => { if (x1 < x0 || z1 < z0) return; set(x0, z0, x1, z1, WALL); walls.push({ x0, z0, x1, z1, house, kind }); };
-    const PALETTE = [[.55, .63, .6], [.72, .58, .4], [.62, .36, .3], [.78, .74, .64], [.46, .52, .6], [.58, .62, .45], [.7, .66, .58], [.5, .42, .4]];
-    const ROOFS = [[.42, .2, .16], [.24, .26, .3], [.3, .22, .2], [.2, .3, .3]];
-    // Furniture: [w, d, h, colour] in cells.
-    const FURN = { bed: [3, 4, .55, [.5, .48, .52]], table: [2, 2, .78, [.4, .28, .2]], shelf: [1, 3, 2, [.35, .25, .18]], sofa: [1, 3, .85, [.38, .3, .36]],
-      cabinet: [1, 2, 1.1, [.45, .4, .34]], stove: [1, 1, .95, [.7, .7, .68]], crate: [1, 1, .8, [.48, .36, .22]], fridge: [1, 1, 1.9, [.82, .82, .8]] };
-    let houseN = 0;
-    // A house on the lot (lx0, lz0)-(lx1, lz1), its road sides (roadW/E/N/S).
-    function house(lx0, lz0, lx1, lz1, sides) {
-      const id = houseN++, inset = s => s ? 4 : 1;
-      const ax0 = lx0 + inset(sides.w), ax1 = lx1 - inset(sides.e), az0 = lz0 + inset(sides.n), az1 = lz1 - inset(sides.s);
-      const w = Math.min(ax1 - ax0 + 1, irnd(11, 14)), d = Math.min(az1 - az0 + 1, irnd(11, 14));
-      // Pushed up to its road corner.
-      const x0 = sides.w ? ax0 : ax1 - w + 1, z0 = sides.n ? az0 : az1 - d + 1, x1 = x0 + w - 1, z1 = z0 + d - 1;
-      const storeys = r() < .35 ? 2 : 1, color = pick(PALETTE), roof = pick(ROOFS);
-      const h = { id, x0, z0, x1, z1, storeys, color, roof, lit: r() < .62, rooms: [], door: -1, back: -1, hatch: -1, spot: null, lamp: null };
-      houses.push(h);
-      setZone(x0 + 1, z0 + 1, x1 - 1, z1 - 1, id);
-      floors.push({ x0: x0 + 1, z0: z0 + 1, x1: x1 - 1, z1: z1 - 1, house: id });
-      // The front door: on the side facing a road (a north or south road first), two cells wide.
-      const front = sides.n ? 'n' : sides.s ? 's' : sides.w ? 'w' : 'e';
-      const backSide = { n: 's', s: 'n', w: 'e', e: 'w' }[front];
-      const gap = { n: null, s: null, w: null, e: null };
-      const along = (s) => s === 'n' || s === 's' ? [x0 + 2, x1 - 3] : [z0 + 2, z1 - 3];
-      const [fa, fb] = along(front); gap[front] = irnd(fa, fb);
-      if (r() < .55) { const [ba, bb] = along(backSide); gap[backSide] = irnd(ba, bb); }
-      // The four walls, each split round its door.
-      const side = (s) => {
-        const horiz = s === 'n' || s === 's', fixed = s === 'n' ? z0 : s === 's' ? z1 : s === 'w' ? x0 : x1;
-        const a = horiz ? x0 : z0 + 1, b = horiz ? x1 : z1 - 1, k = gap[s];
-        const run = (p, q) => horiz ? wall(p, fixed, q, fixed, id) : wall(fixed, p, fixed, q, id);
-        if (k === null) run(a, b);
-        else {
-          run(a, k - 1); run(k + 2, b);
-          const cells = horiz ? [[k, fixed], [k + 1, fixed]] : [[fixed, k], [fixed, k + 1]];
-          const dIdx = doors.length, out = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[s];
-          for (const [cx, cz] of cells) { g[idx(cx, cz)] = DOOR; doorOf[idx(cx, cz)] = dIdx; zone[idx(cx, cz)] = id; }
-          doors.push({ id: dIdx, house: id, cells, horiz, x: (cells[0][0] + cells[1][0] + 1) / 2 * CELL, z: (cells[0][1] + cells[1][1] + 1) / 2 * CELL, out, front: s === front });
-          if (s === front) h.door = dIdx; else h.back = dIdx;
-        }
-      };
-      for (const s of ['n', 's', 'w', 'e']) side(s);
-      // Windows along the outside, away from corners and doors: [x, z, nx, nz] on the wall face.
-      const winAlong = (s) => {
-        const horiz = s === 'n' || s === 's', fixed = s === 'n' ? z0 : s === 's' ? z1 : s === 'w' ? x0 : x1;
-        const a = (horiz ? x0 : z0) + 2, b = (horiz ? x1 : z1) - 2, n = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[s];
-        for (let k = a + 1; k <= b - 1; k += 4) {
-          if (gap[s] !== null && k >= gap[s] - 1 && k <= gap[s] + 2) continue;
-          const cx = horiz ? k : fixed, cz = horiz ? fixed : k;
-          const px = horiz ? (k + 1) * CELL : at(fixed) + n[0] * CELL / 2, pz = horiz ? at(fixed) + n[1] * CELL / 2 : (k + 1) * CELL;
-          for (let st = 0; st < storeys; st++) windows.push({ house: id, x: px + n[0] * .02, z: pz + n[1] * .02, nx: n[0], nz: n[1], y: 1.55 + st * WALL_H, upper: st > 0 });
-          // and the same window seen from inside (ground floor only)
-          windows.push({ house: id, x: px - n[0] * (CELL + .02), z: pz - n[1] * (CELL + .02), nx: -n[0], nz: -n[1], y: 1.55, inner: true });
-          void cx; void cz;
-        }
-      };
-      for (const s of ['n', 's', 'w', 'e']) winAlong(s);
-      // Rooms: split on the long axis with a doorway; sometimes split one half again.
-      const rooms = [];
-      const splitX = w >= d;
-      if (splitX && w >= 11) {
-        // never onto a door in the north or south wall
-        const hit = v => ['n', 's'].some(k => gap[k] !== null && v >= gap[k] - 1 && v <= gap[k] + 2);
-        const want = x0 + Math.floor(w / 2) + irnd(-1, 1); let sx = -1; for (let k = 0; k < w && sx < 0; k++) for (const v of [want - k, want + k]) if (sx < 0 && v >= x0 + 3 && v <= x1 - 3 && !hit(v)) sx = v;
-        const gz = irnd(z0 + 2, z1 - 3);
-        if (sx < 0) rooms.push([x0 + 1, z0 + 1, x1 - 1, z1 - 1]); else {
-        wall(sx, z0 + 1, sx, gz - 1, id, 'inner'); wall(sx, gz + 2, sx, z1 - 1, id, 'inner');
-        rooms.push([x0 + 1, z0 + 1, sx - 1, z1 - 1], [sx + 1, z0 + 1, x1 - 1, z1 - 1]); }
-      } else if (d >= 11) {
-        const hit = v => ['w', 'e'].some(k => gap[k] !== null && v >= gap[k] - 1 && v <= gap[k] + 2);
-        const want = z0 + Math.floor(d / 2) + irnd(-1, 1); let sz = -1; for (let k = 0; k < d && sz < 0; k++) for (const v of [want - k, want + k]) if (sz < 0 && v >= z0 + 3 && v <= z1 - 3 && !hit(v)) sz = v;
-        const gx = irnd(x0 + 2, x1 - 3);
-        if (sz < 0) rooms.push([x0 + 1, z0 + 1, x1 - 1, z1 - 1]); else {
-        wall(x0 + 1, sz, gx - 1, sz, id, 'inner'); wall(gx + 2, sz, x1 - 1, sz, id, 'inner');
-        rooms.push([x0 + 1, z0 + 1, x1 - 1, sz - 1], [x0 + 1, sz + 1, x1 - 1, z1 - 1]); }
-      } else rooms.push([x0 + 1, z0 + 1, x1 - 1, z1 - 1]);
-      h.rooms = rooms;
-      // Lamp in the middle of the biggest room.
-      const big = rooms.slice().sort((a, b) => (b[2] - b[0]) * (b[3] - b[1]) - (a[2] - a[0]) * (a[3] - a[1]))[0];
-      h.lamp = { x: (big[0] + big[2] + 1) / 2 * CELL, z: (big[1] + big[3] + 1) / 2 * CELL, y: WALL_H - .45 };
-      lamps.push({ house: id, x: h.lamp.x, z: h.lamp.z, y: h.lamp.y });
-      // Furniture against the walls, never blocking a doorway, never cutting the house in two.
-      const nearOpening = (cx, cz) => { for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const v = g[idx(cx + dx, cz + dz)]; if (v === DOOR) return true; } return false; };
-      const reach = () => {
-        const seen = new Set(), q = [];
-        // the first open cell inside either door cell
-        const o = doors[h.door].out, inner = doors[h.door].cells.map(c => [c[0] - o[0], c[1] - o[1]]).find(c => g[idx(c[0], c[1])] === OPEN);
-        if (!inner) return 0; const [sx, sz] = inner;
-        q.push([sx, sz]); seen.add(idx(sx, sz));
-        while (q.length) { const [x, z] = q.pop(); for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, nz = z + dz; if (nx <= x0 || nx >= x1 || nz <= z0 || nz >= z1) continue; const i = idx(nx, nz); if (seen.has(i) || g[i] !== OPEN) continue; seen.add(i); q.push([nx, nz]); } }
-        return seen.size;
-      };
-      let open = reach();
-      for (const rm of rooms) {
-        const [rx0, rz0, rx1, rz1] = rm, n = irnd(2, 4);
-        for (let k = 0; k < n; k++) {
-          const kind = pick(Object.keys(FURN)), [fw0, fd0, fh, fc] = FURN[kind], turn = r() < .5;
-          const fw = turn ? fd0 : fw0, fd = turn ? fw0 : fd0;
-          // against one of the four walls
-          const s = irnd(0, 3);
-          const fx = s === 0 ? rx0 : s === 1 ? rx1 - fw + 1 : irnd(rx0, rx1 - fw + 1), fz = s === 2 ? rz0 : s === 3 ? rz1 - fd + 1 : irnd(rz0, rz1 - fd + 1);
-          if (fx < rx0 || fz < rz0 || fx + fw - 1 > rx1 || fz + fd - 1 > rz1) continue;
-          let ok = true;
-          for (let z = fz; z < fz + fd && ok; z++) for (let x = fx; x < fx + fw; x++) if (g[idx(x, z)] !== OPEN || nearOpening(x, z)) { ok = false; break; }
-          if (!ok) continue;
-          set(fx, fz, fx + fw - 1, fz + fd - 1, PROP, fh);
-          const now = reach();
-          if (now < open - fw * fd) { set(fx, fz, fx + fw - 1, fz + fd - 1, OPEN); for (let z = fz; z < fz + fd; z++) for (let x = fx; x < fx + fw; x++) height[idx(x, z)] = 0; continue; }
-          open = now;
-          props.push({ kind, x0: fx, z0: fz, x1: fx + fw - 1, z1: fz + fd - 1, h: fh, color: fc, house: id });
-        }
-      }
-      // A free cell in a room, against a wall, away from the doors: for the fuse and the hatch.
-      const free = (avoid) => {
-        for (let tries = 0; tries < 60; tries++) {
-          const rm = pick(rooms), cx = irnd(rm[0], rm[2]), cz = irnd(rm[1], rm[3]);
-          if (g[idx(cx, cz)] !== OPEN || nearOpening(cx, cz) || avoid && Math.abs(avoid[0] - cx) + Math.abs(avoid[1] - cz) < 4) continue;
-          let byWall = false; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (g[idx(cx + dx, cz + dz)] !== OPEN) byWall = true;
-          if (byWall) return [cx, cz];
-        }
-        return null;
-      };
-      const s = free(null); if (s) { h.spot = s; spots.push({ x: at(s[0]), z: at(s[1]), house: id, under: false }); }
-      h.free = free;
-      return h;
-    }
-    // The blocks: the square in the middle, four lots round every other block.
-    for (let bj = 0; bj < 3; bj++) for (let bi = 0; bi < 3; bi++) {
-      const [bx0, bx1] = BLOCKS[bi], [bz0, bz1] = BLOCKS[bj];
-      if (bi === 1 && bj === 1) { setZone(bx0, bz0, bx1, bz1, -2); continue; }
-      setZone(bx0, bz0, bx1, bz1, -4);
-      for (let lz = 0; lz < 2; lz++) for (let lx = 0; lx < 2; lx++) {
-        const x0 = bx0 + lx * 18, z0 = bz0 + lz * 18, x1 = x0 + 17, z1 = z0 + 17;
-        const h = house(x0, z0, x1, z1, { w: lx === 0, e: lx === 1, n: lz === 0, s: lz === 1 });
-        // A low fence along the road sides of some lots, with a gate in front of the door.
-        if (r() < .55) {
-          const d = doors[h.door];
-          const fenceRun = (ax, az, bx, bz) => {
-            for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) {
-              if (g[idx(x, z)] !== OPEN) continue;
-              const near = Math.abs(x - d.cells[0][0]) <= 2 && (d.horiz || true) && Math.abs(z - d.cells[0][1]) <= 2 || Math.abs(x - d.cells[1][0]) <= 2 && Math.abs(z - d.cells[1][1]) <= 2;
-              if (d.horiz ? Math.abs(x - d.cells[0][0]) <= 2 || Math.abs(x - d.cells[1][0]) <= 2 : Math.abs(z - d.cells[0][1]) <= 2 || Math.abs(z - d.cells[1][1]) <= 2) continue;
-              void near;
-              g[idx(x, z)] = FENCE; fences.push([x, z]);
-            }
-          };
-          if (lz === 0) fenceRun(x0 + (lx === 0 ? 2 : 0), z0 + 2, x1 - (lx === 1 ? 2 : 0), z0 + 2);
-          if (lz === 1) fenceRun(x0 + (lx === 0 ? 2 : 0), z1 - 2, x1 - (lx === 1 ? 2 : 0), z1 - 2);
-          if (lx === 0) fenceRun(x0 + 2, z0 + (lz === 0 ? 3 : 0), x0 + 2, z1 - (lz === 1 ? 3 : 0));
-          if (lx === 1) fenceRun(x1 - 2, z0 + (lz === 0 ? 3 : 0), x1 - 2, z1 - (lz === 1 ? 3 : 0));
-        }
-        // A tree in some yards.
-        if (r() < .6) {
-          const tx = lx === 0 ? x1 - 2 : x0 + 2, tz = lz === 0 ? z1 - 2 : z0 + 2;
-          if (g[idx(tx, tz)] === OPEN && zone[idx(tx, tz)] === -4) { set(tx, tz, tx, tz, PROP, 6); props.push({ kind: 'tree', x0: tx, z0: tz, x1: tx, z1: tz, h: 6, color: [.2, .26, .2] }); }
-        }
-      }
-    }
-    // The square: the radio mast on its plinth, the landing pad north of it, benches and a dry fountain.
-    const [px0, px1] = BLOCKS[1], cx = Math.floor((px0 + px1) / 2), cz = cx;
-    set(cx - 2, cz - 2, cx + 1, cz + 1, PROP, 1.1); props.push({ kind: 'mast', x0: cx - 2, z0: cz - 2, x1: cx + 1, z1: cz + 1, h: 1.1, color: [.4, .42, .44] });
-    const MAST = { x: cx * CELL, z: cz * CELL, use: { x: cx * CELL, z: (cz + 2.6) * CELL } };
-    const PAD = { x: cx * CELL, z: (px0 + 7) * CELL };
-    for (const [bx, bz] of [[px0 + 4, cz + 8], [px1 - 6, cz + 8], [px0 + 4, cz - 10], [px1 - 6, cz - 10]]) { set(bx, bz, bx + 2, bz, PROP, .5); props.push({ kind: 'bench', x0: bx, z0: bz, x1: bx + 2, z1: bz, h: .5, color: [.36, .28, .2] }); }
-    // Streetlamps down the pavements; cars left in the roads; manholes.
-    const streetlamps = [];
-    for (const [a, b] of ROADS) for (let k = 8; k < W - 8; k += 15) {
-      for (const [lx, lz, nx, nz] of [[k, a - 1, 0, 1], [a - 1, k, 1, 0]]) {
-        if (lx < 2 || lz < 2 || lx >= W - 2 || lz >= W - 2) continue;
-        if (g[idx(lx, lz)] !== OPEN) continue;
-        if (ROADS.some(([p, q]) => lx >= p && lx <= q) && ROADS.some(([p, q]) => lz >= p && lz <= q)) continue;
-        set(lx, lz, lx, lz, PROP, 5); streetlamps.push({ x: at(lx), z: at(lz), nx, nz, dead: r() < .22, flicker: r() < .25 });
-      }
-    }
-    const cars = [];
-    for (let i = 0; i < 12; i++) {
-      const road = pick(ROADS), along = irnd(14, W - 20), horiz = r() < .5, lane = road[0] + (r() < .5 ? 2 : 6);
-      const x0 = horiz ? along : lane, z0 = horiz ? lane : along, x1 = x0 + (horiz ? 5 : 2), z1 = z0 + (horiz ? 2 : 5);
-      let ok = true; for (let z = z0 - 1; z <= z1 + 1 && ok; z++) for (let x = x0 - 1; x <= x1 + 1; x++) if (g[idx(x, z)] !== OPEN || zone[idx(x, z)] !== -1 || Math.abs(x - 75) < 5 && Math.abs(z - (ROADS[3][0] + 3)) < 5) { ok = false; break; }
-      // never across a crossing
-      if (!ok || ROADS.some(([p, q]) => (horiz ? z0 : x0) >= p && (horiz ? z0 : x0) <= q && ROADS.some(([s, t]) => (horiz ? x0 : z0) <= t + 2 && (horiz ? x1 : z1) >= s - 2))) continue;
-      set(x0, z0, x1, z1, PROP, 1.45); cars.push({ x0, z0, x1, z1, horiz, color: pick([[.5, .12, .1], [.2, .3, .4], [.6, .6, .58], [.25, .3, .2], [.12, .12, .14]]), yaw: rnd(-.12, .12) });
-    }
-    // Hatches in about a third of the houses (at least six), and two manholes.
-    const order = houses.slice().sort(() => r() - .5);
-    for (const h of order) {
-      if (hatches.length >= Math.max(6, Math.round(houses.length / 3))) break;
-      const c = h.free(h.spot); if (!c) continue;
-      h.hatch = hatches.length; hatches.push({ id: hatches.length, cx: c[0], cz: c[1], x: at(c[0]), z: at(c[1]), house: h.id, manhole: false });
-    }
-    for (const [mx, mz] of [[ROADS[1][0] + 4, BLOCKS[0][0] + 9], [ROADS[2][0] + 4, BLOCKS[2][1] - 9]]) {
-      if (g[idx(mx, mz)] !== OPEN) continue;
-      hatches.push({ id: hatches.length, cx: mx, cz: mz, x: at(mx), z: at(mz), house: -1, manhole: true });
-    }
-    // The tunnels: two long galleries joined at both ends and in the middle, a ladder room under every hatch, and
-    // chambers off the galleries.
-    const tunnel = (x0, z0, x1, z1) => { set(x0, z0, x1, z1, OPEN); setZone(x0, z0, x1, z1, -3); };
-    const GN = UZ + 12, GS = UZ + 46;
-    tunnel(6, GN, W - 7, GN + 4); tunnel(6, GS, W - 7, GS + 4);
-    tunnel(6, GN, 10, GS + 4); tunnel(W - 11, GN, W - 7, GS + 4); tunnel(73, GN, 77, GS + 4);
-    for (const hz of hatches) {
-      const lx = Math.max(9, Math.min(W - 13, hz.cx - 2)), north = hz.cz < W / 2, rz = north ? GN - 6 : GS + 5;
-      tunnel(lx, rz, lx + 4, rz + 5);
-      hz.under = { x: at(lx + 2), z: at(north ? rz + 1 : rz + 4), cx: lx + 2, cz: north ? rz + 1 : rz + 4 };
-    }
-    const chambers = [];
-    for (const [x0, z0, w, d, kind] of [[22, GN + 9, 14, 10, 'boiler'], [44, GS - 14, 12, 10, 'pump'], [96, GN + 9, 14, 10, 'store'], [118, GS - 14, 14, 10, 'nest']]) {
-      tunnel(x0, z0, x0 + w - 1, z0 + d - 1);
-      // a passage to the nearest gallery
-      const mid = x0 + Math.floor(w / 2);
-      if (z0 > GN + 4 && z0 < (GN + GS) / 2) tunnel(mid - 1, GN + 5, mid + 1, z0); else tunnel(mid - 1, z0 + d - 1, mid + 1, GS);
-      chambers.push({ kind, x0, z0, x1: x0 + w - 1, z1: z0 + d - 1 });
-      // crates and pipes
-      for (let k = 0; k < 3; k++) { const fx = x0 + 1 + Math.floor(r() * (w - 3)), fz = r() < .5 ? z0 : z0 + d - 2; if (Math.abs(fx - mid) < 3) continue; set(fx, fz, fx + 1, fz + 1, PROP, .9); props.push({ kind: 'crate', x0: fx, z0: fz, x1: fx + 1, z1: fz + 1, h: .9, color: [.42, .32, .2], under: true }); }
-      spots.push({ x: at(x0 + Math.floor(w / 2) + (r() < .5 ? -3 : 3)), z: at(z0 + Math.floor(d / 2)), house: -1, under: true, chamber: kind });
-    }
-    // The bus the survivors came in on, crashed at the south end of the main street.
-    const START = { x: at(75), z: at(ROADS[3][0] + 3), yaw: 0 };
-    return { seed, g, zone, doorOf, height, houses, doors, windows, lamps, hatches, spots, props, fences, walls, floors, streetlamps, cars, chambers, MAST, PAD, START, GN, GS };
+  /* ---------- houses, lamps and doors ---------- */
+  // Whether (x, z) lies between the walls of a house [x, z, yaw, hx, hz], or within `more` metres of them.
+  function within(h, x, z, more = 0) {
+    const dx = x - h[0], dz = z - h[1], c = Math.cos(h[2]), s = Math.sin(h[2]);
+    return Math.abs(dx * c - dz * s) < h[3] + more && Math.abs(dx * s + dz * c) < h[4] + more;
   }
-
-  // Which fuses this night: two in houses far apart, two underground.
-  function fuseSpots(L, seed) {
-    const r = stream(seed * 31 + 5), up = L.spots.filter(s => !s.under), down = L.spots.filter(s => s.under);
-    const a = up[Math.floor(r() * up.length)];
-    const b = up.filter(s => s !== a).sort((p, q) => Math.hypot(q.x - a.x, q.z - a.z) - Math.hypot(p.x - a.x, p.z - a.z))[Math.floor(r() * 3)];
-    const sh = down.slice().sort(() => r() - .5);
-    return [a, b, sh[0], sh[1]].filter(Boolean).map((s, i) => Object.freeze({ id: i, x: s.x, z: s.z, under: s.under, house: s.house }));
+  // The lamp of the house (x, z) is in, or null: a house is safe while that lamp burns.
+  const _lamps = [];
+  function lampOver(world, x, z) {
+    _lamps.length = 0; world.spots('lamps', x, z, 26, _lamps); let dark = null;
+    for (const l of _lamps) if (l.house && within(l.house, x, z)) { if (world.strength(l) > .3) return l; dark = l; }
+    return dark;
   }
-
-  // The night's errands, by the seed: the map in the crashed bus; the house of the first fuse boarded shut, its key
-  // left in another house far off; the tunnels' breaker in a chamber the fuses are not in (the tunnel fuses sit in
-  // sealed cabinets until it is thrown); three flares round the landing pad.
-  function quest(L, seed) {
-    const r = stream(seed * 97 + 11), fs = fuseSpots(L, seed), house = fs[0] ? fs[0].house : -1;
-    const hx = fs[0] ? fs[0].x : L.START.x, hz = fs[0] ? fs[0].z : L.START.z;
-    const far = L.spots.filter(sp => !sp.under && sp.house !== house && !fs.some(f => f.house === sp.house))
-      .sort((a, b) => Math.hypot(b.x - hx, b.z - hz) - Math.hypot(a.x - hx, a.z - hz));
-    const k = far[Math.floor(r() * Math.min(5, far.length))] || L.START;
-    const b = L.spots.find(sp => sp.under && !fs.some(f => f.x === sp.x && f.z === sp.z)) || (L.hatches[0] ? L.hatches[0].under : L.START);
-    const flares = [];
-    for (let i = 0; i < FLARES; i++) { const a = i / FLARES * Math.PI * 2 + .5; flares.push(Object.freeze({ id: i, x: L.PAD.x + Math.sin(a) * (PAD_R + 1.3), z: L.PAD.z + Math.cos(a) * (PAD_R + 1.3) })); }
-    return Object.freeze({ house, map: Object.freeze({ x: L.START.x + 1.2, z: L.START.z - 2.4 }), key: Object.freeze({ x: k.x, z: k.z }),
-      breaker: Object.freeze({ x: b.x, z: b.z }), flares: Object.freeze(flares) });
-  }
-  const questOf = (L, seed) => L.quests && L.quests.seed === seed ? L.quests.q : (L.quests = { seed, q: quest(L, seed) }).q;
-  // A door kept shut by the lock: the boarded house's, until someone carries the key to it (or something breaks it in).
-  const lockedDoor = (L, st, i) => { const d = L.doors[i]; return !!d && !st.key && st.doors[i] !== 2 && d.house === questOf(L, st.seed).house; };
-  // The next thing to do (the HUD's line and the map's marker): n of every step, its words, where it is.
-  function objective(L, st) {
-    const q = questOf(L, st.seed), fs = fuseSpots(L, st.seed), lit = st.flares.filter(Boolean).length;
-    const steps = [
-      [!!st.map, 'Take the town map from the bus', q.map],
-      [!!st.key || !!st.fuses[0], 'Find the key to the boarded house', q.key],
-      [!!st.fuses[0], 'Take the fuse in the boarded house', fs[0]],
-      [!!st.fuses[1], 'Take the fuse in the other house', fs[1]],
-      [!!st.breaker, 'Throw the breaker in the tunnels', Object.assign({ under: true }, q.breaker)],
-      [!!st.fuses[2] && !!st.fuses[3], `Take the fuses in the tunnels (${(st.fuses[2] ? 1 : 0) + (st.fuses[3] ? 1 : 0)}/2)`, fs[st.fuses[2] ? 3 : 2]],
-      [st.stage !== 'search', 'Power the radio mast in the square', L.MAST],
-      [st.stage !== 'search' && st.stage !== 'call', 'Hold out until the helicopter finds you', L.MAST],
-      [lit >= FLARES || st.stage === 'gone', `Light the flares round the pad (${lit}/${FLARES})`, q.flares.find(f => !st.flares[f.id]) || L.PAD],
-      [st.stage === 'gone', 'Get on the helicopter', L.PAD]
-    ];
-    const i = steps.findIndex(x => !x[0]), at = i < 0 ? steps.length - 1 : i, t = steps[at][2];
-    return { n: Math.min(steps.length, at + 1), of: steps.length, done: steps.filter(x => x[0]).length, text: steps[at][1],
-      target: t ? { x: t.x, z: t.z, under: underground(t.z) } : null };
-  }
-
-  /* ---------- solids ---------- */
-  // Whether a cell stops a body now (doors by their state: 0 shut, 1 open, 2 broken in).
-  function solidCell(L, doorsState, cx, cz) {
-    if (cx < 0 || cz < 0 || cx >= W || cz >= D) return true;
-    const v = L.g[idx(cx, cz)];
-    if (v === OPEN) return false;
-    if (v === DOOR) return !doorsState[L.doorOf[idx(cx, cz)]];
-    return true;
-  }
-  function resolve(L, ds, p, r) {
-    for (let it = 0; it < 3; it++) {
-      const gx = cellOf(p.x), gz = cellOf(p.z);
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-        const cx = gx + dx, cz = gz + dz; if (!solidCell(L, ds, cx, cz)) continue;
-        const x0 = cx * CELL, x1 = x0 + CELL, z0 = cz * CELL, z1 = z0 + CELL;
-        const nx = Math.max(x0, Math.min(x1, p.x)), nz = Math.max(z0, Math.min(z1, p.z)), ex = p.x - nx, ez = p.z - nz, d = Math.hypot(ex, ez);
-        if (d >= r) continue;
-        if (d > 1e-6) { p.x = nx + ex / d * r; p.z = nz + ez / d * r; continue; }
-        const out = [[p.x - x0, -1, 0], [x1 - p.x, 1, 0], [p.z - z0, 0, -1], [z1 - p.z, 0, 1]].map(o => [o[0] + (solidCell(L, ds, cx + o[1], cz + o[2]) ? CELL : 0), o[1], o[2]]).sort((a, b) => a[0] - b[0])[0];
-        p.x += out[1] * ((out[0] % CELL) + r); p.z += out[2] * ((out[0] % CELL) + r);
-      }
-    }
-    p.x = Math.max(CELL * 2.5, Math.min((W - 2.5) * CELL, p.x)); p.z = Math.max(CELL * 2.5, Math.min((D - 1) * CELL, p.z));
-    return p;
-  }
-  // A point is solid to a bullet or a glance: walls and rock all the way up (and the sky over the town counts as open
-  // above the roofs), fences and furniture to their height, a shut door to its lintel.
-  function blocks(L, ds, x, y, z) {
-    if (y < 0) return true;
-    const cx = cellOf(x), cz = cellOf(z);
-    if (cx < 0 || cz < 0 || cx >= W || cz >= D) return true;
-    const i = idx(cx, cz), v = L.g[i];
-    if (underground(z) && y > TUNNEL_H) return true;
-    if (L.zone[i] >= 0 && y > WALL_H - .05 && y < WALL_H + .3) return true; // ceilings
-    if (v === OPEN) return false;
-    if (v === WALL) return y < WALL_H * (L.houses[L.zone[i]] ? L.houses[L.zone[i]].storeys : 1) + 2.2;
-    if (v === ROCK) return true;
-    if (v === FENCE) return y < FENCE_H;
-    if (v === PROP) return y < (L.height[i] || 1);
-    if (v === DOOR) return !ds[L.doorOf[i]] && y < DOOR_H;
-    return false;
-  }
-  function clear(L, ds, ax, az, bx, bz, y = 1.3) {
-    const d = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(d / .35));
-    for (let i = 1; i < steps; i++) { const k = i / steps; if (blocks(L, ds, ax + (bx - ax) * k, y, az + (bz - az) * k)) return false; }
-    return true;
-  }
-  // Steps from cell (cx, cz) to every cell (4-way). Doors count as open (a creature breaks them), and every hatch is
-  // joined to its ladder room below: a creature that wants you underground climbs down after you.
-  const _bfsQ = new Int32Array(W * D);
-  function field(L, cx, cz) {
-    const total = W * D, out = new Int32Array(total);
-    out.fill(-1);
-    const g = L.g, start = cz * W + cx;
-    if (cx < 0 || cz < 0 || cx >= W || cz >= D) return out;
-    const sv = g[start]; if (sv !== OPEN && sv !== DOOR) return out;
-    let linkArr = L.linkArr;
-    if (!linkArr) {
-      linkArr = new Int32Array(total); linkArr.fill(-1);
-      const m = L.links || (L.links = new Map());
-      for (let hi = 0; hi < L.hatches.length; hi++) {
-        const h = L.hatches[hi], a = h.cz * W + h.cx, b = h.under.cz * W + h.under.cx;
-        linkArr[a] = b; linkArr[b] = a; m.set(a, b); m.set(b, a);
-      }
-      L.linkArr = linkArr;
-    }
-    const q = _bfsQ, wm1 = W - 1, dm1 = D - 1;
-    let head = 0, tail = 0;
-    out[start] = 0; q[tail++] = start;
-    while (head < tail) {
-      const i = q[head++], d = out[i] + 1, z = (i / W) | 0, x = i - z * W;
-      let j;
-      if (x > 0) { j = i - 1; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
-      if (x < wm1) { j = i + 1; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
-      if (z > 0) { j = i - W; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
-      if (z < dm1) { j = i + W; if (out[j] < 0) { const v = g[j]; if (v === OPEN || v === DOOR) { out[j] = d; q[tail++] = j; } } }
-      j = linkArr[i];
-      if (j >= 0 && out[j] < 0) { out[j] = d + 6; q[tail++] = j; }
-    }
+  const inLight = (world, p) => { if (isUnder(p.z)) return false; const l = lampOver(world, p.x, p.z); return !!l && world.strength(l) > .3; };
+  // Every lit house whose middle lies within `range` metres.
+  function litNear(world, x, z, range, out = []) {
+    _lamps.length = 0; world.spots('lamps', x, z, range, _lamps); out.length = 0;
+    for (const l of _lamps) if (l.house && world.strength(l) > .3 && (l.house[0] - x) ** 2 + (l.house[1] - z) ** 2 < range * range) out.push(l);
     return out;
   }
-  // The next point to walk to downhill on field f from (x, z); jump: the step is a climb through a hatch.
-  function downhill(L, ds, f, x, z, goal) {
-    if (goal && Math.hypot(goal.x - x, goal.z - z) < 2.2 && clear(L, ds, x, z, goal.x, goal.z, .8)) return goal;
-    const cx = cellOf(x), cz = cellOf(z), here = f[idx(cx, cz)];
-    let best = null, bv = here < 0 ? 1e9 : here;
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const nx = cx + dx, nz = cz + dz; if (nx < 0 || nz < 0 || nx >= W || nz >= D) continue;
-      const v = f[idx(nx, nz)]; if (v < 0) continue;
-      if (dx && dz && (f[idx(cx + dx, cz)] < 0 || f[idx(cx, cz + dz)] < 0)) continue;
-      const c = v + (dx && dz ? .4 : 0); if (c < bv) { bv = c; best = { x: at(nx), z: at(nz) }; }
+  // The middle of a doorway, whichever way its leaf stands.
+  const wide = d => (P.PARTS.get(d.part)?.size[0] || .9) * (d.s || 1);
+  const midX = d => d.x + Math.cos(d.yaw) * wide(d) / 2, midZ = d => d.z - Math.sin(d.yaw) * wide(d) / 2;
+  const _doors = [];
+  function doorsNear(world, x, z, range) { _doors.length = 0; return world.spots('doors', x, z, range, _doors); }
+  // All houses standing within `range` metres, lit or not: { x, z, yaw, H (its plan), box, doors }.
+  function houses(world, x, z, range) {
+    const out = [];
+    for (let bx = Math.floor((x - range) / BLOCK); bx <= Math.floor((x + range) / BLOCK); bx++) for (let bz = Math.floor((z - range) / BLOCK); bz <= Math.floor((z + range) / BLOCK); bz++) {
+      const b = world.block(bx, bz);
+      for (const it of b.items) {
+        const H = P.HOUSES.get(it.part.name); if (!H) continue;
+        for (let i = 0; i < it.data.length; i += 8) {
+          const X = b.x0 + it.data[i], Z = b.z0 + it.data[i + 2], yaw = it.data[i + 4]; if ((X - x) ** 2 + (Z - z) ** 2 > range * range) continue;
+          const box = [X, Z, yaw, H.w / 2, H.d / 2]; out.push({ x: X, z: Z, yaw, H, box, doors: b.doors.filter(d => within(box, d.x, d.z, .6)) });
+        }
+      }
     }
-    // A hatch here leads lower on the field: climb.
-    const link = L.links && L.links.get(idx(cx, cz));
-    if (link !== undefined && f[link] >= 0 && f[link] < bv) return { x: at(link % W), z: at((link / W) | 0), jump: true };
-    return best || goal || { x: at(cx), z: at(cz) };
+    return out.sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - (b.x - x) ** 2 - (b.z - z) ** 2);
+  }
+
+  /* ---------- where it happens ---------- */
+  // Everything of the night that the seed decides, the same on every machine. The builders of the town name the spots (P.MARKED,
+  // docs/TOWN.md); for a kind nobody has named yet there is a place of our own, and it is listed in `missing`.
+  function plot(seed, world) {
+    const r = P.dice((seed | 0) * 7919 + 17), pick = l => l[Math.floor(r() * l.length)], M = P.MARKED, at = P.SPOTS, missing = [];
+    const have = (kind, list, n = 1) => { if (list && list.length >= n) return true; missing.push(kind); return false; };
+    const free = (x, z, R = .55, range = 20, ok = null) => {
+      for (let d = 0; d < range; d += .5) for (let k = 0, n = d ? Math.max(8, Math.round(d * 5)) : 1; k < n; k++) { const px = x + Math.cos(k / n * TAU) * d, pz = z + Math.sin(k / n * TAU) * d; if ((!ok || ok(px, pz)) && world.clear(px, pz, R)) return { x: px, z: pz }; }
+      return { x, z };
+    };
+    // A point in one of a house's rooms, off its furniture; the middle of a street, k-th line of an axis, t metres along it.
+    const room = (h, i = 0) => { const q = h.H.rooms[i % h.H.rooms.length], c = Math.cos(h.yaw), n = Math.sin(h.yaw); return { ...free(h.x + q.x * c + q.z * n, h.z + q.z * c - q.x * n, .45, 3, (x, z) => within(h.box, x, z, -.5)), y: .9 }; };
+    // Two steps behind one of its doors, with nothing in the way; null: no such place.
+    const hall = h => {
+      for (const d of h.doors) {
+        const x = midX(d), z = midZ(d), n = Math.sin(d.yaw), c = Math.cos(d.yaw), side = (h.x - x) * n + (h.z - z) * c > 0 ? 1 : -1; let k = .5; while (k < 2 && world.clear(x + n * side * k, z + c * side * k, .34)) k += .1;
+        if (k > 1.2) return { x: x + n * side * (k - .1), z: z + c * side * (k - .1), y: .08 };
+      }
+      return null;
+    };
+    const road = (axis, k, t) => { const u = P.line(axis, k)(t); return axis === 'x' ? free(t, u, .8) : free(u, t, .8); };
+    const spot = s => ({ x: s.x, y: s.y || 0, z: s.z, yaw: s.yaw || 0, place: s.place || '' });
+    const near = houses(world, 0, 60, 230).filter(h => h.H.rooms.length), START = P.START;
+
+    const map = have('map', M.map) ? spot(M.map[0]) : { ...free(START.x + 1.6, START.z + 3), y: .9, yaw: 0 };
+    let sealed;
+    if (have('sealed', M.sealed)) { const s = pick(M.sealed); sealed = { doors: [s.door, ...(s.doors || [])], fuse: { yaw: 0, ...s.fuse }, x: s.x, z: s.z }; }
+    else {
+      const shut = near.filter(h => h.doors.length === h.H.doors.length && gap(h, START) > 40), h = shut.length ? pick(shut) : near.filter(h => h.doors.length).sort((a, b) => b.doors.length - a.doors.length)[0];
+      sealed = h ? { doors: h.doors.map(d => d.id), fuse: room(h, h.H.rooms.length - 1), x: h.x, z: h.z } : { doors: [], fuse: { ...free(40, 60), y: .9 }, x: 40, z: 60 };
+    }
+    // (not in the house it opens; within a few minutes of the bus)
+    let key;
+    if (have('key', M.key)) { const l = M.key.filter(k => gap(k, sealed) > 20); key = spot(pick(l.length ? l : M.key)); }
+    else { const l = near.filter(h => gap(h, sealed) > 20 && gap(h, START) < 170 && gap(h, START) > 30); key = l.length ? room(pick(l)) : { ...free(-30, 100), y: .9 }; }
+    // The second fuse lies in one of the places everybody knew; the last two in the tunnels, well apart.
+    const above = (M.fuse || []).filter(f => !f.deep), deep = (M.fuse || []).filter(f => f.deep); let second, low;
+    if (have('fuse', above)) second = spot(pick(above));
+    else { const p = at[pick(['cinema', 'clinic', 'school', 'baths'])], found = houses(world, p.x, p.z, 90).filter(h => gap(h, sealed) > 20 && gap(h, START) > 40).reduce((f, h) => f || hall(h), null); second = { ...(found || { ...free(p.x, p.z), y: .08 }), place: p.name }; }
+    if (have('fuse (deep)', deep, 2)) { const a = pick(deep), rest = deep.filter(f => f !== a), far = rest.filter(f => gap(f, a) > 70 && gap(f, a) < 300); low = [spot(a), spot(pick(far.length ? far : rest))]; }
+    else low = [[-70, -36], [96, 60]].map(([x, z]) => ({ ...free(x, P.under(z)), y: .9 }));
+    const fuses = [sealed.fuse, second, ...low].map((f, id) => Object.freeze({ id, x: f.x, y: f.y || .9, z: f.z, yaw: f.yaw || 0, deep: id > 1, place: f.place || '' }));
+    const breaker = have('breaker', M.breaker) ? spot(M.breaker[0]) : { ...free(at.water.x - 14, at.water.z), y: 1.2, yaw: at.water.yaw };
+    const hatches = (have('hatch', M.hatch, 2) ? M.hatch.map(h => ({ x: h.x, z: h.z, y: h.y || 0, yaw: h.yaw || 0, down: h.down, place: h.place || '' }))
+      : [['x', 0, 74], ['x', 0, -84], ['z', 0, 96], ['z', 0, -130], ['x', 1, -150], ['z', 2, -52], ['x', 0, 236]].map(([axis, k, t]) => { const p = road(axis, k, t); return { ...p, y: 0, yaw: 0, down: { ...free(p.x, P.under(p.z), .8), yaw: 0 } }; })).map((h, id) => {
+      // Where one stands on coming up: beside the lid, not on it.
+      const up = free(h.x + Math.sin(h.yaw) * .9, h.z + Math.cos(h.yaw) * .9, .45, 6); return Object.freeze({ id, ...h, down: Object.freeze({ yaw: 0, ...h.down }), up: Object.freeze({ x: up.x, z: up.z, yaw: h.yaw + Math.PI }) });
+    });
+    const mast = have('mast', M.mast) ? spot(M.mast[0]) : { x: at.mast.x, y: 0, z: at.mast.z, yaw: 0 }, pad = have('pad', M.pad) ? spot(M.pad[0]) : { ...free(at.pad.x, at.pad.z, 1.5, 10), y: 0, yaw: 0 };
+    mast.use = free(mast.x + Math.sin(mast.yaw) * 1.4, mast.z + Math.cos(mast.yaw) * 1.4, .5, 5);
+    const flares = (have('flare', M.flare, FLARES) ? M.flare.slice(0, FLARES).map(spot) : [0, 1, 2].map(i => { const a = (i + .3) / 3 * TAU; return { ...free(pad.x + Math.sin(a) * 7, pad.z + Math.cos(a) * 7, .45, 4), y: 0 }; })).map((f, id) => Object.freeze({ id, x: f.x, y: f.y || 0, z: f.z }));
+    const stand = have('stand', M.stand) ? M.stand.map(spot) : near.filter(h => gap(h, mast) < 90).slice(0, 3).map(h => ({ x: h.x, y: 0, z: h.z, yaw: h.yaw }));
+    // Pickups on the High Street and by the waterworks; ammunition along the way, in rooms where there are some.
+    const cars = [[3.1, 118, 0], [-3.1, -96, Math.PI], [P.line('z', 2)(-40) + 2.4, -40, 0]].map(([x, z, yaw], i) => { const p = free(x, z, 1.35, 14); return { id: 1 + i, kind: 'pickup', x: p.x, z: p.z, yaw }; });
+    const stock = [[START.x - 2.4, START.z - 6], [START.x + 3, START.z - 14], [pad.x + 4, pad.z - 5], [mast.x + 3, mast.z + 4], ...[second, breaker, sealed, ...low].map(p => [p.x + 1.4, p.z + 1.2])], doorsteps = near.filter(h => gap(h, START) > 60);
+    while (stock.length < 12 && doorsteps.length) { const p = room(doorsteps.splice(Math.floor(r() * doorsteps.length), 1)[0], stock.length); stock.push([p.x, p.z]); }
+    return Object.freeze({ seed: seed | 0, START, map, key, sealed, fuses, breaker, hatches, mast, pad, flares, stand, cars, ammo: stock, lasers: [[mast.x - 4, mast.z + 3], [low[0].x + 2, low[0].z]], missing,
+      MAST: mast, PAD: pad, HATCHES: hatches });
   }
 
   /* ---------- the night ---------- */
-  function initialState(L, seed, players = 1) {
-    const ds = new Uint8Array(L.doors.length);
-    // Back doors stand open; front doors shut, a few left ajar.
-    const r = stream(seed * 13 + 3);
-    L.doors.forEach((d, i) => { ds[i] = d.front ? (r() < .3 ? 1 : 0) : 1; });
-    const q = questOf(L, seed); L.doors.forEach((d, i) => { if (d.house === q.house) ds[i] = 0; });
-    return { map: 0, key: 0, breaker: 0, flares: q.flares.map(() => 0), landT: 0, stage: 'search', clock: 0, seed: seed | 0, players, doors: ds, lamps: L.houses.map(h => h.lit ? 1 : 0), fuses: fuseSpots(L, seed).map(() => 0),
-      powered: false, hold: 0, evacLeft: EVAC, roll: { next: ROLL.first, open: 0, n: 0 }, lurk: LURK.first, marked: [], mimic: MIMIC.after };
+  function initialState(S, players = 1) {
+    return { seed: S.seed, players, stage: 'search', clock: 0, map: 0, key: 0, breaker: 0, fuses: S.fuses.map(() => 0), flares: S.flares.map(() => 0), hold: 0, evacLeft: EVAC, landT: 0, boardT: 0, goneT: 0, aboard: [], calls: 0,
+      roll: { next: Infinity, open: 0, n: 0 }, marked: [], lurk: LURK.first, mimic: MIMIC.after, dip: 0, doors: new Map() };
   }
-  const fusesTaken = st => st.fuses.filter(Boolean).length;
-  // Whether someone at p answers the roll call: inside a house with its lamp alight.
-  function inLight(L, st, p) {
-    const cx = cellOf(p.x), cz = cellOf(p.z); if (cx < 0 || cz < 0 || cx >= W || cz >= D) return false;
-    const h = L.zone[idx(cx, cz)]; return h >= 0 && !!st.lamps[h];
+  const count = l => { let n = 0; for (const v of l) if (v) n++; return n; };
+  const fusesTaken = st => count(st.fuses);
+  const holdFor = st => st.players > 1 ? HOLD.coop : HOLD.solo;
+  // What burns, group by group: the street lamps go out while the roll is called, and for good when the helicopter comes (it
+  // cannot see the pad then); what hangs on the breaker (the tunnels and the streets round the waterworks) is dark until somebody
+  // throws it, and again for a moment when a fuse is pulled down there (dip). As it lifts, the town lights up once more.
+  function power(st, world) {
+    const on = !(st.roll.open > 0 || st.stage === 'evac' || st.stage === 'gone' && (st.goneT > RIDE - 3 || !st.aboard.length));
+    world.setLamp('street', on); world.setLamp('mains', on && !!st.breaker && !(st.dip > 0));
   }
-  const houseAt = (L, p) => { const cx = cellOf(p.x), cz = cellOf(p.z); if (cx < 0 || cz < 0 || cx >= W || cz >= D) return -1; const v = L.zone[idx(cx, cz)]; return v >= 0 ? v : -1; };
-  const areaOf = (L, p) => underground(p.z) ? 'tunnels' : (() => { const v = L.zone[idx(Math.max(0, Math.min(W - 1, cellOf(p.x))), Math.max(0, Math.min(D - 1, cellOf(p.z))))]; return v >= 0 ? 'house' : v === -2 ? 'square' : v === -4 ? 'yard' : 'street'; })();
-  // One step of the night on the host (or solo): the stage clock, the roll call, the Lurker's lamps. Targets: the
-  // survivors [{id, x, z}]. Returns what happened, for present() to show.
-  function step(L, st, ctx) {
-    const dt = ctx.dt, ev = [], targets = ctx.targets || [];
-    st.clock += dt;
+  // The ten errands: which one it is, in a few words, and where.
+  function objective(S, st) {
+    const lit = count(st.flares), steps = [
+      [st.map || st.key || fusesTaken(st), 'Take the town map from the bus', S.map],
+      [st.key || st.fuses[0], 'Find the key to the boarded house', S.key],
+      [st.fuses[0], 'Take the fuse in the boarded house', S.fuses[0]],
+      [st.fuses[1], 'Take the fuse in ' + (S.fuses[1].place ? S.fuses[1].place.toLowerCase() : 'the other house'), S.fuses[1]],
+      [st.breaker, 'Throw the breaker at the waterworks', S.breaker],
+      [st.fuses[2] && st.fuses[3], `Take the fuses in the tunnels (${(st.fuses[2] ? 1 : 0) + (st.fuses[3] ? 1 : 0)}/2)`, S.fuses[st.fuses[2] ? 3 : 2]],
+      [st.stage !== 'search', st.calls ? 'Call the helicopter back' : 'Power the radio mast in the square', S.mast.use],
+      [st.stage !== 'search' && st.stage !== 'call', 'Hold out until the helicopter finds you', S.mast],
+      [lit >= FLARES || st.stage === 'gone', `Light the flares round the pad (${lit}/${FLARES})`, S.flares.find(f => !st.flares[f.id]) || S.pad],
+      [st.stage === 'gone', 'Get on the helicopter', S.pad]];
+    let i = steps.findIndex(s => !s[0]); if (i < 0) i = steps.length - 1; const t = steps[i][2];
+    return { n: i + 1, of: steps.length, text: steps[i][1], target: { x: t.x, z: t.z, under: isUnder(t.z) } };
+  }
+  // The lit house whose lamp goes next: round one of the survivors, nobody in it, and never one of the last ones there.
+  function prey(S, st, world, targets, rnd) {
+    const out = targets.filter(t => !isUnder(t.z)), t = out.length ? out[Math.floor(rnd() * out.length)] : S.mast, lit = litNear(world, t.x, t.z, LURK.round); if (lit.length <= LURK.keep) return null;
+    const free = lit.filter(l => (l.house[0] - t.x) ** 2 + (l.house[1] - t.z) ** 2 > 144 && !targets.some(q => within(l.house, q.x, q.z, .6))); return free.length ? free[Math.floor(rnd() * free.length)] : null;
+  }
+  // The Lurker's own hand on a lamp: it is out for good, for everybody.
+  function snuff(world, l) { world.setLamp(l.id, false); return { type: 'lamp', id: l.id, x: l.x, z: l.z }; }
+  const above = list => { for (const t of list) if (!isUnder(t.z)) return true; return false; };
+  // One step of the night on the host (or solo). targets: the survivors [{ id, x, z, hidden }]. Returns what happened, for
+  // present() to show. lurk: who breaks lamps (create()'s creature); without one they go out by themselves.
+  const _ev = [];                                    // (one list for all steps: it is read before the next)
+  function step(S, st, world, { dt, targets = [], lurk = null }) {
+    const ev = _ev; ev.length = 0; st.clock += dt; if (st.dip > 0 && (st.dip -= dt) <= 0) power(st, world);
     if (st.stage === 'call') {
-      st.hold += dt;
-      if (st.hold >= (st.players > 1 ? HOLD.coop : HOLD.solo)) { st.stage = 'evac'; st.evacLeft = EVAC; ev.push({ type: 'evac' }); }
+      st.hold += dt; if (st.hold >= holdFor(st)) { st.stage = 'evac'; st.evacLeft = EVAC; st.landT = st.boardT = 0; st.flares.fill(0); st.roll.open = 0; ev.push({ type: 'evac' }); }
     } else if (st.stage === 'evac') {
-      st.evacLeft -= dt; if (st.evacLeft <= 0) { st.stage = 'gone'; ev.push({ type: 'gone' }); }
-      else if (st.flares.every(Boolean) && st.landT < LAND) { st.landT = Math.min(LAND, st.landT + dt); if (st.landT >= LAND) ev.push({ type: 'landed' }); }
+      st.evacLeft -= dt;
+      if (st.landT < LAND && st.flares.every(Boolean)) { st.landT = Math.min(LAND, st.landT + dt); if (st.landT >= LAND) { st.evacLeft = Math.max(st.evacLeft, 35); ev.push({ type: 'landed' }); } }
+      // It leaves when everybody who can still walk is aboard, or when it can wait no longer.
+      let on = 0, all = 0; if (st.landT >= LAND) for (const t of targets) { all++; if (gap(t, S.pad) < PAD_R) on++; }
+      st.boardT = on && on === all ? st.boardT + dt : 0;
+      if (st.boardT > 1.4 || st.evacLeft <= 0) { st.stage = 'gone'; st.goneT = 0; st.aboard = st.landT >= LAND ? targets.filter(t => gap(t, S.pad) < PAD_R).map(t => String(t.id)) : []; ev.push({ type: 'gone', aboard: st.aboard }); }
+    } else if (st.stage === 'gone') {
+      const was = st.goneT; st.goneT += dt; if (was <= RIDE - 3 && st.goneT > RIDE - 3) ev.push({ type: 'dark' });
+      // Whoever it left behind can call it again.
+      if (st.goneT > RIDE + 4 && targets.some(t => !st.aboard.includes(String(t.id)))) { st.stage = 'search'; st.calls++; st.hold = st.landT = 0; st.flares.fill(0); st.aboard = []; st.roll.next = ROLL.every / 2; ev.push({ type: 'again' }); }
     }
-    // The roll call: the siren, a window to reach the light, then whoever is out in the dark is given away.
-    if (st.stage === 'search' || st.stage === 'call') {
-      const rc = st.roll;
+    // The roll call: the siren, a window to reach the light, then whoever is out in the dark is given away. It is not asked of
+    // those below, and there is none while the mast calls: then the whole town knows where they are anyway.
+    const rc = st.roll;
+    if (st.stage === 'search' && targets.length) {
+      const up = above(targets);
       if (rc.open > 0) {
         rc.open -= dt;
         if (rc.open <= 0) {
           rc.open = 0; rc.next = ROLL.every; rc.n++;
-          const out = targets.filter(t => !t.hidden && !inLight(L, st, t)).map(t => t.id);
-          st.marked = out.map(id => ({ id, t: ROLL.marked }));
-          ev.push({ type: 'rollEnd', out, all: targets.map(t => t.id) });
+          const out = targets.filter(t => !t.hidden && !isUnder(t.z) && !inLight(world, t)).map(t => String(t.id));
+          st.marked = out.map(id => ({ id, t: ROLL.marked })); ev.push({ type: 'rollEnd', out });
         }
-      } else {
-        rc.next -= dt;
-        if (rc.next <= 0) { rc.open = ROLL.window; ev.push({ type: 'roll', n: rc.n + 1 }); }
-      }
+      } else if (rc.next < Infinity) { rc.next = Math.max(up ? -1 : 2, rc.next - dt); if (rc.next <= 0) { rc.open = ROLL.window; ev.push({ type: 'roll', n: rc.n + 1 }); } }
     }
-    for (const m of st.marked) m.t -= dt;
-    st.marked = st.marked.filter(m => m.t > 0);
-    // The Lurker breaks a lamp in a lit house nobody is in.
+    if (st.marked.length) { for (const m of st.marked) m.t -= dt; if (st.marked.some(m => m.t <= 0)) st.marked = st.marked.filter(m => m.t > 0); }
     st.lurk -= dt;
     if (st.lurk <= 0) {
-      const r = stream((st.seed + Math.floor(st.clock * 10)) | 0);
-      st.lurk = LURK.every[0] + r() * (LURK.every[1] - LURK.every[0]);
-      const busy = new Set(targets.map(t => houseAt(L, t)));
-      const lit = st.lamps.map((v, i) => v && !busy.has(i) ? i : -1).filter(i => i >= 0);
-      // keep at least three lit houses in the town, or the roll call cannot be answered
-      if (lit.length > 3) { const i = lit[Math.floor(r() * lit.length)]; st.lamps[i] = 0; ev.push({ type: 'lamp', house: i }); }
+      const rnd = P.dice((st.seed + Math.floor(st.clock * 10)) | 0); st.lurk = LURK.every[0] + rnd() * (LURK.every[1] - LURK.every[0]);
+      const l = prey(S, st, world, targets, rnd); if (l) { if (lurk) lurk(l); else ev.push(snuff(world, l)); }
     }
     st.mimic -= dt;
+    if (ev.length || st.stage === 'gone') power(st, world);
     return ev;
   }
-  // What a survivor at p could use now: 'fuse:i', 'mast', 'down:i', 'up:i', 'door:i'; or null.
-  function usable(L, st, p, slack = 0) {
-    const reach = USE_REACH + slack, near = (x, z, k = 1) => Math.hypot(p.x - x, p.z - z) < reach * k;
-    const fs = fuseSpots(L, st.seed), q = questOf(L, st.seed);
-    if (!st.map && near(q.map.x, q.map.z)) return 'map';
-    if (!st.key && near(q.key.x, q.key.z)) return 'key';
-    if (!st.breaker && near(q.breaker.x, q.breaker.z)) return 'breaker';
-    for (const f of fs) if (!st.fuses[f.id] && near(f.x, f.z)) return (f.under && !st.breaker ? 'sealed:' : 'fuse:') + f.id;
-    if (st.stage === 'evac') for (const f of q.flares) if (!st.flares[f.id] && near(f.x, f.z)) return 'flare:' + f.id;
-    if (st.stage === 'search' && fusesTaken(st) >= FUSES && near(L.MAST.use.x, L.MAST.use.z, 1.4)) return 'mast';
-    for (const h of L.hatches) { if (near(h.x, h.z, .8)) return 'down:' + h.id; if (near(h.under.x, h.under.z, .9)) return 'up:' + h.id; }
-    let best = null, bd = reach;
-    for (const d of L.doors) { const dd = Math.hypot(p.x - d.x, p.z - d.z); if (dd < bd && st.doors[d.id] !== 2) { bd = dd; best = 'door:' + d.id; } }
-    return best;
+
+  /* ---------- what one can do ---------- */
+  const lockedDoor = (S, st, id) => !st.key && S.sealed.doors.includes(id);
+  // Nothing in between: no key through a wall (the last stretch is the cabinet or the table it is on).
+  function through(world, p, x, z) { for (let k = 1; k < 5; k++) { const t = k * .17; if (world.blocks(p.x + (x - p.x) * t, 1.35, p.z + (z - p.z) * t)) return false; } return true; }
+  // (what hangs on a wall is reached from the room it looks into)
+  const before = (f, p) => f.y < 1.1 || (p.x - f.x) * Math.sin(f.yaw) + (p.z - f.z) * Math.cos(f.yaw) > -.05;
+  const names = new Map(), called = (kind, id) => { let m = names.get(kind); if (!m) names.set(kind, m = new Map()); let s = m.get(id); if (!s) m.set(id, s = kind + ':' + id); return s; };   // (asked for every frame)
+  // What a survivor at p could use now: 'map', 'key', 'breaker', 'fuse:i', 'sealed:i', 'flare:i', 'mast', 'down:i', 'up:i',
+  // 'door:<id>'; or null. yaw: which way they look, so that of two doors it is the one before them.
+  function usable(S, st, world, p, yaw = null, only = null, slack = 0) {
+    const R = USE_REACH + slack, near = (o, k = 1) => (p.x - o.x) ** 2 + (p.z - o.z) ** 2 < R * R * k * k, item = (o, k) => near(o, k) && through(world, p, o.x, o.z), want = id => !only || only === id;
+    if (!st.map && want('map') && near(S.map, 1.3)) return 'map';
+    if (!st.key && want('key') && item(S.key)) return 'key';
+    if (!st.breaker && want('breaker') && near(S.breaker)) return 'breaker';
+    for (const f of S.fuses) if (!st.fuses[f.id] && before(f, p) && item(f)) { const id = called(f.deep && !st.breaker ? 'sealed' : 'fuse', f.id); if (want(id)) return id; }
+    if (st.stage === 'evac') for (const f of S.flares) if (!st.flares[f.id] && near(f)) { const id = called('flare', f.id); if (want(id)) return id; }
+    if (st.stage === 'search' && fusesTaken(st) >= FUSES && want('mast') && (near(S.mast.use, 1.4) || near(S.mast, 1.3))) return 'mast';
+    for (const h of S.hatches) { if (near(h, .85) && want(called('down', h.id))) return called('down', h.id); if (near(h.down, .9) && want(called('up', h.id))) return called('up', h.id); }
+    let best = null, bd = 1e9;
+    for (const d of doorsNear(world, p.x, p.z, 3)) {
+      if (st.doors.get(d.id) === 2 || only && only !== called('door', d.id)) continue;
+      const dx = midX(d) - p.x, dz = midZ(d) - p.z, l = Math.sqrt(dx * dx + dz * dz); if (l > R) continue;
+      const v = l + (yaw === null || l < .5 ? 0 : (1 + (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / l) * .9); if (v < bd) { bd = v; best = d; }   // (forward is -sin, -cos)
+    }
+    return best && called('door', best.id);
   }
   // A use by anyone, on the host (or solo). Returns the events.
-  function use(L, st, id) {
-    const ev = [], [kind, n] = String(id).split(':'), i = n === undefined ? -1 : n | 0;
-    const fs = fuseSpots(L, st.seed);
+  function use(S, st, id) {
+    const ev = [], s = String(id), c = s.indexOf(':'), kind = c < 0 ? s : s.slice(0, c), rest = c < 0 ? '' : s.slice(c + 1), i = rest | 0;
     if (kind === 'map' && !st.map) { st.map = 1; ev.push({ type: 'map' }); }
     else if (kind === 'key' && !st.key) { st.key = 1; ev.push({ type: 'key' }); }
     else if (kind === 'breaker' && !st.breaker) { st.breaker = 1; ev.push({ type: 'breaker' }); }
-    else if (kind === 'flare' && st.stage === 'evac' && i >= 0 && i < st.flares.length && !st.flares[i]) { st.flares[i] = 1; ev.push({ type: 'flare', id: i, n: st.flares.filter(Boolean).length }); }
+    else if (kind === 'flare' && st.stage === 'evac' && rest !== '' && i >= 0 && i < st.flares.length && !st.flares[i]) { st.flares[i] = 1; ev.push({ type: 'flare', id: i, n: count(st.flares) }); }
     else if (kind === 'sealed') ev.push({ type: 'sealed', id: i });
-    else if (kind === 'fuse' && i >= 0 && i < st.fuses.length && !st.fuses[i] && !(fs[i] && fs[i].under && !st.breaker)) { st.fuses[i] = 1; ev.push({ type: 'fuse', id: i, n: fusesTaken(st) }); }
-    else if (kind === 'mast' && st.stage === 'search' && fusesTaken(st) >= FUSES) { st.stage = 'call'; st.powered = true; st.hold = 0; ev.push({ type: 'call' }); }
-    else if (kind === 'door' && i >= 0 && i < st.doors.length && lockedDoor(L, st, i)) ev.push({ type: 'locked', id: i });
-    else if (kind === 'door' && i >= 0 && i < st.doors.length && st.doors[i] !== 2) { st.doors[i] = st.doors[i] ? 0 : 1; ev.push({ type: st.doors[i] ? 'open' : 'shut', id: i }); }
+    else if (kind === 'fuse' && rest !== '' && i >= 0 && i < st.fuses.length && !st.fuses[i] && !(S.fuses[i].deep && !st.breaker)) {
+      st.fuses[i] = 1; ev.push({ type: 'fuse', id: i, n: fusesTaken(st) }); if (st.roll.next === Infinity) st.roll.next = ROLL.first;
+    } else if (kind === 'mast' && st.stage === 'search' && fusesTaken(st) >= FUSES) { st.stage = 'call'; st.hold = 0; st.roll.open = 0; st.marked = []; ev.push({ type: 'call' }); }
+    else if (kind === 'door' && lockedDoor(S, st, rest)) ev.push({ type: 'locked', id: rest });
+    else if (kind === 'door' && st.doors.get(rest) !== 2) { const open = !st.doors.get(rest); st.doors.set(rest, open ? 1 : 0); ev.push({ type: open ? 'open' : 'shut', id: rest }); }
     return ev;
   }
-  // The local survivor at p is leaving: aboard the helicopter.
-  function leaving(L, st, p) { return st.stage === 'evac' && st.landT >= LAND && Math.hypot(p.x - L.PAD.x, p.z - L.PAD.z) < PAD_R ? 'forward' : null; }
+  // The survivor of that name is out: aboard when it left, and the town is far below.
+  const leaving = (st, id) => st.stage === 'gone' && st.goneT >= RIDE && st.aboard.includes(String(id)) ? 'forward' : null;
 
-  const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
-  void SCRIPT;
+  const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '', QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
 
-  /* ================================================================ world */
+  /* ================================================================ the level in the game */
   function create(env) {
-    const THREE = env.THREE, scene = env.scene;
-    const rand = (a, b) => a + Math.random() * (b - a);
-    const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
-    const angle = (a, b, k) => { const tau = Math.PI * 2, d = ((b - a + Math.PI) % tau + tau) % tau - Math.PI; return a + d * k; };
-    const quality = () => (env.quality ? env.quality() : 'high');
-    const light = (l, v) => { if (env.setLight) env.setLight(l, v); else l.intensity = v; };
-    const makeCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-
+    const THREE = env.THREE, TSL = env.TSL, scene = env.scene, { uv, vec3, float, pow, dot, clamp, uniform, texture, normalView, positionViewDirection, sin, time } = TSL;
+    const rand = (a, b) => a + Math.random() * (b - a), clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v, ease = v => { v = clamp01(v); return v * v * (3 - 2 * v); };
+    const angle = (a, b, k) => { const d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI; return a + d * k; };
+    const quality = () => env.quality();
     const group = new THREE.Group(); group.name = 'city';
-    const town = new THREE.Group(); town.name = 'city-town'; group.add(town);
-    const below = new THREE.Group(); below.name = 'city-tunnels'; group.add(below);
     const live = new THREE.Group(); live.name = 'city-live'; group.add(live);
-    let L = null, st = null, shown = false, authoritative = true, players = 1, guestBuild = false, builtSeed = null;
-    let vis = 0, frameN = 0, nextId = 1, lastTargets = [], quiet = false;
-    const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [], fields = new Map();
-    let baseline = false;   // host by handoff: a partner's first hit report sets their totals (adopt)
-    let quests = null, questFx = null, fuses = [], fuseFx = [], doorMesh = null, winMesh = null, lampFx = [], glowMesh = null, poolMesh = null, mastLamp = null, padRing = null, heli = null;
-    let spawnT = 30, waveT = 12, rollShown = false, mimicSpawned = false, butcher = false;
+    let S = null, st = null, world = null, nav = null, shown = false, authoritative = true, players = 1, guestBuild = false;
+    let vis = 0, frameN = 0, nextId = 1, lastTargets = [], quiet = false, rush = 1, baseline = false;   // baseline: host by handoff, a partner's first hit report sets their totals (adopt)
+    const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [];
+    let spawnT = 30, waveT = 12, mimicT = 0, butcher = null;
 
-    /* ---------- textures: drawn once, small ---------- */
-    function tex(c, srgb = true) { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
-    const noise = (ctx, S, n, color, a) => { for (let i = 0; i < n; i++) { ctx.globalAlpha = a * Math.random(); ctx.fillStyle = color; ctx.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 2, 1 + Math.random() * 2); } ctx.globalAlpha = 1; };
-    function paint(kind) {
-      const S = 256, c = makeCanvas(S, S), x = c.getContext('2d');
-      if (kind === 'plaster') {
-        x.fillStyle = '#d8d4cc'; x.fillRect(0, 0, S, S); noise(x, S, 5000, '#8a8070', .25); noise(x, S, 2500, '#ffffff', .2);
-        for (let i = 0; i < 10; i++) { const gx = Math.random() * S, gr = x.createLinearGradient(0, 0, 0, S); gr.addColorStop(0, 'rgba(40,30,20,.18)'); gr.addColorStop(1, 'rgba(40,30,20,0)'); x.fillStyle = gr; x.fillRect(gx, 0, 3 + Math.random() * 12, S); }
-        x.strokeStyle = 'rgba(60,50,40,.35)'; x.lineWidth = 1; for (let i = 0; i < 6; i++) { x.beginPath(); let px = Math.random() * S, py = Math.random() * S; x.moveTo(px, py); for (let k = 0; k < 5; k++) { px += rand(-14, 14); py += rand(4, 16); x.lineTo(px, py); } x.stroke(); }
-      } else if (kind === 'brick') {
-        x.fillStyle = '#6a6058'; x.fillRect(0, 0, S, S);
-        for (let row = 0; row < 16; row++) for (let col = -1; col < 8; col++) { const k = rand(.8, 1.08); x.fillStyle = `rgb(${200 * k | 0},${196 * k | 0},${188 * k | 0})`; x.fillRect(col * 32 + (row % 2) * 16 + 1, row * 16 + 1, 30, 14); }
-        noise(x, S, 4000, '#000', .2);
-      } else if (kind === 'asphalt') {
-        x.fillStyle = '#4a4a4c'; x.fillRect(0, 0, S, S); noise(x, S, 14000, '#000', .35); noise(x, S, 5000, '#9a9a9a', .25);
-        x.strokeStyle = 'rgba(10,10,10,.6)'; for (let i = 0; i < 4; i++) { x.lineWidth = rand(.8, 2); x.beginPath(); let px = Math.random() * S, py = Math.random() * S; x.moveTo(px, py); for (let k = 0; k < 7; k++) { px += rand(-20, 20); py += rand(-20, 20); x.lineTo(px, py); } x.stroke(); }
-      } else if (kind === 'pavement') {
-        x.fillStyle = '#8c8a86'; x.fillRect(0, 0, S, S);
-        for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const k = rand(.88, 1.06); x.fillStyle = `rgb(${150 * k | 0},${148 * k | 0},${142 * k | 0})`; x.fillRect(i * 64 + 2, j * 64 + 2, 60, 60); }
-        noise(x, S, 6000, '#000', .25);
-      } else if (kind === 'grass') {
-        x.fillStyle = '#3e4a30'; x.fillRect(0, 0, S, S);
-        for (let i = 0; i < 2600; i++) { x.strokeStyle = `rgba(${rand(40, 110) | 0},${rand(70, 120) | 0},${rand(30, 60) | 0},.7)`; x.lineWidth = 1; const px = Math.random() * S, py = Math.random() * S; x.beginPath(); x.moveTo(px, py); x.lineTo(px + rand(-2, 2), py - rand(3, 7)); x.stroke(); }
-        noise(x, S, 3000, '#2a2016', .35);
-      } else if (kind === 'wood') {
-        x.fillStyle = '#5a3e28'; x.fillRect(0, 0, S, S);
-        for (let i = 0; i < 8; i++) { const k = rand(.75, 1.1); x.fillStyle = `rgb(${120 * k | 0},${86 * k | 0},${58 * k | 0})`; x.fillRect(0, i * 32 + 1, S, 30); for (let j = 0; j < 30; j++) { x.strokeStyle = 'rgba(30,18,10,.25)'; x.beginPath(); const yy = i * 32 + rand(2, 30); x.moveTo(0, yy); x.bezierCurveTo(S * .3, yy + rand(-2, 2), S * .6, yy + rand(-2, 2), S, yy); x.stroke(); } x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(rand(0, S), i * 32, 2, 32); }
-        noise(x, S, 2000, '#000', .2);
-      } else if (kind === 'tile') {
-        x.fillStyle = '#7a7470'; x.fillRect(0, 0, S, S);
-        for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const k = rand(.9, 1.05); x.fillStyle = (i + j) % 2 ? `rgb(${190 * k | 0},${184 * k | 0},${170 * k | 0})` : `rgb(${120 * k | 0},${110 * k | 0},${100 * k | 0})`; x.fillRect(i * 32 + 1, j * 32 + 1, 30, 30); }
-        noise(x, S, 5000, '#000', .25);
-      } else if (kind === 'roof') {
-        x.fillStyle = '#5a5050'; x.fillRect(0, 0, S, S);
-        for (let row = 0; row < 12; row++) for (let col = -1; col < 10; col++) { const k = rand(.78, 1.08); x.fillStyle = `rgb(${200 * k | 0},${200 * k | 0},${200 * k | 0})`; x.beginPath(); x.ellipse(col * 28 + (row % 2) * 14 + 14, row * 22 + 18, 13, 12, 0, 0, Math.PI); x.fill(); }
-        noise(x, S, 4000, '#000', .3);
-      } else if (kind === 'concrete') {
-        x.fillStyle = '#6e6c66'; x.fillRect(0, 0, S, S); noise(x, S, 6000, '#000', .14); noise(x, S, 2000, '#aaa', .1);
-        x.fillStyle = 'rgba(20,30,20,.35)'; for (let i = 0; i < 9; i++) x.fillRect(rand(0, S), 0, rand(2, 7), rand(60, S));
-        x.strokeStyle = 'rgba(0,0,0,.4)'; x.lineWidth = 2; x.strokeRect(0, 0, S, S); x.beginPath(); x.moveTo(0, S / 2); x.lineTo(S, S / 2); x.stroke();
+    /* ---------- the town ---------- */
+    // Shapes, sky, ground, life and sound (public/town), made when the level is first loaded and given back when it is left.
+    const land = env.landscape || (typeof self !== 'undefined' && self.HollowLandscape && self.HollowLandscape.kit) || null;
+    let plain = null, tier = '', sound = null; const parts = [], scenery = {}, facing = new THREE.Vector3(0, 0, -1);
+    function stage() {
+      if (plain || !land) return;
+      const it = { THREE, TSL, renderer: env.renderer, scene, camera: env.camera, land, quality: tier = quality() };
+      it.plain = plain = P.stream({ ...it, live: P.live && P.live(TSL) }); group.add(plain.group); parts.push(plain);
+      for (const name of P.scenery) {
+        if (typeof P[name] !== 'function') { console.warn('[The Hollow] the town has no', name, 'yet'); continue; }
+        try { const s = it[name] = scenery[name] = P[name](it); parts.push(s); if (s.group) group.add(s.group); } catch (error) { console.warn('[The Hollow] city:', name, 'skipped:', error); }
       }
-      return tex(c);
+      if (typeof P.sound === 'function') try { sound = P.sound({ ...it, audio: env.audio, local: env.local }); } catch (error) { console.warn('[The Hollow] city: sound skipped:', error); }
+      if (world) for (const p of parts) p.use?.(world);
     }
-    // A window: frame and cross bars, a curtain half drawn, dirt in the corners. Tinted per instance (lit or dark).
-    function windowTexture() {
-      const c = makeCanvas(128, 128), x = c.getContext('2d');
-      const gr = x.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#d8d0c0'); gr.addColorStop(1, '#a89880'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
-      x.fillStyle = 'rgba(120,40,30,.55)'; x.fillRect(10, 10, 34, 108); x.fillRect(96, 10, 22, 108);
-      for (let i = 0; i < 8; i++) { x.fillStyle = 'rgba(60,20,15,.25)'; x.fillRect(12 + i * 4, 10, 1.5, 108); }
-      const v = x.createRadialGradient(64, 64, 20, 64, 64, 90); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); x.fillStyle = v; x.fillRect(0, 0, 128, 128);
-      x.fillStyle = '#1c1612'; x.fillRect(0, 0, 128, 10); x.fillRect(0, 118, 128, 10); x.fillRect(0, 0, 10, 128); x.fillRect(118, 0, 10, 128); x.fillRect(60, 0, 8, 128); x.fillRect(0, 58, 128, 7);
-      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-    }
-    function glowTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,220,170,.6)') {
-      const c = makeCanvas(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, inner); gr.addColorStop(.25, mid); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-    }
-    let mats = null;
-    function materials() {
-      if (mats) return mats;
-      const std = o => new THREE.MeshStandardMaterial({ roughness: .88, metalness: 0, ...o });
-      const glow = glowTexture();
-      mats = {
-        plaster: std({ map: paint('plaster'), vertexColors: true, color: 0x9a9690 }),
-        brick: std({ map: paint('brick'), vertexColors: true, color: 0x9a9690 }),
-        asphalt: std({ map: paint('asphalt'), roughness: .6, color: 0x707074, metalness: .1 }),
-        pavement: std({ map: paint('pavement'), color: 0x8a8884 }),
-        grass: std({ map: paint('grass'), roughness: 1, color: 0x9a9a9a }),
-        wood: std({ map: paint('wood'), roughness: .7 }),
-        tile: std({ map: paint('tile'), roughness: .55 }),
-        roof: std({ map: paint('roof'), vertexColors: true, color: 0xa0a0a0 }),
-        concrete: std({ map: paint('concrete'), vertexColors: true, color: 0x6a6c66 }),
-        wet: std({ map: paint('concrete'), color: 0x4a4c48, roughness: .28, metalness: .15 }),
-        solid: std({ vertexColors: true, roughness: .7, color: 0x8a8a8a }),
-        metal: std({ vertexColors: true, roughness: .4, metalness: .6 }),
-        paint: new THREE.MeshBasicMaterial({ color: 0xc8b060, transparent: true, opacity: .5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
-        blood: new THREE.MeshBasicMaterial({ color: 0x3a0606, transparent: true, opacity: .75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }),
-        door: std({ color: 0x4a3426, roughness: .65 }),
-        window: new THREE.MeshBasicMaterial({ color: 0xffffff, map: windowTexture() }),
-        bulb: new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
-        glow: new THREE.MeshBasicMaterial({ map: glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, color: 0xffb060 }),
-        pool: new THREE.MeshBasicMaterial({ map: glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: 0x9a5a20, polygonOffset: true, polygonOffsetFactor: -4 }),
-        fuse: new THREE.MeshStandardMaterial({ color: 0xffd040, emissive: 0xffa010, emissiveIntensity: 1.6, roughness: .3, metalness: .4 }),
-        sky: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }),
-        moon: new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,255,255,1)', 'rgba(200,220,255,.5)'), transparent: true, depthWrite: false, fog: false, color: 0xdde8ff }),
-        skyline: new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }),
-        beacon: new THREE.MeshBasicMaterial({ map: glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, color: 0xff2a1a })
-      };
-      return mats;
+    function townStep(dt, eye) {
+      if (!plain) return;
+      const q = quality(); if (q !== tier) { tier = q; for (const p of parts) p.setQuality?.(q); useShadow(true); }
+      // (from the helicopter it is the picture's eye that counts, not the survivor's)
+      if (shot.weight > 0 && riding()) { eye = shot.position; facing.set(0, 0, -1).applyQuaternion(shot.quaternion); } else env.camera.getWorldDirection(facing);
+      plain.update(eye, facing, dt);
+      for (let i = 1; i < parts.length; i++) parts[i].update?.(eye, dt, 1);
     }
 
-    /* ---------- geometry: boxes and quads straight into merged buffers ---------- */
-    // One batch per material: positions, normals, uvs (world-mapped, metres / uvScale) and colours, drawn in one call.
-    function batch() { return { p: [], n: [], u: [], c: [] }; }
-    function quad(b, a, bb, c, d, nrm, col, uv) {
-      // a, bb, c, d: corners (counter-clockwise seen from the normal side); uv: [[u,v] x4]
-      const verts = [a, bb, c, a, c, d], uvs = [uv[0], uv[1], uv[2], uv[0], uv[2], uv[3]];
-      for (let k = 0; k < 6; k++) {
-        const v = verts[k]; b.p.push(v[0], v[1], v[2]); b.n.push(nrm[0], nrm[1], nrm[2]); b.u.push(uvs[k][0], uvs[k][1]);
-        const shade = Array.isArray(col[0]) ? col[k === 0 || k === 3 ? 0 : k === 1 ? 1 : k === 2 || k === 4 ? 2 : 3] : col; b.c.push(shade[0], shade[1], shade[2]);
+    /* ---------- light ---------- */
+    // The sky says how the moon, the sky light, the fog and the exposure stand (sky.js recipe). Image lighting from the game's own
+    // room is off out here. The moon's shadow follows the survivor: what stands still is drawn into it when they have moved on.
+    const FAR = 2600, SHADOW = { high: [2048, 52, 40], medium: [1024, 40, 30] };
+    const PLAIN_NIGHT = { hemi: { sky: [.3, .44, .48], ground: [.24, .27, .22], intensity: 2.6 }, sun: { color: [.6, .8, 1], intensity: 2.4, dir: [-.26, .83, -.49] }, fog: { color: [.027, .039, .04], density: .0062 }, exposure: 1.4, body: [.3, .38, .4] };
+    let before = null, shadeX = 1e9, shadeZ = 1e9, shadeLists = -1, shadeRate = 0; const MOON = new THREE.Vector3();
+    const moonShade = land ? land.sunShadow(env.lights.sun, { distance: 120, far: 300 }) : null;
+    function useLight(on) {
+      if (on && !before) {
+        before = { map: scene.environment, exposure: env.renderer.toneMappingExposure, far: env.camera.far, sky: env.sky.visible };
+        scene.environment = null; env.camera.far = FAR; env.camera.updateProjectionMatrix();
+      } else if (!on && before) {
+        scene.environment = before.map; env.renderer.toneMappingExposure = before.exposure; env.camera.far = before.far; env.camera.updateProjectionMatrix(); env.sky.visible = before.sky; before = null;
       }
+      if (on) { env.sky.visible = false; env.lights.sun.visible = true; }
     }
-    // A box from (x0, y0, z0) to (x1, y1, z1); colour, uv scale (metres per repeat); ao: darken toward the floor.
-    function box(b, x0, y0, z0, x1, y1, z1, col, us = 2, ao = true, faces = 'all') {
-      const dark = (y) => { const k = ao ? .55 + .45 * clamp01(y / 1.6) : 1; return [col[0] * k, col[1] * k, col[2] * k]; };
-      const lo = dark(y0), hi = dark(y1);
-      const U = v => v / us;
-      // +x, -x, +z, -z sides: corners bottom-left, bottom-right, top-right, top-left; colours lo, lo, hi, hi
-      const sides = [
-        [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], [U(z1), U(z0)]],
-        [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], [U(z0), U(z1)]],
-        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], [U(x0), U(x1)]],
-        [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], [U(x1), U(x0)]]
-      ];
-      for (const [a, bb, c, d, n, [u0, u1]] of sides) quad(b, a, bb, c, d, n, [lo, lo, hi, hi], [[u0, U(y0)], [u1, U(y0)], [u1, U(y1)], [u0, U(y1)]]);
-      if (faces !== 'sides') quad(b, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], hi, [[U(x0), U(z1)], [U(x1), U(z1)], [U(x1), U(z0)], [U(x0), U(z0)]]);
+    function useShadow(on) {
+      const light = env.lights.sun, spec = on && moonShade ? SHADOW[quality()] : null; light.castShadow = !!spec; shadeX = shadeZ = 1e9;
+      if (spec) { moonShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; }
+      else { light.shadow.autoUpdate = true; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
     }
-    function flat(b, x0, z0, x1, z1, y, us = 2, col = [1, 1, 1], down = false) {
-      const U = v => v / us;
-      if (down) quad(b, [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [0, -1, 0], col, [[U(x0), U(z0)], [U(x1), U(z0)], [U(x1), U(z1)], [U(x0), U(z1)]]);
-      else quad(b, [x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], [0, 1, 0], col, [[U(x0), U(z1)], [U(x1), U(z1)], [U(x1), U(z0)], [U(x0), U(z0)]]);
-    }
-    function mesh(b, mat, parent) {
-      if (!b.p.length) return null;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
-      geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
-      geo.computeBoundingSphere();
-      const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.updateMatrix(); parent.add(m); return m;
-    }
-    const C = v => v * CELL;
-
-    /* ---------- the town, built from the layout ---------- */
-    function buildTown() {
-      const M = materials();
-      town.clear(); below.clear();
-      const B = { plaster: batch(), brick: batch(), asphalt: batch(), pavement: batch(), grass: batch(), wood: batch(), tile: batch(), roof: batch(), concrete: batch(), wet: batch(), solid: batch(), metal: batch(), paint: batch(), blood: batch(), skyline: batch() };
-      // Ground: roads, pavements, yards, the square.
-      const T = W * CELL;
-      for (const [a, b] of ROADS) { flat(B.asphalt, C(a), C(2), C(b + 1), T - C(2), 0, 4); flat(B.asphalt, C(2), C(a), T - C(2), C(b + 1), .002, 4); }
-      for (let bj = 0; bj < 3; bj++) for (let bi = 0; bi < 3; bi++) {
-        const [x0, x1] = BLOCKS[bi], [z0, z1] = BLOCKS[bj];
-        if (bi === 1 && bj === 1) { flat(B.pavement, C(x0), C(z0), C(x1 + 1), C(z1 + 1), .02, 3); continue; }
-        // pavement ring (2 cells) and grass inside
-        flat(B.pavement, C(x0), C(z0), C(x1 + 1), C(z0 + 2), .03, 3); flat(B.pavement, C(x0), C(z1 - 1), C(x1 + 1), C(z1 + 1), .03, 3);
-        flat(B.pavement, C(x0), C(z0 + 2), C(x0 + 2), C(z1 - 1), .03, 3); flat(B.pavement, C(x1 - 1), C(z0 + 2), C(x1 + 1), C(z1 - 1), .03, 3);
-        flat(B.grass, C(x0 + 2), C(z0 + 2), C(x1 - 1), C(z1 - 1), .01, 5);
-        // kerbs
-        for (const [ax, az, bx, bz] of [[x0, z0, x1 + 1, z0], [x0, z1 + 1, x1 + 1, z1 + 1], [x0, z0, x0, z1 + 1], [x1 + 1, z0, x1 + 1, z1 + 1]]) box(B.solid, C(ax) - .06, 0, C(az) - .06, C(bx) + .06, .12, C(bz) + .06, [.22, .22, .21], 2, false);
-      }
-      // Lane lines.
-      for (const [a, b] of ROADS) { const mid = C((a + b + 1) / 2); for (let s = 6; s < T - 6; s += 4) { flat(B.paint, mid - .07, s, mid + .07, s + 2, .015, 2); flat(B.paint, s, mid - .07, s + 2, mid + .07, .016, 2); } }
-      // House floors (wood or tile), walls, ceilings, roofs.
-      for (const f of L.floors) { const h = L.houses[f.house]; flat(h.id % 3 === 0 ? B.tile : B.wood, C(f.x0), C(f.z0), C(f.x1 + 1), C(f.z1 + 1), .02, h.id % 3 === 0 ? 1.6 : 2.4); }
-      for (const w of L.walls) {
-        const h = L.houses[w.house], tall = w.kind === 'inner' ? WALL_H : WALL_H * h.storeys, b = w.kind === 'inner' ? B.plaster : (h.id % 2 ? B.brick : B.plaster);
-        const col = w.kind === 'inner' ? [.86, .84, .78] : h.color;
-        box(b, C(w.x0), 0, C(w.z0), C(w.x1 + 1), tall, C(w.z1 + 1), col, 2.5);
-        // the lintel over the door in this wall's line comes from the door cells below
-      }
-      for (const d of L.doors) {
-        const h = L.houses[d.house], tall = WALL_H * h.storeys;
-        const [a, b] = d.cells, x0 = C(Math.min(a[0], b[0])), x1 = C(Math.max(a[0], b[0]) + 1), z0 = C(Math.min(a[1], b[1])), z1 = C(Math.max(a[1], b[1]) + 1);
-        box(h.id % 2 ? B.brick : B.plaster, x0, DOOR_H, z0, x1, tall, z1, h.color, 2.5);
-        // the frame
-        box(B.solid, x0 - (d.horiz ? .06 : 0), 0, z0 - (d.horiz ? 0 : .06), x0 + (d.horiz ? .06 : CELL), DOOR_H, z0 + (d.horiz ? CELL : .06), [.25, .2, .16], 2, false);
-      }
-      // Inside, every room is papered: inward faces along its walls (not across its doorways), one tint per house,
-      // a darker dado below and a skirting board.
-      const TINTS = [[.62, .56, .46], [.46, .54, .52], [.58, .5, .5], [.52, .52, .58], [.6, .58, .5], [.44, .46, .4]];
-      for (const h of L.houses) for (const rm of h.rooms) {
-        const tint = TINTS[(h.id * 7 + rm[0]) % TINTS.length], dado = tint.map(v => v * .62), e = .006;
-        const solidAt = (x, z) => L.g[idx(x, z)] === WALL;
-        const strip = (fixed, a, b, side) => {
-          // side: 'n' wall above row rz0, 's' below rz1, 'w' left of rx0, 'e' right of rx1
-          let k = a;
-          while (k <= b) {
-            const out = side === 'n' ? solidAt(k, fixed - 1) : side === 's' ? solidAt(k, fixed + 1) : side === 'w' ? solidAt(fixed - 1, k) : solidAt(fixed + 1, k);
-            if (!out) { k++; continue; }
-            let m = k; while (m + 1 <= b && (side === 'n' ? solidAt(m + 1, fixed - 1) : side === 's' ? solidAt(m + 1, fixed + 1) : side === 'w' ? solidAt(fixed - 1, m + 1) : solidAt(fixed + 1, m + 1))) m++;
-            const p0 = C(k), p1 = C(m + 1);
-            for (const [y0, y1, col] of [[0, .12, [.16, .12, .1]], [.12, 1.05, dado], [1.05, WALL_H, tint]]) {
-              if (side === 'n') { const z = C(fixed) + e; quad(B.plaster, [p0, y0, z], [p1, y0, z], [p1, y1, z], [p0, y1, z], [0, 0, 1], col, [[p0 / 2.5, y0 / 2.5], [p1 / 2.5, y0 / 2.5], [p1 / 2.5, y1 / 2.5], [p0 / 2.5, y1 / 2.5]]); }
-              else if (side === 's') { const z = C(fixed + 1) - e; quad(B.plaster, [p1, y0, z], [p0, y0, z], [p0, y1, z], [p1, y1, z], [0, 0, -1], col, [[p1 / 2.5, y0 / 2.5], [p0 / 2.5, y0 / 2.5], [p0 / 2.5, y1 / 2.5], [p1 / 2.5, y1 / 2.5]]); }
-              else if (side === 'w') { const x = C(fixed) + e; quad(B.plaster, [x, y0, p1], [x, y0, p0], [x, y1, p0], [x, y1, p1], [1, 0, 0], col, [[p1 / 2.5, y0 / 2.5], [p0 / 2.5, y0 / 2.5], [p0 / 2.5, y1 / 2.5], [p1 / 2.5, y1 / 2.5]]); }
-              else { const x = C(fixed + 1) - e; quad(B.plaster, [x, y0, p0], [x, y0, p1], [x, y1, p1], [x, y1, p0], [-1, 0, 0], col, [[p0 / 2.5, y0 / 2.5], [p1 / 2.5, y0 / 2.5], [p1 / 2.5, y1 / 2.5], [p0 / 2.5, y1 / 2.5]]); }
-            }
-            k = m + 1;
-          }
-        };
-        strip(rm[1], rm[0], rm[2], 'n'); strip(rm[3], rm[0], rm[2], 's'); strip(rm[0], rm[1], rm[3], 'w'); strip(rm[2], rm[1], rm[3], 'e');
-      }
-      for (const h of L.houses) {
-        const x0 = C(h.x0), z0 = C(h.z0), x1 = C(h.x1 + 1), z1 = C(h.z1 + 1), top = WALL_H * h.storeys;
-        flat(B.plaster, x0 + C(1), z0 + C(1), x1 - C(1), z1 - C(1), WALL_H - .01, 3, [.62, .6, .56], true);
-        // trim: a dark band under the eaves and a plinth
-        box(B.solid, x0 - .05, top - .25, z0 - .05, x1 + .05, top, z1 + .05, h.color.map(v => v * .5), 2, false, 'sides');
-        box(B.solid, x0 - .04, 0, z0 - .04, x1 + .04, .35, z1 + .04, [.3, .29, .28], 2, false, 'sides');
-        // a gabled roof along the long side
-        const along = (x1 - x0) >= (z1 - z0), over = .45, rise = Math.min(x1 - x0, z1 - z0) * .32, col = h.roof;
-        if (along) {
-          const zm = (z0 + z1) / 2, ya = top, yb = top + rise, xa = x0 - over, xb = x1 + over;
-          quad(B.roof, [xa, ya, z1 + over], [xb, ya, z1 + over], [xb, yb, zm], [xa, yb, zm], [0, .7, .7], col, [[xa / 2, 0], [xb / 2, 0], [xb / 2, rise / 1.3], [xa / 2, rise / 1.3]]);
-          quad(B.roof, [xb, ya, z0 - over], [xa, ya, z0 - over], [xa, yb, zm], [xb, yb, zm], [0, .7, -.7], col, [[xb / 2, 0], [xa / 2, 0], [xa / 2, rise / 1.3], [xb / 2, rise / 1.3]]);
-          for (const [x, n] of [[x0, -1], [x1, 1]]) { const tri = [[x, top, z0], [x, top, z1], [x, yb, zm]]; const c = h.color; for (const v of (n > 0 ? [tri[0], tri[2], tri[1]] : tri)) { B.plaster.p.push(...v); B.plaster.n.push(n, 0, 0); B.plaster.u.push(v[2] / 2.5, v[1] / 2.5); B.plaster.c.push(c[0], c[1], c[2]); } }
-        } else {
-          const xm = (x0 + x1) / 2, ya = top, yb = top + rise, za = z0 - over, zb = z1 + over;
-          quad(B.roof, [x1 + over, ya, za], [x1 + over, ya, zb], [xm, yb, zb], [xm, yb, za], [.7, .7, 0], col, [[za / 2, 0], [zb / 2, 0], [zb / 2, rise / 1.3], [za / 2, rise / 1.3]]);
-          quad(B.roof, [x0 - over, ya, zb], [x0 - over, ya, za], [xm, yb, za], [xm, yb, zb], [-.7, .7, 0], col, [[zb / 2, 0], [za / 2, 0], [za / 2, rise / 1.3], [zb / 2, rise / 1.3]]);
-          for (const [z, n] of [[z0, -1], [z1, 1]]) { const tri = [[x0, top, z], [x1, top, z], [xm, yb, z]]; const c = h.color; for (const v of (n < 0 ? [tri[0], tri[2], tri[1]] : tri)) { B.plaster.p.push(...v); B.plaster.n.push(0, 0, n); B.plaster.u.push(v[0] / 2.5, v[1] / 2.5); B.plaster.c.push(c[0], c[1], c[2]); } }
-        }
-        // a chimney on some
-        if (h.id % 3 === 1) box(B.brick, x0 + 1, top, z0 + 1, x0 + 1.7, top + rise + 1.2, z0 + 1.7, [.55, .35, .3], 2);
-        // a front step under the door
-        const d = L.doors[h.door]; box(B.solid, d.x - (d.horiz ? .9 : .45) + d.out[0] * .45, 0, d.z - (d.horiz ? .45 : .9) + d.out[1] * .45, d.x + (d.horiz ? .9 : .45) + d.out[0] * .45, .14, d.z + (d.horiz ? .45 : .9) + d.out[1] * .45, [.26, .25, .24], 2, false);
-      }
-      // Furniture and street props.
-      for (const p of L.props) {
-        const x0 = C(p.x0), z0 = C(p.z0), x1 = C(p.x1 + 1), z1 = C(p.z1 + 1), parent = p.under ? 'below' : 'town';
-        const b = parent === 'below' ? B.solid : B.solid;
-        if (p.kind === 'tree') {
-          const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-          box(b, cx - .16, 0, cz - .16, cx + .16, 2.6, cz + .16, [.24, .18, .13], 2, false);
-          for (const [s, y] of [[1.6, 2.4], [1.25, 3.6], [.8, 4.6]]) { box(b, cx - s, y, cz - s, cx + s, y + 1.3, cz + s, [.13 + Math.random() * .05, .2 + Math.random() * .06, .14], 2, false); }
-        } else if (p.kind === 'mast') {
-          box(B.concrete, x0, 0, z0, x1, p.h, z1, [.7, .7, .68], 2);
-          // the lattice: four legs, rings and diagonals, tapering to 24 m
-          const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, H = 24;
-          for (let i = 0; i < 12; i++) {
-            const y = p.h + i * 2, w = 1.1 * (1 - i / 14), w2 = 1.1 * (1 - (i + 1) / 14);
-            for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) box(B.metal, cx + sx * w - .05, y, cz + sz * w - .05, cx + sx * w2 + .05, y + 2, cz + sz * w2 + .05, [.5, .14, .1], 2, false);
-            box(B.metal, cx - w2, y + 1.95, cz - w2, cx + w2, y + 2.02, cz - w2 + .05, [.55, .55, .55], 2, false);
-            box(B.metal, cx - w2, y + 1.95, cz + w2 - .05, cx + w2, y + 2.02, cz + w2, [.55, .55, .55], 2, false);
-          }
-          box(B.metal, cx - .05, p.h + H, cz - .05, cx + .05, p.h + H + 3, cz + .05, [.6, .6, .6], 2, false);
-          // the fuse box on its south face
-          box(B.metal, L.MAST.use.x - .45, .3, z1, L.MAST.use.x + .45, 1.5, z1 + .3, [.3, .34, .3], 2, false);
-        } else if (p.kind === 'bench') {
-          box(b, x0, .4, z0 + .1, x1, .48, z1 - .1, p.color, 2, false); box(b, x0 + .1, 0, z0 + .2, x0 + .2, .4, z1 - .2, [.15, .15, .15], 2, false); box(b, x1 - .2, 0, z0 + .2, x1 - .1, .4, z1 - .2, [.15, .15, .15], 2, false);
-        } else if (p.kind === 'bed') {
-          box(b, x0 + .05, 0, z0 + .05, x1 - .05, .35, z1 - .05, [.3, .22, .16], 2); box(b, x0 + .1, .35, z0 + .1, x1 - .1, .55, z1 - .1, [.62, .6, .62], 2, false);
-        } else if (p.kind === 'table') {
-          box(b, x0 + .1, .72, z0 + .1, x1 - .1, .78, z1 - .1, p.color, 2, false);
-          for (const [lx, lz] of [[x0 + .15, z0 + .15], [x1 - .22, z0 + .15], [x0 + .15, z1 - .22], [x1 - .22, z1 - .22]]) box(b, lx, 0, lz, lx + .07, .72, lz + .07, p.color, 2, false);
-        } else if (p.kind === 'shelf') {
-          box(b, x0 + .05, 0, z0 + .05, x1 - .05, p.h, z1 - .05, p.color, 2, false);
-          for (let y = .4; y < p.h; y += .45) box(b, x0 + .02, y, z0 + .02, x1 - .02, y + .04, z1 - .02, [.6, .5, .4], 2, false);
-        } else box(p.under ? B.solid : b, x0 + .04, 0, z0 + .04, x1 - .04, p.h, z1 - .04, p.color, 2, !p.under);
-        if (p.under) { /* moved into the tunnel batch below */ }
-      }
-      // Cars: a body, a cabin, wheels; a few blood smears near them.
-      for (const c of L.cars) {
-        const x0 = C(c.x0) + .1, z0 = C(c.z0) + .1, x1 = C(c.x1 + 1) - .1, z1 = C(c.z1 + 1) - .1, col = c.color;
-        box(B.metal, x0, .3, z0, x1, 1, z1, col, 2, false);
-        if (c.horiz) box(B.metal, x0 + 1, 1, z0 + .15, x1 - 1.3, 1.45, z1 - .15, col.map(v => v * .4), 2, false);
-        else box(B.metal, x0 + .15, 1, z0 + 1, x1 - .15, 1.45, z1 - 1.3, col.map(v => v * .4), 2, false);
-        for (const [wx, wz] of c.horiz ? [[x0 + .6, z0 - .02], [x1 - .9, z0 - .02], [x0 + .6, z1 - .2], [x1 - .9, z1 - .2]] : [[x0 - .02, z0 + .6], [x0 - .02, z1 - .9], [x1 - .2, z0 + .6], [x1 - .2, z1 - .9]]) box(B.solid, wx, 0, wz, wx + (c.horiz ? .6 : .22), .6, wz + (c.horiz ? .22 : .6), [.05, .05, .05], 2, false);
-        if (Math.random() < .5) flat(B.blood, x1 + rand(-.5, .5), z1 + rand(-.3, .3), x1 + rand(.8, 1.6), z1 + rand(.8, 1.8), .02, 2);
-      }
-      // Streetlamps: pole, arm, head.
-      for (const s of L.streetlamps) {
-        box(B.metal, s.x - .07, 0, s.z - .07, s.x + .07, 5, s.z + .07, [.16, .17, .18], 2, false);
-        box(B.metal, s.x - .05 + Math.min(0, s.nx * 1.2), 4.9, s.z - .05 + Math.min(0, s.nz * 1.2), s.x + .05 + Math.max(0, s.nx * 1.2), 5, s.z + .05 + Math.max(0, s.nz * 1.2), [.16, .17, .18], 2, false);
-      }
-      // Blood: drag marks into a few houses, smears on the roads.
-      for (let i = 0; i < 26; i++) { const x = rand(8, T - 8), z = rand(8, T - 8); flat(B.blood, x, z, x + rand(.5, 2.2), z + rand(.4, 1.4), .025, 2); }
-      for (const h of L.houses) if (h.id % 4 === 0) { const d = L.doors[h.door]; for (let k = 0; k < 5; k++) { const x = d.x + d.out[0] * (k * .8 - 1.5) + rand(-.2, .2), z = d.z + d.out[1] * (k * .8 - 1.5) + rand(-.2, .2); flat(B.blood, x - .25, z - .25, x + .25, z + .25, .03, 2); } }
-      // The skyline beyond the border: dead blocks of flats, black against the sky, a few windows lit.
-      for (let i = 0; i < 40; i++) {
-        const side = i % 4, k = (i >> 2) / 10, w = rand(8, 18), h = rand(12, 34), dpt = rand(8, 14);
-        const a = -20 + k * (T + 40), off = rand(6, 22);
-        const [x0, z0] = side === 0 ? [a, -off - dpt] : side === 1 ? [a, T + off] : side === 2 ? [-off - dpt, a] : [T + off, a];
-        box(B.skyline, x0, 0, z0, x0 + (side < 2 ? w : dpt), h, z0 + (side < 2 ? dpt : w), [.03, .04, .06], 4, false);
-      }
-      const add = (k, m, p = town) => mesh(B[k], m, p);
-      add('asphalt', M.asphalt); add('pavement', M.pavement); add('grass', M.grass); add('wood', M.wood); add('tile', M.tile);
-      add('plaster', M.plaster); add('brick', M.brick); add('roof', M.roof); add('solid', M.solid); add('metal', M.metal);
-      add('paint', M.paint); add('blood', M.blood); add('skyline', M.skyline);
-      buildTunnels();
-      buildDynamic();
-      buildSky();
-    }
-    function buildTunnels() {
-      const M = materials(), B = { concrete: batch(), wet: batch(), metal: batch(), solid: batch(), blood: batch() };
-      // Walls where an open tunnel cell meets rock: run along rows and columns.
-      const open = (x, z) => z >= UZ && z < D && x >= 0 && x < W && L.zone[idx(x, z)] === -3 && L.g[idx(x, z)] !== ROCK;
-      for (let z = UZ; z < D; z++) for (let x = 0; x < W; x++) {
-        if (!open(x, z)) continue;
-        flat(B.wet, C(x), C(z), C(x + 1), C(z + 1), 0, 3);
-        flat(B.concrete, C(x), C(z), C(x + 1), C(z + 1), TUNNEL_H, 3, [.45, .45, .42], true);
-        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!open(x + dx, z + dz)) {
-          const x0 = dx > 0 ? C(x + 1) : dx < 0 ? C(x) - .3 : C(x), x1 = dx > 0 ? C(x + 1) + .3 : dx < 0 ? C(x) : C(x + 1);
-          const z0 = dz > 0 ? C(z + 1) : dz < 0 ? C(z) - .3 : C(z), z1 = dz > 0 ? C(z + 1) + .3 : dz < 0 ? C(z) : C(z + 1);
-          box(B.concrete, x0, 0, z0, x1, TUNNEL_H, z1, [.66, .68, .62], 3, true, 'sides');
-        }
-      }
-      // Pipes along the galleries, a ladder under every hatch, crates in the chambers.
-      for (const gz of [L.GN, L.GS]) for (const y of [2.3, 2.6]) box(B.metal, C(6), y, C(gz) + .05 + (y - 2.3), C(W - 6), y + .16, C(gz) + .21 + (y - 2.3), [.35, .3, .22], 3, false);
-      for (const h of L.hatches) { const u = h.under; for (let k = 0; k < 7; k++) box(B.metal, u.x - .3, .3 + k * .4, u.z - .04, u.x + .3, .34 + k * .4, u.z + .04, [.16, .15, .13], 2, false); box(B.metal, u.x - .32, 0, u.z - .05, u.x - .26, TUNNEL_H, u.z + .05, [.16, .15, .13], 2, false); box(B.metal, u.x + .26, 0, u.z - .05, u.x + .32, TUNNEL_H, u.z + .05, [.16, .15, .13], 2, false); }
-      for (const p of L.props) if (p.under) box(B.solid, C(p.x0) + .04, 0, C(p.z0) + .04, C(p.x1 + 1) - .04, p.h, C(p.z1 + 1) - .04, p.color, 2, true);
-      for (let i = 0; i < 22; i++) { const c = L.chambers[i % L.chambers.length], x = C(rand(c.x0, c.x1)), z = C(rand(c.z0, c.z1)); flat(B.blood, x, z, x + rand(.4, 1.6), z + rand(.4, 1.6), .02, 2); }
-      mesh(B.wet, M.wet, below); mesh(B.concrete, M.concrete, below); mesh(B.metal, M.metal, below); mesh(B.solid, M.solid, below); mesh(B.blood, M.blood, below);
-    }
-    // Instanced things that change: doors, windows, lamp bulbs and their glows and pools, fuses, hatches.
-    const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler();
-    let emitters = [];
-    const _nearEmitters = [];
-    function buildDynamic() {
-      const M = materials();
-      doorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.door, L.doors.length); doorMesh.frustumCulled = false; town.add(doorMesh);
-      L.doors.forEach(d => { d.swing = st.doors[d.id] ? 1 : 0; });
-      const winGeo = new THREE.PlaneGeometry(1.05, 1.15);
-      winMesh = new THREE.InstancedMesh(winGeo, M.window, L.windows.length); winMesh.frustumCulled = false; town.add(winMesh);
-      L.windows.forEach((w, i) => { _q.setFromUnitVectors(_v.set(0, 0, 1), _s.set(w.nx, 0, w.nz)); _m.compose(_v.set(w.x, w.y, w.z), _q, _s.set(1, 1, 1)); winMesh.setMatrixAt(i, _m); });
-      // Emitters: street lamps (orange), house lamps (warm), tunnel lamps (sick green), the mast (red).
-      emitters = [];
-      for (const s of L.streetlamps) emitters.push({ kind: 'street', x: s.x + s.nx * 1.15, y: 4.85, z: s.z + s.nz * 1.15, color: 0xffa24a, on: !s.dead, flicker: s.flicker, power: 1 });
-      for (const l of L.lamps) emitters.push({ kind: 'house', house: l.house, x: l.x, y: l.y, z: l.z, color: 0xffd6a0, on: true, power: .9 });
-      for (const gz of [L.GN, L.GS]) for (let x = 12; x < W - 10; x += 16) { const on = Math.random() > .25; emitters.push({ kind: 'tunnel', gallery: true, base: on, x: C(x), y: TUNNEL_H - .2, z: C(gz) + .35, color: 0x7aff9a, on, flicker: Math.random() < .4, power: .7 }); }
-      for (const c of L.chambers) emitters.push({ kind: 'tunnel', x: C((c.x0 + c.x1 + 1) / 2), y: TUNNEL_H - .2, z: C((c.z0 + c.z1 + 1) / 2), color: c.kind === 'nest' ? 0xff3020 : 0xffc070, on: true, flicker: c.kind === 'nest', power: .8 });
-      // The flares round the pad: dark until someone strikes one, then a spitting red light.
-      for (const f of quests.flares) emitters.push({ kind: 'flare', flare: f.id, x: f.x, y: .35, z: f.z, color: 0xff2a14, on: false, flicker: false, power: 1 });
-      const bulbGeo = new THREE.SphereGeometry(.14, 8, 6);
-      const bulbs = new THREE.InstancedMesh(bulbGeo, M.bulb, emitters.length); bulbs.frustumCulled = false; group.add(bulbs);
-      const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), M.glow, emitters.length); glow.frustumCulled = false; group.add(glow);
-      const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), M.pool, emitters.length); pools.frustumCulled = false; group.add(pools);
-      emitters.forEach((e, i) => { e.i = i; e.level = 1; });
-      lampFx = { bulbs, glow, pools };
-      glowMesh = glow; poolMesh = pools;
-      // Fuses: a glowing cartridge on a stand.
-      fuseFx.forEach(f => f.removeFromParent()); fuseFx = [];
-      for (const f of fuses) { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .34, 10), M.fuse); c.rotation.z = Math.PI / 2; c.position.y = .9; g.add(c); const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: M.glow.map, color: 0xffc040, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); halo.scale.setScalar(1.1); halo.position.y = .9; g.add(halo); g.position.set(f.x, 0, f.z); group.add(g); fuseFx.push(g); }
-      // The errands: the map on the bus step, the key, the breaker box, the flares (each a small thing with a halo).
-      if (questFx) for (const g of Object.values(questFx).flat()) g.removeFromParent();
-      const halo = (color, size) => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: M.glow.map, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); h.scale.setScalar(size); return h; };
-      const item = (x, z, y, mesh, color, size) => { const g = new THREE.Group(); mesh.position.y = y; g.add(mesh); const h = halo(color, size); h.position.y = y; g.add(h); g.position.set(x, 0, z); group.add(g); return g; };
-      const paper = new THREE.Mesh(new THREE.BoxGeometry(.42, .02, .3), new THREE.MeshStandardMaterial({ color: 0xd8cfa8, roughness: .9, emissive: 0x403820, emissiveIntensity: .6 }));
-      const keyM = new THREE.Mesh(new THREE.TorusGeometry(.07, .022, 6, 12), M.fuse);
-      const boxM = new THREE.Mesh(new THREE.BoxGeometry(.5, .7, .22), materials().metal);
-      questFx = { map: item(quests.map.x, quests.map.z, .9, paper, 0xfff0c0, .55), key: item(quests.key.x, quests.key.z, .95, keyM, 0xffd060, .5),
-        breaker: item(quests.breaker.x, quests.breaker.z, 1.2, boxM, 0xff3020, .4),
-        flares: quests.flares.map(f => item(f.x, f.z, .18, new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, .32, 8), new THREE.MeshStandardMaterial({ color: 0xb02010, emissive: 0x501008, roughness: .6 })), 0xff3018, .6)) };
-      // Hatches: a square lid in the floor, a ring of light down in the tunnel under it.
-      const hb = batch();
-      for (const h of L.hatches) { box(hb, h.x - .42, 0, h.z - .42, h.x + .42, .05, h.z + .42, h.manhole ? [.18, .18, .2] : [.3, .2, .12], 2, false); box(hb, h.under.x - .45, TUNNEL_H - .05, h.under.z - .45, h.under.x + .45, TUNNEL_H, h.under.z + .45, [.2, .2, .2], 2, false); }
-      mesh(hb, M.metal, group);
-      // The landing pad: a ring of red lamps that comes alive when the helicopter is called.
-      const ring = new THREE.InstancedMesh(new THREE.PlaneGeometry(.7, .7), M.beacon, 12); ring.frustumCulled = false;
-      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; _q.setFromEuler(_e.set(-Math.PI / 2, 0, 0)); _m.compose(_v.set(L.PAD.x + Math.sin(a) * PAD_R, .06, L.PAD.z + Math.cos(a) * PAD_R), _q, _s.set(1, 1, 1)); ring.setMatrixAt(i, _m); }
-      padRing = ring; group.add(ring);
-      const hbox = batch(); flat(hbox, L.PAD.x - PAD_R + .4, L.PAD.z - PAD_R + .4, L.PAD.x + PAD_R - .4, L.PAD.z + PAD_R - .4, .03, 9); mesh(hbox, materials().concrete, town);
-      mastLamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: M.glow.map, color: 0xff2010, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-      mastLamp.scale.setScalar(3); mastLamp.position.set(L.MAST.x, 1.1 + 24 + 3, L.MAST.z); group.add(mastLamp);
-      heli = makeHeli(); heli.visible = false; group.add(heli);
-    }
-    function makeHeli() {
-      const g = new THREE.Group(), b = batch();
-      box(b, -1.1, 0, -2.6, 1.1, 1.9, 2.4, [.18, .22, .18], 2, false); box(b, -.25, .9, 2.4, .25, 1.4, 7.5, [.18, .22, .18], 2, false); box(b, -.1, 1.2, 7.2, .1, 2.4, 7.6, [.18, .22, .18], 2, false);
-      box(b, -1.2, -.4, -2, -1.1, -.3, 2, [.1, .1, .1], 2, false); box(b, 1.1, -.4, -2, 1.2, -.3, 2, [.1, .1, .1], 2, false);
-      mesh(b, materials().metal, g);
-      const rotor = new THREE.Mesh(new THREE.BoxGeometry(11, .06, .3), new THREE.MeshBasicMaterial({ color: 0x111111 })); rotor.position.y = 2.15; g.add(rotor); g.userData.rotor = rotor;
-      const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: materials().glow.map, color: 0xfff4d0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); lamp.scale.setScalar(5); lamp.position.set(0, -.2, -2.6); g.add(lamp);
-      return g;
-    }
-    // A sky dome (night blue to a sodium-stained horizon) and the moon.
-    function buildSky() {
-      const geo = new THREE.SphereGeometry(400, 24, 12), pos = geo.attributes.position, cols = [];
-      for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / 400, k = clamp01(y * 2.2); cols.push(.07 * (1 - k) + .012 * k, .065 * (1 - k) + .02 * k, .085 * (1 - k) + .05 * k); }
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      const sky = new THREE.Mesh(geo, materials().sky); sky.renderOrder = -10; sky.frustumCulled = false; town.add(sky); town.userData.sky = sky;
-      const moon = new THREE.Sprite(materials().moon); moon.scale.setScalar(26); moon.position.set(-170, 150, -300); town.add(moon);
+    function lightStep(eye) {
+      const sky = scenery.sky, r = sky && sky.recipe ? sky.recipe(1) : PLAIN_NIGHT, e = env.lights, light = e.sun;
+      e.hemi.color.fromArray(r.hemi.sky); e.hemi.groundColor.fromArray(r.hemi.ground); env.setLight(e.hemi, r.hemi.intensity / (e.hemi.userData.scale || 1));
+      light.color.fromArray(r.sun.color); env.setLight(light, r.sun.intensity / (light.userData.scale || 1));
+      scene.fog.color.fromArray(r.fog.color); scene.fog.density = r.fog.density; env.renderer.toneMappingExposure = r.exposure;
+      MOON.fromArray(r.sun.dir).normalize(); FILL.value.fromArray(r.body); env.lightBodies?.(FILL.value);
+      if (!light.castShadow || !moonShade) { light.target.position.set(eye.x, 0, eye.z); light.position.copy(MOON).multiplyScalar(60).add(light.target.position); light.target.updateMatrixWorld(); return; }
+      if ((eye.x - shadeX) ** 2 + (eye.z - shadeZ) ** 2 > 2.25) { moonShade.follow(eye.x, 0, eye.z, MOON); shadeX = eye.x; shadeZ = eye.z; shadeLists = -1; }
+      const lists = plain ? plain.stats.refills : 0; if (lists !== shadeLists || shadeRate && frameN % shadeRate === 0) { shadeLists = lists; light.shadow.needsUpdate = true; }
     }
 
-    /* ---------- lights: a few real ones, moved between the nearest lamps ---------- */
-    let lights = [], moon = null, lightT = 0;
-    function makeLights() {
-      if (lights.length) return;
-      const n = quality() === 'low' ? 3 : 6;
-      for (let i = 0; i < n; i++) { const l = new THREE.PointLight(0xffa050, 0, 14, 1.6); if (env.physical) env.physical(l, 2.4, 1.6); else l.userData.scale = 2.4; group.add(l); lights.push(l); }
-      moon = new THREE.DirectionalLight(0x9ab8ff, 0); if (env.physical) env.physical(moon, 1); else moon.userData.scale = 1; moon.position.set(-60, 120, -90); group.add(moon); group.add(moon.target);
-    }
-
-    /* ---------- the creatures ---------- */
-    const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
-    const CAI = typeof self !== 'undefined' && self.HollowCreatureAI && self.HollowCreatureAI.createDread ? self.HollowCreatureAI : null;
-    const dread = CAI ? CAI.createDread(THREE) : null;
-    const creepy = () => !env.creepy || !!env.creepy();
-    const EYES = { lurker: { at: [.06, 0, .08], size: .06, color: 0xe6eed8 }, grinner: { at: [.05, 0, .08], size: .06, color: 0xffd080 }, hound: { at: [.05, 0, .12], size: .05, color: 0xc4f0dc }, brute: { at: [.12, 0, .16], size: .1, color: 0xff6040 }, mimic: { at: [.05, 0, .08], size: .04, color: 0xffffff } };
-    // The night town's own creatures keep their painted skins, darker under the town's lifted fill.
-    const LOOK = { lurker: { tint: [.62, .6, .6], rough: .5 }, grinner: { tint: [.62, .58, .56], rough: .55 }, hound: { tint: [.52, .56, .58], rough: .42 }, brute: { tint: [.54, .55, .58], rough: .65 } };
-    const rigs = new Map(); let loading = null;
-    function load() {
-      if (loading) return loading;
-      if (typeof window === 'undefined' || !CR) { loading = Promise.resolve(); return loading; }
-      loading = (async () => {
-        const q = quality() === 'low' ? 'low' : 'high';
-        await Promise.all([...new Set(KIND_IDS.map(k => KINDS[k].model).filter(Boolean))].map(async name => {
-          try { rigs.set(name, await CR.load(name, q)); } catch (error) { console.warn('[The Hollow] city: creature skipped, using a stand-in:', name, error); }
-        }));
-        for (const e of bodies) dress(e);
-      })().catch(error => { console.warn('[The Hollow] city: creatures unavailable:', error); });
-      return loading;
-    }
-    // A cold moonlit rim round each creature's outline (view-facing fresnel, shared per material): the flat fill that
-    // lifts the town would otherwise press the sculpts flat. Free of extra lights, so no shader count changes.
-    const TSL = typeof self !== 'undefined' && self.TSL ? self.TSL : null;
-    function rim(model) {
-      if (!TSL || !TSL.normalView || !TSL.positionViewDirection) return;
-      model.traverse(o => {
-        if (!o.isMesh) return;
-        for (const m of [].concat(o.material)) {
-          if (!m || m.userData.rim || !('emissiveNode' in m)) continue;
-          const { float, vec3, pow, dot, normalView, positionViewDirection } = TSL;
-          const edge = pow(float(1).sub(dot(normalView, positionViewDirection).clamp(0, 1)), float(2.6));
-          m.emissiveNode = vec3(.32, .42, .62).mul(edge).mul(.9); m.userData.rim = true; m.needsUpdate = true;
-        }
+    /* ---------- the things of the story ---------- */
+    // Small things with a halo, so that they are found: the map, the key, the fuses, the lamp on the breaker, the flares, the
+    // mast's red lamp, a ring of lamps round the pad. Nothing here is a block's, so nothing of it is in the kit.
+    const FILL = uniform(new THREE.Color(0, 0, 0));
+    const softTexture = (() => { let t = null; return () => {
+      if (t) return t; const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.22, 'rgba(255,255,255,.55)'); g.addColorStop(.5, 'rgba(255,255,255,.12)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+      t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }; })();
+    const halo = (color, size, fog = true) => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog })); h.scale.setScalar(size); return h; };
+    const solid = (color, rough = .6, metal = 0, glow = null) => { const m = new THREE.MeshStandardNodeMaterial({ color, roughness: rough, metalness: metal }); m.emissiveNode = glow ? vec3(...glow) : vec3(new THREE.Color(color).r, new THREE.Color(color).g, new THREE.Color(color).b).mul(FILL); return m; };
+    const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); return o; };
+    // One mesh for each material of a thing, however many pieces it is made of.
+    function whole(g) {
+      const by = new Map(), out = new THREE.Group(), n = new THREE.Matrix3(), v = new THREE.Vector3(); g.updateMatrixWorld(true);
+      g.traverse(o => {
+        if (!o.isMesh) return; let q = by.get(o.material); if (!q) by.set(o.material, q = { p: [], n: [], i: [] }); const a = o.geometry.attributes, ix = o.geometry.index, base = q.p.length / 3; n.getNormalMatrix(o.matrixWorld);
+        for (let k = 0; k < a.position.count; k++) { v.fromBufferAttribute(a.position, k).applyMatrix4(o.matrixWorld); q.p.push(v.x, v.y, v.z); v.fromBufferAttribute(a.normal, k).applyMatrix3(n).normalize(); q.n.push(v.x, v.y, v.z); }
+        for (let k = 0; k < (ix ? ix.count : a.position.count); k++) q.i.push(base + (ix ? ix.getX(k) : k)); o.geometry.dispose();
       });
+      for (const [m, q] of by) { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); b.setIndex(q.i); out.add(new THREE.Mesh(b, m)); }
+      return out;
     }
-    function standIn(type) {
-      const K = KINDS[type], s = K.size / 2.2, g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: type === 'brute' ? 0x5a2a22 : 0x9a948c, roughness: .6 });
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(.24 * s, .95 * s, 4, 8), mat); body.position.y = 1.4 * s; g.add(body);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(.18 * s, 10, 8), mat); head.position.set(0, 2.05 * s, .3 * s); g.add(head);
-      for (const sx of [-1, 1]) { const a = new THREE.Mesh(new THREE.CapsuleGeometry(.06 * s, 1.2 * s, 4, 6), mat); a.position.set(sx * .32 * s, 1.2 * s, .25 * s); a.rotation.x = .5; g.add(a); const l = new THREE.Mesh(new THREE.CapsuleGeometry(.08 * s, .9 * s, 4, 6), mat); l.position.set(sx * .14 * s, .5 * s, 0); g.add(l); }
-      return g;
+    const props = new THREE.Group(); props.name = 'city-story'; group.add(props);
+    let things = null;
+    function thingsOnce() {
+      if (things) return things;
+      const brass = solid(0x9a7a3a, .35, .5), paper = solid(0xd8cfae, .9), steel = solid(0x5c6266, .45, .5), wax = solid(0xa03018, .7), ceramic = solid(0xa39b88, .4);
+      // A cartridge fuse as long as a hand: glazed china between two brass caps, a red band.
+      const fuse = () => { const g = new THREE.Group(), body = new THREE.Group(); g.add(body); body.rotation.z = Math.PI / 2; const cap = new THREE.CylinderGeometry(.062, .062, .07, 14);
+        body.add(mesh(new THREE.CylinderGeometry(.05, .05, .24, 14), ceramic), mesh(cap, brass, 0, .14), mesh(cap, brass, 0, -.14), mesh(new THREE.CylinderGeometry(.052, .052, .03, 14), wax), mesh(new THREE.BoxGeometry(.03, .12, .012), brass, 0, .22), mesh(new THREE.BoxGeometry(.03, .12, .012), brass, 0, -.22)); return g; };
+      const key = new THREE.Group(); { const ring = mesh(new THREE.TorusGeometry(.03, .007, 8, 18), brass, 0, .05); key.add(ring, mesh(new THREE.CylinderGeometry(.007, .007, .09, 8), brass, 0, -.02), mesh(new THREE.BoxGeometry(.026, .022, .006), brass, .014, -.05), mesh(new THREE.BoxGeometry(.05, .07, .004), solid(0x7a2a1c, .8), -.03, .02)); key.scale.setScalar(1.5); }
+      const chart = new THREE.Group(); chart.add(mesh(new THREE.BoxGeometry(.4, .006, .28), paper), mesh(new THREE.BoxGeometry(.006, .012, .28), solid(0x8c846a, .9)), mesh(new THREE.BoxGeometry(.11, .008, .09), solid(0x6a2a1e, .9), .1, .002, .04));
+      const flare = () => { const g = new THREE.Group(); const stick = mesh(new THREE.CylinderGeometry(.022, .022, .3, 10), wax, 0, .05); stick.rotation.z = 1.35; g.add(stick); return g; };
+      const make = (piece, color, size) => { const o = new THREE.Group(), h = halo(color, size), g = whole(piece); o.add(g, h); o.visible = false; props.add(o); return { o, g, h, size, x: 0, z: 0 }; };
+      // The switch: a red grip on an arm that swings through half a circle. Where the town has no switchgear of its own yet it hangs
+      // in a pillar of cast iron with its door open, as they stand at the kerb; and the mast is three legs and their stays.
+      const lever = new THREE.Group(); lever.add(mesh(new THREE.BoxGeometry(.035, .2, .03), steel, 0, .1, .06), mesh(new THREE.CylinderGeometry(.03, .034, .13, 12), solid(0x9a2416, .45), 0, .25, .06), mesh(new THREE.CylinderGeometry(.045, .045, .06, 14).rotateX(Math.PI / 2), steel, 0, 0, .04));
+      const iron = solid(0x1f3a30, .6, .2); let pillar = new THREE.Group(), tower = new THREE.Group(); pillar.add(mesh(new THREE.BoxGeometry(.72, 1.5, .36), iron, 0, .75, -.2), mesh(new THREE.BoxGeometry(.8, .09, .44), iron, 0, 1.55, -.2), mesh(new THREE.BoxGeometry(.8, .12, .44), iron, 0, .06, -.2), mesh(new THREE.BoxGeometry(.6, 1.2, .02), solid(0x0c0f0e, .9), 0, .82, -.01), mesh(new THREE.BoxGeometry(.66, 1.3, .03).translate(.33, 0, 0).rotateY(-1.9), iron, .34, .8, 0));
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) pillar.add(mesh(new THREE.CylinderGeometry(.035, .035, .17, 10), ceramic, -.16 + i * .16, .42 + j * .24, .03));
+      pillar = whole(pillar); pillar.visible = false; props.add(pillar);
+      { const H = 26, foot = 1.5, rod = (a, b, r) => { const v = new THREE.Vector3().subVectors(b, a), m = mesh(new THREE.CylinderGeometry(r, r, v.length(), 6), steel); m.position.addVectors(a, b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(UP, v.normalize()); tower.add(m); };
+        const leg = (i, y) => { const k = foot * (1 - y / H * .86), a = i / 3 * TAU; return new THREE.Vector3(Math.sin(a) * k, y, Math.cos(a) * k); }; for (let i = 0; i < 3; i++) { rod(leg(i, 0), leg(i, H), .05); for (let y = 0; y < H - 2; y += 2.6) rod(leg(i, y), leg((i + 1) % 3, y + 2.6), .022); } rod(new THREE.Vector3(0, H - 1, 0), new THREE.Vector3(0, H + 1.1, 0), .03); }
+      tower = whole(tower); tower.visible = false; props.add(tower);
+      things = { map: make(chart, 0xfff0c0, .5), key: make(key, 0xffd060, .4), fuses: [0, 1, 2, 3].map(() => make(fuse(), 0xffc860, .6)), breaker: make(lever, 0xff3020, .45), flares: [0, 1, 2].map(() => make(flare(), 0xff3018, .5)), pillar, tower };
+      // The mast's lamp far up, and the pad's ring that wakes when the mast calls.
+      things.mast = halo(0xff2010, 2.6, false); props.add(things.mast);
+      things.ring = Array.from({ length: 8 }, () => { const h = halo(0xff2a1a, .5); props.add(h); return h; });
+      return things;
     }
-    function dress(e) {
-      const K = KINDS[e.type];
-      if (e.type === 'mimic') { if (!e.body && env.mimicBody) { e.body = env.mimicBody(e.name); } return; }
-      const rig = rigs.get(K.model), head = e.g.userData.head;
-      e.inner.clear(); e.mixer = null; e.actions = {}; e.headBone = null; e.current = null; e.cr = null; e.rig = null;
-      if (head && head.parent !== e.g) { e.g.add(head); head.position.set(0, K.head, .15 * K.size / 2); head.quaternion.identity(); head.scale.setScalar(1); }
-      if (rig && CR) {
-        const b = CR.body(rig); CR.paint(b, LOOK[e.type], 'city:' + e.type);
-        rim(b.model);
-        e.inner.add(b.model); e.inner.scale.setScalar(K.size / rig.src);
-        Object.assign(e, { cr: b, rig, mixer: b.mixer, actions: b.actions, headBone: b.headBone });
-        CR.anchor(b, e.g, head, EYES[e.type].at);
-        if (b.info.eyes === null) { if (e.glint) e.glint.grp.removeFromParent(); e.glint = null; }
-        e.mixer.update(rand(0, 2));
-      } else { e.inner.scale.setScalar(1); e.inner.add(standIn(e.type)); }
+    function lay() {                                 // where this run's story puts them
+      const T = thingsOnce(), at = (t, s, y) => { t.x = s.x; t.z = s.z; t.o.position.set(s.x, y ?? (s.y || .9), s.z); t.g.rotation.y = s.yaw || 0; };
+      at(T.map, S.map); at(T.key, S.key); S.fuses.forEach((f, i) => at(T.fuses[i], f)); at(T.breaker, S.breaker, S.breaker.y || 1.2); S.flares.forEach((f, i) => at(T.flares[i], f, (f.y || 0) + .05));
+      T.pillar.position.set(S.breaker.x, 0, S.breaker.z); T.pillar.rotation.y = S.breaker.yaw || 0; T.pillar.userData.on = S.missing.includes('breaker'); T.tower.position.set(S.mast.x, 0, S.mast.z); T.tower.userData.on = S.missing.includes('mast');
+      T.mast.position.set(S.mast.x, (S.mast.top || 27), S.mast.z);
+      T.ring.forEach((h, i) => { const a = i / 8 * TAU; h.position.set(S.pad.x + Math.sin(a) * PAD_R, .12, S.pad.z + Math.cos(a) * PAD_R); });
     }
-    function play(e, name, once) {
-      const a = e.actions[name]; if (!a || e.current === name) return;
-      const prev = e.current && e.actions[e.current];
-      a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = !!once; a.play();
-      if (prev) a.crossFadeFrom(prev, .25, false);
-      e.current = name;
-    }
-    function spawn(type, x, z, id, state = 'rise', name = '') {
-      const K = KINDS[type], gr = new THREE.Group(), inner = new THREE.Group(); gr.add(inner); live.add(gr);
-      const head = new THREE.Object3D(); head.position.set(0, K.head, .15 * K.size / 2); gr.add(head); gr.userData.head = head; gr.userData.headHeight = K.head;
-      const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, city: true, boss: !!K.boss, g: gr, inner, name,
-        stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height }, deathLine: K.death,
-        pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.hp, max: K.hp, state, t: 0, goal: null, wander: null, wanderT: 0, lost: 99,
-        attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, stuck: 0, bashT: 0, stare: 0 };
-      dress(e); bodies.push(e);
-      if (state === 'rise' && env.voice && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7);
-      return e;
-    }
-    const alive = () => bodies.filter(e => e.state !== 'dead');
-    const cap = () => (quality() === 'low' ? 7 : 10) + Math.min(3, players - 1);
-    function spawnIf(type, x, z) { if (alive().length >= cap()) return null; return spawn(type, x, z); }
-    function fieldTo(x, z) {
-      const cx = cellOf(x), cz = cellOf(z), key = cx + cz * W; let f = fields.get(key);
-      if (f) { fields.delete(key); fields.set(key, f); return f; }
-      if (fields.size >= 64) fields.delete(fields.keys().next().value);
-      f = field(L, cx, cz); fields.set(key, f);
-      return f;
-    }
-    function hear(x, z, r) { heard.push({ x, z, r }); }
-    const markedTargets = targets => targets.filter(t => st.marked.some(m => m.id === t.id));
-    const lookedAt = (e, list, dist) => list.some(t => !t.hidden && Math.hypot(t.x - e.pos.x, t.z - e.pos.z) < dist && (CAI ? CAI.looking(t.x, t.z, t.yaw || 0, true, e.pos.x, e.pos.z) : true) && clear(L, st.doors, t.x, t.z, e.pos.x, e.pos.z));
-    function doorAhead(e, dx, dz) {
-      const px = e.pos.x + dx * .9, pz = e.pos.z + dz * .9, cx = cellOf(px), cz = cellOf(pz);
-      for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) { const i = idx(cx + ox, cz + oz); if (L.g[i] === DOOR && !st.doors[L.doorOf[i]]) return L.doorOf[i]; }
-      return -1;
-    }
-    function think(e, dt, targets) {
-      const K = KINDS[e.type]; e.t += dt; e.cool -= dt; e.voiceT -= dt;
-      if (e.state === 'dead') { e.deadT += dt; return; }
-      if (e.state === 'down') { if (e.t > K.down) { e.state = 'rise'; e.t = 0; e.hp = Math.round(K.hp * .45); e.dead = false; if (env.voice) env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1); } return; }
-      if (e.state === 'rise') { if (e.t > 1.5) { e.state = 'roam'; e.t = 0; } return; }
-      e.still = false;
-      if (e.type === 'mimic') return mimicThink(e, dt, targets);
-      // Who it can see; the marked (given away by the roll call) it always knows.
-      let best = null, bd = Infinity;
-      for (const t of targets) {
-        if (t.hidden) continue;
-        const d = Math.hypot(t.x - e.pos.x, t.z - e.pos.z), marked = st.marked.some(m => m.id === t.id);
-        if (d < bd && (marked && underground(t.z) === underground(e.pos.z) || d < K.vision && (d < 2.2 || clear(L, st.doors, e.pos.x, e.pos.z, t.x, t.z)))) { bd = d; best = t; }
+    // Two lights for all the story lights itself (always there: one more or less would build every lit surface anew): the flares,
+    // or the fuse one stands before; and the helicopter's searchlight.
+    const ember = env.physical(new THREE.PointLight(0xff3a18, 0, 26), 8, 1.4); group.add(ember);
+    const beam = env.physical(new THREE.SpotLight(0xdfe9ff, 0, 150, .17, .55), 1600, 1.6); group.add(beam, beam.target);
+    const coneLevel = uniform(0), coneMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    coneMat.colorNode = vec3(.62, .76, 1); coneMat.opacityNode = pow(uv().y, 1.7).mul(.16).mul(coneLevel).mul(dot(normalView, positionViewDirection).abs().pow(2)).mul(sin(uv().y.mul(9).sub(time.mul(1.3))).mul(.1).add(.9));
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(.14, 1, 1, 28, 1, true).translate(0, -.5, 0), coneMat); cone.renderOrder = 3; cone.frustumCulled = false; group.add(cone);
+    function storyStep(dt, me, eye) {
+      if (!things) return; const T = things, under = isUnder(eye.z); let glowX = 0, glowZ = 0, glowY = .5, glow = 0, warm = false;
+      const show = (t, on, spin) => { const d2 = (t.x - eye.x) ** 2 + (t.z - eye.z) ** 2, v = on && d2 < 4900 && isUnder(t.z) === under; if (t.o.visible !== v) t.o.visible = v; if (!v) return false; if (spin) t.g.rotation.y += dt * spin; t.h.material.opacity = .38 + .2 * Math.sin(vis * 2.6 + t.x); return d2 < 30; };
+      const near = t => { if (!glow) { glowX = t.x; glowZ = t.z; glowY = t.o.position.y + .3; glow = .1; warm = true; } };
+      if (show(T.map, !st.map)) near(T.map); if (show(T.key, !st.key, .9)) near(T.key);
+      for (let i = 0; i < 4; i++) if (show(T.fuses[i], !st.fuses[i], .7)) near(T.fuses[i]);
+      show(T.breaker, true); T.tower.visible = T.tower.userData.on && !under; T.pillar.visible = T.pillar.userData.on && T.breaker.o.visible;
+      if (T.breaker.o.visible) { T.breaker.g.rotation.x = st.breaker ? 1.9 : 0; T.breaker.h.material.color.setHex(st.breaker ? 0x40ff70 : 0xff3020); }
+      let burning = 0;
+      for (let i = 0; i < 3; i++) {
+        const t = T.flares[i], lit = !!st.flares[i] && st.stage !== 'search'; show(t, st.stage === 'evac' || st.stage === 'gone');
+        if (lit) { burning++; glowX = (burning === 1 ? 0 : glowX) + t.x; glowZ = (burning === 1 ? 0 : glowZ) + t.z; t.h.scale.setScalar(1.5 + Math.random() * .7); t.h.material.opacity = 1; } else t.h.scale.setScalar(t.size * (1 + .3 * Math.sin(vis * 5 + i)));
       }
-      if (!best) { const m = markedTargets(targets)[0]; if (m) { best = m; bd = Math.hypot(m.x - e.pos.x, m.z - e.pos.z); } }
-      if (best) { e.goal = { x: best.x, z: best.z }; e.lost = 0; if (e.state === 'roam') { e.state = 'hunt'; if (env.voice) env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9); } }
-      else {
-        e.lost += dt;
-        for (const n of heard) if (Math.hypot(n.x - e.pos.x, n.z - e.pos.z) < n.r * K.hearing) { e.goal = { x: n.x, z: n.z }; e.state = 'hunt'; e.lost = Math.min(e.lost, 2); }
-        if (e.state === 'hunt' && (e.lost > 9 || e.goal && Math.hypot(e.goal.x - e.pos.x, e.goal.z - e.pos.z) < 1.2 && e.lost > 1)) { e.state = 'roam'; e.goal = null; }
-      }
-      if (e.state === 'attack') {
-        const blows = K.blows || BLOWS;
-        if (e.struck < blows.length - 1 && e.t >= blows[e.struck]) { e.struck++; e.attackN++; }
-        if (e.t > blows[blows.length - 1]) { e.state = best ? 'hunt' : 'roam'; e.t = 0; }
-      }
-      if (best && bd < K.reach && Math.abs(underground(best.z) - underground(e.pos.z)) < 1) {
-        e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 10));
-        if (e.cool <= 0) { e.cool = K.cooldown; e.struck = 0; e.state = 'attack'; e.t = 0; if (env.voice) env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9); }
-        return;
-      }
-      if (e.state === 'attack') return;
-      // Caught in a survivor's eyes across the street: it stops dead and stares, then comes on in a lurch.
-      if (CAI && e.state === 'hunt' && e.type !== 'hound' && best) {
-        e.caught = CAI.caughtStep(e.caught, bd > 7 && lookedAt(e, targets, 30), dt, e.boss ? 1.2 : CAI.CAUGHT.budget);
-        if (e.caught.still) { e.still = true; e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 8)); return; }
-      }
-      if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (env.voice) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6); }
-      let goal = e.state === 'hunt' ? e.goal : null;
-      if (!goal) {
-        e.wanderT -= dt;
-        if (!e.wander || e.wanderT <= 0 || Math.hypot(e.wander.x - e.pos.x, e.wander.z - e.pos.z) < 1.4) { e.wander = wanderPoint(e); e.wanderT = rand(7, 14); }
-        goal = e.wander;
-      }
-      // Bashing a shut door: it stands at it and beats on it until it gives.
-      if (e.state === 'bash') {
-        const d = e.bashDoor; if (d < 0 || st.doors[d]) { e.state = 'hunt'; e.t = 0; return; }
-        e.bashT += dt; if (Math.floor(e.bashT / .55) !== Math.floor((e.bashT - dt) / .55)) { e.attackN++; hear(L.doors[d].x, L.doors[d].z, NOISE.bash); }
-        if (e.bashT > (e.boss ? .9 : 2.4)) { st.doors[d] = 2; present({ type: 'broken', id: d }, true); e.state = 'hunt'; e.t = 0; }
-        return;
-      }
-      const f = fieldTo(goal.x, goal.z), stp = downhill(L, st.doors, f, e.pos.x, e.pos.z, goal);
-      if (stp.jump) { e.pos.x = stp.x; e.pos.z = stp.z; e.climbT = 1; if (env.voice) env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .8); return; }
-      const dx = stp.x - e.pos.x, dz = stp.z - e.pos.z, d = Math.hypot(dx, dz);
-      if (d < .05) return;
-      const speed = (e.state === 'hunt' ? K.chase : K.walk) * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1) * rush * (st.stage !== 'search' && e.state === 'hunt' ? 1.06 : 1);
-      const k = Math.min(d, speed * dt), ox = e.pos.x, oz = e.pos.z;
-      e.pos.x += dx / d * k; e.pos.z += dz / d * k;
-      for (const o of bodies) if (o !== e && o.state !== 'dead' && o.type !== 'mimic') {
-        const ex = e.pos.x - o.pos.x, ez = e.pos.z - o.pos.z, dd = Math.hypot(ex, ez), min = (KINDS[o.type].radius + K.radius) * .9;
-        if (dd < min && dd > 1e-4) { e.pos.x += ex / dd * (min - dd) * .5; e.pos.z += ez / dd * (min - dd) * .5; }
-      }
-      resolve(L, st.doors, e.pos, K.radius);
-      const moved = Math.hypot(e.pos.x - ox, e.pos.z - oz);
-      e.stuck = moved < k * .25 ? e.stuck + dt : 0;
-      if (e.stuck > .35) { const dId = doorAhead(e, dx / d, dz / d); if (dId >= 0) { e.state = 'bash'; e.bashDoor = dId; e.bashT = 0; e.stuck = 0; e.yaw = Math.atan2(L.doors[dId].x - e.pos.x, L.doors[dId].z - e.pos.z); return; } }
-      if (e.stuck > 2) { e.wander = null; e.stuck = 0; }
-      e.yaw = angle(e.yaw, Math.atan2(dx, dz), Math.min(1, dt * 8));
-    }
-    function wanderPoint(e) {
-      const under = underground(e.pos.z);
-      for (let i = 0; i < 20; i++) {
-        let x, z;
-        if (under) { const c = L.chambers[Math.random() * L.chambers.length | 0]; x = C(rand(c.x0 - 30, c.x1 + 30)); z = C(rand(UZ + 8, D - 8)); }
-        else if (e.type === 'lurker' && Math.random() < .6) { const h = L.houses[Math.random() * L.houses.length | 0]; x = h.lamp.x; z = h.lamp.z; }
-        else { x = e.pos.x + rand(-24, 24); z = e.pos.z + rand(-24, 24); }
-        const cx = cellOf(x), cz = cellOf(z); if (cx < 2 || cz < 2 || cx >= W - 2 || cz >= D - 2) continue;
-        if (L.g[idx(cx, cz)] === OPEN) return { x: at(cx), z: at(cz) };
-      }
-      return { x: e.pos.x, z: e.pos.z };
-    }
-    // The Mimic: walks like one of you, stops in doorways and looks at you. Come close, or hold your eyes on it too
-    // long, and it comes apart.
-    function mimicThink(e, dt, targets) {
-      const K = KINDS.mimic;
-      let near = null, nd = Infinity;
-      for (const t of targets) { if (t.hidden) continue; const d = Math.hypot(t.x - e.pos.x, t.z - e.pos.z); if (d < nd && underground(t.z) === underground(e.pos.z)) { nd = d; near = t; } }
-      const seen = near && nd < MIMIC.look && lookedAt(e, targets, MIMIC.look);
-      e.stare = seen ? e.stare + dt : Math.max(0, e.stare - dt * .5);
-      if (near && (nd < MIMIC.reveal || e.stare > MIMIC.stare || e.hitAt > vis - 1)) { reveal(e); return; }
-      // Keep a distance: drift toward a survivor until about 12 m, then stand and watch.
-      let goal = null;
-      if (near && nd < 26) {
-        e.yaw = angle(e.yaw, Math.atan2(near.x - e.pos.x, near.z - e.pos.z), Math.min(1, dt * 3));
-        if (nd > 12) goal = { x: near.x, z: near.z }; else { e.still = true; e.moving = false; return; }
-      } else {
-        e.wanderT -= dt; if (!e.wander || e.wanderT <= 0 || Math.hypot(e.wander.x - e.pos.x, e.wander.z - e.pos.z) < 1.4) { e.wander = wanderPoint(e); e.wanderT = rand(8, 16); }
-        goal = e.wander;
-      }
-      const f = fieldTo(goal.x, goal.z), stp = downhill(L, st.doors, f, e.pos.x, e.pos.z, goal);
-      if (stp.jump) { e.pos.x = stp.x; e.pos.z = stp.z; return; }
-      const dx = stp.x - e.pos.x, dz = stp.z - e.pos.z, d = Math.hypot(dx, dz); if (d < .05) return;
-      const k = Math.min(d, K.walk * dt); e.pos.x += dx / d * k; e.pos.z += dz / d * k; resolve(L, st.doors, e.pos, K.radius);
-      if (!near || nd >= 26) e.yaw = angle(e.yaw, Math.atan2(dx, dz), Math.min(1, dt * 6));
-      e.moving = true;
-    }
-    function reveal(e) {
-      e.state = 'dead'; e.deadT = 99; e.revealed = true;
-      const m = spawn('lurker', e.pos.x, e.pos.z, 0, 'hunt'); m.yaw = e.yaw; m.lost = 0;
-      const t = lastTargets.slice().sort((a, b) => Math.hypot(a.x - e.pos.x, a.z - e.pos.z) - Math.hypot(b.x - e.pos.x, b.z - e.pos.z))[0];
-      if (t) m.goal = { x: t.x, z: t.z };
-      present({ type: 'reveal', x: e.pos.x, z: e.pos.z, name: e.name }, true);
-    }
-    function farPoint(targets, under) {
-      for (let i = 0; i < 30; i++) {
-        const x = rand(4, W - 4), z = under ? rand(UZ + 6, D - 6) : rand(4, W - 4), cx = Math.floor(x), cz = Math.floor(z);
-        if (L.g[idx(cx, cz)] !== OPEN || L.zone[idx(cx, cz)] >= 0 && !under && Math.random() < .5) continue;
-        const px = at(cx), pz = at(cz);
-        if (targets.every(t => Math.hypot(t.x - px, t.z - pz) > 22 && !clear(L, st.doors, t.x, t.z, px, pz))) return { x: px, z: pz };
-      }
-      return null;
+      if (burning) { glowX /= burning; glowZ /= burning; glowY = .7; glow = (.35 + burning * .28) * (.8 + Math.random() * .4); warm = false; }
+      ember.color.setHex(warm ? 0xffb050 : 0xff3414); ember.position.set(glowX, glowY, glowZ); env.setLight(ember, glow);
+      T.mast.visible = !under; T.mast.material.opacity = st.stage === 'search' ? (Math.sin(vis * 2.2) > .6 ? 1 : .06) : .7 + .3 * Math.sin(vis * 9);
+      const ring = !under && st.stage !== 'search'; for (let i = 0; i < T.ring.length; i++) { const h = T.ring[i]; h.visible = ring; if (ring) h.material.opacity = st.stage === 'evac' ? .35 + .5 * Math.max(0, Math.sin(vis * 5 - i * .785)) : .25; }
+      void me;
     }
 
-    /* ---------- what happens, shown and heard ---------- */
-    const say = text => { if (!quiet && env.msg) env.msg(text, 3.2); };
-    const announce = (title, kicker, tone, duration = 3) => { if (!quiet && env.banner) env.banner(title, { tone, kicker, duration }); };
-    function present(ev, host) {
-      const t = ev.type;
-      if (t === 'fuse') { const f = fuses[ev.id]; if (fuseFx[ev.id]) fuseFx[ev.id].visible = false; announce(`FUSE ${ev.n} / ${FUSES}`, ev.n < FUSES ? 'Something heard you take it' : 'All four. Get them to the radio mast in the square', ev.n < FUSES ? 'warn' : 'objective', 2.6); clank(f.x, f.z); if (host) hear(f.x, f.z, NOISE.fuse * 3); }
-      else if (t === 'map') { announce('THE TOWN MAP', 'The fuses, the boarded house and the tunnel breaker are marked on it', 'objective', 3.4); clank(quests.map.x, quests.map.z); }
-      else if (t === 'key') { announce('A HOUSE KEY', 'It opens the boarded house', 'objective', 2.8); clank(quests.key.x, quests.key.z); if (host) hear(quests.key.x, quests.key.z, NOISE.fuse * 2); }
-      else if (t === 'locked') { const d = L.doors[ev.id]; say('Locked. The key is somewhere else in town'); if (d) clank(d.x, d.z); }
-      else if (t === 'sealed') say('Sealed. No power down here: find the breaker');
-      else if (t === 'breaker') { announce('TUNNEL POWER ON', 'The lights are back below, and so is everything that sleeps there', 'danger', 3.4); radio(); if (env.shake) env.shake(.25); if (host) { hear(quests.breaker.x, quests.breaker.z, NOISE.mast); waveT = Math.min(waveT, 4); } }
-      else if (t === 'flare') { const f = quests.flares[ev.id]; announce(`FLARE ${ev.n} / ${FLARES}`, ev.n < FLARES ? 'It burns bright. Everything can see it' : 'It sees you. It is coming down', ev.n < FLARES ? 'warn' : 'objective', 2.6); if (f) { clank(f.x, f.z); if (host) hear(f.x, f.z, NOISE.door * 2); } }
-      else if (t === 'landed') announce('IT IS ON THE PAD', 'Get aboard. Now', 'objective', 3);
-      else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${players > 1 ? HOLD.coop : HOLD.solo} seconds to find you`, 'danger', 4); radio(); if (host) { hear(L.MAST.x, L.MAST.z, NOISE.mast); waveT = 6; } }
-      else if (t === 'evac') { announce('THE HELICOPTER IS HERE', `It cannot see the pad. Light the ${FLARES} flares round it`, 'objective', 4); if (heli) heli.visible = true; }
-      else if (t === 'gone') announce('IT LEFT WITHOUT YOU', 'The rotors fade over the roofs', 'danger', 4);
-      else if (t === 'roll') { rollShown = true; announce('WHO IS ALIVE?', `Get inside a lit house. ${ROLL.window} seconds`, 'danger', 3.6); siren(); }
-      else if (t === 'rollEnd') {
-        rollShown = false;
-        const me = env.local && env.local(), myId = env.myId ? env.myId() : 'me';
-        const out = ev.out.includes(myId);
-        if (out) announce('YOU DID NOT ANSWER', 'They know where you are now. Run', 'danger', 3.2); else announce('ANSWERED', ev.out.length ? `${ev.out.length} of you stayed in the dark` : 'Everyone is in the light. For now', 'objective', 2.4);
-        void me;
-      }
-      else if (t === 'lamp') { const e = emitters.find(m => m.kind === 'house' && m.house === ev.house); if (e) { e.pop = 1; popSound(e.x, e.z); } }
-      else if (t === 'open' || t === 'shut') { const d = L.doors[ev.id]; creak(d.x, d.z, t === 'shut'); if (host) hear(d.x, d.z, NOISE.door); }
-      else if (t === 'broken') { const d = L.doors[ev.id]; crash(d.x, d.z); if (env.shake) { const me = env.local && env.local(); if (me && Math.hypot(me.x - d.x, me.z - d.z) < 8) env.shake(.4); } }
-      else if (t === 'reveal') { announce('THAT WAS NOT THEM', `It wore ${ev.name || 'a survivor'}'s face`, 'danger', 3); shriek(ev.x, ev.z); if (env.blood) env.blood(ev.x, 1.4, ev.z, null, 2); if (env.shake) env.shake(.35); }
-      else if (t === 'butcher') announce('THE BUTCHER', 'Something big heard the radio', 'danger', 3);
+    /* ---------- the helicopter ---------- */
+    // The scout that flies on the plain (models/vehicles), a copy of our own: down through the hole over the market on its own light,
+    // and up again with whoever is aboard.
+    const heli = new THREE.Group(); heli.name = 'city-helicopter'; heli.visible = false; group.add(heli);
+    let rotor = null, tail = null, rotorT = 0; const lampAt = new THREE.Vector3(), aim = new THREE.Vector3(), _hole = new THREE.Vector3(), HIGH = 120;
+    async function loadHeli() {
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+      const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+      const url = new URL('models/vehicles/scout.glb', SCRIPT || location.href).href, scene3 = (await loader.loadAsync(self.HollowStamp ? self.HollowStamp(url, QUERY) : url)).scene;
+      scene3.traverse(o => { if (!o.isMesh) return; const m = o.material; o.frustumCulled = false; if (m.transparent) return; const n = new THREE.MeshStandardNodeMaterial({ map: m.map || null, normalMap: m.normalMap || null, color: m.color.getHex() ? m.color : new THREE.Color(.05, .07, .08), roughness: .55, metalness: .1, side: m.side }); n.emissiveNode = (m.map ? texture(m.map).rgb : vec3(.05, .07, .08)).mul(FILL).mul(.7); o.material = n; });
+      const blades = scene3.children.filter(c => /^rotor/.test(c.name));
+      if (blades.length) { const hub = new THREE.Group(); hub.position.copy(blades[0].position); for (const b of blades) { b.position.sub(hub.position); hub.add(b); } scene3.add(hub); rotor = hub; }
+      tail = scene3.children.find(c => c.name === 'tail') || null; heli.add(scene3);
+      for (const [x, y, z, color] of [[0, .55, -2.2, 0xe8f0ff], [0, 2.4, 4.2, 0xff3020], [-1, .9, 0, 0x40ff70]]) { const h = halo(color, color === 0xe8f0ff ? 2.4 : .8, false); h.position.set(x, y, z); heli.add(h); }
+    }
+    // Where it hangs: high over the hole until three flares burn, down in LAND seconds, up with the ride.
+    function fly(dt, eye) {
+      const on = !!st && (st.stage === 'evac' || st.stage === 'gone' && st.goneT < RIDE + 3); if (heli.visible !== (on && !isUnder(eye.z))) heli.visible = on && !isUnder(eye.z);
+      // The hole over the market widens for it. While the roll is called, while it looks for the pad and at the very end, the lamps
+      // of the town overhead go out too, in one wave from the north.
+      const sky = scenery.sky; if (sky) { sky.gap = on ? 1 : 0; sky.blackout = st && (st.roll.open > 0 || st.stage === 'evac' || st.stage === 'gone' && (st.goneT > RIDE - 4 || !st.aboard.length)) ? 1 : 0; }
+      if (!on) { env.setLight(beam, 0); coneLevel.value = 0; return; }
+      const gone = st.stage === 'gone', came = clamp01((EVAC - st.evacLeft) / 7), k = st.landT / LAND, down = ease(k); let y, sway = 1 - down;
+      if (gone) { const t = Math.max(0, st.goneT - .8); y = Math.min(HIGH * 2.4, .04 * t * t * t + t * t * .9); sway = Math.min(1, t * .3); } else y = HIGH + (1 - ease(came)) * 330 - (HIGH - .02) * down;
+      // Its way is the line from the pad to the hole, where the moon looks in.
+      if (sky && sky.hole) sky.hole(_hole); else _hole.set(S.pad.x, 700, S.pad.z); const lean = Math.max(0, y - 26) / Math.max(200, _hole.y - 26), offX = (_hole.x - S.pad.x) * lean, offZ = (_hole.z - S.pad.z) * lean;
+      const a = vis * .45; heli.position.set(S.pad.x + offX + Math.cos(a) * 9 * sway * (k > 0 || gone ? .35 : 1), y, S.pad.z + offZ + Math.sin(a) * 9 * sway * (k > 0 || gone ? .35 : 1));
+      heli.rotation.set(Math.sin(vis * .8) * .05 * sway - (gone ? .06 * Math.min(1, st.goneT * .3) : 0), S.pad.yaw + (gone ? st.goneT * .05 : a * sway * .3), Math.cos(vis * .63) * .05 * sway);
+      if (rotor) rotor.rotation.y += dt * 27; if (tail) tail.rotation.x += dt * 44;
+      // It looks for the pad with its lamp, from flare to flare once they burn.
+      lampAt.set(0, .5, -2.1).applyEuler(heli.rotation).add(heli.position); const n = count(st.flares), look = n ? S.flares[Math.floor(vis * .7) % S.flares.length] : null, w = 1 - down;
+      aim.x += ((look && st.flares[look.id] ? look.x : S.pad.x + Math.sin(vis * .5) * 34 * w) - aim.x) * Math.min(1, dt * 1.6); aim.z += ((look && st.flares[look.id] ? look.z : S.pad.z + Math.cos(vis * .37) * 30 * w) - aim.z) * Math.min(1, dt * 1.6); aim.y = 0;
+      beam.position.copy(lampAt); beam.target.position.copy(aim); beam.target.updateMatrixWorld(); const far = lampAt.distanceTo(aim); env.setLight(beam, far < 4 ? .02 : Math.min(1, far * far / 9000 + .05));
+      cone.position.copy(lampAt); cone.scale.set(far * .172, far, far * .172); cone.quaternion.setFromUnitVectors(UP, _v.copy(lampAt).sub(aim).normalize()); coneLevel.value = Math.min(1, far / 26);
+      rotorT -= dt; if (rotorT <= 0) { rotorT = .085; const [v] = place(heli.position.x, heli.position.z, 420); whoosh(170, .12, .11 * v * (1 - Math.min(.75, y / 220)), 0, 1.3, 105); }
+      // Its wind over the square: whatever stands near feels it.
+      if (y < 14 && gap3(eye) < 26 && env.shake && frameN % 20 === 0) env.shake(.05);
+    }
+    const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), gap3 = eye => Math.hypot(eye.x - S.pad.x, eye.z - S.pad.z);
+    // The ride: beside it past the roofs, the square and the streets turning below; then it leaves the eye behind and climbs into the
+    // hole, small before the moon, while the lamps of the town overhead go out.
+    const shot = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), weight: 0, bars: 0 }, _m = new THREE.Matrix4(), _to = new THREE.Vector3();
+    const me = () => env.myId ? env.myId() : 'me', riding = () => !!st && st.stage === 'gone' && st.aboard.includes(String(me()));
+    function camera() {
+      if (!riding()) { shot.weight = 0; return null; }
+      const t = st.goneT, a = .7 + t * .085, r = 9 + ease(t / 9) * 26, h = heli.position; shot.weight = ease(t / .9); shot.bars = shot.weight;
+      const rise = 2.2 + 86 * ease((t - 1) / 7.5);
+      shot.position.set(S.pad.x + Math.sin(a) * r, rise, S.pad.z + Math.cos(a) * r);
+      // First the machine, then what lies under it, then up after it.
+      const low = ease((t - 3) / 2.6), out = ease((t - 7.4) / 2.2);
+      _to.set(h.x + (S.pad.x - h.x) * low, h.y + 1 + (-h.y - 1) * low * .92, h.z + (S.pad.z - 26 - h.z) * low); _to.lerp(h, out);
+      shot.quaternion.setFromRotationMatrix(_m.lookAt(shot.position, _to, UP)); return shot;
     }
 
     /* ---------- sound: synthesized, nothing to load ---------- */
-    let A = null;
-    function audio() { if (!A && env.audio) A = env.audio(); return A; }
     function tone(type, f0, f1, dur, peak, delay = 0, pan = 0) {
-      const a = audio(); if (!a) return; const { ac, out } = a, t = ac.currentTime + delay;
-      const o = ac.createOscillator(), g = ac.createGain(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+      const a = env.audio(); if (!a || peak < .0008) return; const { ac, out } = a, t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
       o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + Math.min(.05, dur / 4)); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
       o.connect(g); if (p) { p.pan.value = pan; g.connect(p); p.connect(out); } else g.connect(out); o.start(t); o.stop(t + dur + .05);
     }
     function whoosh(freq, dur, peak, delay = 0, q = 1, to = freq, pan = 0) {
-      const a = audio(); if (!a || !a.noise) return; const { ac, out, noise: buf } = a, t = ac.currentTime + delay;
-      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
-      s.buffer = buf; s.loop = true; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+      const a = env.audio(); if (!a || !a.noise || peak < .0008) return; const { ac, out, noise } = a, t = ac.currentTime + delay, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+      s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + dur * .2); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
       s.connect(f); f.connect(g); if (p) { p.pan.value = pan; g.connect(p); p.connect(out); } else g.connect(out); s.start(t, Math.random()); s.stop(t + dur + .05);
     }
-    function place(x, z, range) { const me = env.local && env.local(); if (!me) return [1, 0]; const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz), v = Math.max(0, 1 - d / range); const a = Math.atan2(dx, dz) - me.yaw; return [v * v, Math.max(-1, Math.min(1, -Math.sin(a)))]; }
-    function siren() { for (let i = 0; i < 5; i++) { tone('sawtooth', 420, 820, 1.6, .05, i * 3.2); tone('sawtooth', 820, 420, 1.6, .05, i * 3.2 + 1.6); tone('sine', 210, 410, 1.6, .05, i * 3.2); } }
-    function radio() { for (let i = 0; i < 6; i++) { whoosh(1800, .4, .05, i * .5, 3); tone('square', 880, 880, .12, .03, i * .5 + .2); } }
-    function popSound(x, z) { const [v, pan] = place(x, z, 40); if (v < .01) return; tone('square', 2400, 300, .08, .12 * v, 0, pan); whoosh(4000, .3, .08 * v, 0, 2, 900, pan); }
-    function creak(x, z, shut) { const [v, pan] = place(x, z, 25); if (v < .01) return; tone('sawtooth', shut ? 160 : 220, shut ? 90 : 340, .45, .03 * v, 0, pan); if (shut) { tone('square', 90, 50, .18, .08 * v, .4, pan); whoosh(300, .25, .08 * v, .4, 1, 120, pan); } }
-    function crash(x, z) { const [v, pan] = place(x, z, 55); tone('square', 120, 40, .5, .14 * (.2 + v), 0, pan); whoosh(900, .8, .16 * (.2 + v), 0, .8, 200, pan); for (let i = 0; i < 5; i++) whoosh(rand(1500, 3000), .08, .06 * v, rand(0, .3), 4, 800, pan); }
-    function bang(x, z) { const [v, pan] = place(x, z, 45); if (v < .01) return; tone('square', 100, 55, .25, .12 * v, 0, pan); whoosh(500, .3, .1 * v, 0, 1, 150, pan); }
-    function clank(x, z) { const [v, pan] = place(x, z, 30); tone('triangle', 1200, 900, .2, .05 * (.3 + v), 0, pan); }
-    function shriek(x, z) { const [v, pan] = place(x, z, 60); for (const f of [900, 1350, 1700]) tone('sawtooth', f, f * .5, 1.1, .05 * (.3 + v), 0, pan); whoosh(2400, 1.2, .1 * (.3 + v), 0, 3, 600, pan); }
-    let ambT = 3, rotorT = 0;
-    function ambience(dt) {
-      ambT -= dt; if (ambT > 0) return; ambT = rand(5, 11);
-      const me = env.local && env.local(), under = me && underground(me.z);
-      if (under) { whoosh(rand(120, 300), rand(2, 4), .03, 0, .7, 80, rand(-.6, .6)); if (Math.random() < .4) tone('sine', rand(40, 70), 30, 3, .05); }
-      else { whoosh(rand(300, 700), rand(3, 6), .025, 0, .5, 200, rand(-1, 1)); if (Math.random() < .3) for (let i = 0; i < 3; i++) tone('triangle', 520, 480, .25, .015, i * .35, rand(-1, 1)); }
+    // How loud and from which side something at (x, z) is heard: [0..1, -1..1].
+    const heardAt = [0, 0];
+    function place(x, z, range) {
+      const m = env.local(), dx = x - m.x, dz = z - m.z, d = Math.sqrt(dx * dx + dz * dz), v = isUnder(z) !== isUnder(m.z) ? 0 : Math.max(0, 1 - d / range);
+      heardAt[0] = v * v; heardAt[1] = d < .1 ? 0 : Math.max(-1, Math.min(1, (dx * Math.cos(m.yaw) - dz * Math.sin(m.yaw)) / d)); return heardAt;
+    }
+    // The town's own sounds (town/sound.js) where it has them, else one made here. cry(name, x, z) -> whether it was played.
+    const cry = (name, x, z, more) => { if (!sound || !sound.play) return false; try { return sound.play(name, x === undefined ? null : { x, z, ...more }) !== false; } catch (error) { console.warn('[The Hollow] city: sound', name, error); sound = null; return false; } };
+    function siren() { if (cry('siren')) return; for (let i = 0; i < 5; i++) { tone('sawtooth', 420, 820, 1.6, .05, i * 3.2); tone('sawtooth', 820, 420, 1.6, .05, i * 3.2 + 1.6); tone('sine', 210, 410, 1.6, .05, i * 3.2); } }
+    function radio() { if (cry('radio', S.mast.x, S.mast.z)) return; for (let i = 0; i < 6; i++) { whoosh(1800, .4, .05, i * .5, 3); tone('square', 880, 880, .12, .03, i * .5 + .2); } }
+    function pop(x, z) { if (cry('pop', x, z)) return; const [v, p] = place(x, z, 45); tone('square', 2400, 300, .08, .12 * v, 0, p); whoosh(4000, .3, .08 * v, 0, 2, 900, p); }
+    function creak(x, z, shut) { if (cry(shut ? 'doorShut' : 'doorOpen', x, z)) return; const [v, p] = place(x, z, 25); tone('sawtooth', shut ? 160 : 220, shut ? 90 : 340, .45, .03 * v, 0, p); if (shut) { tone('square', 90, 50, .18, .08 * v, .3, p); whoosh(300, .25, .08 * v, .3, 1, 120, p); } }
+    function crash(x, z) { if (cry('doorBreak', x, z)) return; const [v, p] = place(x, z, 60); tone('square', 120, 40, .5, .14 * (.1 + v), 0, p); whoosh(900, .8, .16 * (.1 + v), 0, .8, 200, p); for (let i = 0; i < 5; i++) whoosh(rand(1500, 3000), .08, .06 * v, rand(0, .3), 4, 800, p); }
+    function bang(x, z) { if (cry('doorBang', x, z)) return; const [v, p] = place(x, z, 45); tone('square', 100, 55, .25, .14 * v, 0, p); whoosh(500, .3, .11 * v, 0, 1, 150, p); }
+    function knock(x, z) { if (cry('knock', x, z)) return; const [v, p] = place(x, z, 34); for (let i = 0; i < 3; i++) { tone('sine', 190, 120, .09, .2 * v, i * .34, p); whoosh(700, .06, .1 * v, i * .34, 2, 300, p); } }
+    function clank(x, z) { if (cry('pick', x, z)) return; const [v, p] = place(x, z, 30); tone('triangle', 1200, 900, .2, .05 * (.3 + v), 0, p); }
+    function hiss(x, z) { if (cry('flare', x, z)) return; const [v, p] = place(x, z, 50); whoosh(3200, 2.6, .12 * v, 0, .8, 2100, p); }
+    function lid(x, z) { if (cry('hatch', x, z)) return; tone('triangle', 420, 160, .5, .07); whoosh(260, .9, .1, .1, 1, 90); }
+    function shriek(x, z) { if (cry('reveal', x, z)) return; const [v, p] = place(x, z, 60); for (const f of [700, 1050, 1320]) tone('sawtooth', f, f * .5, 1.1, .05 * (.3 + v), 0, p); whoosh(2400, 1.2, .1 * (.3 + v), 0, 3, 600, p); }
+    function tread(x, z) { if (cry('tread', x, z)) return; const [v, p] = place(x, z, 70); tone('sine', 62, 30, .34, .3 * v, 0, p); whoosh(140, .3, .16 * v, 0, 1, 60, p); }
+    function breakers() { if (cry('power')) return; for (let i = 0; i < 5; i++) { tone('square', 70, 45, .2, .12, i * .42); whoosh(900 - i * 90, .3, .07, i * .42, 1, 200); } tone('sawtooth', 48, 50, 4, .03, .4); }
+    // The quarter that folded first settles a little further. The whole town hears it.
+    function groan(k = 1) {
+      if (!cry('groan', P.SPOTS.firstFold.x, P.SPOTS.firstFold.z, { power: k })) { tone('sawtooth', 44, 23, 6.5, .09 * k); tone('sine', 31, 19, 8, .22 * k); tone('sawtooth', 67, 38, 5, .035 * k, .7); whoosh(210, 7, .1 * k, 0, 4, 55); for (let i = 0; i < 6; i++) whoosh(rand(300, 900), .5, .05 * k, rand(1, 6), 3, 120, rand(-.7, .7)); }
+      later(.4, () => env.shake(.45 * k)); later(2.2, () => env.shake(.3 * k));
+    }
+
+    /* ---------- the creatures ---------- */
+    const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
+    const CAI = typeof self !== 'undefined' && self.HollowCreatureAI && self.HollowCreatureAI.createDread ? self.HollowCreatureAI : null, dread = CAI ? CAI.createDread(THREE) : null;
+    const creepy = () => !env.creepy || !!env.creepy();
+    const EYES = { lurker: { at: [.06, 0, .08], size: .06, color: 0xe6eed8 }, grinner: { at: [.05, 0, .08], size: .06, color: 0xffd080 }, hound: { at: [.05, 0, .12], size: .05, color: 0xc4f0dc }, brute: { at: [.12, 0, .16], size: .1, color: 0xff6040 }, mimic: { at: [.05, 0, .08], size: .04, color: 0xffffff } };
+    // Their painted skins, a little darker than day, wet, with the moon's thin rim round them: out here the lamps do the rest.
+    const LOOK = { lurker: { tint: [.62, .6, .6], rough: .5 }, grinner: { tint: [.62, .58, .56], rough: .55 }, hound: { tint: [.52, .56, .58], rough: .42 }, brute: { tint: [.54, .55, .58], rough: .65 } };
+    const rigs = new Map(), skins = new Map();
+    function skin(src, type) {
+      const id = src.uuid + type; let m = skins.get(id); if (m) return m; const L = LOOK[type], t = new THREE.Color().setRGB(...L.tint, THREE.SRGBColorSpace);
+      m = new THREE.MeshStandardNodeMaterial({ map: src.map || null, normalMap: src.normalMap || null, roughnessMap: src.roughnessMap || null, aoMap: src.aoMap || null, color: t, roughness: L.rough, metalness: 0, side: src.side, transparent: !!src.transparent, opacity: src.opacity, depthWrite: !src.transparent, alphaTest: src.alphaTest || 0 });
+      if (src.normalMap) m.normalScale.copy(src.normalScale);
+      const own = (src.map ? texture(src.map).rgb : vec3(1, 1, 1)).mul(vec3(t.r, t.g, t.b)), edge = pow(float(1).sub(clamp(dot(normalView, positionViewDirection), 0, 1)), 2.8);
+      m.emissiveNode = own.mul(FILL).add(vec3(.3, .4, .52).mul(edge).mul(.5)); skins.set(id, m); return m;
+    }
+    let loading = null, loaded = false;
+    function load() {
+      if (loading) return loading;
+      stage();
+      loading = (async () => {
+        const failed = what => error => console.warn('[The Hollow] city:', what, 'skipped:', error);
+        let gate = Promise.resolve(); const quiet = () => new Promise(done => typeof requestIdleCallback === 'function' ? requestIdleCallback(done, { timeout: 250 }) : setTimeout(done, 16)), turn = () => (gate = gate.then(quiet));   // (the work on one file at a time, in quiet moments)
+        await Promise.all([...parts.map((p, i) => Promise.resolve(p.load?.()).catch(failed(i ? P.scenery[i - 1] : 'shapes'))), Promise.resolve(sound?.load?.()).catch(failed('sound')), loadHeli().catch(failed('helicopter')),
+          ...(CR ? KIND_IDS.filter(k => KINDS[k].model) : []).map(async k => { const name = KINDS[k].model; try { const rig = await CR.load(name, quality() === 'low' ? 'low' : 'high'); await turn(); rigs.set(name, rig); } catch (error) { failed(name)(error); } })]);
+        thingsOnce(); if (S) lay();
+        if (plain && world) await plain.prepare(S.START.x, S.START.z).catch(failed('blocks'));
+        for (const e of bodies) dress(e); loaded = true;
+      })().catch(error => { console.warn('[The Hollow] city unavailable:', error); loaded = true; loading = null; });
+      return loading;
+    }
+    function dressed(type) { const b = CR.body(rigs.get(KINDS[type].model)); for (const m of [...b.near, ...b.far]) m.material = skin(m.material, type); return b; }
+    // Bodies are made ahead, behind the curtain (prewarm), and go back into their pool: none is cloned in a fight.
+    const pools = new Map(KIND_IDS.map(k => [k, []]));
+    function dress(e) {
+      const K = KINDS[e.type]; if (e.type === 'mimic') { if (!e.body && env.mimicBody) e.body = env.mimicBody(e.name); return; }
+      const rig = rigs.get(K.model), head = e.g.userData.head; if (!rig || e.cr) return;
+      const b = pools.get(e.type).pop() || dressed(e.type); e.inner.add(b.model); e.inner.scale.setScalar(K.size / rig.src);
+      b.mixer.stopAllAction(); Object.assign(e, { cr: b, rig, mixer: b.mixer, actions: b.actions, headBone: b.headBone, current: null }); CR.cull(b, true); CR.anchor(b, e.g, head, EYES[e.type].at);
+      if (b.info.eyes === null) e.glint = null;
+      play(e, e.state === 'rise' && b.actions.rise ? 'rise' : 'walk', e.state === 'rise'); e.mixer.update(e.state === 'rise' ? 0 : rand(0, 2));
+    }
+    function play(e, name, once) {
+      const a = e.actions[name]; if (!a || e.current === name) return; const prev = e.current && e.actions[e.current];
+      a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = !!once; a.play(); if (prev) a.crossFadeFrom(prev, .25, false); e.current = name;
+    }
+    function spawn(type, x, z, id, state = 'rise', name = '') {
+      const K = KINDS[type], g = new THREE.Group(), inner = new THREE.Group(), head = new THREE.Object3D(); g.add(inner, head); live.add(g); head.position.set(0, K.head, .15 * K.size / 2); g.userData.head = head; g.userData.headHeight = K.head;
+      const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, city: true, boss: !!K.boss, g, inner, name, stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height }, deathLine: K.death,
+        pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.hp, max: K.hp, state, t: 0, goal: { x, z, on: false }, wander: { x, z, t: 0 }, lost: 99, prey: null, preyD: 0, hush: null,
+        attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, cr: null, rig: null, stuck: 0, bashT: 0, bashDoor: null, via: null, viaT: 0, stare: 0, trail: null, creep: null, wait: null, march: false, alone: 0 };
+      dress(e); bodies.push(e); if (state === 'rise' && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7); return e;
+    }
+    function removeBody(e) {
+      live.remove(e.g); if (e.body && env.releaseMimic) env.releaseMimic(e.body); e.body = null;
+      if (e.cr) { const h = e.g.userData.head; if (h.parent !== e.g) e.g.add(h); e.cr.mixer.stopAllAction(); e.cr.model.removeFromParent(); pools.get(e.type).push(e.cr); e.cr = e.mixer = null; }
+    }
+    function clearEnemies() { for (const e of bodies) removeBody(e); bodies.length = 0; }
+    const aliveN = () => { let n = 0; for (const e of bodies) if (e.state !== 'dead') n++; return n; }, cap = () => (quality() === 'low' ? 6 : 8) + Math.min(2, players - 1);
+    // Something comes out of the dark near a survivor, never in their sight: out of a doorway, a drain, an alley (the world's
+    // `graves`), or where there is room.
+    const _p = { x: 0, z: 0 };
+    function emerge(type, targets, from = 24, to = 44, at = null) {
+      const t = at || (targets.length ? targets[Math.random() * targets.length | 0] : null); if (!t || aliveN() >= cap() && !KINDS[type].boss) return null;
+      for (let i = 0; i < 14; i++) {
+        const a = rand(0, TAU), d = rand(from, to), x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d; if (isUnder(z) !== isUnder(t.z)) continue;
+        const g = world.grave(x, z, 10); _p.x = g ? g[0] : x; _p.z = g ? g[1] : z; if (!world.clear(_p.x, _p.z, .5) || !g && lampOver(world, x, z)) continue;
+        let seen = false; for (const q of targets) { const far = gap(q, _p); if (far < from * .75 || far < 60 && nav.sees(q, _p)) { seen = true; break; } }
+        if (!seen) return spawn(type, _p.x, _p.z, 0, type === 'mimic' ? 'roam' : 'rise');
+      }
+      return null;
+    }
+    // A noise: whoever hunts here and hears it goes to see.
+    function hear(x, z, r) { if (heard.length < 12) heard.push({ x, z, r }); }
+    const isMarked = id => { for (const m of st.marked) if (m.id === String(id)) return true; return false; };
+    const lookedAt = (e, list, dist) => { for (const t of list) if (!t.hidden && gap(t, e.pos) < dist && (!CAI || CAI.looking(t.x, t.z, t.yaw || 0, true, e.pos.x, e.pos.z)) && nav.sees(t, e.pos)) return true; return false; };
+    const _way = { x: 0, z: 0, far: 0 };
+    // One stride toward a goal, round the walls (direct: straight there). Returns the metres still to go; Infinity: shut in.
+    function stride(e, goal, speed, dt, direct) {
+      const K = KINDS[e.type]; if (direct) { _way.x = goal.x; _way.z = goal.z; _way.far = gap(goal, e.pos); } else nav.steer(e.pos, goal, .4, _way);
+      const dx = _way.x - e.pos.x, dz = _way.z - e.pos.z, d = Math.sqrt(dx * dx + dz * dz); e.moving = d > .05; if (!e.moving) return _way.far;
+      const k = Math.min(d, speed * dt), ox = e.pos.x, oz = e.pos.z; e.pos.x += dx / d * k; e.pos.z += dz / d * k;
+      for (const o of bodies) if (o !== e && o.state !== 'dead' && o.type !== 'mimic') { const ex = e.pos.x - o.pos.x, ez = e.pos.z - o.pos.z, dd = Math.sqrt(ex * ex + ez * ez), min = (KINDS[o.type].radius + K.radius) * .9; if (dd < min && dd > 1e-4) { e.pos.x += ex / dd * (min - dd) * .5; e.pos.z += ez / dd * (min - dd) * .5; } }
+      world.resolve(e.pos, Math.min(.46, K.radius)); e.stuck = Math.hypot(e.pos.x - ox, e.pos.z - oz) < k * .25 ? e.stuck + dt : 0;
+      e.yaw = angle(e.yaw, Math.atan2(dx, dz), Math.min(1, dt * 8)); return _way.far;
+    }
+    // The shut door it should beat on to come to `goal`: the one before it, else one of the house the goal is in.
+    function doorTo(e, goal) {
+      let best = null, bd = 1e9; for (const d of doorsNear(world, goal.x, goal.z, 18)) {
+        if (st.doors.get(d.id) || S.sealed.doors.includes(d.id) && !st.key) continue; const x = midX(d), z = midZ(d), a = (x - goal.x) ** 2 + (z - goal.z) ** 2, b = (x - e.pos.x) ** 2 + (z - e.pos.z) ** 2;
+        if (a > 324 || b > 2500) continue; const v = Math.sqrt(a) + Math.sqrt(b) * .8; if (v < bd) { bd = v; best = d; }
+      }
+      return best;
+    }
+    const MIDDLE = P.line('z', 0);                   // of the High Street
+    function think(e, dt, targets) {
+      const K = KINDS[e.type]; e.t += dt; e.cool -= dt; e.voiceT -= dt; e.moving = false;
+      if (e.state === 'dead') { e.deadT += dt; return; }
+      if (e.state === 'down') { if (e.t > K.down) { e.state = 'rise'; e.t = 0; e.hp = Math.round(K.hp * .45); e.dead = false; env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1); } return; }
+      if (e.state === 'rise') { if (e.t > 1.5) { e.state = 'roam'; e.t = 0; } return; }
+      e.still = false; if (e.type === 'mimic') return mimicThink(e, dt, targets);
+      // Down a hatch after somebody: it takes its time, and then it is there too.
+      if (e.trail) { const h = e.trail; h.t -= dt; if (h.t > 0) { stride(e, h.from, K.chase * .8, dt, false); return; } e.trail = null; e.pos.x = h.to.x; e.pos.z = h.to.z; world.resolve(e.pos, K.radius); e.state = 'rise'; e.t = .3; e.goal.on = false; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9); return; }
+      // Whom it can see (looked for ten times a second); the marked it always knows.
+      if ((frameN + e.id) % 6 === 0 || e.prey === null && (frameN + e.id) % 3 === 0) {
+        e.prey = null; let bd = 1e9; for (const t of targets) {
+          if (t.hidden || isUnder(t.z) !== isUnder(e.pos.z)) continue; const d = gap(t, e.pos), sight = e.march ? 15 : K.vision;
+          if (d < bd && (isMarked(t.id) || d < sight && (d < 2.2 || nav.sees(e.pos, t)))) { bd = d; e.prey = t.id; }
+        }
+      }
+      let best = null, bd = 1e9; if (e.prey !== null) for (const t of targets) if (t.id === e.prey) { best = t; bd = gap(t, e.pos); }
+      if (best) { e.goal.x = best.x; e.goal.z = best.z; e.goal.on = true; e.lost = 0; e.march = false; if (e.state === 'roam') { e.state = 'hunt'; e.creep = null; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9); } }
+      else {
+        e.lost += dt;
+        for (const n of heard) if (isUnder(n.z) === isUnder(e.pos.z) && gap(n, e.pos) < n.r * K.hearing) { if (e.march) continue; e.goal.x = n.x; e.goal.z = n.z; e.goal.on = true; if (e.state === 'roam') e.state = 'hunt'; e.lost = Math.min(e.lost, 2); }
+        if (e.state === 'hunt' && (e.lost > 9 || e.goal.on && gap(e.goal, e.pos) < 1.2 && e.lost > 1)) { e.state = 'roam'; e.goal.on = false; }
+      }
+      if (e.state === 'attack') {
+        const blows = K.blows || BLOWS; if (e.struck < blows.length - 1 && e.t >= blows[e.struck]) { e.struck++; e.attackN++; }
+        if (e.t > blows[blows.length - 1]) { e.state = best ? 'hunt' : 'roam'; e.t = 0; }
+      }
+      if (best && bd < K.reach && (bd < 1 || nav.sees(e.pos, best, 1.2))) {
+        e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 10));
+        if (e.cool <= 0) { e.cool = K.cooldown; e.struck = 0; e.state = 'attack'; e.t = 0; env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9); } return;
+      }
+      if (e.state === 'attack') return;
+      // Caught in a survivor's eyes across the street: it stops dead and stares, then comes on in a lurch.
+      if (CAI && e.state === 'hunt' && e.type !== 'hound' && best) {
+        if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? 1.2 : CAI.CAUGHT.budget);
+        if (e.caught.still) { e.still = true; e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 8)); return; }
+      }
+      if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (!e.creep) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6); }
+      // At a shut door: it stands there and beats on it until it gives.
+      if (e.state === 'bash') {
+        const d = e.bashDoor; if (!d || st.doors.get(d.id)) { e.state = 'hunt'; e.t = 0; e.via = null; return; } const was = e.bashT; e.bashT += dt; e.yaw = angle(e.yaw, Math.atan2(midX(d) - e.pos.x, midZ(d) - e.pos.z), Math.min(1, dt * 8));
+        if (Math.floor(e.bashT / .62) !== Math.floor(was / .62)) { e.attackN++; hear(d.x, d.z, NOISE.bash); }
+        if (e.bashT > (e.boss ? 1.3 : 4.4)) { setDoor(d.id, 2); present({ type: 'broken', id: d.id }, true); e.state = 'hunt'; e.t = 0; e.via = null; }
+        else if (e.lost > 9) { e.state = 'roam'; e.via = null; } return;
+      }
+      if (e.march) {                                 // (down the middle, and only at the square over to the pad)
+        const on = Math.abs(e.pos.z) > 17 && Math.abs(S.pad.z) < 40; if (on) { _p.z = e.pos.z - Math.sign(e.pos.z) * 7; _p.x = MIDDLE(_p.z); if (e.stuck > .4) { e.march = false; e.goal.x = S.mast.x; e.goal.z = S.mast.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; } }
+        stride(e, on ? _p : S.pad, K.walk * 1.35, dt, false); if (gap(S.pad, e.pos) < 9) e.march = false; return; }
+      if (e.creep) { creepOn(e, dt, targets); return; }
+      if (e.state !== 'hunt' || !e.goal.on) { stroll(e, dt, targets); return; }
+      const speed = K.chase * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1) * rush * (st.stage !== 'search' ? 1.06 : 1);
+      e.viaT -= dt;
+      if (e.via) {                                   // to the door that keeps it from its goal
+        _p.x = midX(e.via); _p.z = midZ(e.via); const d = gap(_p, e.pos); if (st.doors.get(e.via.id) || e.viaT < -9) { e.via = null; return; }
+        if (d < 1.15 || d < 2 && e.stuck > .3) { e.state = 'bash'; e.bashDoor = e.via; e.bashT = 0; e.stuck = 0; return; }
+        const s = Math.sin(e.via.yaw), c = Math.cos(e.via.yaw), side = (e.pos.x - _p.x) * s + (e.pos.z - _p.z) * c > 0 ? .8 : -.8; _p.x += s * side; _p.z += c * side; stride(e, _p, speed, dt, false); return;
+      }
+      const far = stride(e, e.goal, speed, dt, false);
+      if ((far === Infinity || e.stuck > .5) && e.viaT <= 0) { e.viaT = .8; e.via = doorTo(e, e.goal); if (e.via) e.viaT = 1; else if (e.stuck > 2) { e.stuck = 0; e.lost += 3; } }
+    }
+    // Nobody about: from one point in sight to the next, so that it costs no field.
+    function stroll(e, dt, targets) {
+      const K = KINDS[e.type], w = e.wander; w.t -= dt;
+      if (w.t <= 0 || gap(w, e.pos) < 1 || e.stuck > .6) {
+        e.stuck = 0; w.t = rand(4, 11); let t = null, td = 1e9; for (const q of targets) { const d = gap(q, e.pos); if (d < td) { td = d; t = q; } }
+        for (let i = 0; i < 5; i++) {                // (it drifts toward the living without knowing it)
+          const a = t && td > 22 && td < 200 ? Math.atan2(t.z - e.pos.z, t.x - e.pos.x) + rand(-1.3, 1.3) : rand(0, TAU), d = rand(6, 20); _p.x = e.pos.x + Math.cos(a) * d; _p.z = e.pos.z + Math.sin(a) * d;
+          if (nav.open(_p.x, _p.z) && nav.sees(e.pos, _p, .7) && nav.sees(e.pos, _p, 1.6)) { w.x = _p.x; w.z = _p.z; break; }
+        }
+      }
+      if (w.t > 1.2) stride(e, w, K.walk, dt, true);
+    }
+    // The Lurker on its way to a lamp, along the walls, still as long as anybody looks; then the house goes dark.
+    function creepOn(e, dt, targets) {
+      const K = KINDS.lurker, c = e.creep; c.t += dt; if ((frameN + e.id) % 5 === 0) c.seen = lookedAt(e, targets, 34); if (c.seen && !c.done) { e.still = true; c.stare += dt; if (c.stare > 3.2) { e.creep = null; e.state = 'hunt'; const t = targets[0]; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; } } return; }
+      if (c.t > 60 || world.strength(c.lamp) <= 0) { e.creep = null; return; }
+      const near = within(c.lamp.house, e.pos.x, e.pos.z, 1.1) || gap(c.lamp, e.pos) < 2.4; if (!near) { stride(e, c.lamp, K.walk * 1.7, dt, false); return; }
+      e.yaw = angle(e.yaw, Math.atan2(c.lamp.x - e.pos.x, c.lamp.z - e.pos.z), Math.min(1, dt * 6)); e.still = true; c.wait += dt;
+      if (c.wait > 1.1 && !c.done) { c.done = true; e.attackN++; e.seenAttack = e.attackN; const ev = snuff(world, c.lamp); note('l', c.lamp.id, 0); present(ev, true); }
+      if (c.wait > 2.6) { e.creep = null; e.wander.t = 0; }
+    }
+    function sendLurker(l) {
+      let best = null, bd = 60; for (const e of bodies) if (e.type === 'lurker' && e.state === 'roam' && !e.creep) { const d = gap(e.pos, l); if (d < bd) { bd = d; best = e; } }
+      if (!best) best = emerge('lurker', lastTargets, 14, 30, l); if (best) best.creep = { lamp: l, t: 0, wait: 0, stare: 0, seen: false, done: false }; else { snuff(world, l); note('l', l.id, 0); present({ type: 'lamp', id: l.id, x: l.x, z: l.z }, true); }
+    }
+    // The Mimic: walks like one of you, stops in doorways and looks at you. Come close, or hold your eyes on it too long, and it
+    // comes apart. Or it waits behind a door in a house with a light on, and knocks from inside.
+    function mimicThink(e, dt, targets) {
+      const K = KINDS.mimic; let near = null, nd = 1e9; for (const t of targets) { if (t.hidden || isUnder(t.z) !== isUnder(e.pos.z)) continue; const d = gap(t, e.pos); if (d < nd) { nd = d; near = t; } }
+      if ((frameN + e.id) % 5 === 0) e.watched = !!near && nd < MIMIC.look && lookedAt(e, targets, MIMIC.look);
+      e.stare = e.watched ? e.stare + dt : Math.max(0, e.stare - dt * .5); const open = !e.wait || st.doors.get(e.wait.door.id);
+      if (near && open && (nd < MIMIC.reveal && nav.sees(e.pos, near) || e.stare > MIMIC.stare) || e.hitAt > vis - 1) { reveal(e); return; }
+      if (e.wait) {
+        const w = e.wait; e.still = true; w.t -= dt; w.left -= dt; e.yaw = angle(e.yaw, near && open ? Math.atan2(near.x - e.pos.x, near.z - e.pos.z) : w.yaw, Math.min(1, dt * 4));
+        if (!open && nd < 30 && w.t <= 0) { w.t = rand(2.6, 4.4); w.knocks++; e.attackN++; }
+        // Whoever comes to the door finds that it opens.
+        if (!open && nd < 5.5 && w.knocks > 1 && w.t < 2.4 || !open && w.left < 0) { setDoor(w.door.id, 1); present({ type: 'open', id: w.door.id }, true); }
+        if (w.left < -14 || open && nd > 30) e.wait = null; return;
+      }
+      if (near && nd < 26) { if (nd <= 12) { e.yaw = angle(e.yaw, Math.atan2(near.x - e.pos.x, near.z - e.pos.z), Math.min(1, dt * 3)); e.still = true; return; } stride(e, near, K.walk, dt, false); return; }
+      stroll(e, dt, targets); if (near && nd > 90) { e.alone += dt; if (e.alone > 8) { e.state = 'dead'; e.deadT = 99; } }
+    }
+    function reveal(e) {
+      e.state = 'dead'; e.deadT = 99; e.revealed = true; mimicT = MIMIC.again; const m = spawn('lurker', e.pos.x, e.pos.z, 0, 'hunt'); m.yaw = e.yaw; m.lost = 0;
+      let t = null; for (const q of lastTargets) if (!t || gap(q, e.pos) < gap(t, e.pos)) t = q; if (t) { m.goal.x = t.x; m.goal.z = t.z; m.goal.on = true; } present({ type: 'reveal', x: e.pos.x, z: e.pos.z, name: e.name }, true);
+    }
+    const wornName = () => { const l = env.names ? env.names() : ['Survivor']; return l[Math.random() * l.length | 0] || 'Survivor'; };
+    const mimicOut = () => { for (const e of bodies) if (e.type === 'mimic' && e.state !== 'dead') return e; return null; };
+    // Behind a shut door of a lit house near somebody who looks for one: true when there was such a door.
+    function mimicWaits(targets) {
+      const t = targets.length ? targets[Math.random() * targets.length | 0] : null; if (!t || isUnder(t.z)) return false; let best = null, bd = 60;
+      for (const d of doorsNear(world, t.x, t.z, 50).slice()) { if (st.doors.get(d.id) || S.sealed.doors.includes(d.id)) continue; const x = midX(d), z = midZ(d), far = Math.hypot(x - t.x, z - t.z); if (far < 9 || far > bd) continue; const l = houseBehind(d); if (!l || world.strength(l) < .3 || targets.some(q => within(l.house, q.x, q.z, 1))) continue; bd = far; best = { d, l, x, z }; }
+      if (!best) return false; const { d, l, x, z } = best, s = Math.sin(d.yaw), c = Math.cos(d.yaw), side = (l.house[0] - x) * s + (l.house[1] - z) * c > 0 ? 1 : -1; _p.x = x + s * side * 1.25; _p.z = z + c * side * 1.25; world.resolve(_p, .32);
+      const e = mimicOut() || spawn('mimic', _p.x, _p.z, 0, 'roam', wornName()); e.pos.x = _p.x; e.pos.z = _p.z; e.wait = { door: d, yaw: Math.atan2(-s * side, -c * side), t: 1.5, left: ROLL.window - 4, knocks: 0 }; e.yaw = e.wait.yaw; return true;
+    }
+    const houseBehind = d => { _lamps.length = 0; world.spots('lamps', d.x, d.z, 14, _lamps); for (const l of _lamps) if (l.house && within(l.house, midX(d), midZ(d), .7)) return l; return null; };
+
+    /* ---------- doors ---------- */
+    // A leaf turns on its hinge in a third of a second. Whether one can pass changes at once when it opens, and when it shuts only
+    // once it is shut. What changed is also written down in order (note), for the partners.
+    const swings = [], OPEN = -1.75, log = []; let logN = 0;
+    function note(kind, id, v) { log.push([++logN, kind, id, v]); if (log.length > 12) log.shift(); }
+    // The boarded house shuts behind whoever took the fuse out of its cabinet (never on somebody in the doorway).
+    function slam() {
+      for (const id of S.sealed.doors) { const d = st.doors.get(id) === 1 ? doorAt(id) : null; if (!d || lastTargets.some(t => Math.hypot(t.x - midX(d), t.z - midZ(d)) < 1.3)) continue; setDoor(id, 0, false); note('s', id, 0); swings[swings.length - 1].long = .13; present({ type: 'slam', id }, true); hear(d.x, d.z, NOISE.bash); }
+    }
+    function setDoor(id, v, host = true, still = false) {
+      const m = world.moved.get(id), from = m ? m.yaw || 0 : 0, to = v === 2 ? OPEN * 1.12 : v ? OPEN : 0; st.doors.set(id, v); if (host) note('d', id, v);
+      for (let i = swings.length - 1; i >= 0; i--) if (swings[i].id === id) swings.splice(i, 1);
+      if (still) { world.door(id, { yaw: to, solid: !v, ...(v === 2 ? { tx: .07, tz: .05 } : {}) }); return; }
+      if (v) world.door(id, { yaw: from, solid: false, ...(v === 2 ? { tx: .07, tz: .05 } : {}) }); swings.push({ id, from, to, t: 0, long: v === 2 ? .16 : .35, shut: !v });
+    }
+    function swingStep(dt) {
+      for (let i = swings.length - 1; i >= 0; i--) {
+        const w = swings[i]; w.t += dt; const k = Math.min(1, w.t / w.long), q = 1 - (1 - k) * (1 - k); if (k >= 1) { world.door(w.id, { yaw: w.to, solid: w.shut }); swings.splice(i, 1); } else world.door(w.id, { yaw: w.from + (w.to - w.from) * q });
+      }
+    }
+    // Where a door is (for its sound): among those round the survivors.
+    const doorAt = id => { const m = env.local(); for (const d of doorsNear(world, m.x, m.z, 60)) if (d.id === id) return d; for (const t of lastTargets) for (const d of doorsNear(world, t.x, t.z, 60)) if (d.id === id) return d; return null; };
+
+    /* ---------- what happens, shown and heard ---------- */
+    const queue = [], later = (t, fn) => { queue.push({ t, fn }); };
+    const say = text => { if (!quiet) env.msg(text, 3.2); }, announce = (title, kicker, tone, duration = 3) => { if (!quiet) env.banner(title, { tone, kicker, duration }); };
+    // From one step to the next there is more of them, and it is worse.
+    const wave = (n, type, from, to) => { for (let i = 0; i < n; i++) { const e = emerge(typeof type === 'function' ? type(i) : type, lastTargets, from, to); if (e) { const t = lastTargets[i % Math.max(1, lastTargets.length)]; e.state = 'rise'; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; } } } };
+    function present(ev, host) {
+      const t = ev.type;
+      if (t === 'map') { announce('THE TOWN MAP', 'Your next errand is marked on it', 'objective', 3); clank(S.map.x, S.map.z); later(2.4, () => cry('bell', 0, -40)); }
+      else if (t === 'key') { announce('A HOUSE KEY', 'It opens the boarded house', 'objective', 2.8); clank(S.key.x, S.key.z); if (host) { hear(S.key.x, S.key.z, NOISE.fuse * 2); later(1.6, () => wave(1, 'grinner', 16, 30)); } }
+      else if (t === 'locked') { const d = doorAt(ev.id); say('Locked. The key is somewhere else in town'); if (d) clank(d.x, d.z); }
+      else if (t === 'sealed') say('Sealed. No power down here: find the breaker');
+      else if (t === 'fuse') {
+        const f = S.fuses[ev.id]; clank(f.x, f.z); announce(`FUSE ${ev.n} / ${FUSES}`, ev.n < FUSES ? ev.n === 1 ? 'Something heard you take it' : 'They are closer now' : 'All four. Get them to the radio mast', ev.n < FUSES ? 'warn' : 'objective', 2.6);
+        if (host) { hear(f.x, f.z, NOISE.fuse * 3); if (ev.id > 1) later(2, () => wave(ev.n > 3 ? 2 : 1, 'hound', 14, 30)); else if (!ev.id) later(1.3, slam); if (ev.id < 2 && ev.n > 1) later(2.5, () => wave(2, i => i ? 'lurker' : 'grinner', 18, 34)); }
+        // Pulled out of the mains, it takes the light down there with it: three seconds of nothing at all.
+        if (ev.id > 1) { st.dip = 3.2; power(st, world); breakers(); env.shake(.2); }
+        if (ev.n === FUSES) later(3.2, () => groan(1));
+      }
+      else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(); env.shake(.3); later(2.4, siren); later(6, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(3, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
+      else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${holdFor(st)} seconds to find you`, 'danger', 4); radio(); later(5, () => groan(1)); if (host) { hear(S.mast.x, S.mast.z, NOISE.mast); waveT = 6; } }
+      else if (t === 'butcher') { announce('THE BUTCHER', 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1); }
+      else if (t === 'evac') { announce('THE LAMPS ARE OUT', `It cannot see the pad. Light the ${FLARES} flares`, 'objective', 4); breakers(); }
+      else if (t === 'flare') { const f = S.flares[ev.id]; hiss(f.x, f.z); announce(`FLARE ${ev.n} / ${FLARES}`, ev.n < FLARES ? 'Everything can see it' : 'It sees you. It is coming down', ev.n < FLARES ? 'warn' : 'objective', 2.6); if (host) hear(f.x, f.z, NOISE.door * 3); }
+      else if (t === 'landed') announce('IT IS ON THE PAD', 'Get aboard. Now', 'objective', 3);
+      else if (t === 'gone') { if (!ev.aboard || !ev.aboard.includes(String(me()))) announce('IT LEFT WITHOUT YOU', 'The mast can call it back', 'danger', 4); else later(2.4, () => groan(1)); }
+      else if (t === 'dark') breakers();
+      else if (t === 'again') say('Power the mast again');
+      else if (t === 'roll') { announce('WHO IS ALIVE?', `Get inside a lit house. ${ROLL.window} seconds`, 'danger', 3.6); siren(); if (host && ev.n > 1) later(5, () => mimicWaits(lastTargets)); }
+      else if (t === 'rollEnd') {
+        const out = ev.out.includes(String(me())); if (out) { announce('YOU DID NOT ANSWER', 'They know where you are now. Run', 'danger', 3.2); later(.5, () => env.shake(.3)); } else announce('ANSWERED', ev.out.length ? `${ev.out.length} of you stayed in the dark` : 'Everyone is in the light. For now', 'objective', 2.4);
+        if (host && ev.out.length) later(1, () => wave(1 + Math.min(2, st.roll.n), i => i === 1 ? 'lurker' : 'grinner', 20, 36));
+      }
+      else if (t === 'lamp') { pop(ev.x, ev.z); env.debris?.(ev.x, 2, ev.z); }
+      else if (t === 'open' || t === 'shut') { const d = doorAt(ev.id); if (d) { creak(d.x, d.z, t === 'shut'); if (host) hear(d.x, d.z, NOISE.door); } }
+      else if (t === 'slam') { const d = doorAt(ev.id); if (d) { bang(d.x, d.z); const m = env.local(); if (Math.hypot(m.x - d.x, m.z - d.z) < 12) env.shake(.3); } }
+      else if (t === 'broken') { const d = doorAt(ev.id); if (d) { crash(d.x, d.z); const m = env.local(); if (Math.hypot(m.x - d.x, m.z - d.z) < 9) env.shake(.4); env.debris?.(midX(d), 1.2, midZ(d)); } }
+      else if (t === 'reveal') { announce('THAT WAS NOT THEM', `It wore ${ev.name || 'a survivor'}'s face`, 'danger', 3); shriek(ev.x, ev.z); env.blood(ev.x, 1.4, ev.z, null, 2); env.shake(.35); }
     }
 
     /* ---------- update ---------- */
-    function lead(age) { return age <= .1 ? age : .1 + .25 * (1 - Math.exp(-(age - .1) / .25)); }
+    // Between two of the host's frames a guest's creatures go on as they were going, a little and no more.
+    const lead = age => age <= .1 ? age : .1 + .25 * (1 - Math.exp(-(age - .1) / .25));
     function reckonFrame(e, x, z, ts) {
       if (!Number.isFinite(ts)) { e.vx = e.vz = 0; e.age = 0; return; }
-      if (Number.isFinite(e.hostTs) && ts > e.hostTs) { const span = Math.max(.05, ts - e.hostTs), vx = (x - e.tx) / span, vz = (z - e.tz) / span, ok = span < .6 && Math.hypot(vx, vz) < 12; e.vx = ok ? vx : 0; e.vz = ok ? vz : 0; }
-      else if (!Number.isFinite(e.hostTs)) e.vx = e.vz = 0;
+      if (Number.isFinite(e.hostTs) && ts > e.hostTs) { const span = Math.max(.05, ts - e.hostTs), vx = (x - e.tx) / span, vz = (z - e.tz) / span, ok = span < .6 && Math.hypot(vx, vz) < 12; e.vx = ok ? vx : 0; e.vz = ok ? vz : 0; } else if (!Number.isFinite(e.hostTs)) e.vx = e.vz = 0;
       e.hostTs = ts; e.age = 0;
     }
-    let rush = 1;
+    const went = new Map();                          // where each survivor stood last: who went down a hatch, and what goes after them
+    function follow(t) {
+      let w = went.get(t.id); if (!w) went.set(t.id, w = { x: t.x, z: t.z, under: isUnder(t.z) }); const under = isUnder(t.z);
+      if (under !== w.under) {
+        let h = null, hd = 25; for (const q of S.hatches) { const p = w.under ? q.down : q, d = (p.x - w.x) ** 2 + (p.z - w.z) ** 2; if (d < hd) { hd = d; h = q; } }
+        if (h) { const from = w.under ? h.down : h, to = w.under ? h.up : h.down; let n = 0; for (const e of bodies) if (e.state === 'hunt' && !e.boss && !e.trail && e.type !== 'mimic' && n < 2 && gap(from, e.pos) < 15) { e.trail = { t: 1.4 + gap(from, e.pos) / 4 + n * 1.3, from, to }; n++; } }
+      }
+      w.x = t.x; w.z = t.z; w.under = under;
+    }
+    const _in = { dt: 0, targets: null, lurk: sendLurker };
+    function rule(dt, targets) {
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i], shots = t.shots || 0, was = shotSeen.has(t.id) ? shotSeen.get(t.id) : shots; if (shots > was) hear(t.x, t.z, NOISE.shot); if (shots !== was || !shotSeen.has(t.id)) shotSeen.set(t.id, shots); follow(t);
+        if (frameN % 15 === 0) { const r = t.crouching || t.crouch ? NOISE.crouch : t.running || t.run ? NOISE.run : t.moving ? NOISE.walk : 0; if (r) hear(t.x, t.z, r); }
+      }
+      _in.dt = dt; _in.targets = targets; for (const ev of step(S, st, world, _in)) { if (ev.type === 'lamp') note('l', ev.id, 0); present(ev, true); }
+      if (targets.length && st.stage !== 'gone') {
+        // The town fills slowly; every errand done adds to it. The call brings them in waves.
+        const below = !above(targets), want = Math.min(cap(), 2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker);
+        spawnT -= dt; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; if (aliveN() < want) emerge(below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker', targets, 30, 48); }
+        if (st.stage !== 'search') {
+          waveT -= dt; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; for (let i = 0; i < (players > 1 ? 2 : 1) + (st.stage === 'evac' ? 1 : 0); i++) { const e = emerge(Math.random() < .6 ? 'grinner' : 'lurker', targets, 26, 44); if (e) { e.goal.x = S.mast.x; e.goal.z = S.mast.z; e.goal.on = true; e.then = 'hunt'; e.lost = 0; } } }
+          if (!butcher && st.stage === 'call' && st.hold > 16) sendButcher(targets);
+        }
+        mimicT -= dt; if (st.mimic <= 0 && mimicT <= 0) { mimicT = MIMIC.again; if (!mimicOut()) { const e = emerge('mimic', targets, 26, 46); if (e) e.name = wornName(); else mimicT = 5; } }
+      }
+      for (let i = 0; i < bodies.length; i++) { const e = bodies[i]; if (e.then && e.state === 'roam') { e.state = e.then; e.then = null; } think(e, dt, targets); }
+      heard.length = 0;
+      for (let i = bodies.length - 1; i >= 0; i--) {
+        const e = bodies[i]; if (e.state === 'dead') { if (e.deadT > 7) { removeBody(e); bodies.splice(i, 1); } continue; }
+        if (e.boss || (frameN + e.id) % 30) continue; let d = 1e9; for (const t of targets) if (isUnder(t.z) === isUnder(e.pos.z)) d = Math.min(d, gap(t, e.pos));   // (nobody near for a while: it is somewhere else now)
+        e.alone = d > 95 ? e.alone + 30 * dt : 0; if (e.alone > 9 && targets.length) { removeBody(e); bodies.splice(i, 1); }
+      }
+    }
+    // He comes down the middle of the High Street, under its lamps, from the end one looks at; there is all the time in the world.
+    function sendButcher(targets) {
+      const t = targets[0]; let z = -66; if (t && Math.cos(t.yaw || 0) < 0 || S.pad.z < -40) z = 74; const x = P.line('z', 0); _p.x = x(z); _p.z = z; world.resolve(_p, .6);
+      butcher = spawn('brute', _p.x, _p.z, 0, 'roam'); butcher.march = true; butcher.yaw = z < 0 ? 0 : Math.PI; present({ type: 'butcher' }, true);
+    }
     function update(dt, ctx = {}) {
-      if (!shown || !L) return;
-      dt = Math.min(dt, .1); frameN++; vis += dt;
-      const targets = ctx.targets || [];
-      lastTargets = targets; authoritative = ctx.authoritative !== false; players = Math.max(1, ctx.players || 1); st.players = players;
-      rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1;
-      makeLights();
-      const me = ctx.local || (env.local && env.local());
-      if (authoritative) {
-        for (const t of targets) {
-          const key = t.id || (t.local ? 'me' : 'x'), shots = t.shots || 0, was = shotSeen.has(key) ? shotSeen.get(key) : shots;
-          if (shots > was) hear(t.x, t.z, NOISE.shot);
-          shotSeen.set(key, shots);
-          if (frameN % 15 === 0) { const r = t.crouching || t.crouch ? NOISE.crouch : t.running || t.run ? NOISE.run : t.moving ? NOISE.walk : 0; if (r) hear(t.x, t.z, r); }
-        }
-        for (const ev of step(L, st, { dt, targets })) present(ev, true);
-        // New ones come out of the dark from time to time; the call brings them in waves.
-        spawnT -= dt;
-        if (spawnT <= 0) { spawnT = rand(40, 60) - (players - 1) * 5; const under = Math.random() < .35, p = farPoint(targets, under); if (p) spawnIf(under ? 'hound' : Math.random() < .5 ? 'grinner' : 'lurker', p.x, p.z); }
-        if (st.stage === 'call' || st.stage === 'evac') {
-          waveT -= dt;
-          if (waveT <= 0) { waveT = rand(11, 16) - (players - 1) * 1.5; for (let i = 0; i < 1 + (players > 1 ? 1 : 0); i++) { const p = farPoint(targets, false); if (p) { const e = spawnIf(Math.random() < .6 ? 'grinner' : 'lurker', p.x, p.z); if (e) { e.state = 'hunt'; e.goal = { x: L.MAST.x, z: L.MAST.z }; e.lost = 0; } } } }
-          if (!butcher && st.stage === 'call' && st.hold > 20) { butcher = true; const p = farPoint(targets, false); if (p) { const e = spawn('brute', p.x, p.z); e.goal = { x: L.MAST.x, z: L.MAST.z }; } present({ type: 'butcher' }, true); }
-        }
-        if (!mimicSpawned && st.mimic <= 0) {
-          mimicSpawned = true;
-          const names = env.names ? env.names() : ['Survivor'];
-          const p = farPoint(targets, false) || { x: L.START.x, z: L.START.z - 20 };
-          spawn('mimic', p.x, p.z, 0, 'roam', names[Math.random() * names.length | 0] || 'Survivor');
-        }
-        for (const e of bodies) think(e, dt, targets);
-        heard.length = 0;
-        for (let i = bodies.length - 1; i >= 0; i--) if (bodies[i].state === 'dead' && bodies[i].deadT > 7) { removeBody(bodies[i]); bodies.splice(i, 1); }
-      } else {
-        st.clock += dt;
-        if (st.stage === 'call') st.hold += dt; else if (st.stage === 'evac') st.evacLeft = Math.max(0, st.evacLeft - dt);
-        if (st.roll.open > 0) st.roll.open = Math.max(0, st.roll.open - dt); else st.roll.next -= dt;
+      if (!shown || !world) return;
+      dt = Math.min(dt, .1); frameN++; vis += dt; const targets = ctx.targets || [], eye = ctx.viewer || env.local(), mine = ctx.local || null;
+      lastTargets = targets; authoritative = ctx.authoritative !== false; players = Math.max(1, ctx.players || 1); st.players = players; rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1;
+      for (let i = queue.length - 1; i >= 0; i--) { const q = queue[i]; q.t -= dt; if (q.t <= 0) { queue.splice(i, 1); q.fn(); } }
+      swingStep(dt);
+      if (authoritative) rule(dt, targets);
+      else {
+        st.clock += dt; if (st.dip > 0 && (st.dip -= dt) <= 0) power(st, world); if (st.stage === 'call') st.hold += dt; else if (st.stage === 'evac') { st.evacLeft = Math.max(0, st.evacLeft - dt); if (st.landT > 0) st.landT = Math.min(LAND, st.landT + dt); } else if (st.stage === 'gone') st.goneT += dt;
+        if (st.roll.open > 0) st.roll.open = Math.max(.01, st.roll.open - dt); else st.roll.next -= dt;
         for (const e of bodies) {
-          e.t += dt;
-          if (e.state === 'dead') { e.deadT += dt; continue; }
-          const k = Math.min(1, dt * 10), ahead = e.state === 'down' ? 0 : lead(e.age = (e.age || 0) + dt);
+          e.t += dt; if (e.state === 'dead') { e.deadT += dt; continue; } const k = Math.min(1, dt * 10), ahead = e.state === 'down' ? 0 : lead(e.age = (e.age || 0) + dt);
           if (Math.hypot(e.tx - e.pos.x, e.tz - e.pos.z) > 8) { e.pos.x = e.tx; e.pos.z = e.tz; }
           e.pos.x += (e.tx + (e.vx || 0) * ahead - e.pos.x) * k; e.pos.z += (e.tz + (e.vz || 0) * ahead - e.pos.z) * k; e.yaw = angle(e.yaw, e.tyaw, k);
-          e.moving = e.state === 'roam' || e.state === 'hunt';
         }
       }
-      // Blows land on whoever is in reach when they fall, judged on each survivor's own screen; a door being beaten.
+      // Blows land on whoever is in reach when they fall, judged on each survivor's own screen; a door beaten, a knock from inside.
       for (const e of bodies) if (e.attackN !== e.seenAttack) {
-        e.seenAttack = e.attackN;
-        const K = KINDS[e.type];
-        if (e.state === 'bash') { bang(e.pos.x, e.pos.z); continue; }
-        if (me && e.state !== 'dead' && e.state !== 'down' && underground(me.z) === underground(e.pos.z) && Math.hypot(me.x - e.pos.x, me.z - e.pos.z) < K.reach + .55) { if (env.hurt) env.hurt(e, K.damage / ((K.blows || BLOWS).length - 1)); }   // (two chops share it)
+        e.seenAttack = e.attackN; const K = KINDS[e.type]; if (e.type === 'mimic') { knock(e.pos.x, e.pos.z); continue; } if (e.state === 'bash') { bang(e.pos.x, e.pos.z); continue; }
+        if (mine && e.state === 'attack' && isUnder(mine.z) === isUnder(e.pos.z) && gap(mine, e.pos) < K.reach + .55) env.hurt(e, K.damage / ((K.blows || BLOWS).length - 1));   // (two chops share it)
         whoosh(e.boss ? 300 : 700, .35, .05, 0, 2, 150);
       }
-      ambience(dt);
-      show(dt, ctx, me);
+      show(dt, eye, mine);
+      storyStep(dt, mine, eye); fly(dt, eye); lightStep(eye); townStep(dt, eye);
+      if (sound && sound.update) sound.update(eye, dt); else ambience(dt, eye);
+      if ((hereT -= dt) <= 0) { hereT = .2; arrive(mine || eye); } if (authoritative && frameN % 9 === 0) ways(mine || eye);
     }
-    function removeBody(e) { live.remove(e.g); if (e.body && env.releaseMimic) env.releaseMimic(e.body); e.body = null; }
+    // Where creatures can walk in the nine blocks round a survivor, drawn a block at a time before anything hunts there.
+    let wayN = 0;
+    function ways(at) { const k = wayN++ % 9, bx = Math.floor(at.x / BLOCK) + k % 3 - 1, bz = Math.floor(at.z / BLOCK) + (k / 3 | 0) - 1; if (world.has(bx, bz) && !world.block(bx, bz).walk) nav.open((bx + .5) * BLOCK, (bz + .5) * BLOCK); }
+    let ambT = 3;
+    function ambience(dt, eye) {
+      ambT -= dt; if (ambT > 0) return; ambT = rand(5, 11);
+      if (isUnder(eye.z)) { whoosh(rand(120, 300), rand(2, 4), .03, 0, .7, 80, rand(-.6, .6)); if (Math.random() < .4) tone('sine', rand(40, 70), 30, 3, .05); } else whoosh(rand(300, 700), rand(3, 6), .025, 0, .5, 200, rand(-1, 1));
+    }
+    // Where the survivor is: in whose house, and whether a lamp burns in it; the place, else the land. Five times a second.
+    const here = { house: false, lit: false, under: false, name: '' }; let hereT = 0;
+    function arrive(at) {
+      here.under = isUnder(at.z); const l = here.under ? null : lampOver(world, at.x, at.z); here.house = !!l; here.lit = !!l && world.strength(l) > .3; if (!here.house && !here.under) here.house = indoors(at);
+      let name = ''; if (here.under) name = 'The tunnels'; else for (const p of P.PLACES) if ((p.x - at.x) ** 2 + (p.z - at.z) ** 2 < 34 * 34) { name = p.name; break; } here.name = name || (P.LANDS.get(P.landAt(at.x, at.z)) || {}).name || 'The streets';
+    }
+    // Under a roof: seven numbers each, x, z, half sizes, cos, sin, top (world.js roof()).
+    function indoors(at) {
+      const r = world.at(at.x, at.z).roofs; for (let i = 0; i < r.length; i += 7) { const dx = at.x - r[i], dz = at.z - r[i + 1], c = r[i + 4], s = r[i + 5]; if (Math.abs(dx * c - dz * s) < r[i + 2] && Math.abs(dx * s + dz * c) < r[i + 3]) return true; } return false;
+    }
 
-    function show(dt, ctx, me) {
-      const M = materials(), v = ctx.viewer || me, vx = v ? v.x : L.START.x, vz = v ? v.z : L.START.z, under = underground(vz);
-      // Only the half you are in is drawn.
-      town.visible = !under; below.visible = under;
-      // Doors swing to their state (a broken one hangs off its hinges).
-      let doorDirty = false;
-      for (let i = 0; i < L.doors.length; i++) {
-        const d = L.doors[i], want = st.doors[i] ? 1 : 0, broken = st.doors[i] === 2;
-        if (Math.abs(want - d.swing) <= 1e-4 && d.wasBroken === broken) continue;
-        doorDirty = true;
-        d.swing += (want - d.swing) * Math.min(1, dt * 6);
-        if (Math.abs(want - d.swing) <= 1e-4) d.swing = want;
-        d.wasBroken = broken;
-        const hinge = d.cells[0], hx = hinge[0] * CELL + (d.horiz ? 0 : CELL / 2), hz = hinge[1] * CELL + (d.horiz ? CELL / 2 : 0);
-        const a = d.swing * (Math.PI / 2) * .92 * (d.out[0] + d.out[1] > 0 ? 1 : -1) + (broken ? .3 : 0), len = CELL * 2;
-        const dirx = d.horiz ? Math.cos(a) : Math.sin(a), dirz = d.horiz ? -Math.sin(a) : Math.cos(a);
-        _q.setFromEuler(_e.set(broken ? .25 : 0, (d.horiz ? 0 : Math.PI / 2) + (d.horiz ? a : -a) * 1, broken ? .1 : 0));
-        _m.compose(_v.set(hx + dirx * len / 2, DOOR_H / 2 - (broken ? .2 : 0), hz + dirz * len / 2), _q, _s.set(len - .05, DOOR_H - .05, .07));
-        doorMesh.setMatrixAt(i, _m);
+    const lod = [], byFar = (a, b) => a.off - b.off;
+    function show(dt, eye, mine) {
+      const under = isUnder(eye.z), q = quality();
+      if (frameN % 8 === 0 && CR) {                  // the nearest few wear the full mesh and cast a shadow
+        lod.length = 0; for (const e of bodies) if (e.cr) { e.off = Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z) - (e.boss ? 15 : 0); lod.push(e); } lod.sort(byFar); let casting = 0;
+        for (let i = 0; i < lod.length; i++) { const e = lod[i], full = i < HC.nearMax(q) && e.off < HC.farAt(q) + 6; CR.setFar(e.cr, !full); const cast = q !== 'low' && !under && e.off < 34 && casting < 5; if (cast) casting++; if (e.casts !== cast) { e.casts = cast; for (const m of e.cr.near) m.castShadow = cast && !e.cr.far.length; for (const m of e.cr.far) m.castShadow = cast; } }
+        shadeRate = casting ? 1 : 0;
       }
-      if (doorDirty) doorMesh.instanceMatrix.needsUpdate = true;
-      // Windows: warm where the house is lit, a dying flicker on the one just broken, black glass elsewhere.
-      if (frameN % 6 === 0 || frameN < 3) {
-        L.windows.forEach((w, i) => {
-          const on = st.lamps[w.house], e = emitters[L.streetlamps.length + w.house], pop = e && e.pop > 0;
-          if (pop) _c.setRGB(Math.random() < .5 ? 1.4 : .05, Math.random() < .5 ? 1.0 : .03, .4);
-          else if (on && !w.upper) _c.setRGB(1.25, .82, .42); else if (on) _c.setRGB(.5, .32, .16); else _c.setRGB(.035, .045, .06);
-          winMesh.setColorAt(i, _c);
-        });
-        if (winMesh.instanceColor) winMesh.instanceColor.needsUpdate = true;
-      }
-      // Lamps: bulbs, glow cards facing the eye, pools of light on the ground.
-      const cam = ctx.camera;
-      for (const e of emitters) {
-        if (e.kind === 'house') { e.on = !!st.lamps[e.house]; if (e.pop > 0) { e.pop -= dt; } }
-        else if (e.gallery) e.on = e.base && !!st.breaker;
-        else if (e.kind === 'flare') { e.on = !!st.flares[e.flare]; e.flicker = true; }
-        const fl = e.flicker ? (Math.sin(vis * 23 + e.i) > -.2 || Math.random() < .3 ? 1 : .15) : 1;
-        e.level = e.on ? fl * (e.pop > 0 ? (Math.random() < .5 ? 1.4 : 0) : 1) : 0;
-        const hidden = underground(e.z) !== under;
-        _m.compose(_v.set(e.x, e.y, e.z), _q.identity(), _s.setScalar(hidden || e.level <= 0 ? 0 : 1)); lampFx.bulbs.setMatrixAt(e.i, _m);
-        _c.setHex(e.color).multiplyScalar(e.level > 0 ? 1.5 : 0); lampFx.bulbs.setColorAt(e.i, _c);
-        if (cam) _q.copy(cam.quaternion); else _q.identity();
-        const gs = (e.kind === 'street' ? 2.2 : e.kind === 'house' ? 1.4 : e.kind === 'flare' ? 2.4 : 1.2) * (hidden ? 0 : e.level);
-        _m.compose(_v.set(e.x, e.y - .1, e.z), _q, _s.set(gs, gs, gs)); lampFx.glow.setMatrixAt(e.i, _m);
-        _c.setHex(e.color).multiplyScalar(.35); lampFx.glow.setColorAt(e.i, _c);
-        _q.setFromEuler(_e.set(-Math.PI / 2, 0, 0)); const ps = (e.kind === 'street' ? 9 : e.kind === 'house' ? 6 : 5) * (hidden ? 0 : e.level > 0 ? 1 : 0);
-        _m.compose(_v.set(e.x, e.kind === 'tunnel' ? .03 : .04, e.z), _q, _s.set(ps, ps, 1)); lampFx.pools.setMatrixAt(e.i, _m);
-        _c.setHex(e.color).multiplyScalar(e.kind === 'house' ? .16 : .24); lampFx.pools.setColorAt(e.i, _c);
-      }
-      for (const k of ['bulbs', 'glow', 'pools']) { lampFx[k].instanceMatrix.needsUpdate = true; if (lampFx[k].instanceColor) lampFx[k].instanceColor.needsUpdate = true; }
-      // The real lights go to the nearest lit lamps, every fifth of a second.
-      lightT -= dt;
-      if (lightT <= 0) {
-        lightT = .2;
-        _nearEmitters.length = 0;
-        for (let i = 0; i < emitters.length; i++) {
-          const e = emitters[i]; if (!e.on || underground(e.z) !== under) continue;
-          const dx = e.x - vx, dz = e.z - vz, d2 = dx * dx + dz * dz;
-          if (d2 < 1156) { e._d2 = d2; _nearEmitters.push(e); }
-        }
-        _nearEmitters.sort((a, b) => a._d2 - b._d2);
-        for (let i = 0; i < lights.length; i++) {
-          const l = lights[i], p = _nearEmitters[i]; l.userData.e = p || null;
-          if (p) { l.position.set(p.x, p.y - .3, p.z); l.color.setHex(p.color, THREE.LinearSRGBColorSpace); l.distance = p.kind === 'street' ? 16 : 11; }
-        }
-      }
-      for (const l of lights) { const e = l.userData.e; light(l, e ? e.level * (e.kind === 'street' ? 1.1 : e.kind === 'house' ? 1 : .8) : 0); }
-      if (moon) light(moon, under ? 0 : .5);
-      // Fuses turn; the mast's red lamp blinks, steadier once it calls; the pad lights up.
-      if (questFx) {
-        const show = (g, on, y0, k) => { g.visible = on && underground(g.position.z) === under; if (g.visible) { g.children[0].rotation.y += dt * 1.5; g.children[1].material.opacity = .55 + .45 * Math.sin(vis * 3 + k); } };
-        show(questFx.map, !st.map, .9, 0); show(questFx.key, !st.key, .95, 1); show(questFx.breaker, true, 1.2, 2);
-        questFx.breaker.children[0].rotation.y = 0; questFx.breaker.children[1].material.color.setHex(st.breaker ? 0x40ff70 : 0xff3020);
-        questFx.flares.forEach((g, i) => { const lit = !!st.flares[i]; g.visible = !under && (st.stage === 'evac' || lit); g.children[1].scale.setScalar(lit ? 1.6 + Math.random() * .5 : .6); g.children[1].material.opacity = lit ? 1 : .5 + .5 * Math.sin(vis * 5 + i); });
-      }
-      fuseFx.forEach((g, i) => { g.visible = !st.fuses[i] && underground(fuses[i].z) === under; g.children[0].rotation.y += dt * 2; g.children[0].position.y = .9 + Math.sin(vis * 2 + i) * .06; });
-      if (mastLamp) { const blink = st.stage === 'search' ? (Math.sin(vis * 2.2) > .6 ? 1 : 0) : .7 + .3 * Math.sin(vis * 8); mastLamp.material.opacity = blink; mastLamp.visible = !under; }
-      if (padRing) { padRing.visible = !under && st.stage !== 'search'; padRing.material.opacity = st.stage === 'evac' ? .6 + .4 * Math.sin(vis * 6) : .35; }
-      // The helicopter: comes down over the pad, waits, lifts away.
-      if (heli) {
-        const on = st.stage === 'evac' || st.stage === 'gone'; heli.visible = on && !under;
-        if (on) { const left = st.stage === 'gone' ? -1 : st.evacLeft, land = st.stage === 'gone' ? 1 : clamp01(st.landT / LAND), lift = st.stage === 'gone' ? 1 : 0; heli.position.set(L.PAD.x, .5 + (1 - land) * 26 + lift * 40, L.PAD.z); void left; heli.userData.rotor.rotation.y += dt * 30; rotorT -= dt; if (rotorT <= 0) { rotorT = .09; const [vv] = place(heli.position.x, heli.position.z, 90); whoosh(180, .12, .07 * (.2 + vv), 0, 1.4, 120); } }
-      }
-      // Bodies: place, pose, the Mimic's borrowed body.
-      const eye = me ? { x: me.x, z: me.z, yaw: me.yaw, torch: true } : null;
-      for (const e of bodies) {
-        const K = KINDS[e.type], f = e.g, s = e.state;
-        f.position.set(e.pos.x, 0, e.pos.z); f.rotation.y = e.yaw;
-        f.visible = underground(e.pos.z) === under && !(s === 'dead' && e.deadT > 6.5);
-        const moved = e.px === undefined ? 0 : Math.hypot(e.pos.x - e.px, e.pos.z - e.pz) / Math.max(dt, 1e-3);
-        const vxm = e.px === undefined ? 0 : (e.pos.x - e.px) / Math.max(dt, 1e-3), vzm = e.px === undefined ? 0 : (e.pos.z - e.pz) / Math.max(dt, 1e-3);
-        e.px = e.pos.x; e.pz = e.pos.z; e.spd = (e.spd || 0) + (Math.min(moved, 12) - (e.spd || 0)) * (1 - Math.exp(-dt * 6));
-        if (e.type === 'mimic') {
-          if (!e.body && env.mimicBody) e.body = env.mimicBody(e.name);
-          if (e.body) e.body.pose({ x: e.pos.x, z: e.pos.z, yaw: e.yaw, vx: Math.abs(vxm) > 8 ? 0 : vxm, vz: Math.abs(vzm) > 8 ? 0 : vzm, visible: f.visible && s !== 'dead', name: e.name }, dt);
-          continue;
-        }
-        const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > 5;
-        const mdt = dread ? dread.hold(e, f, dt, creepy() && far && (s === 'hunt' || s === 'roam' && e.type !== 'hound')) : dt;
-        if (dread && (!e.rig || e.rig.info.eyes)) dread.shine(e, eye, EYES[e.type], s === 'hunt' || s === 'attack' || s === 'bash' ? 1 : s === 'roam' ? .6 : 0, (ax, az, bx, bz) => clear(L, st.doors, ax, az, bx, bz));
+      if (mine) { who.x = mine.x; who.z = mine.z; who.yaw = mine.yaw || 0; }
+      for (let i = 0; i < bodies.length; i++) {
+        const e = bodies[i], K = KINDS[e.type], f = e.g, s = e.state; f.position.set(e.pos.x, 0, e.pos.z); f.rotation.y = e.yaw; const off = Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z);
+        f.visible = off < 190 && isUnder(e.pos.z) === under && !(s === 'dead' && e.deadT > 6.5);
+        const h = Math.max(dt, 1e-3), first = e.px === undefined, vx = first ? 0 : (e.pos.x - e.px) / h, vz = first ? 0 : (e.pos.z - e.pz) / h; e.px = e.pos.x; e.pz = e.pos.z; e.spd = (e.spd || 0) + (Math.min(Math.sqrt(vx * vx + vz * vz), 12) - (e.spd || 0)) * (1 - Math.exp(-dt * 6));
+        if (e.type === 'mimic') { if (!e.body && env.mimicBody) e.body = env.mimicBody(e.name); if (e.body) { const b = e.pose || (e.pose = {}); b.x = e.pos.x; b.z = e.pos.z; b.yaw = e.yaw; b.vx = Math.abs(vx) > 8 ? 0 : vx; b.vz = Math.abs(vz) > 8 ? 0 : vz; b.visible = f.visible && s !== 'dead'; b.name = e.name; e.body.pose(b, dt); } continue; }
+        const mdt = dread ? dread.hold(e, f, dt, creepy() && off > 5 && !e.boss && (s === 'hunt' || s === 'roam' && e.type !== 'hound')) : dt;
+        if (dread && mine && (!e.rig || e.rig.info.eyes)) dread.shine(e, who, EYES[e.type], s === 'hunt' || s === 'attack' || s === 'bash' ? .8 : s === 'roam' ? .4 : 0, eyesMeet);
         if (e.mixer) {
-          const has = n => !!e.actions[n];
-          const stp = (s === 'roam' || s === 'hunt') && HC ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), e.id % 2 ? 'walk2' : 'walk', e.current, .3) : null;
+          const act = e.actions, moving = s === 'roam' || s === 'hunt', stp = moving ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), e.id % 2 ? 'walk2' : 'walk', e.current, .3) : null;
           // Standing (between blows, listening) it breathes and twitches rather than treading on the spot.
-          const idle = e.id % 2 && has('idle2') ? 'idle2' : 'idle', stands = stp && has(idle) && e.spd < (e.current === idle ? .3 : .12);
-          if (s === 'dead' || s === 'down') play(e, has('death') ? (e.id % 2 && has('death2') ? 'death2' : 'death') : 'walk', has('death'));
-          else if (s === 'attack' || s === 'bash') play(e, has('attack') ? (e.id % 2 && has('attack2') ? 'attack2' : 'attack') : 'walk', s === 'attack' && has('attack'));
-          else if (s === 'rise') play(e, has('rise') ? 'rise' : has('scream') ? 'scream' : has('idle') ? 'idle' : 'walk', has('rise'));
-          else play(e, stands ? idle : stp ? stp.clip : 'walk');
-          const now = e.actions[e.current];
-          if (now) now.timeScale = e.still ? 0 : stands ? 1 : stp ? stp.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : 1;
-          e.mixer.update(mdt * (s === 'dead' && !has('death') ? 0 : 1));
-          if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(quality()));
-        } else { e.inner.position.y = s === 'attack' || s === 'bash' ? .15 : Math.abs(Math.sin(vis * 6 + e.id)) * (s === 'hunt' ? .08 : .03); e.inner.rotation.x = s === 'attack' || s === 'bash' ? .5 : 0; }
-        const lay = (s === 'dead' || s === 'down') && !(e.actions && e.actions.death) ? Math.min(1, e.t * 2 + (e.deadT || 0)) : 0;
-        e.inner.rotation.z = lay * 1.45; e.inner.position.x = lay * K.size * .25;
-        f.position.y = s === 'dead' ? -Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && !(e.actions && e.actions.rise) ? -Math.max(0, 1 - e.t / 1.2) * K.size : 0;
-        // (one whose rise begins lying down comes up out of the ground the first time; brought down, it gets up from where it lies)
-        if (s === 'down') e.fell = true;
-        if (s === 'rise' && !e.fell && e.cr && e.actions.rise && !e.cr.info.deep) f.position.y = -Math.max(0, 1 - e.t / 1.2) * K.size * .54;
-        if (e.climbT > 0) { e.climbT -= dt; f.position.y -= e.climbT * 1.2; }
-        if (e.hitAt > vis - .12) e.inner.position.x += Math.sin(vis * 80) * .03;
+          const idle = e.id % 2 && act.idle2 ? 'idle2' : 'idle', stands = stp && act[idle] && e.spd < (e.current === idle ? .3 : .12);
+          if (s === 'dead' || s === 'down') play(e, act.death ? e.id % 2 && act.death2 ? 'death2' : 'death' : 'walk', !!act.death);
+          else if (s === 'attack' || s === 'bash') play(e, act.attack ? e.id % 2 && act.attack2 ? 'attack2' : 'attack' : 'walk', s === 'attack' && !!act.attack);
+          else if (s === 'rise') play(e, act.rise ? 'rise' : act.scream ? 'scream' : act.idle ? 'idle' : 'walk', !!act.rise); else play(e, stands ? idle : stp ? stp.clip : 'walk');
+          const now = act[e.current]; if (now) now.timeScale = e.still ? .02 : stands ? 1 : stp ? stp.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : 1;
+          if (off < 60 || (frameN + e.id) % 3 === 0) { e.mixer.update((mdt + (e.owed || 0)) * (s === 'dead' && !act.death ? 0 : 1)); e.owed = 0; } else e.owed = (e.owed || 0) + mdt;
+          if (e.boss && moving && e.spd > .5) { e.walked = (e.walked || 0) + e.spd * dt; if (e.walked > 1.5) { e.walked = 0; tread(e.pos.x, e.pos.z); if (mine && gap(mine, e.pos) < 28) env.shake(.16 * (1 - gap(mine, e.pos) / 28)); } }
+        }
+        const lay3 = (s === 'dead' || s === 'down') && !(e.actions && e.actions.death) ? Math.min(1, e.t * 2 + e.deadT) : 0; e.inner.rotation.z = lay3 * 1.45; e.inner.position.x = lay3 * K.size * .25;
+        f.position.y = s === 'dead' ? -Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && !e.fell && !(e.cr && e.cr.info.deep && e.actions.rise) ? -Math.max(0, 1 - e.t / 1.2) * K.size * (e.actions.rise ? .54 : 1) : 0;
+        if (s === 'down') e.fell = true; if (e.hitAt > vis - .12) e.inner.position.x += Math.sin(vis * 80) * .03;
       }
     }
+    const who = { x: 0, z: 0, yaw: 0, torch: true }, _a = { x: 0, z: 0 }, _b = { x: 0, z: 0 }, eyesMeet = (ax, az, bx, bz) => { _a.x = ax; _a.z = az; _b.x = bx; _b.z = bz; return nav.sees(_a, _b); };
 
     /* ---------- survivors' guns ---------- */
     function trace(o, d, max) {
       let best = null;
       for (const e of bodies) {
-        if (e.state === 'dead' || e.state === 'down' || e.state === 'rise' && e.t < .4) continue;
-        // (one on all fours is hit in the face where its face is)
-        if (e.type === 'hound' && CR) { const t = CR.headAt(e.cr, e.rig, o, d, best ? best.distance : max); if (t >= 0) { best = { e, distance: t, y: o.y + d.y * t, head: true }; continue; } }
-        const K = KINDS[e.type], ox = o.x - e.pos.x, oz = o.z - e.pos.z, a = d.x * d.x + d.z * d.z; if (a < 1e-5) continue;
-        const r = K.radius + .05, b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - r * r, disc = b * b - 4 * a * c; if (disc < 0) continue;
-        let t = (-b - Math.sqrt(disc)) / (2 * a); if (t < 0) t = (-b + Math.sqrt(disc)) / (2 * a);
-        if (t < 0 || t >= max || best && t >= best.distance) continue;
-        const y = o.y + d.y * t; if (y < 0 || y > K.height) continue;
-        best = { e, distance: t, y, head: y > K.height * .82 };
+        if (e.state === 'dead' || e.state === 'down' || e.state === 'rise' && e.t < .4 || (o.x - e.pos.x) ** 2 + (o.z - e.pos.z) ** 2 > (max + 3) ** 2) continue;
+        if (e.type === 'hound' && CR && e.cr) { const t = CR.headAt(e.cr, e.rig, o, d, best ? best.distance : max); if (t >= 0) { best = { e, distance: t, y: o.y + d.y * t, head: true }; continue; } }   // (one on all fours is hit in the face where its face is)
+        const K = KINDS[e.type], ox = o.x - e.pos.x, oz = o.z - e.pos.z, a = d.x * d.x + d.z * d.z; if (a < 1e-5) continue; const r = K.radius + .05, b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - r * r, disc = b * b - 4 * a * c; if (disc < 0) continue;
+        let t = (-b - Math.sqrt(disc)) / (2 * a); if (t < 0) t = (-b + Math.sqrt(disc)) / (2 * a); if (t < 0 || t >= max || best && t >= best.distance) continue; const y = o.y + d.y * t; if (y < 0 || y > K.height) continue; best = { e, distance: t, y, head: y > K.height * .82 };
       }
       return best;
     }
     function hit(e, damage, dir) {
-      if (!e || !e.city || e.state === 'dead' || e.state === 'down') return false;
-      e.hitAt = vis;
-      if (env.blood) env.blood(e.pos.x, KINDS[e.type].height * .6, e.pos.z, dir, Math.min(2, damage * .5));
-      if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; }
-      return wound(e, damage);
+      if (!e || !e.city || e.state === 'dead' || e.state === 'down') return false; e.hitAt = vis; env.blood(e.pos.x, KINDS[e.type].height * .6, e.pos.z, dir, Math.min(2, damage * .5));
+      if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; } return wound(e, damage);
     }
     function wound(e, damage) {
-      const K = KINDS[e.type];
-      if (e.type === 'mimic') { reveal(e); return false; }
-      e.hp -= damage;
-      const near = lastTargets.slice().sort((a, b) => Math.hypot(a.x - e.pos.x, a.z - e.pos.z) - Math.hypot(b.x - e.pos.x, b.z - e.pos.z))[0];
-      if (near && e.state !== 'attack' && e.state !== 'rise') { e.goal = { x: near.x, z: near.z }; e.state = 'hunt'; e.lost = 0; }
-      if (e.hp > 0) return false;
-      e.hp = 0; e.t = 0; e.dead = true;
-      if (K.boss) { e.state = 'down'; if (env.voice) env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1); if (env.banner) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: 'Not for long', duration: 2.2 }); }
-      else { e.state = 'dead'; e.deadT = 0; if (env.voice) env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, .9); }
-      return true;
+      const K = KINDS[e.type]; if (e.type === 'mimic') { reveal(e); return false; } e.hp -= damage; let near = null; for (const t of lastTargets) if (!near || gap(t, e.pos) < gap(near, e.pos)) near = t;
+      if (near && e.state !== 'attack' && e.state !== 'rise') { e.goal.x = near.x; e.goal.z = near.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; e.march = false; e.creep = null; } if (e.hp > 0) return false;
+      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: 'Not for long', duration: 2.2 }); return true;
     }
     function laser(x, z, range) {
-      const out = [];
-      for (const e of bodies) if (e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic' && Math.hypot(e.pos.x - x, e.pos.z - z) < range && clear(L, st.doors, x, z, e.pos.x, e.pos.z) && wound(e, e.boss ? 14 : 99)) out.push(e);
-      hear(x, z, NOISE.laser);
-      return out;
+      const out = [], at = { x, z }; for (const e of bodies) if (e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic' && gap(at, e.pos) < range && nav.sees(at, e.pos) && wound(e, e.boss ? 14 : 99)) out.push(e); hear(x, z, NOISE.laser); return out;
     }
     function bodyBlocks(from, to, r) {
-      for (const e of bodies) {
-        if (e.state === 'dead' || e.state === 'down' || e.type === 'mimic') continue;
-        const p = e.pos, min = r + KINDS[e.type].radius * .8, now = Math.hypot(to.x - p.x, to.z - p.z);
-        if (now < min && now < Math.hypot(from.x - p.x, from.z - p.z)) return true;
-      }
-      return false;
+      for (const e of bodies) { if (e.state === 'dead' || e.state === 'down' || e.type === 'mimic') continue; const min = r + KINDS[e.type].radius * .8, now = gap(to, e.pos); if (now < min && now < gap(from, e.pos)) return true; } return false;
     }
     function frameHead(e) {
-      if (!e || !e.city || !e.headBone) return;
-      const head = e.g.userData.head; if (head.parent !== e.g) return;
-      e.g.updateMatrixWorld(true);
-      e.g.worldToLocal(e.headBone.getWorldPosition(head.position)); head.position.y += .08; e.g.userData.headHeight = head.position.y;
+      if (!e || !e.city || !e.headBone) return; const head = e.g.userData.head; e.g.updateMatrixWorld(true); if (head.parent !== e.g) return; e.g.worldToLocal(e.headBone.getWorldPosition(head.position)); head.position.y += .08; e.g.userData.headHeight = head.position.y;
     }
 
     /* ---------- co-op ---------- */
-    // Host to guests, ten times a second: [stage, clock*10, fuse bits, hold*10, evacLeft*10, roll [next*10, open*10, n],
-    //   lamps bits (as a string of 0/1), doors (string of 0/1/2), marked ids, bodies [[id, kind, x*10, z*10, yaw*100,
-    //   state, attacks, hp*10, name]]]
+    // Host to guests, ten times a second: [stage, clock*10, fuse bits, hold*10, evacLeft*10, roll [next*10 (-1: not yet), open*10, n],
+    //   errands (map | key << 1 | breaker << 2 | flare i << 3 + i), landing*10, marked ids, bodies [[id, kind, x*10, z*10, yaw*100, state,
+    //   attacks, hp*10, name]], ride*10, aboard ids, calls, changes so far, the last of them [[n, 'l' | 'd' | 's' (slammed), id, value]], all of them]
+    // The last is world.story(), every lamp and door that is not as it was built: every two seconds, for whoever joins or missed one.
+    let frames = 0, told = 0;
     function frame() {
-      return [STAGES.indexOf(st.stage), Math.round(st.clock * 10), st.fuses.reduce((b, v, i) => b | (v ? 1 << i : 0), 0), Math.round(st.hold * 10), Math.round(st.evacLeft * 10),
-        [Math.round(st.roll.next * 10), Math.round(st.roll.open * 10), st.roll.n], st.lamps.join(''), Array.from(st.doors).join(''), st.marked.map(m => String(m.id)).slice(0, 4),
+      const full = frames++ % 20 === 0 && !swings.length;
+      return [STAGES.indexOf(st.stage), Math.round(st.clock * 10), st.fuses.reduce((b, v, i) => b | (v ? 1 << i : 0), 0), Math.round(st.hold * 10), Math.round(st.evacLeft * 10), [st.roll.next === Infinity ? -1 : Math.round(st.roll.next * 10), Math.round(st.roll.open * 10), st.roll.n],
+        (st.map ? 1 : 0) | (st.key ? 2 : 0) | (st.breaker ? 4 : 0) | st.flares.reduce((b, v, i) => b | (v ? 8 << i : 0), 0), Math.round(st.landT * 10), st.marked.map(m => m.id).slice(0, 4),
         bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)).slice(0, 16).map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10), e.type === 'mimic' ? String(e.name || '').slice(0, 18) : '']),
-        // the errands: map | key << 1 | breaker << 2 | flare i << 3 + i; the landing, in tenths
-        (st.map ? 1 : 0) | (st.key ? 2 : 0) | (st.breaker ? 4 : 0) | st.flares.reduce((b, v, i) => b | (v ? 8 << i : 0), 0), Math.round(st.landT * 10)];
+        Math.round(st.goneT * 10), st.aboard.slice(0, 8), st.calls, logN, log.slice(-6), full ? world.story() : 0];
     }
+    const num = v => Number.isFinite(v) ? v : 0, isId = v => typeof v === 'string' && v.length < 48;
     function apply(data, ts) {
-      if (!Array.isArray(data) || data.length < 10 || !Array.isArray(data[9]) || !Array.isArray(data[5])) return;
-      const num = v => Number.isFinite(v) ? v : 0;
-      const was = { stage: st.stage, fuses: st.fuses.slice(), roll: st.roll.open, n: st.roll.n, lamps: st.lamps.slice(), doors: Array.from(st.doors), map: st.map, key: st.key, breaker: st.breaker, flares: st.flares.slice(), landed: st.landT >= LAND };
-      if (Number.isFinite(data[10])) { const q = data[10]; st.map = q & 1; st.key = q & 2 ? 1 : 0; st.breaker = q & 4 ? 1 : 0; st.flares = st.flares.map((_, i) => q & 8 << i ? 1 : 0); }
-      if (Number.isFinite(data[11])) st.landT = data[11] / 10;
-      st.stage = STAGES[num(data[0])] || st.stage; st.clock = num(data[1]) / 10;
-      const bits = num(data[2]); st.fuses = st.fuses.map((_, i) => bits & 1 << i ? 1 : 0);
-      st.hold = num(data[3]) / 10; st.evacLeft = num(data[4]) / 10;
-      st.roll.next = num(data[5][0]) / 10; st.roll.open = num(data[5][1]) / 10; st.roll.n = num(data[5][2]);
-      if (typeof data[6] === 'string' && data[6].length === st.lamps.length) st.lamps = [...data[6]].map(c => c === '1' ? 1 : 0);
-      if (typeof data[7] === 'string' && data[7].length === st.doors.length) for (let i = 0; i < st.doors.length; i++) st.doors[i] = Math.min(2, data[7].charCodeAt(i) - 48) || 0;
-      st.marked = Array.isArray(data[8]) ? data[8].filter(v => typeof v === 'string').map(id => ({ id, t: 1 })) : [];
-      const ev = [];
-      for (let i = 0; i < st.fuses.length; i++) if (st.fuses[i] && !was.fuses[i]) ev.push({ type: 'fuse', id: i, n: st.fuses.filter(Boolean).length });
-      if (st.map && !was.map) ev.push({ type: 'map' }); if (st.key && !was.key) ev.push({ type: 'key' }); if (st.breaker && !was.breaker) ev.push({ type: 'breaker' });
-      for (let i = 0; i < st.flares.length; i++) if (st.flares[i] && !was.flares[i]) ev.push({ type: 'flare', id: i, n: st.flares.filter(Boolean).length });
-      if (st.landT >= LAND && !was.landed) ev.push({ type: 'landed' });
-      if (was.stage !== st.stage) for (let i = STAGES.indexOf(was.stage) + 1; i <= STAGES.indexOf(st.stage); i++) ev.push({ type: ['search', 'call', 'evac', 'gone'][i] });
-      if (st.roll.open > 0 && !(was.roll > 0)) ev.push({ type: 'roll', n: st.roll.n + 1 });
-      if (st.roll.n > was.n) ev.push({ type: 'rollEnd', out: st.marked.map(m => m.id) });
-      for (let i = 0; i < st.lamps.length; i++) if (was.lamps[i] && !st.lamps[i]) ev.push({ type: 'lamp', house: i });
-      for (let i = 0; i < st.doors.length; i++) if (st.doors[i] !== was.doors[i]) ev.push({ type: st.doors[i] === 2 ? 'broken' : st.doors[i] ? 'open' : 'shut', id: i });
-      quiet = ev.length > 6; for (const e of ev) present(e, false); quiet = false;
-      const seen = new Set();
+      if (!Array.isArray(data) || data.length < 15 || !Array.isArray(data[9]) || !Array.isArray(data[5]) || !Array.isArray(data[14])) return;
+      const was = { stage: st.stage, fuses: st.fuses.slice(), open: st.roll.open, n: st.roll.n, map: st.map, key: st.key, breaker: st.breaker, flares: st.flares.slice(), landed: st.landT >= LAND, goneT: st.goneT, calls: st.calls }, ev = [];
+      st.stage = STAGES[num(data[0])] || st.stage; st.clock = num(data[1]) / 10; const bits = num(data[2]), q = num(data[6]); st.fuses = st.fuses.map((_, i) => bits >> i & 1); st.hold = num(data[3]) / 10; st.evacLeft = num(data[4]) / 10;
+      st.roll.next = num(data[5][0]) < 0 ? Infinity : num(data[5][0]) / 10; st.roll.open = num(data[5][1]) / 10; st.roll.n = num(data[5][2]); st.map = q & 1; st.key = q >> 1 & 1; st.breaker = q >> 2 & 1; st.flares = st.flares.map((_, i) => q >> 3 + i & 1);
+      st.landT = num(data[7]) / 10; st.marked = Array.isArray(data[8]) ? data[8].filter(isId).map(id => ({ id, t: 1 })) : []; st.goneT = num(data[10]) / 10; st.aboard = Array.isArray(data[11]) ? data[11].filter(isId) : []; st.calls = num(data[12]);
+      if (st.map && !was.map) ev.push({ type: 'map' }); if (st.key && !was.key) ev.push({ type: 'key' });
+      for (let i = 0; i < st.fuses.length; i++) if (st.fuses[i] && !was.fuses[i]) ev.push({ type: 'fuse', id: i, n: fusesTaken(st) }); if (st.breaker && !was.breaker) ev.push({ type: 'breaker' });
+      if (was.stage !== st.stage) { if (st.stage === 'search') ev.push({ type: 'again' }); else for (let i = STAGES.indexOf(was.stage) + 1; i <= STAGES.indexOf(st.stage); i++) ev.push({ type: STAGES[i], aboard: st.aboard }); }
+      for (let i = 0; i < st.flares.length; i++) if (st.flares[i] && !was.flares[i]) ev.push({ type: 'flare', id: i, n: count(st.flares) }); if (st.landT >= LAND && !was.landed && st.stage === 'evac') ev.push({ type: 'landed' });
+      if (st.roll.open > 0 && !(was.open > 0)) ev.push({ type: 'roll', n: st.roll.n + 1 }); if (st.roll.n > was.n) ev.push({ type: 'rollEnd', out: st.marked.map(m => m.id) }); if (st.stage === 'gone' && was.goneT <= RIDE - 3 && st.goneT > RIDE - 3) ev.push({ type: 'dark' });
+      // The lamps and doors: one after another as they changed; whoever has missed some waits for the whole.
+      const n = num(data[13]), all = data[15]; if (n > told) {
+        const list = data[14].filter(c => Array.isArray(c) && c[0] > told && isId(c[2])).sort((a, b) => a[0] - b[0]);
+        if (list.length === n - told) { for (const [, kind, id, v] of list) if (kind === 'l') { const l = lampBy(id); world.setLamp(id, num(v)); if (l) ev.push({ type: 'lamp', id, x: l.x, z: l.z }); } else { setDoor(id, num(v), false); ev.push({ type: kind === 's' ? 'slam' : v === 2 ? 'broken' : v ? 'open' : 'shut', id }); } told = logN = n; }
+      }
+      if (all && n >= told && Array.isArray(all.lamps) && Array.isArray(all.doors)) { retell(all); power(st, world); told = logN = n; }
+      if (ev.length || st.stage === 'gone') power(st, world); quiet = ev.length > 6; for (const e of ev) present(e, false); quiet = false;
       for (const v of data[9].slice(0, 16)) {
-        if (!Array.isArray(v) || v.length < 8 || !v.slice(0, 8).every(Number.isFinite)) continue;
-        const type = KIND_IDS[v[1]]; if (!type) continue;
-        seen.add(v[0]);
-        let e = bodies.find(o => o.id === v[0]);
-        if (!e) { e = spawn(type, v[2] / 10, v[3] / 10, v[0], STATES[v[5]] || 'roam', typeof v[8] === 'string' ? v[8] : ''); e.seenAttack = v[6]; }
-        reckonFrame(e, v[2] / 10, v[3] / 10, ts); e.tx = v[2] / 10; e.tz = v[3] / 10; e.tyaw = v[4] / 100;
-        const s = STATES[v[5]] || 'roam';
+        if (!Array.isArray(v) || v.length < 8 || !v.slice(0, 8).every(Number.isFinite)) continue; const type = KIND_IDS[v[1]]; if (!type) continue; let e = bodies.find(o => o.id === v[0]);
+        if (!e) { e = spawn(type, v[2] / 10, v[3] / 10, v[0], STATES[v[5]] || 'roam', typeof v[8] === 'string' ? v[8] : ''); e.seenAttack = v[6]; if (e.boss) butcher = e; }
+        reckonFrame(e, v[2] / 10, v[3] / 10, ts); e.tx = v[2] / 10; e.tz = v[3] / 10; e.tyaw = v[4] / 100; e.told = frameN; const s = STATES[v[5]] || 'roam';
         if (s !== e.state) { if ((s === 'dead' || s === 'down') && vis - e.hitAt < 1.6 && env.onKill && e.type !== 'mimic') env.onKill(e, false); e.state = s; e.t = 0; e.dead = s === 'dead' || s === 'down'; if (s === 'dead') e.deadT = 0; }
         e.attackN = v[6]; e.hp = v[7] / 10;
       }
-      for (let i = bodies.length - 1; i >= 0; i--) if (!seen.has(bodies[i].id)) {
-        const e = bodies[i];
-        if (e.type === 'mimic' && e.state !== 'dead') present({ type: 'reveal', x: e.pos.x, z: e.pos.z, name: e.name }, false);
-        removeBody(e); bodies.splice(i, 1);
-      }
+      for (let i = bodies.length - 1; i >= 0; i--) { const e = bodies[i]; if (e.told === frameN) continue; if (e.type === 'mimic' && e.state !== 'dead' && gap(e.pos, env.local()) < 40) present({ type: 'reveal', x: e.pos.x, z: e.pos.z, name: e.name }, false); removeBody(e); bodies.splice(i, 1); }
+    }
+    const lampBy = id => { const m = env.local(); _lamps.length = 0; for (const l of world.spots('lamps', m.x, m.z, 90, _lamps)) if (l.id === id) return l; return null; };
+    // Everything that is not as it was built, at once and without a sound.
+    function retell(all) {
+      const doors = all.doors.filter(d => Array.isArray(d) && isId(d[0]) && d[1] && typeof d[1] === 'object'); world.tell({ lamps: all.lamps.filter(l => Array.isArray(l) && isId(l[0])).map(l => [l[0], num(l[1])]), doors });
+      swings.length = 0; for (const [id, how] of doors) st.doors.set(id, how.solid === false ? how.tx ? 2 : 1 : 0);
     }
     function report() { if (!dealt.size) return null; return [...dealt].slice(-8).map(([id, total]) => [id, Math.round(total * 10)]); }
     function applyHits(peer, list) {
@@ -1547,135 +1002,117 @@
       // The first report from each partner after taking the town over (adopt) only sets where their totals stand.
       let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
       for (const v of list.slice(0, 8)) {
-        if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue;
-        if (first) { done.set(v[0], v[1] / 10); continue; }
-        const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue;
-        done.set(v[0], total);
-        const e = bodies.find(o => o.id === v[0]); if (e && e.state !== 'dead' && e.state !== 'down') wound(e, extra);
+        if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue; if (first) { done.set(v[0], v[1] / 10); continue; }
+        const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue; done.set(v[0], total); const e = bodies.find(o => o.id === v[0]); if (e && e.state !== 'dead' && e.state !== 'down') wound(e, extra);
       }
     }
-    // This machine takes the town over from a host who left (co-op): new creatures get ids past the ones it mirrors,
-    // each partner's running hit totals count as already dealt, and a roll-call mark on this survivor (by peer id on
-    // the old host) becomes its own ('me').
+    // This machine takes the town over from a host who left (co-op): new creatures get ids past the ones it mirrors, each
+    // partner's running hit totals count as already dealt, and what the old host knew this survivor by (their peer id) becomes 'me'.
     function adopt(myPeer) {
-      let top = 0; for (const e of bodies) top = Math.max(top, e.id | 0);
-      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); baseline = true; authoritative = true; guestBuild = false;
-      if (st && myPeer) for (const m of st.marked) if (m.id === myPeer) m.id = 'me';
-    }
-    function useNow(id) {
-      if (!authoritative) return false;
-      const ev = use(L, st, id); for (const e of ev) present(e, true); return ev.length > 0;
+      let top = 0; for (const e of bodies) { top = Math.max(top, e.id | 0); e.goal.on = false; e.via = e.trail = e.wait = null; e.wander.t = 0; if (e.boss) butcher = e; }
+      nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); went.clear(); shotSeen.clear(); baseline = true; authoritative = true; guestBuild = false; frames = 0; spawnT = Math.max(spawnT, 8);
+      if (st && myPeer) { for (const m of st.marked) { if (m.id === String(myPeer)) m.id = 'me'; m.t = Math.max(m.t, 6); } st.aboard = st.aboard.map(id => id === String(myPeer) ? 'me' : id); }
     }
 
     /* ---------- on and off ---------- */
-    function clearEnemies() { for (const e of bodies) removeBody(e); bodies.length = 0; }
     function build(worldSeed) {
-      clearEnemies();
-      const seed = worldSeed | 0 || 1;
-      L = layout(seed); st = initialState(L, seed, players); fuses = fuseSpots(L, seed); quests = questOf(L, seed);
-      nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); heard.length = 0; fields.clear();
-      spawnT = 28; waveT = 10; rollShown = false; mimicSpawned = false; butcher = false; lightT = 0;
-      if (builtSeed !== seed) { buildTown(); builtSeed = seed; } else { buildDynamic(); }
-      for (const l of lights) l.userData.e = null;
-      if (!guestBuild) {
-        const pts = [[at(30), at(30)], [at(120), at(36)], [at(28), at(118)], [at(122), at(118)]];
-        pts.slice(0, 2 + Math.min(2, players - 1)).forEach(([x, z], i) => { const p = resolve(L, st.doors, { x, z }, .4); spawn(i % 2 ? 'lurker' : 'grinner', p.x, p.z, 0, 'roam'); });
-        for (const c of L.chambers.slice(0, 2 + (players > 2 ? 1 : 0))) { const p = resolve(L, st.doors, { x: C((c.x0 + c.x1) / 2), z: C((c.z0 + c.z1) / 2) }, .4); spawn('hound', p.x, p.z, 0, 'roam'); }
-      }
-      load();
-      // The game's own grid (35 x 35 cells of 3 m) for its map and paths: open where the town is mostly open.
-      const g = [], S = 3, N = 35;
-      for (let z = 0; z < N; z++) { const row = []; for (let x = 0; x < N; x++) { let solid = 0; for (let k = 0; k < 4; k++) { const cx = Math.min(W - 1, Math.floor((x * S + .4 + (k % 2) * 2.2) / CELL)), cz = Math.min(W - 1, Math.floor((z * S + .4 + (k >> 1) * 2.2) / CELL)); if (L.g[idx(cx, cz)] !== OPEN && L.g[idx(cx, cz)] !== DOOR) solid++; } row.push(solid >= 3 ? 1 : 0); } g.push(row); }
-      return g;
+      clearEnemies(); const seed = worldSeed | 0 || 1;
+      world = P.world(seed); nav = P.nav(world, { patient: true }); S = plot(seed, world); st = initialState(S, players); if (S.missing.length) console.info('[The Hollow] city: places of our own for', S.missing.join(', '));
+      power(st, world); nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); went.clear(); heard.length = queue.length = swings.length = log.length = 0; logN = told = frames = 0; butcher = null;
+      spawnT = 14; waveT = 10; mimicT = 0; usedAt = -1; hereT = 0;
+      for (const p of parts) p.use?.(world); if (sound && sound.use) sound.use(world); if (things) lay(); if (plain && loaded) plain.prepare(S.START.x, S.START.z);
+      // Two are about already, some streets away from the bus.
+      if (!guestBuild) for (const [type, x, z] of [['grinner', 52, 108], ['lurker', -60, 110]]) { const g = world.grave(x, z, 30) || [x, z], p = world.resolve({ x: g[0], z: g[1] }, .4); spawn(type, p.x, p.z, 0, 'roam'); }
+      load(); return world;
     }
-    function setShown(on) { if (on === shown) return; shown = on; if (on) scene.add(group); else scene.remove(group); }
-    // Warm-up: everything visible once (both halves, hidden setpieces, and one body per creature kind with rimmed
-    // materials) so every shader pipeline compiles up front instead of stalling on first spawn.
+    function free() {
+      if (!plain || shown) return; if (!loaded) { loading?.then(() => free()); return; }
+      clearEnemies(); for (let i = parts.length - 1; i >= 0; i--) parts[i].free?.(); sound?.free?.(); parts.length = 0; for (const k in scenery) delete scenery[k]; plain = sound = null; tier = ''; loading = null; loaded = false; heli.clear(); rotor = tail = null;
+      for (const l of pools.values()) l.length = 0;
+    }
+    function setShown(on) {
+      if (on) useLight(true); if (on === shown) return; shown = on;
+      if (on) { scene.add(group); useShadow(true); } else { scene.remove(group); clearEnemies(); sound?.stop?.(); useShadow(false); useLight(false); env.lightBodies?.(null); }
+    }
+    // Before a compile pass (game.js warmLevel): everything this level may draw is drawn once, so that no shader is built in play:
+    // the town, the things of the story, the helicopter, and bodies of every kind, deep under the ground. Returns the undo.
     function prewarm() {
-      const was = [town.visible, below.visible, heli ? heli.visible : false, padRing ? padRing.visible : false, mastLamp ? mastLamp.visible : false];
-      town.visible = below.visible = true;
-      if (heli) heli.visible = true;
-      if (padRing) padRing.visible = true;
-      if (mastLamp) mastLamp.visible = true;
-      const staged = [];
-      if (CR && rigs.size) {
-        const sx = L ? L.START.x : 0, sz = L ? L.START.z : 0;
-        for (const type of KIND_IDS) {
-          const K = KINDS[type], rig = K && K.model ? rigs.get(K.model) : null;
-          if (!rig) continue;
-          const b = CR.body(rig); CR.paint(b, LOOK[type], 'city:' + type); rim(b.model);
-          for (const m of [...b.near, ...b.far]) { m.visible = true; m.frustumCulled = false; }
-          const g = new THREE.Group(); g.position.set(sx, -8, sz); g.scale.setScalar(K.size / rig.src); g.add(b.model);
-          live.add(g); staged.push(g);
-        }
+      if (!shown) return () => {}; const hidden = [], made = [], eye = env.camera.position, at = env.local(); if (world) { for (let i = 0; i < 9; i++) ways(at); for (let i = 0; i < 40; i++) { nav.steer(at, { x: at.x + i, z: at.z - 30 }, .4, _way); nav.settle(); nav.sees(at, { x: at.x + i, z: at.z - 40 }); } } if (plain && loaded) plain.fill(eye, env.camera.getWorldDirection(facing));
+      group.traverse(o => { if (o.visible === false) { o.visible = true; hidden.push(o); } }); coneLevel.value = .01;
+      if (CR && loaded) for (const type of KIND_IDS) {
+        const K = KINDS[type], rig = K.model && rigs.get(K.model); if (!rig) continue; const pool = pools.get(type), n = type === 'brute' ? 1 : quality() === 'low' ? 2 : 3; while (pool.length < n) pool.push(dressed(type));
+        for (const b of pool.slice()) { CR.cull(b, false); for (const m of [...b.near, ...b.far]) { m.visible = true; m.castShadow = quality() !== 'low'; } const g = new THREE.Group(); g.position.set(eye.x, -40, eye.z); g.scale.setScalar(K.size / rig.src); g.add(b.model); live.add(g); made.push({ b, g }); }
       }
-      return () => {
-        town.visible = was[0]; below.visible = was[1];
-        if (heli) heli.visible = was[2];
-        if (padRing) padRing.visible = was[3];
-        if (mastLamp) mastLamp.visible = was[4];
-        for (const g of staged) live.remove(g);
-      };
+      shadeLists = -1;
+      return () => { for (const o of hidden) o.visible = false; for (const { b, g } of made) { b.model.removeFromParent(); live.remove(g); b.isFar = true; CR.setFar(b, false); for (const m of [...b.near, ...b.far]) m.castShadow = false; CR.cull(b, true); } };
     }
-    const status = () => ({ stage: st.stage, fuses: fusesTaken(st), need: FUSES, hold: st.hold, holdFor: players > 1 ? HOLD.coop : HOLD.solo, evacLeft: Math.ceil(st.evacLeft),
-      roll: st.roll.open > 0 ? Math.ceil(st.roll.open) : 0, rollIn: Math.max(0, Math.ceil(st.roll.next)), rolls: st.roll.n, marked: st.marked.map(m => m.id), lamps: st.lamps.filter(Boolean).length, houses: L.houses.length,
-      map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: st.flares.filter(Boolean).length, landed: st.landT >= LAND, objective: objective(L, st),
-      doors: L.doors.length, broken: Array.from(st.doors).filter(v => v === 2).length, enemies: alive().filter(e => e.type !== 'mimic').length, mimic: bodies.some(e => e.type === 'mimic' && e.state !== 'dead') });
+
+    /* ---------- the way in and out ---------- */
+    // Below lies elsewhere (map.js P.under): down a hatch the eyes close, the place at its foot is made ready, and they open there.
+    let passage = null; const passing = () => passage !== null;
+    function pass(h, down) {
+      if (passage) return null; const to = down ? h.down : h.up; lid(h.x, h.z);
+      return passage = { x: to.x, z: to.z, yaw: to.yaw || 0, down, ready: (plain && loaded ? plain.prepare(to.x, to.z) : Promise.resolve()).catch(() => {}), done() { passage = null; hereT = 0; } };
+    }
+    let used = null, usedAt = -1, usedX = 0, usedZ = 0;
+    // (asked for every frame: worked out anew when the survivor has moved, or a fifteenth of a second later)
+    function usableHere(p) {
+      if (vis === usedAt || vis - usedAt < .066 && Math.abs(p.x - usedX) + Math.abs(p.z - usedZ) < .3) return used; usedAt = vis; usedX = p.x; usedZ = p.z; if (st.stage === 'gone' || passage) return used = null;
+      return used = usable(S, st, world, p, env.local().yaw);
+    }
+    // A use: a hatch moves only you (it answers where to); everything else is the host's to decide. The doors beside a door go with it.
+    function useNow(id) {
+      const s = String(id), i = s.indexOf(':'), kind = i < 0 ? s : s.slice(0, i), rest = s.slice(i + 1); if (kind === 'down' || kind === 'up') { const h = S.hatches[rest | 0]; return h ? pass(h, kind === 'down') : null; }
+      if (!authoritative) return false; const ev = use(S, st, id); usedAt = -1;
+      for (const e of ev) {
+        if (e.type === 'open' || e.type === 'shut') { const v = e.type === 'open' ? 1 : 0, d = doorAt(rest); setDoor(rest, v); if (d) for (const o of doorsNear(world, d.x, d.z, 4)) if (o.id !== d.id && (st.doors.get(o.id) || 0) !== v && st.doors.get(o.id) !== 2 && twins(d, o)) setDoor(o.id, v); }
+        present(e, true);
+      }
+      if (ev.length) power(st, world); return ev.length > 0;
+    }
+    // Two leaves that meet in the middle of one doorway.
+    const twins = (a, b) => { const w = wide(a), v = wide(b); return Math.hypot(a.x + Math.cos(a.yaw) * w - b.x - Math.cos(b.yaw) * v, a.z - Math.sin(a.yaw) * w + Math.sin(b.yaw) * v) < .3; };
+    function label(id) {
+      const s = String(id), i = s.indexOf(':'), k = i < 0 ? s : s.slice(0, i), rest = s.slice(i + 1);
+      return k === 'fuse' ? 'TAKE FUSE' : k === 'sealed' ? 'SEALED · NO POWER' : k === 'map' ? 'TAKE THE MAP' : k === 'key' ? 'TAKE THE KEY' : k === 'breaker' ? 'THROW THE BREAKER' : k === 'flare' ? 'LIGHT THE FLARE' : k === 'mast' ? 'POWER THE MAST'
+        : k === 'down' ? 'CLIMB DOWN' : k === 'up' ? 'CLIMB UP' : k === 'door' ? lockedDoor(S, st, rest) ? 'LOCKED' : st.doors.get(rest) ? 'CLOSE' : 'OPEN' : '';
+    }
+    const status = () => ({ stage: st.stage, fuses: fusesTaken(st), need: FUSES, hold: st.hold, holdFor: holdFor(st), evacLeft: Math.ceil(st.evacLeft), roll: st.roll.open > 0 ? Math.ceil(st.roll.open) : 0, rollIn: st.roll.next === Infinity ? null : Math.max(0, Math.ceil(st.roll.next)), rolls: st.roll.n, marked: st.marked.map(m => m.id),
+      map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: count(st.flares), landed: st.landT >= LAND, aboard: st.aboard.slice(), away: riding(), rideFor: st.stage === 'gone' ? st.goneT : 0, objective: objective(S, st), doors: st.doors.size, broken: [...st.doors.values()].filter(v => v === 2).length, enemies: bodies.filter(e => e.state !== 'dead' && e.type !== 'mimic').length, mimic: !!mimicOut(), missing: S.missing, area: here });
+    // The map: the next errand (without the map from the bus only that), then what the map shows: fuses, the breaker, hatches, the pad;
+    // and while the roll is called, every lit house about.
+    const marksLit = [];
+    function mapMarks({ ctx, mark, dot, inside, wide: big }) {
+      const o = objective(S, st), under = isUnder(env.local().z), to = o.target; if (st.map) for (const h of S.hatches) { const p = under ? h.down : h; if (inside(p.x, p.z)) dot(p.x, p.z, big ? 1.4 : 2.2, '#8fb0b8'); }
+      if (st.map && !under) for (const f of S.fuses) if (!f.deep && !st.fuses[f.id] && inside(f.x, f.z)) dot(f.x, f.z, 2.6, '#f3cf7a');
+      if (st.roll.open > 0 && !under) { litNear(world, env.local().x, env.local().z, 120, marksLit); for (const l of marksLit) if (inside(l.house[0], l.house[1])) dot(l.house[0], l.house[1], 2.6, '#ffd9a0'); }
+      if (st.stage === 'evac') dot(S.pad.x, S.pad.z, 4, '#96eac5'); void ctx;
+      if (st.map || o.n === 1) { if (to.under === under) mark(to.x, to.z, '#ffffff', 4.5); else { let h = null, hd = 1e9; const m = env.local(); for (const q of S.hatches) { const p = under ? q.down : q, d = Math.hypot(p.x - m.x, p.z - m.z) + (under ? Math.hypot(q.x - to.x, q.z - to.z) : Math.hypot(q.down.x - to.x, q.down.z - to.z)); if (d < hd) { hd = d; h = p; } } if (h) mark(h.x, h.z, '#ffffff', 4.5); } }
+    }
 
     return {
-      load, build, update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, prewarm,
-      stopSound() {}, show: () => setShown(true), hide: () => setShown(false),
-      guest(on) { guestBuild = !!on; },
-      resolve: (p, r) => resolve(L, st.doors, p, r),
-      blocks: (x, y, z) => blocks(L, st.doors, x, y, z),
-      clear: (ax, az, bx, bz) => clear(L, st.doors, ax, az, bx, bz),
-      wade: () => 1,
-      noise: hear,
-      usable: (p, slack = 0) => usable(L, st, p, slack),
-      // A use: doors, fuses and the mast are the host's to decide; a hatch moves only you (returns where to).
-      use(id) {
-        const [kind, n] = String(id).split(':'), h = L.hatches[n | 0];
-        if ((kind === 'down' || kind === 'up') && h) { const to = kind === 'down' ? h.under : h; clank(h.x, h.z); return { x: to.x + (kind === 'down' ? 0 : .9), z: to.z + (kind === 'down' ? .9 : 0) }; }
-        return useNow(id);
-      },
-      label(id) {
-        const [k, n] = String(id).split(':'), i = n | 0;
-        return k === 'fuse' ? 'TAKE FUSE' : k === 'sealed' ? 'SEALED · NO POWER' : k === 'map' ? 'TAKE THE MAP' : k === 'key' ? 'TAKE THE KEY' : k === 'breaker' ? 'THROW THE BREAKER'
-          : k === 'flare' ? 'LIGHT THE FLARE' : k === 'mast' ? 'POWER THE MAST' : k === 'down' ? 'CLIMB DOWN' : k === 'up' ? 'CLIMB UP'
-          : k === 'door' ? (lockedDoor(L, st, i) ? 'LOCKED' : st.doors[i] ? 'CLOSE' : 'OPEN') : '';
-      },
-      objective: () => objective(L, st),
-      quest: () => quests,
-      leaving: p => leaving(L, st, p),
-      inLight: p => inLight(L, st, p),
-      area: p => areaOf(L, p),
-      enemies: () => bodies.filter(e => e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic'),
-      bodies: () => bodies,
-      status,
-      layout: () => L,
-      fuseList: () => fuses.map(f => ({ ...f, taken: !!st.fuses[f.id] })),
-      creep: () => false,
+      load, build, free, ahead: () => P.ahead(quality(), KIND_IDS.filter(k => KINDS[k].model && HC).map(k => HC.file(KINDS[k].model, quality() === 'low' ? 'low' : 'high'))), update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, prewarm,
+      stopSound() { sound?.stop?.(); }, show: () => setShown(true), hide: () => setShown(false), keepSky() { if (shown) useLight(true); }, guest(on) { guestBuild = !!on; },
+      // An open world, as the game knows one (docs/REALMS.md).
+      open: P, drives: true, get world() { return world; }, get nav() { return nav; }, sight: 34, mapNear: 95, mapWide: 520, mapMarks, camera, get cinematic() { return riding(); }, skip() { if (riding() && authoritative) st.goneT = RIDE; },
+      get darkness() { return .92; }, get life() { return scenery.life || null; }, get sky() { return scenery.sky || null; }, get plain() { return plain; }, get ground() { return scenery.ground || null; }, get sound() { return sound; },
+      startle(x, z, r) { scenery.life?.startle?.(x, z, r); }, footing: (x, z) => P.footing ? P.footing(world, x, z) : here.house ? 'wood' : undefined,
+      resolve: (p, r) => world && world.resolve(p, r), blocks: (x, y, z) => !!world && world.blocks(x, y, z), clear: (ax, az, bx, bz) => eyesMeet(ax, az, bx, bz), prepare: (x, z) => plain && loaded ? plain.prepare(x, z) : Promise.resolve(),
+      usable: usableHere, reaches: (id, p, slack = 1.5) => usable(S, st, world, p, null, String(id), slack) === String(id), use: useNow, label, passing,
+      objective: () => objective(S, st), leaving: () => leaving(st, me()), inLight: () => here.lit, area: () => here, status, layout: () => S, quest: () => S, fuseList: () => S.fuses.map(f => ({ ...f, taken: !!st.fuses[f.id] })),
+      enemies: () => bodies.filter(e => e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic'), bodies: () => bodies, creep: () => false,
       qaSpawn: (type, x, z, state = 'roam', name = '') => authoritative && KINDS[type] ? spawn(type, x, z, 0, state, name) : null,
-      // QA: jump the night forward ('fuses', 'call', 'evac', 'roll'), or freeze its timers.
+      // QA: jump the night forward ('quest', 'fuses', 'call', 'evac', 'flares', 'land', 'board', 'roll', 'lurk', 'knock', 'butcher'), or freeze its timers ('calm').
       cheat(what) {
-        if (!authoritative) return;
-        if (what === 'quest' || what === 'fuses' || what === 'call' || what === 'evac') { for (const k of ['map', 'key', 'breaker']) if (!st[k]) for (const e of use(L, st, k)) present(e, true); }
-        if (what === 'flares') { for (let i = 0; i < st.flares.length; i++) for (const e of use(L, st, 'flare:' + i)) present(e, true); }
-        if (what === 'fuses' || what === 'call' || what === 'evac') { for (let i = 0; i < st.fuses.length; i++) if (!st.fuses[i]) { st.fuses[i] = 1; present({ type: 'fuse', id: i, n: fusesTaken(st) }, true); } }
-        if (what === 'call' || what === 'evac') { for (const e of use(L, st, 'mast')) present(e, true); }
-        if (what === 'evac') { st.hold = 999; for (const e of step(L, st, { dt: .01, targets: lastTargets })) present(e, true); }
-        if (what === 'roll') st.roll.next = .01;
-        if (what === 'calm') { st.roll.next = 1e6; st.lurk = 1e6; st.mimic = 1e6; spawnT = 1e6; }
+        if (!authoritative) return; const all = l => { for (const id of l) useNow(id); }, hurry = () => { for (const e of step(S, st, world, { dt: .01, targets: lastTargets })) present(e, true); };
+        if (/^(quest|fuses|call|evac)$/.test(what)) all(['map', 'key', 'breaker']); if (/^(fuses|call|evac)$/.test(what)) all(['fuse:0', 'fuse:1', 'fuse:2', 'fuse:3']); if (/^(call|evac)$/.test(what)) all(['mast']);
+        if (what === 'evac') { st.hold = 999; hurry(); } if (what === 'flares' || what === 'land') all(['flare:0', 'flare:1', 'flare:2']); if (what === 'land') { st.landT = LAND - .01; hurry(); } if (what === 'board') { st.boardT = 9; hurry(); }
+        if (what === 'roll') st.roll.next = .01; if (what === 'lurk') st.lurk = .01; if (what === 'knock') return mimicWaits(lastTargets); if (what === 'butcher') sendButcher(lastTargets);
+        if (what === 'calm') { st.roll.next = st.lurk = st.mimic = spawnT = waveT = mimicT = 1e6; queue.length = 0; }
       },
-      get shown() { return shown; },
-      get loaded() { return !loading || rigs.size > 0; }
+      get state() { return st; }, get shown() { return shown; }, get loaded() { return loaded; }
     };
   }
 
-  return Object.freeze({
-    CELL, W, D, UZ, UH, WALL_H, FENCE_H, DOOR_H, TUNNEL_H, ROADS, BLOCKS, OPEN, WALL, FENCE, PROP, DOOR, ROCK, FUSES, HOLD, EVAC, FLARES, LAND, PAD_R, ROLL, LURK, MIMIC,
-    quest, objective, lockedDoor,
-    USE_REACH, STAGES, NOISE, KINDS, STATES, at, cellOf, idx, underground, stream, layout, fuseSpots, solidCell, resolve, blocks, clear, field, downhill,
-    initialState, fusesTaken, inLight, houseAt, areaOf, step, usable, use, leaving, create
-  });
+  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, LURK, MIMIC, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, START: P.START, plot, houses, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, fusesTaken, objective, power, lockedDoor, prey, step, usable, use, leaving, create });
 });

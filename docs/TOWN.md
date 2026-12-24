@@ -99,12 +99,13 @@ missing hooks in `street.js` or `house.mjs` you may add yourself if they break n
 | things in streets | `parts-street.js`, `clutter.js`, `build/street.mjs` · cars: `parts-cars.js`, `build/cars.mjs` · green: `parts-green.js`, `build/green.mjs` |
 | things in rooms | `scripts/town/stuff.mjs`, `parts-stuff.js`, `build/stuff.mjs` |
 | each land | `parts-<land>.js` (plans, sizes), `lands-<land>.js` (furnishing), `build/<land>.mjs` (shapes) |
+| market | `parts-market.js`, `places-market.js`, `build/market.mjs` |
 | places | `places-civic.js`, `places-care.js`, `places-rail.js`, `parts-civic.js`, `parts-rail.js`, `lines.js` and their builders |
 | tunnels | `parts-under.js`, `under.js`, `build/under.mjs` |
 | what moves | `public/town/life.js` · sounds: `public/town/sound.js` |
 | the story | `public/city.js`, the town's functions in `public/game.js`, `tests/city.test.js` |
 
-New part names start with your family's prefix (`terr_`, `clos_`, `cour_`, `high_`, `esta_`, `work_`, `rail_`, `park_`,
+New part names start with your family's prefix (`terr_`, `clos_`, `cour_`, `high_`, `esta_`, `work_`, `rail_`, `park_`, `mark_`,
 `floo_`, `civ_`, `care_`, `tun_`, `fold_`, `stuff_`). Files that several write (`all.js`) stay in the lead's hands.
 
 ## Building with it

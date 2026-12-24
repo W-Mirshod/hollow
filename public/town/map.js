@@ -118,7 +118,7 @@
   const MARKED = {}; function spot(kind, o) { (MARKED[kind] || (MARKED[kind] = [])).push(Object.freeze({ y: 0, yaw: 0, ...o })); return o; }
 
   Object.assign(P, {
-    spot, MARKED,
+    spot, MARKED, scenery: ['sky', 'ground', 'fold', 'life'],
     FOLD, FOLD_LENGTH: RING.length, foldDepth: RING.depth, foldNormal: RING.normal, foldAt: RING.at,
     UNDER, DEEP, underDepth, isUnder, under: z => z + UNDER, over: z => z - UNDER,
     STREETS, RAIL, MOTORWAY, line, street, landNear,

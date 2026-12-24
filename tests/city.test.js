@@ -1,249 +1,167 @@
 'use strict';
+// "Who is alive?": what the night does (the first half of public/city.js), without a page. That its places can be walked to is
+// tests/town.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const C = require('../public/city.js');
+const C = require('../public/city.js'), P = require('../public/town/all.js');
 
-const SEEDS = [1, 7, 12345, 99999];
-const cache = new Map();
-const town = seed => { if (!cache.has(seed)) cache.set(seed, C.layout(seed)); return cache.get(seed); };
-const cellAt = p => [C.cellOf(p.x), C.cellOf(p.z)];
-// The field from the bus. (city.js can park a car on START, see the todo test below; walk from the nearest open
-// cell so the rest of the town is still checked.)
-const fieldFromStart = L => {
-  const [sx, sz] = cellAt(L.START);
-  for (let r = 0; r < 8; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (L.g[C.idx(sx + dx, sz + dz)] === C.OPEN) return C.field(L, sx + dx, sz + dz);
-  return C.field(L, sx, sz);
-};
-// The open cells just inside a door.
-const inside = (L, d) => d.cells.map(([x, z]) => [x - d.out[0], z - d.out[1]]).filter(([x, z]) => L.g[C.idx(x, z)] === C.OPEN);
-const steps = (f, p) => { const [cx, cz] = cellAt(p); return f[C.idx(cx, cz)]; };
-const run = (L, st, seconds, targets = [], dt = .5) => { const out = []; for (let t = 0; t < seconds - 1e-9; t += dt) out.push(...C.step(L, st, { dt, targets })); return out; };
-const sig = L => JSON.stringify({ g: Buffer.from(L.g).toString('base64'), doors: L.doors, hatches: L.hatches, spots: L.spots, houses: L.houses.map(h => [h.x0, h.z0, h.x1, h.z1, h.lit, h.storeys]) });
+const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const SEEDS = [1, 7, 12345, 99999], worlds = new Map();
+// A town and a night in it, fresh each time (the lamps and doors of the last test are not this one's).
+function night(seed = 7, players = 1) { const world = P.world(seed); if (!worlds.has(seed)) worlds.set(seed, C.plot(seed, P.world(seed))); const S = worlds.get(seed), st = C.initialState(S, players); C.power(st, world); return { world, S, st }; }
+function run({ S, st, world }, seconds, targets = [], dt = .5) { const out = []; for (let t = 0; t < seconds - 1e-9; t += dt) out.push(...C.step(S, st, world, { dt, targets })); return out; }
+const types = l => l.map(e => e.type), of = (l, t) => l.filter(e => e.type === t);
+// A place to stand and use it from, near p.
+const stand = (n, p, id) => { for (let r = .4; r < 3; r += .3) for (let a = 0; a < 16; a++) { const q = { x: p.x + Math.sin(a * .3927) * r, z: p.z + Math.cos(a * .3927) * r }; if (n.world.clear(q.x, q.z, .1) && C.usable(n.S, n.st, n.world, q, null, id) === id) return q; } return null; };
+const all = (n, ...ids) => ids.flatMap(id => C.use(n.S, n.st, id));
+// The middle of a lit house near p.
+const homes = (n, p = P.START, range = 120) => C.litNear(n.world, p.x, p.z, range).slice().sort((a, b) => (a.house[0] - p.x) ** 2 + (a.house[1] - p.z) ** 2 - (b.house[0] - p.x) ** 2 - (b.house[1] - p.z) ** 2).map(l => ({ l, id: 'home', x: l.house[0], z: l.house[1] }));
 
-// Open cells of house h that cannot be walked to from inside its front door.
-function shutOff(L, h) {
-  const into = inside(L, L.doors[h.door]);
-  if (!into.length) return ['front door opens onto a wall'];
-  const [sx, sz] = into[0], seen = new Set([C.idx(sx, sz)]), q = [[sx, sz]];
-  while (q.length) {
-    const [x, z] = q.pop();
-    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + ox, nz = z + oz;
-      if (nx <= h.x0 || nx >= h.x1 || nz <= h.z0 || nz >= h.z1) continue;
-      const i = C.idx(nx, nz); if (seen.has(i) || L.g[i] !== C.OPEN) continue;
-      seen.add(i); q.push([nx, nz]);
-    }
-  }
-  const out = [];
-  for (let z = h.z0 + 1; z < h.z1; z++) for (let x = h.x0 + 1; x < h.x1; x++) if (L.g[C.idx(x, z)] === C.OPEN && !seen.has(C.idx(x, z))) out.push(x + ',' + z);
-  return out;
-}
-
-test('the layout is the same for a seed and differs between seeds', () => {
-  for (const s of SEEDS) assert.equal(sig(C.layout(s)), sig(town(s)), `seed ${s} is not deterministic`);
-  const sigs = new Set(SEEDS.map(s => sig(town(s))));
-  assert.equal(sigs.size, SEEDS.length, 'two seeds made the same town');
+test('the same seed plots the same night, another seed another', () => {
+  const seen = new Set();
+  for (const seed of SEEDS) { const a = C.plot(seed, P.world(seed)), b = C.plot(seed, P.world(seed)); assert.deepEqual(a, b, `seed ${seed}`); seen.add(JSON.stringify([a.key, a.sealed, a.fuses])); }
+  assert.ok(seen.size > 1, 'every night is alike');
 });
 
-for (const seed of SEEDS) {
-  test(`seed ${seed}: every door, fuse, the mast, the pad and every hatch can be reached from the bus`, () => {
-    const L = town(seed), f = fieldFromStart(L);
-    assert.ok(steps(f, L.START) >= 0 || L.g[C.idx(...cellAt(L.START))] !== C.OPEN, 'the bus is cut off');
-    for (const h of L.houses) for (const [cx, cz] of L.doors[h.door].cells) assert.ok(f[C.idx(cx, cz)] >= 0, `house ${h.id} front door cut off`);
-    for (const s of C.fuseSpots(L, seed)) assert.ok(steps(f, s) >= 0, `fuse ${s.id} (${s.under ? 'under' : 'house ' + s.house}) cut off`);
-    for (const s of L.spots) assert.ok(steps(f, s) >= 0, `possible fuse spot at ${s.x},${s.z} cut off`);
-    assert.ok(steps(f, L.MAST.use) >= 0, 'mast use point cut off');
-    assert.ok(steps(f, L.PAD) >= 0, 'landing pad cut off');
-    assert.ok(L.hatches.length >= 6, 'too few hatches');
-    for (const h of L.hatches) {
-      assert.ok(f[C.idx(h.cx, h.cz)] >= 0, `hatch ${h.id} cut off`);
-      assert.ok(f[C.idx(h.under.cx, h.under.cz)] >= 0, `hatch ${h.id} landing cut off`);
-      assert.ok(C.underground(h.under.z), `hatch ${h.id} landing is not underground`);
-    }
-  });
-
-  // A house whose front door's first cell opens onto the partition wall has its furniture check switched off in
-  // layout() (reach() starts from that cell and finds nothing): those are a known city.js bug, checked as todo below.
-  const halfWalled = (L, h) => L.g[C.idx(L.doors[h.door].cells[0][0] - L.doors[h.door].out[0], L.doors[h.door].cells[0][1] - L.doors[h.door].out[1])] !== C.OPEN;
-  test(`seed ${seed}: furniture never cuts a house in two`, () => {
-    const L = town(seed);
-    for (const h of L.houses.filter(h => !halfWalled(L, h))) assert.deepEqual(shutOff(L, h), [], `house ${h.id}: cells shut off from the front door`);
-  });
-  test(`seed ${seed}: furniture never cuts a house in two, even behind a half-walled door`, () => {
-    const L = town(seed);
-    for (const h of L.houses.filter(h => halfWalled(L, h))) assert.deepEqual(shutOff(L, h), [], `house ${h.id}: cells shut off from the front door`);
-  });
-
-  test(`seed ${seed}: four fuses, two in houses and two underground`, () => {
-    const L = town(seed), fs = C.fuseSpots(L, seed);
-    assert.equal(fs.length, C.FUSES);
-    assert.equal(fs.filter(f => !f.under).length, 2);
-    assert.equal(fs.filter(f => f.under).length, 2);
-    for (const f of fs.filter(f => !f.under)) assert.ok(f.house >= 0 && !C.underground(f.z));
-    for (const f of fs.filter(f => f.under)) assert.ok(C.underground(f.z));
-    assert.equal(new Set(fs.map(f => f.x + ',' + f.z)).size, 4, 'two fuses on one spot');
-    assert.deepEqual(C.fuseSpots(L, seed), fs);
-  });
-}
-
-// Known city.js bugs, kept as todo so they show without failing the run.
-test('the bus stop is clear of cars', () => {
-  for (const seed of SEEDS) { const L = town(seed); assert.equal(L.g[C.idx(...cellAt(L.START))], C.OPEN, `seed ${seed}: START is not an open cell`); }
-});
-test('both cells of every door open into the house', () => {
-  for (const seed of SEEDS) { const L = town(seed); for (const d of L.doors) assert.equal(inside(L, d).length, 2, `seed ${seed}: door ${d.id} of house ${d.house} is half walled off`); }
-});
-
-test('resolve pushes a body out of a wall; a shut door blocks and an open one lets through', () => {
+test('four fuses: one behind the boarded door, one in a place above, two in the tunnels, apart', () => {
   for (const seed of SEEDS) {
-    const L = town(seed), st = C.initialState(L, seed, 1);
-    const w = L.walls.find(w => w.kind === 'wall' && (w.x1 - w.x0 >= 3 || w.z1 - w.z0 >= 3));
-    const cx = w.x0 + ((w.x1 - w.x0) >> 1), cz = w.z0 + ((w.z1 - w.z0) >> 1);
-    const horiz = w.z0 === w.z1, n = horiz ? [0, C.OPEN === L.g[C.idx(cx, cz - 1)] ? -1 : 1] : [C.OPEN === L.g[C.idx(cx - 1, cz)] ? -1 : 1, 0];
-    // a body that has walked .1 m into the wall face
-    const p = C.resolve(L, st.doors, { x: C.at(cx) + n[0] * (C.CELL / 2 - .1), z: C.at(cz) + n[1] * (C.CELL / 2 - .1) }, .3);
-    assert.equal(C.solidCell(L, st.doors, C.cellOf(p.x), C.cellOf(p.z)), false, `seed ${seed}: body left inside a wall`);
-    for (const c of [[-.3, 0], [.3, 0], [0, -.3], [0, .3]]) assert.equal(C.solidCell(L, st.doors, C.cellOf(p.x + c[0] * .99), C.cellOf(p.z + c[1] * .99)), false, `seed ${seed}: body still overlaps a wall`);
-
-    const d = L.doors.find(d => d.front);
-    const walk = () => {
-      const p = { x: d.x + d.out[0] * 1.5, z: d.z + d.out[1] * 1.5 };
-      for (let k = 0; k < 40; k++) { p.x -= d.out[0] * .1; p.z -= d.out[1] * .1; C.resolve(L, st.doors, p, .3); }
-      return C.houseAt(L, p);
-    };
-    st.doors[d.id] = 0;
-    assert.equal(C.solidCell(L, st.doors, d.cells[0][0], d.cells[0][1]), true);
-    assert.notEqual(walk(), d.house, `seed ${seed}: walked through a shut door`);
-    st.doors[d.id] = 1;
-    assert.equal(C.solidCell(L, st.doors, d.cells[0][0], d.cells[0][1]), false);
-    assert.equal(walk(), d.house, `seed ${seed}: an open door did not let the body in`);
+    const { S } = night(seed), f = S.fuses; assert.equal(f.length, C.FUSES); assert.deepEqual(f.map(v => v.deep), [false, false, true, true]); assert.deepEqual(f.map(v => P.isUnder(v.z)), [false, false, true, true]);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) assert.ok(gap(f[i], f[j]) > 20, `seed ${seed}: fuses ${j} and ${i} lie side by side`);
+    assert.ok(S.sealed.doors.length > 0); assert.ok(gap(f[0], S.sealed) < 20); assert.ok(gap(S.key, S.sealed) > 20, 'the key lies in the house it opens');
+    assert.equal(S.flares.length, C.FLARES); assert.ok(S.hatches.length >= 6); for (const p of [S.map, S.key, S.breaker, S.mast, S.pad, ...S.flares]) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z) && !P.isUnder(p.z));
   }
 });
 
-test('the roll call opens on time and gives away whoever is out in the dark', () => {
+test('the ten errands, one after another, each from where one stands', () => {
   for (const seed of SEEDS) {
-    const L = town(seed), st = C.initialState(L, seed, 2);
-    st.lurk = 1e9; // keep the Lurker out of it
-    const lit = L.houses.find(h => st.lamps[h.id]);
-    const street = { id: 'street', x: L.START.x, z: L.START.z }, home = { id: 'home', x: lit.lamp.x, z: lit.lamp.z };
-    assert.equal(C.inLight(L, st, street), false); assert.equal(C.inLight(L, st, home), true);
-    const targets = [street, home];
-    let ev = run(L, st, C.ROLL.first - 1, targets);
-    assert.ok(!ev.some(e => e.type === 'roll'), 'the roll call came early');
-    ev = run(L, st, 1, targets);
-    assert.deepEqual(ev.filter(e => e.type === 'roll').map(e => e.n), [1]);
-    assert.ok(st.roll.open > 0);
-    ev = run(L, st, C.ROLL.window, targets);
-    const end = ev.find(e => e.type === 'rollEnd');
-    assert.ok(end, 'the roll call never ended');
-    assert.deepEqual(end.out, ['street']);
-    assert.deepEqual(st.marked.map(m => m.id), ['street']);
-    assert.equal(st.roll.n, 1);
-    run(L, st, C.ROLL.marked - 1, targets);
-    assert.deepEqual(st.marked.map(m => m.id), ['street'], 'the mark wore off early');
-    run(L, st, 1, targets);
-    assert.deepEqual(st.marked, [], 'the mark never wore off');
-  }
-});
-
-test('fuses, the mast, the call, the helicopter and leaving', () => {
-  for (const seed of SEEDS) {
-    const L = town(seed), st = C.initialState(L, seed, 1);
-    st.lurk = 1e9; st.roll.next = 1e9;
-    assert.deepEqual(C.use(L, st, 'mast'), [], 'the mast powered without fuses');
-    assert.notEqual(C.usable(L, st, L.MAST.use), 'mast');
-    const fs = C.fuseSpots(L, seed), q = C.quest(L, seed);
-    for (const f of fs) {
-      if (f.under && !st.breaker) {
-        assert.equal(C.usable(L, st, f), 'sealed:' + f.id, 'a tunnel fuse open before the breaker');
-        assert.deepEqual(C.use(L, st, 'fuse:' + f.id), [], 'a sealed fuse taken');
-        assert.equal(C.usable(L, st, q.breaker), 'breaker'); assert.deepEqual(C.use(L, st, 'breaker').map(e => e.type), ['breaker']);
-      }
-      assert.equal(C.usable(L, st, f), 'fuse:' + f.id);
-      assert.deepEqual(C.use(L, st, 'fuse:' + f.id).map(e => e.type), ['fuse']);
-      assert.deepEqual(C.use(L, st, 'fuse:' + f.id), [], 'a fuse taken twice');
-    }
-    assert.equal(C.fusesTaken(st), C.FUSES);
-    assert.equal(st.stage, 'search');
-    assert.equal(C.leaving(L, st, L.PAD), null);
-    assert.equal(C.usable(L, st, L.MAST.use), 'mast');
-    assert.deepEqual(C.use(L, st, 'mast').map(e => e.type), ['call']);
-    assert.equal(st.stage, 'call'); assert.equal(st.powered, true);
-    assert.equal(C.leaving(L, st, L.PAD), null, 'left before the helicopter came');
-    run(L, st, C.HOLD.solo - 1);
-    assert.equal(st.stage, 'call');
-    const ev = run(L, st, 1);
-    assert.equal(st.stage, 'evac');
-    assert.deepEqual(ev.filter(e => e.type === 'evac').length, 1);
-    // It hovers until the flares burn, then lands.
-    assert.equal(C.leaving(L, st, L.PAD), null, 'aboard before the flares');
-    for (const f of q.flares) { assert.equal(C.usable(L, st, f), 'flare:' + f.id); assert.deepEqual(C.use(L, st, 'flare:' + f.id).map(e => e.type), ['flare']); }
-    assert.equal(C.leaving(L, st, L.PAD), null, 'aboard before it landed');
-    const landed = run(L, st, C.LAND);
-    assert.equal(landed.filter(e => e.type === 'landed').length, 1);
-    assert.equal(C.leaving(L, st, L.PAD), 'forward');
-    assert.equal(C.leaving(L, st, { x: L.PAD.x + C.PAD_R + .5, z: L.PAD.z }), null, 'left from off the pad');
-    assert.equal(C.leaving(L, st, L.START), null);
-    run(L, st, C.EVAC - C.LAND - 1);
-    assert.equal(st.stage, 'evac');
-    run(L, st, 1);
-    assert.equal(st.stage, 'gone');
-    assert.equal(C.leaving(L, st, L.PAD), null, 'left after the helicopter went');
+    const n = night(seed), { S, st } = n, step = () => C.objective(S, st), take = (id, p, what = id.split(':')[0]) => { assert.ok(stand(n, p, id), `seed ${seed}: ${id} cannot be used`); assert.deepEqual(types(C.use(S, st, id)), [what]); assert.deepEqual(C.use(S, st, id), [], id + ' twice'); };
+    assert.equal(step().of, 10); assert.equal(step().n, 1); assert.deepEqual(C.use(S, st, 'mast'), [], 'the mast without fuses'); assert.equal(stand(n, S.mast.use, 'mast'), null);
+    take('map', S.map); assert.equal(step().n, 2);
+    for (const id of S.sealed.doors) { assert.ok(C.lockedDoor(S, st, id)); assert.deepEqual(types(C.use(S, st, 'door:' + id)), ['locked']); assert.ok(!st.doors.get(id)); }
+    take('key', S.key); assert.equal(step().n, 3); const door = S.sealed.doors[0]; assert.ok(!C.lockedDoor(S, st, door));
+    assert.deepEqual(types(C.use(S, st, 'door:' + door)), ['open']); assert.deepEqual(types(C.use(S, st, 'door:' + door)), ['shut']); C.use(S, st, 'door:' + door);
+    take('fuse:0', S.fuses[0]); assert.equal(step().n, 4); take('fuse:1', S.fuses[1]); assert.equal(step().n, 5);
+    assert.equal(stand(n, S.fuses[2], 'fuse:2'), null, 'a tunnel fuse before the breaker'); assert.ok(stand(n, S.fuses[2], 'sealed:2')); assert.deepEqual(C.use(S, st, 'fuse:2'), []); assert.deepEqual(types(C.use(S, st, 'sealed:2')), ['sealed']);
+    take('breaker', S.breaker); assert.equal(step().n, 6); assert.ok(step().target.under); take('fuse:3', S.fuses[3]); assert.match(step().text, /1\/2/); take('fuse:2', S.fuses[2]); assert.equal(step().n, 7);
+    assert.ok(stand(n, S.mast.use, 'mast')); assert.deepEqual(types(C.use(S, st, 'mast')), ['call']); assert.equal(st.stage, 'call'); assert.equal(step().n, 8);
+    let ev = run(n, C.HOLD.solo - 1); assert.equal(st.stage, 'call'); ev = run(n, 1.5); assert.equal(of(ev, 'evac').length, 1); assert.equal(step().n, 9);
+    S.flares.forEach((f, i) => take('flare:' + i, f)); assert.equal(step().n, 10);
+    const me = { id: 'me', x: S.pad.x, z: S.pad.z }; ev = run(n, C.LAND + .5, [me]); assert.equal(of(ev, 'landed').length, 1); assert.equal(C.leaving(st, 'me'), null);
+    ev = run(n, 2, [me]); assert.deepEqual(of(ev, 'gone')[0].aboard, ['me']); assert.equal(st.stage, 'gone'); assert.equal(C.leaving(st, 'me'), null, 'the town is still under them'); run(n, C.RIDE); assert.equal(C.leaving(st, 'me'), 'forward'); assert.equal(C.leaving(st, 'else'), null);
+    for (const s of [step().text]) assert.ok(s.length < 44, s);
   }
 });
 
 test('co-op holds the call longer', () => {
-  const L = town(7), st = C.initialState(L, 7, 2);
-  st.fuses = st.fuses.map(() => 1); C.use(L, st, 'mast');
-  run(L, st, C.HOLD.solo + 1);
-  assert.equal(st.stage, 'call');
-  run(L, st, C.HOLD.coop - C.HOLD.solo);
-  assert.equal(st.stage, 'evac');
+  const n = night(7, 2); n.st.fuses.fill(1); all(n, 'mast'); run(n, C.HOLD.solo + 1); assert.equal(n.st.stage, 'call'); run(n, C.HOLD.coop - C.HOLD.solo); assert.equal(n.st.stage, 'evac');
 });
 
-test('the Lurker never leaves fewer than three lit houses', () => {
+test('it waits for everybody who can still walk, leaves when it must, and can be called back', () => {
+  const n = night(7, 2), { S, st } = n, a = { id: 'a', x: S.pad.x, z: S.pad.z }, b = { id: 'b', x: S.START.x, z: S.START.z }; st.breaker = 1; st.fuses.fill(1); all(n, 'mast'); st.hold = 1e3; run(n, .5, [a, b]);
+  all(n, 'flare:0', 'flare:1'); run(n, C.LAND + 2, [a, b]); assert.equal(st.landT, 0, 'down without all three flares'); all(n, 'flare:2'); run(n, C.LAND + 5, [a, b]); assert.equal(st.stage, 'evac', 'left without b');
+  const ev = run(n, C.EVAC + 40, [a, b]); assert.deepEqual(of(ev, 'gone')[0].aboard, ['a']); assert.ok(of(ev, 'again').length, 'b has no way out any more'); assert.equal(st.stage, 'search'); assert.match(C.objective(S, st).text, /back/); assert.equal(C.use(S, st, 'mast')[0].type, 'call');
+  const m = night(7); m.st.fuses.fill(1); all(m, 'mast'); m.st.hold = 1e3; const none = run(m, C.EVAC + 1, [b]); assert.deepEqual(of(none, 'gone')[0].aboard, [], 'it never landed');
+});
+
+test('the roll call: first with the first fuse in hand, dark streets, and whoever is not in the light is given away', () => {
   for (const seed of SEEDS) {
-    const L = town(seed), st = C.initialState(L, seed, 1);
-    st.roll.next = 1e9;
-    const start = st.lamps.filter(Boolean).length;
-    assert.ok(start > 3, `seed ${seed}: only ${start} lit houses to begin with`);
-    const ev = run(L, st, 3600);
-    const lit = st.lamps.filter(Boolean).length;
-    assert.ok(lit >= 3, `seed ${seed}: ${lit} lit houses left`);
-    assert.equal(lit, 3, `seed ${seed}: the Lurker stopped early at ${lit}`);
-    assert.equal(ev.filter(e => e.type === 'lamp').length, start - 3);
-    // with someone standing in a lit house, that house keeps its lamp
-    const st2 = C.initialState(L, seed, 1); st2.roll.next = 1e9;
-    const h = L.houses.find(h => st2.lamps[h.id]);
-    run(L, st2, 3600, [{ id: 'a', x: h.lamp.x, z: h.lamp.z }]);
-    assert.equal(st2.lamps[h.id], 1, `seed ${seed}: the Lurker broke the lamp over someone`);
-    assert.ok(st2.lamps.filter(Boolean).length >= 3);
+    const n = night(seed), { S, st, world } = n, out = { id: 'street', x: S.START.x, z: S.START.z }, home = homes(n)[0]; assert.ok(home, `seed ${seed}: no lit house near the bus`); st.lurk = 1e9;
+    assert.equal(C.inLight(world, out), false); assert.equal(C.inLight(world, home), true); const targets = [out, { id: 'home', x: home.x, z: home.z }];
+    assert.equal(of(run(n, 600, targets), 'roll').length, 0, 'asked before anybody holds a fuse'); C.use(S, st, 'fuse:0'); assert.equal(world.strength({ group: 'street' }), 1);
+    let ev = run(n, C.ROLL.first + .5, targets); assert.equal(of(ev, 'roll').length, 1); assert.ok(st.roll.open > 0); assert.equal(world.strength({ group: 'street' }), 0, 'the street lamps burn on');
+    assert.equal(C.inLight(world, home), true, 'the houses go dark with the streets');
+    ev = run(n, C.ROLL.window, targets); assert.deepEqual(of(ev, 'rollEnd')[0].out, ['street']); assert.deepEqual(st.marked.map(m => m.id), ['street']); assert.equal(world.strength({ group: 'street' }), 1);
+    run(n, C.ROLL.marked - 2, targets); assert.equal(st.marked.length, 1, 'the mark wore off early'); run(n, 3, targets); assert.deepEqual(st.marked, []);
+    ev = run(n, C.ROLL.every, targets); assert.equal(of(ev, 'roll').length, 1, 'asked only once');
   }
 });
 
-test('the night\'s errands: map, boarded house and its key, breaker, flares; all reachable, one step at a time', () => {
+test('nobody is asked in the tunnels, nor while the mast calls', () => {
+  const n = night(7), { S, st } = n; st.lurk = 1e9; C.use(S, st, 'fuse:0'); const low = [{ id: 'me', x: S.fuses[2].x, z: S.fuses[2].z }]; assert.equal(of(run(n, 300, low), 'roll').length, 0); assert.equal(of(run(n, 4, [{ id: 'me', x: 0, z: 178 }]), 'roll').length, 1);
+  const m = night(7); m.st.fuses.fill(1); m.st.roll.next = 5; all(m, 'mast'); assert.equal(of(run(m, 50, [{ id: 'me', x: 0, z: 178 }]), 'roll').length, 0);
+});
+
+test('the breaker brings its half of the town, the end of the night takes it all, and it burns once more from above', () => {
+  const n = night(7), { S, st, world } = n, s = g => world.strength({ group: g }); assert.equal(s('mains'), 0); C.use(S, st, 'breaker'); C.power(st, world); assert.equal(s('mains'), 1);
+  st.fuses.fill(1); all(n, 'mast'); st.hold = 1e3; const me = [{ id: 'me', x: S.pad.x, z: S.pad.z }]; run(n, .5, me); assert.equal(s('street'), 0); all(n, 'flare:0', 'flare:1', 'flare:2'); run(n, C.LAND + 2.5, me); assert.equal(st.stage, 'gone'); assert.equal(s('street'), 1); run(n, C.RIDE - 2, me); assert.equal(s('street'), 0);
+});
+
+test('the Lurker takes the lit houses one by one, never the last ones, and never over somebody\'s head', () => {
   for (const seed of SEEDS) {
-    const L = town(seed), st = C.initialState(L, seed, 1), q = C.quest(L, seed), fs = C.fuseSpots(L, seed);
-    const f = C.field(L, C.cellOf(L.START.x), C.cellOf(L.START.z)), reach = p => f[C.idx(C.cellOf(p.x), C.cellOf(p.z))] >= 0;
-    for (const [what, p] of [['map', q.map], ['key', q.key], ['breaker', q.breaker], ...q.flares.map(fl => ['flare', fl])]) assert.ok(reach(p), `seed ${seed}: the ${what} cannot be reached`);
-    assert.ok(q.house >= 0 && fs[0].house === q.house, 'the boarded house holds the first fuse');
-    assert.notEqual(C.houseAt(L, q.key), q.house, 'the key is locked in with the fuse');
-    assert.ok(C.underground(q.breaker.z), 'the breaker is in the tunnels');
-    assert.equal(C.objective(L, st).n, 1);
-    assert.equal(C.usable(L, st, q.map), 'map'); C.use(L, st, 'map');
-    assert.equal(C.objective(L, st).n, 2);
-    // The boarded house: shut, locked until the key comes.
-    const doors = L.doors.filter(d => d.house === q.house);
-    assert.ok(doors.length > 0);
-    for (const d of doors) { assert.equal(st.doors[d.id], 0); assert.ok(C.lockedDoor(L, st, d.id)); assert.deepEqual(C.use(L, st, 'door:' + d.id).map(e => e.type), ['locked']); assert.equal(st.doors[d.id], 0); }
-    assert.equal(C.usable(L, st, q.key), 'key'); C.use(L, st, 'key');
-    assert.equal(C.objective(L, st).n, 3);
-    for (const d of doors) assert.ok(!C.lockedDoor(L, st, d.id));
-    assert.deepEqual(C.use(L, st, 'door:' + doors[0].id).map(e => e.type), ['open']);
-    C.use(L, st, 'fuse:0'); C.use(L, st, 'fuse:1');
-    assert.equal(C.objective(L, st).n, 5);
-    C.use(L, st, 'breaker'); C.use(L, st, 'fuse:2'); C.use(L, st, 'fuse:3');
-    assert.equal(C.objective(L, st).n, 7);
-    assert.match(C.objective(L, st).text, /mast/);
+    const n = night(seed), { world } = n, home = homes(n)[0], me = [{ id: 'me', x: home.x, z: home.z }], round = () => C.litNear(world, home.x, home.z, C.LURK.round).length, before = round();
+    const ev = run(n, 7200, me, 2), gone = of(ev, 'lamp'); assert.ok(before > C.LURK.keep, `seed ${seed}: ${before} lit houses to begin with`); assert.equal(round(), C.LURK.keep, `seed ${seed}`); assert.equal(gone.length, before - C.LURK.keep); assert.equal(new Set(gone.map(e => e.id)).size, gone.length);
+    assert.equal(C.inLight(world, me[0]), true, 'the lamp over somebody'); for (const e of gone) assert.equal(world.strength({ id: e.id, group: 'house', on: 1 }), 0);
   }
+});
+
+test('a door: the one before one\'s eyes, open and shut; a broken one is gone', () => {
+  const n = night(7), { S, st, world } = n; st.key = st.map = 1; let two = 0;
+  for (const d of C.doorsNear(world, 0, 40, 200).slice(0, 60)) {
+    const w = (P.PARTS.get(d.part).size[0] / 2 || .9) * (d.s || 1), m = { x: d.x + Math.cos(d.yaw) * w / 2, z: d.z - Math.sin(d.yaw) * w / 2 }, p = { x: m.x + Math.sin(d.yaw) * .9, z: m.z + Math.cos(d.yaw) * .9 }; if (!world.clear(p.x, p.z, .2)) continue; two++;
+    assert.match(C.usable(S, st, world, p, d.yaw) || '', /^(door|down|sealed|map|key)/, d.id);
+  }
+  assert.ok(two > 10); const id = C.doorsNear(world, 0, 40, 200)[0].id; assert.deepEqual(types(C.use(S, st, 'door:' + id)), ['open']); st.doors.set(id, 2); assert.deepEqual(C.use(S, st, 'door:' + id), []);
+});
+
+test('nonsense from the wire changes nothing', () => {
+  const n = night(7), { S, st } = n, before = JSON.stringify(st); for (const id of ['', 'fuse', 'fuse:9', 'fuse:-1', 'flare:0', 'flare:', 'mast', 'nothing:1', 'fuse:x9']) if (id !== 'fuse:x9') C.use(S, st, id); assert.equal(JSON.stringify(st), before);
+});
+
+/* ---------- the level itself, on one machine and on two (no page: nothing is drawn) ---------- */
+const nothing = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : nothing(), apply: () => nothing(), set: () => true });
+async function machine(id, at) {
+  const root = '../node_modules/three/build/three.', THREE = await import(root + 'webgpu.js'), TSL = await import(root + 'tsl.js');
+  globalThis.document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => nothing(), style: {} }) }; globalThis.location ??= { href: 'http://127.0.0.1/' };
+  const said = [], struck = [], scene = new THREE.Scene(), plain = c => new THREE.Color(c); scene.fog = new THREE.FogExp2(0, .01); const warn = console.warn, info = console.info; console.warn = console.info = () => {};
+  const c = C.create({ THREE, TSL, scene, camera: new THREE.PerspectiveCamera(70, 1.6, .1, 200), renderer: { toneMappingExposure: 1 }, sky: { visible: true }, lights: { hemi: new THREE.HemisphereLight(), sun: new THREE.DirectionalLight() }, lin: plain, untone: plain, physical: l => l, setLight(l, v) { l.intensity = v; }, label: () => new THREE.Mesh(), quality: () => 'high', audio: () => null, voice() {}, local: () => at,
+    banner: t => said.push(t), msg: t => said.push(t), shake() {}, blood() {}, onKill(e) { said.push('killed ' + e.type); }, myId: () => id, names: () => ['Ana'], hurt: (e, d) => struck.push([e, d]) });
+  // (settle: here a second passes in a millisecond, and a field is spread by the clock on the wall)
+  const m = { c, at, id, said, struck, host: true, others: [], shots: 0, go(s, f) { for (let k = 0; k < s * 30; k++) { f?.(k); c.nav.settle(); c.update(1 / 30, { viewer: at, local: at, authoritative: m.host, players: 1 + m.others.length, targets: [m, ...m.others].map(o => ({ id: o === m && m.host ? 'me' : o.id, x: o.at.x, z: o.at.z, yaw: o.at.yaw, shots: o.shots, moving: true })) }); } } };
+  c.guest(id !== 'me'); c.build(7); c.show(); await c.load(); c.cheat('calm'); console.warn = warn; console.info = info; return m;
+}
+const close = m => { for (const e of m.c.bodies()) { e.state = 'dead'; e.deadT = 99; } };
+
+test('alone: the dead come for whoever is seen, beat down a shut door, and fall when shot', async () => {
+  const m = await machine('me', { x: P.START.x, y: 0, z: P.START.z, yaw: 0 }), { c } = m; close(m); m.go(1); assert.equal(c.enemies().length, 0);
+  const e = c.qaSpawn('grinner', 0, 164); m.go(6); assert.ok(m.struck.length > 0, 'it never struck'); assert.equal(c.hit(e, 1), false); assert.equal(c.hit(e, 9), true); assert.equal(c.enemies().length, 0); m.go(8); assert.equal(c.bodies().length, 0);
+  // In a lit house with its doors shut: it has to come through one, and that takes it a while.
+  const w = c.world, l = C.litNear(w, 0, 150, 160).find(l => { const d = C.doorsNear(w, l.house[0], l.house[1], 14).filter(d => C.within(l.house, C.midX(d), C.midZ(d), .6)); if (!d.length || !w.clear(l.house[0], l.house[1], .4)) return false; const out = { x: d[0].x + Math.sin(d[0].yaw) * 7, z: d[0].z + Math.cos(d[0].yaw) * 7 }; return c.nav.open(out.x, out.z) && (c.nav.steer(out, { x: l.house[0], z: l.house[1] }), c.nav.settle(), c.nav.steer(out, { x: l.house[0], z: l.house[1] }).far === Infinity) && (l.out = out); });
+  assert.ok(l, 'no house one can shut oneself in'); m.at.x = l.house[0]; m.at.z = l.house[1]; m.struck.length = 0; const g = c.qaSpawn('grinner', l.out.x, l.out.z, 'hunt'); g.goal.x = m.at.x; g.goal.z = m.at.z; g.goal.on = true; g.lost = 0; c.state.marked = [{ id: 'me', t: 99 }]; let bashed = 0, through = 0;
+  m.go(30, k => { if (g.state === 'bash' && !bashed) bashed = k; if (m.struck.length && !through) through = k; }); assert.ok(bashed, 'it never beat on the door'); assert.ok(through - bashed > 110, `through a shut door in ${((through - bashed) / 30).toFixed(1)} s`); assert.equal(c.status().broken, 1);
+});
+
+test('two machines: the guest sees the host\'s night, a late one all of it, and carries it on when the host leaves', async () => {
+  const host = await machine('me', { x: 0, y: 0, z: 170, yaw: 0 }), guest = await machine('g1', { x: 2, y: 0, z: 172, yaw: 0 }); guest.host = false; host.others = [{ id: 'g1', at: guest.at, shots: 0 }]; close(host);
+  let ts = 0; const both = (s, g = guest) => { for (let k = 0; k < s * 10; k++) { host.go(.1); ts += .1; g.c.apply(JSON.parse(JSON.stringify(host.c.frame())), ts); g.go(.1); } }, S = host.c.layout(), w = host.c.world; assert.deepEqual(JSON.parse(JSON.stringify(guest.c.layout())), JSON.parse(JSON.stringify(S)), 'they plotted two nights');
+  const e = host.c.qaSpawn('grinner', 0, 120), door = C.doorsNear(w, 0, 150, 60).find(d => !S.sealed.doors.includes(d.id)).id; host.c.use('map'); host.c.use('door:' + door); both(1);
+  assert.equal(guest.c.status().map, true); assert.ok(guest.said.includes('THE TOWN MAP')); assert.equal(guest.c.world.moved.get(door).solid, false, 'its door is shut'); assert.ok(Math.abs(guest.c.world.moved.get(door).yaw + 1.75) < .01);
+  const mirror = guest.c.bodies().find(b => b.id === e.id); assert.ok(mirror && Math.hypot(mirror.pos.x - e.pos.x, mirror.pos.z - e.pos.z) < 1.5);
+  // The guest's shots are the host's to count, once each however often they are told.
+  assert.equal(guest.c.hit(mirror, 2), false); const told = JSON.parse(JSON.stringify(guest.c.report())), hp = e.hp; host.c.applyHits('g1', told); host.c.applyHits('g1', told); assert.ok(Math.abs(hp - e.hp - 2) < 1e-6);
+  const lamp = C.litNear(w, 0, 150, 90)[0]; host.c.cheat('fuses'); host.c.state.roll.next = 99; both(.3); host.c.state.roll.next = .05; both(1); assert.ok(guest.said.includes('WHO IS ALIVE?')); assert.equal(guest.c.world.strength({ group: 'street' }), 0); assert.ok(host.c.status().roll > 0 && Math.abs(guest.c.status().roll - host.c.status().roll) <= 1);
+  C.use(S, host.c.state, 'none'); w.setLamp(lamp.id, false); const late = await machine('g2', { x: -2, y: 0, z: 172, yaw: 0 }); late.host = false; both(3, late); assert.equal(late.c.status().fuses, 4); assert.equal(late.c.world.strength(lamp), 0, 'a lamp somebody broke before burns for whoever came late'); assert.equal(late.c.world.moved.get(door).solid, false); assert.ok(!late.said.includes('THE TOWN MAP'), 'old news');
+  // The host is gone: the guest's machine goes on with the same night.
+  both(.2); guest.host = true; guest.c.adopt('g1'); const n = guest.c.bodies().length, before = guest.c.status(); guest.go(2); assert.equal(guest.c.status().fuses, 4); assert.equal(guest.c.status().stage, before.stage); assert.ok(guest.c.bodies().length >= Math.min(1, n)); const fresh = guest.c.qaSpawn('hound', 6, 150); assert.ok(guest.c.bodies().filter(b => b.id === fresh.id).length === 1, 'two creatures of one number');
+  guest.c.use('mast'); assert.equal(guest.c.status().stage, 'call');
+});
+
+test('the boarded house shuts behind whoever takes its fuse, and a fuse pulled in the tunnels takes the light with it', async () => {
+  const host = await machine('me', { x: 0, y: 0, z: 178, yaw: 0 }), guest = await machine('g1', { x: 2, y: 0, z: 178, yaw: 0 }), S = host.c.layout(); guest.host = false; host.others = [{ id: 'g1', at: guest.at, shots: 0 }]; close(host);
+  let ts = 0; const both = s => { for (let k = 0; k < s * 10; k++) { host.go(.1); ts += .1; guest.c.apply(JSON.parse(JSON.stringify(host.c.frame())), ts); guest.go(.1); } }, id = S.sealed.doors[0], shut = m => m.c.world.moved.get(id)?.solid !== false;
+  host.at.x = guest.at.x = S.fuses[0].x; host.at.z = guest.at.z = S.fuses[0].z; host.c.use('map'); host.c.use('key'); host.c.use('door:' + id); both(1); assert.ok(!shut(host) && !shut(guest), 'the key does not open it');
+  host.c.use('fuse:0'); both(1); assert.ok(!shut(host)); both(1); assert.ok(shut(host) && shut(guest), 'it did not fall shut'); assert.equal(host.c.use('door:' + id), true); both(.5); assert.ok(!shut(host) && !shut(guest), 'and never opens again');
+  // Below: dark until the breaker, lit, dark for three seconds, lit.
+  const lit = m => m.c.world.strength({ group: 'mains' }) > 0; host.c.cheat('calm'); assert.ok(!lit(host) && !lit(guest)); host.c.use('breaker'); both(.3); assert.ok(lit(host) && lit(guest));
+  host.c.use('fuse:2'); both(1); assert.ok(!lit(host) && !lit(guest), 'the tunnels stayed light'); both(3); assert.ok(lit(host) && lit(guest), 'and never came back');
+});
+
+test('down a hatch and up again; what hunts comes after', async () => {
+  const m = await machine('me', { x: 0, y: 0, z: 170, yaw: 0 }), { c } = m, h = c.layout().hatches[0]; close(m); m.at.x = h.x; m.at.z = h.z; m.go(.2); const e = c.qaSpawn('hound', h.x + 5, h.z + 1, 'hunt'); m.go(.2);
+  const to = c.use('down:' + h.id); assert.equal(c.use('down:' + h.id), null, 'twice at once'); assert.equal(c.usable(m.at), null); await to.ready; m.at.x = to.x; m.at.z = to.z; to.done(); m.go(.3); assert.ok(P.isUnder(m.at.z)); assert.equal(c.status().area.under, true); assert.ok(/^up:/.test(c.usable(m.at) || ''));
+  m.go(8); assert.ok(P.isUnder(e.pos.z), 'it stayed above'); const up = c.use('up:' + h.id); m.at.x = up.x; m.at.z = up.z; up.done(); m.go(.3); assert.equal(c.status().area.under, false);
+});
+
+test('the whole cast costs next to nothing a frame', async t => {
+  const m = await machine('me', { x: 0, y: 0, z: 60, yaw: 0 }), { c } = m, time = []; for (const [i, k] of ['grinner', 'lurker', 'hound', 'grinner', 'lurker', 'hound', 'grinner', 'brute'].entries()) c.qaSpawn(k, -14 + i * 4, 20 + i % 3 * 4, 'hunt');
+  m.go(4); for (let k = 0; k < 600; k++) { m.at.z = 60 + Math.sin(k / 60) * 9; const t0 = performance.now(); m.go(1 / 30); time.push(performance.now() - t0); } time.sort((a, b) => a - b); const mid = time[300], most = time[570]; t.diagnostic(`eight of them: ${mid.toFixed(2)} ms a frame, 19 in 20 under ${most.toFixed(2)} ms`); assert.ok(mid < 1.5, `${mid.toFixed(2)} ms`);
 });

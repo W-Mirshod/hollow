@@ -150,8 +150,8 @@ for (const f of files) {
     last = now; lastTris = tris;
     for (const set of SETS) {
       const g = now[set]; if (!g.i.length) continue;
-      // (positions in whole millimetres, or four of a tower's; the node's scale says how many. The rest rounded: it packs better)
-      const V = g.p.length / 3, A = (type, arr, unit = false) => doc.createAccessor().setType(type).setArray(arr).setNormalized(unit).setBuffer(buf), round = (v, k) => Math.round(v * k) / k, grain = size > 25 ? 256 : size > 8 ? 512 : 1024;
+      // (positions in whole millimetres, or four of a tower's, eight of what is taller than 120 m: they are 16 bits; the node's scale says how many. The rest rounded: it packs better)
+      const V = g.p.length / 3, A = (type, arr, unit = false) => doc.createAccessor().setType(type).setArray(arr).setNormalized(unit).setBuffer(buf), round = (v, k) => Math.round(v * k) / k, grain = size > 120 ? 128 : size > 25 ? 256 : size > 8 ? 512 : 1024;
       const pr = doc.createPrimitive().setIndices(A('SCALAR', V > 65535 ? Uint32Array.from(g.i) : Uint16Array.from(g.i)))
         .setAttribute('POSITION', A('VEC3', Int16Array.from(g.p, v => Math.round(v * grain)))).setAttribute('NORMAL', A('VEC3', Int8Array.from(g.n, v => Math.round(v * 127)), true)).setAttribute('TEXCOORD_0', A('VEC2', Float32Array.from(g.uv, v => round(v, set === 'atlas' ? 4096 : 512))))
         .setAttribute('COLOR_0', A('VEC4', Uint8Array.from(g.c, v => Math.round(Math.min(1, Math.max(0, v)) * 255)), true)).setAttribute('_LAYER', A('VEC2', Float32Array.from(g.l, (v, k) => k & 1 ? Math.round(v * 16) / 16 : v)));

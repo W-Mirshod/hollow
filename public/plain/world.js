@@ -335,6 +335,8 @@
         // A heap of burning wood (life.js draws it) is walked round, not through.
         for (let i = 0; i < pyres.length; i += 2) solids.push(pyres[i] - x0, pyres[i + 1] - z0, 1.35, 0, 0, 1, 0, 0, 1.8);
         const open = roomy(graves, solids, x0, z0);
+        // What shows while a lamp burns goes out with that lamp's group, too.
+        if (tied.length) { const groups = new Map(); for (const l of lamps) if (l.id && l.group) groups.set(l.id, l.group); for (const t of tied) { const g = groups.get(t.id); if (g) t.group = g; } }
         const packed = []; for (const [p, l] of items) packed.push({ part: p, n: l.length / 8, data: Float32Array.from(l) });
         return finish({ bx, bz, x0, z0, id, inside, count, items: packed, solids: Float32Array.from(solids), graves: open, pyres, lamps, loot, doors, tied, roofs: Float32Array.from(roofs), roads, marks, paints, masks: null, glow: null });
       }
@@ -371,8 +373,8 @@
       // Sets a door's solids to how it stands: there, or lifted out of everybody's way.
       function hinge(b, d) {
         const m = moved.get(d.id), shut = !m || m.solid !== false;
-        for (let k = d.first; k < d.first + d.solids; k++) { const o = k * SOLID + 7, up = b.solids[o] >= 1e4; if (shut === up) b.solids[o] += shut ? -1e5 : 1e5; }
-        b.turned++;
+        let gave = false; for (let k = d.first; k < d.first + d.solids; k++) { const o = k * SOLID + 7, up = b.solids[o] >= 1e4; if (shut === up) { b.solids[o] += shut ? -1e5 : 1e5; gave = true; } }
+        b.turned++; if (gave) self.hinges.push(d);
       }
       // A lamp's strength now, 0..1.
       const strength = l => lit.size ? lit.get(l.id) ?? lit.get(l.group) ?? 1 : 1;
@@ -626,6 +628,8 @@
         // What the story changed, for the maker and for whoever draws: how often, the lamps, the doors, and the blocks (as
         // key(bx, bz)) whose light must be baked again.
         changes: 0, lit, moved, stale, key,
+        // Every time a door began or ceased to stop one, in order: that door (nav.js draws the ground round it anew, and only there).
+        hinges: [],
         // Is this block made already (so that asking for it costs nothing)?
         has: (bx, bz) => cache.has(key(bx, bz)),
         at: (x, z) => block(Math.floor(x / BLOCK), Math.floor(z / BLOCK)),

@@ -2,10 +2,13 @@
 // (its border, its landmarks' towers) stands as a silhouette in the haze: one draw, placed by the graphics card from true
 // positions, so it costs the CPU nothing however far one walks. Things take over from their silhouettes as one comes near.
 //
-//   P.horizon(env, { group, air, skip }) -> { load(), use(world), update(eye), look, count, free() }
+//   P.horizon(env, { group, air, skip, front, glow }) -> { load(), use(world), update(eye), look, count, free() }
 //
 // env: { THREE, TSL, renderer, scene, camera, plain (the world's stream) }. air: (direction, metres: nodes) -> the colour of
 // the sky and haze there (the fog's colour when left out); skip: (a fixed thing) -> true to leave it out.
+// front: (a fixed thing) -> true if it is a piece of a wall: only ever its front is shown, as narrow as it looks from there.
+// glow: ({ at, D, seed, mark }) -> light to add where the shape is (lit windows): metres across and up on it, metres away,
+// its own 0..1 and what mark(a fixed thing) said, 0 or more. (Not for things with eyes.)
 // look: uniforms. thin: the density of the thin fog up to where the real things end (scene.fog.density x stream.thin); far:
 // (a, 1 / metres): how much is still seen beyond, and how fast that fades; stone, lit: their colour far off, and near, as the
 // light leaves it; eyes: how much the eyes burn of those that have some (part.eyes), 0..1.
@@ -20,7 +23,7 @@
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
   const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
 
-  function horizon(P, env, { group: parent, air = null, skip = () => false } = {}) {
+  function horizon(P, env, { group: parent, air = null, skip = () => false, front: walled = null, glow = null, mark = null } = {}) {
     const { THREE, TSL, renderer, scene, camera } = env, { uniform } = TSL, group = parent || new THREE.Group(); if (!parent) scene.add(group);
     const U = { eye: uniform(new THREE.Vector3()), depth: uniform(2000), pixel: uniform(.0015) }, fog = TSL.reference('color', 'color', scene.fog);
     const look = { thin: uniform(.0007), far: uniform(new THREE.Vector2(.4, 1 / 5000)), stone: uniform(new THREE.Color(.05, .05, .05)), lit: uniform(new THREE.Color(.05, .05, .05)), eyes: uniform(0) };
@@ -45,7 +48,7 @@
       things = world.fixed.filter(f => !skip(f) && f.part.macro && f.part.size[1] * f.s >= 9 && f.part.skyline !== false).map(f => {
         const o = outlines.kinds.get(f.part.name), [w, h, d] = f.part.size, [x0, x1, top, deep] = o ? o.box : [-w / 2, w / 2, h, d / 2], e = o && o.eye;
         // c: which picture, how far the thing itself is drawn, then its eyes (aside, up) or how far it leans and -1
-        return { x: f.x, z: f.z, part: f.part, bt: batches && batches.get(f.part), a: [f.x, f.z, f.y, f.yaw], b: [x0 * f.s, x1 * f.s, top * f.s, deep * f.s], c: [o ? o.i * 2 : -1, 0, e ? e[0] * f.s : Math.tan(f.tz), e ? e[1] * f.s : -1] };
+        return { x: f.x, z: f.z, part: f.part, bt: batches && batches.get(f.part), a: [f.x, f.z, f.y, f.yaw], b: [x0 * f.s, x1 * f.s, top * f.s, deep * f.s], c: [o ? o.i * 2 + (walled && walled(f) ? .25 : 0) : -1, 0, e ? e[0] * f.s : Math.tan(f.tz), e ? e[1] * f.s : -1 - (mark ? mark(f) : 0)] };
       });
       if (line) { group.remove(line.mesh); line.mesh.geometry.dispose(); line = null; }
       if (!things.length) return;
@@ -65,7 +68,7 @@
       const A = attribute('hA', 'vec4'), B = attribute('hB', 'vec4'), C = attribute('hC', 'vec4'), q = positionGeometry;
       const rel = A.xy.sub(U.eye.xz), D = length(rel), dir = rel.div(D), far = C.y;
       // its front or its side, whichever is nearer to what one sees, as wide as it is from there
-      const phi = A.w.sub(atan(dir.x.negate(), dir.y.negate())), face = cos(phi), turn = sin(phi), high = B.z.mul(q.y), eyed = TSL.step(0, C.w), sideways = TSL.step(abs(face), abs(turn).mul(.999));
+      const phi = A.w.sub(atan(dir.x.negate(), dir.y.negate())), face = cos(phi), turn = sin(phi), high = B.z.mul(q.y), eyed = TSL.step(0, C.w), sideways = TSL.step(abs(face), abs(turn).mul(.999)).mul(walled ? TSL.step(TSL.fract(max(C.x, 0)), .2) : 1);
       const sgn = v => TSL.step(0, v).mul(2).sub(1), across = q.x.mul(2).sub(1);
       const front = mix(B.x, B.y, q.x).sub(high.mul(C.z).mul(float(1).sub(eyed))).mul(face).add(across.mul(abs(turn).mul(B.w).mul(.6).mul(sgn(face))));
       const aside = across.mul(B.w).mul(turn).add(across.mul(abs(face).mul(B.y.sub(B.x)).mul(.3).mul(sgn(turn))));
@@ -81,10 +84,12 @@
       const vEye = varying(vec3(C.z.mul(k).div(size), C.w.mul(k).div(size), max(face, 0).mul(eyed).mul(shown)), 'hEye');
       const sky = varying(air ? air(vec3(dir.x, 0, dir.y), D) : fog, 'hSky');
       const stone = varying(mix(look.lit, look.stone, smoothstep(900, 2800, D)), 'hStone');                    // near ones as the light leaves them, so that the hand-over does not show; far ones only dark
+      const lights = glow && { at: varying(vec2(x, high), 'hAt'), D: varying(D, 'hFar'), seed: varying(TSL.fract(A.x.mul(.0137).add(A.y.mul(.0071))), 'hSeed').setInterpolation('flat'), mark: varying(C.w.negate().sub(1), 'hMark').setInterpolation('flat') };
       m.colorNode = Fn(() => {
         const a = texture(tex, vUv).depth(TSL.int(vKind.add(.5))).r.sub(.5).mul(1.6).add(.5).clamp(0, 1).mul(vShow).toVar(), c = mix(sky, stone, vClear).mul(a).toVar();
         const e = vec2(abs(vPx.x).sub(vEye.x), vPx.y.sub(vEye.y)), d2 = dot(e, e);
         c.addAssign(vec3(1, .095, .02).mul(exp(d2.mul(-2.4)).mul(3).add(exp(d2.mul(-.45)).mul(.035))).mul(vEye.z).mul(vClear.mul(.7).add(.3)).mul(look.eyes));
+        if (lights) c.addAssign(glow(lights).mul(a));
         return vec4(c, a);
       })();
       return m;

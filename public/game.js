@@ -1339,19 +1339,13 @@ function onHeartUse(d,peer){const r=heartPeer(d,peer),id=Array.isArray(d)?d[1]:n
 function onHeartHits(d,peer){const r=heartPeer(d,peer);if(r&&NET.role==='host')heartWorld.applyHits(peer,d[1]);}
 
 /* ---------- Who is alive? · the co-op town ---------- */
-// The level itself is city.js: the town, its houses and tunnels, the fuses, the mast, the roll call, the Mimic and
-// the creatures. Here: what it needs from the game (lights, sound, damage, the partner bodies the Mimic wears) and the
-// pieces the game keeps (guns, HUD, map, co-op).
+// The level itself is city.js on the town of public/town: the houses, the tunnels, the fuses, the mast, the roll call, the
+// Mimic and the creatures. Here: what it needs from the game (damage, the partner bodies the Mimic wears) and the pieces the
+// game keeps (guns, cars, HUD, co-op).
 let cityWorld=null;
 const mimicRigs=new Set();
 function cityLevel(){
-  if(cityWorld)return cityWorld;
-  const from=new THREE.Vector3();
-  cityWorld=HollowCity.create({...dreadHooks(),
-    THREE,scene,setLight,physical,quality:()=>qualityLevel,
-    audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
-    voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
-    local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
+  return cityWorld||(cityWorld=unseeded(()=>HollowCity.create(openHooks({...dreadHooks(),
     myId:()=>!NET.inGame||NET.role==='host'?'me':NET.myPeer,
     // The Mimic wears one of you: a partner's name, or alone, your own.
     names:()=>{const list=NET.inGame?partners().map(r=>r.nm).filter(Boolean):[];list.push(playerName||'Guest');return list;},
@@ -1360,40 +1354,21 @@ function cityLevel(){
       return {rig:o,pose(q,dt){o.avatar.visible=!!q.visible;if(!q.visible)return;o.avatar.position.set(q.x,0,q.z);o.avatar.rotation.set(0,q.yaw,0);o.avatar.userData.animate({vx:q.vx,vz:q.vz,yaw:q.yaw,aim:false},dt);}};
     },
     releaseMimic:b=>{const o=b&&b.rig;if(!o)return;o.owner=null;o.avatar.visible=false;mimicRigs.delete(o);},
-    banner:(title,options)=>hud.banner(title,options),
-    msg:showMsg,
-    shake:k=>{if(preferences.motion&&state==='play'&&k>0)camFX.addTrauma(Math.min(1,k)*.6);},
-    blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
-    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
-    hurt:cityHurt
-  });
-  return cityWorld;
+    hurt:cityHurt}))));
 }
-function cityNav(){mazeNavigator=HollowNavigation.create({grid,cellSize:S,props:[],circles:[],doors:()=>[]});}
 function buildCity(){
   const world=cityLevel();
-  outdoorNow=false;specialRooms=[];ammoBoxes=[];
-  clearRooms();dynamicWorld.userData.gate=null;dynamicWorld.userData.exitSign=null;
+  clearOpen();cityLid=null;
   world.guest(NET.inGame&&NET.role==='guest');
-  grid=world.build(worldSeed);cityNav();
-  // Ammunition in some of the houses and the chambers under them; laser charges by the mast and in the tunnels.
-  const L=world.layout(),r=HollowCity.stream(worldSeed*3+1);
-  const box=(x,z)=>{const g=new THREE.Group();
-    const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;g.add(b);
-    const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
-    g.position.set(x,0,z);g.rotation.y=r()*6.28;maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
-  const spots=L.spots.filter(s=>!world.fuseList().some(f=>Math.hypot(f.x-s.x,f.z-s.z)<1));
-  for(const s of spots.slice().sort(()=>r()-.5).slice(0,FLOOR().ammo))box(s.x+.4,s.z+.4);
-  for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
-  laserPickups=[[L.MAST.x+3,L.MAST.z+4],[L.chambers[0]?((L.chambers[0].x0+L.chambers[0].x1)/2+.5)*HollowCity.CELL:L.MAST.x,L.chambers[0]?((L.chambers[0].z0+L.chambers[0].z1)/2+.5)*HollowCity.CELL:L.MAST.z]].slice(0,FLOOR().lasers).map(([x,z],i)=>{
-    const g=laserFX.pickup();g.position.set(x,0,z);
-    const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
-    laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
-  maze.updateMatrix();maze.matrixAutoUpdate=false;
-  maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
+  unseeded(()=>world.build(worldSeed));
+  // The cars in the drives, ammunition in some of the houses and tunnels, laser charges by the mast (its layout says where).
+  const L=world.layout();
+  stockOpen({...(VEH?{vehicles:L.cars}:{}),ammo:L.ammo.slice(0,FLOOR().ammo),lasers:L.lasers.slice(0,FLOOR().lasers)});
 }
 function cityHurt(m,damage){
-  if(!localInDanger()||damageT>0||grace>0||!damage)return;
+  if(!localInDanger()||damageT>0||grace>0||!damage||cityLid||cinematic())return;
+  // In a car the blows land on the body of it first.
+  if(ride&&vehicles){const v=vehicles.get(ride.id);if(v&&!v.wreck){damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}return;}}
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
@@ -1404,47 +1379,52 @@ function cityHurt(m,damage){
 function cityWin(){
   state='win';
   const own=runScore();clearCampaign();
-  $('winText').textContent=`The helicopter lifted you over the roofs of the dead town in ${fmtTime(elapsed)}. Below, the lamps went out one by one.`;
+  $('winText').textContent=`The helicopter lifted you out of the dead town in ${fmtTime(elapsed)}. From above you saw how it is folded, and that nothing in it was still alight.`;
   $('winRank').textContent='';
   showScreen('win');recordRun({mode:'solo',escaped:true,time:elapsed,kills:own.kills,score:own.points},'winRank');try{document.exitPointerLock();}catch(e){}
   stopAudio();if(droneGain)fadeTo(droneGain,0,2);mouseDown=false;
 }
+const _cityLocal={x:0,z:0,yaw:0,riding:false};
 function cityStep(dt){
-  const world=cityLevel(),mine=localInDanger(),list=targets();
+  const world=cityLevel(),mine=localInDanger(),list=targets(),host=!NET.inGame||NET.role==='host';
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
-  for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
-  world.update(dt,{viewer:camera.position,camera,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw}:null,
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
-  let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
+  // Inside a smoke cloud, and while the hatch closes over them, the dead lose the survivor.
+  for(const o of list){if(o.local){o.id='me';o.shots=NET.shots;if(cityLid)o.hidden=true;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
+    if(!o.hidden&&ordnance&&ordnance.smokeAt(o.x,o.z))o.hidden=true;}
+  const l=_cityLocal;l.x=P.pos.x;l.z=P.pos.z;l.yaw=P.yaw;l.riding=!!ride;
+  world.update(dt,{viewer:camera.position,targets:list,local:mine?l:null,authoritative:host,players:NET.inGame?1+partners().length:1,pace:bloodPace});
+  if(cityLid)cityLidStep(dt);
+  let near=99;const under=world.open.isUnder(P.pos.z);for(const e of world.bodies()){if(e.dead||e.type==='mimic'||world.open.isUnder(e.pos.z)!==under)continue;const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
 }
 // E: a door, a fuse, the mast, or a hatch. Hatches move only you; the rest a guest asks the host for.
 function cityUse(id){
   const kind=String(id).split(':')[0];
-  if(kind==='down'||kind==='up'){const to=cityWorld.use(id);if(to){P.pos.set(to.x,0,to.z);P.vel.set(0,0,0);resolve(P.pos,PR);$('flash').style.opacity=.0;camFX.addTrauma(.15);showMsg(kind==='down'?'The tunnels':'Back up',1.6);}return;}
+  if(kind==='down'||kind==='up'){
+    if(cityLid)return;const to=cityWorld.use(id);if(!to)return;
+    cityLid={to,k:0,ready:false,there:false,wait:0};to.ready.then(()=>{if(cityLid?.to===to)cityLid.ready=true;});sMetal(0,120,.3);return;}
   if(NET.inGame&&NET.role==='guest'){NET.g?.emit('cu',[NET.gen,id]);return;}
   cityWorld.use(id);
 }
-const CITY_AREAS={street:'THE STREETS',house:'A HOUSE',square:'THE SQUARE',yard:'THE YARDS',tunnels:'THE TUNNELS'};
+// Through a hatch: the lid falls to over the eyes, the tunnel (or the street) is there, and they open again.
+let cityLid=null;
+function cityLidStep(dt){
+  const L=cityLid;L.wait+=dt;L.k=L.there?L.k-dt*4:Math.min(1,L.k+dt*5);
+  if(!L.there&&L.k>=1&&(L.ready||L.wait>6)){
+    L.there=true;P.pos.set(L.to.x,0,L.to.z);P.yaw=L.to.yaw||0;P.pitch=0;P.vel.set(0,0,0);resolve(P.pos,PR);grace=Math.max(grace,1);L.to.done();camFX.addTrauma(.2);sThud(P.pos.x,.4,P.pos.z,.3,L.to.down?70:110);}
+  if(blackoutEl)blackoutEl.style.opacity=Math.max(0,L.k).toFixed(3);
+  if(L.there&&L.k<=0)cityLid=null;
+}
 function cityHUD(){
-  const s=cityWorld.status(),area=cityWorld.area(P.pos),lit=cityWorld.inLight(P.pos);
-  put($('locationText'),'text',String((CITY_AREAS[area]||'THE TOWN')+(area==='house'?lit?' · LIT':' · DARK':'')));
+  const s=cityWorld.status(),at=s.area,lit=at.lit;
+  put($('locationText'),'text',at.under?'THE TUNNELS':at.house?lit?'A HOUSE · LIT':'A HOUSE · DARK':(at.name||'The streets').toUpperCase());
   put($('objectivePips'),'hidden',true);
   if($('legendObj').textContent!=='fuse')$('legendObj').textContent='fuse';
   // The night's errands, one at a time: what to do now, and how far along the night is.
-  const o=s.objective,what=s.stage==='call'?`HOLD OUT · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'?`${o.text.toUpperCase()} · ${s.evacLeft}s`:s.stage==='gone'?'IT LEFT':o.text.toUpperCase();
+  const o=s.objective,what=s.stage==='call'?`HOLD OUT · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'?`${o.text.toUpperCase()} · ${s.evacLeft}s`:s.stage==='gone'&&!s.away?'IT LEFT':o.text.toUpperCase();
   put($('objectiveText'),'text',String(`${o.n}/${o.of} · ${what}`));
   put($('escapeStatus'),'text',String(s.roll>0?`WHO IS ALIVE? ${s.roll}s · ${lit?'YOU ARE IN THE LIGHT':'GET TO A LIT HOUSE'}`:s.marked.includes(NET.inGame&&NET.role==='guest'?NET.myPeer:'me')?'THEY KNOW WHERE YOU ARE':''));
   const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
-}
-function drawCityMarks(c,k){
-  const s=cityWorld.status(),L=cityWorld.layout(),dot=(x,z,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(x/S*k,z/S*k,r,0,7);c.fill();};
-  // The map from the bus marks the fuses (above ground) and the next errand; without it, only the mast.
-  if(s.map)for(const f of cityWorld.fuseList())if(!f.taken&&!f.under)dot(f.x,f.z,3.5,'#f3cf7a');
-  const t=s.objective&&s.objective.target;
-  if(t&&(s.map||s.objective.n===1)&&!t.under){const pulse=2.5+Math.sin(performance.now()/180)*1.2;c.strokeStyle='#ffffff';c.lineWidth=1.5;c.beginPath();c.arc(t.x/S*k,t.z/S*k,4+pulse,0,7);c.stroke();}
-  dot(L.MAST.x,L.MAST.z,s.stage==='search'&&s.fuses>=s.need?5:3.5,'#df6f4d');
-  if(s.stage==='evac'){c.fillStyle='#96eac5';dot(L.PAD.x,L.PAD.z,5,'#96eac5');}
 }
 let citySentAt=0;
 function cityNet(){
@@ -1456,7 +1436,7 @@ function cityNet(){
 const cityPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isCity()&&cityWorld?REMOTES.get(peer):null;
 function onCityFrame(d,peer){const r=cityPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'cTs',d);if(ts!==null)cityWorld.apply(d[1],ts);}
 function onCityUse(d,peer){const r=cityPeer(d,peer),id=Array.isArray(d)?d[1]:null;
-  if(r&&NET.role==='host'&&typeof id==='string'&&id.length<12&&cityWorld.usable({x:r.raw.x,z:r.raw.z},1.5)===id)cityWorld.use(id);}
+  if(r&&NET.role==='host'&&typeof id==='string'&&id.length<48&&cityWorld.reaches(id,{x:r.raw.x,z:r.raw.z}))cityWorld.use(id);}
 function onCityHits(d,peer){const r=cityPeer(d,peer);if(r&&NET.role==='host')cityWorld.applyHits(peer,d[1]);}
 
 /* ---------- rooms, supplies, powered exit and real lockable doors ---------- */
@@ -4761,7 +4741,6 @@ function drawMap(){
   drawGunIcons(c,css,size);
   if(isOssuary()&&ossuaryWorld)drawOssuaryMarks(c,k);
   if(isHeart()&&heartWorld)drawHeartMarks(c,k);
-  else if(isCity()&&cityWorld)drawCityMarks(c,k);
   else{c.fillStyle=exitPowered?'#96eac5':'#df6f4d';c.fillRect((W-1)*k,(W-2)*k,k,k);
   if(visited[(W-2)*W+(W-1)]){c.fillStyle='#ff3322';c.fillRect((W-1)*k,(W-2)*k,k,k);}}
   const px=P.pos.x/S*k,pz=P.pos.z/S*k,fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
