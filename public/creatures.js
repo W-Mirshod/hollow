@@ -147,11 +147,37 @@
           if (o.isSkinnedMesh) { o.computeBoundingSphere(); o.boundingSphere.radius *= 1.6; o.frustumCulled = true; }
           else o.frustumCulled = false;
         });
-        return { name, scene, clips, src: R.height, info: R, low: quality === 'low' };
+        return { name, scene, clips, src: R.height, info: R, low: quality === 'low', skull: skullOf(scene, R) };
       })();
       p.catch(() => cache.delete(key));
       cache.set(key, p);
       return p;
+    }
+
+    // The ball round the skin that hangs on the head bone, in that bone's own space: where a shot at the head lands.
+    function skullOf(scene, info) {
+      let mesh = null; scene.traverse(o => { if (o.isSkinnedMesh && (!mesh || o.userData.far)) mesh = o; });
+      const i = mesh && info.head ? mesh.skeleton.bones.findIndex(b => info.head.test(b.name)) : -1; if (i < 0) return null;
+      const { position, skinIndex, skinWeight } = mesh.geometry.attributes, v = new THREE.Vector3(), box = new THREE.Box3();
+      const into = new THREE.Matrix4().multiplyMatrices(mesh.skeleton.boneInverses[i], mesh.bindMatrix);
+      for (let n = 0; n < position.count; n++) {
+        let w = 0; for (let k = 0; k < 4; k++) if (skinIndex.getComponent(n, k) === i) w += skinWeight.getComponent(n, k);
+        if (w > .6) box.expandByPoint(v.fromBufferAttribute(position, n).applyMatrix4(into));
+      }
+      if (box.isEmpty()) return null;
+      const size = box.getSize(v), r = (size.x + size.y + size.z) / 6;   // (half its mean width)
+      return { at: box.getCenter(new THREE.Vector3()), r };
+    }
+    // How far along a shot (o, unit d) it meets the creature's head where the head really is, or -1. A level's own test
+    // takes a body for an upright post over its feet: a crawler's face hangs out in front of that and rears up over it.
+    const _c = new THREE.Vector3();
+    function headAt(b, rig, o, d, max) {
+      if (!b || !b.headBone || !rig || !rig.skull) return -1;
+      b.headBone.updateWorldMatrix(true, false);
+      const r = rig.skull.r * b.headBone.getWorldScale(_c).x; _c.copy(rig.skull.at).applyMatrix4(b.headBone.matrixWorld).sub(o);
+      const t = _c.dot(d); if (t < 0) return -1;
+      const gap = _c.lengthSq() - t * t; if (gap > r * r) return -1;
+      const at = Math.max(0, t - Math.sqrt(r * r - gap)); return at < max ? at : -1;
     }
 
     // One living copy: its own skeleton, mixer and actions over the shared geometry, materials and clips.
@@ -287,7 +313,7 @@
       }
       return { body: b, holder, old, step };
     }
-    shared = { THREE, load, body, setFar, cull, paint, anchor, wear, ROSTER, NAMES };
+    shared = { THREE, load, body, headAt, setFar, cull, paint, anchor, wear, ROSTER, NAMES };
     return shared;
   }
 

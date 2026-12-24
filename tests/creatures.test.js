@@ -97,3 +97,15 @@ test('a body walks, runs or sprints, whichever gait is nearest its speed, and ke
   assert.equal(C.gait(rig, 2, .01).rate, .3);
   assert.deepEqual(C.gait({ src: 1, clips: { walk: clip(0) } }, 1, 2), { clip: 'walk', rate: 1, pace: 0 });
 });
+
+test('a shot at the head lands where the head is, not over the feet', async () => {
+  const THREE = await import('three'), CR = C.create(THREE);
+  const bone = new THREE.Object3D(), body = { headBone: bone }, rig = { skull: { at: new THREE.Vector3(0, .1, 0), r: .2 } };
+  bone.position.set(0, 1.3, .9);   // a crawler, reared up, its face well in front of it
+  const eye = new THREE.Vector3(0, 1.4, 3), at = new THREE.Vector3(0, 0, -1);
+  assert.ok(Math.abs(CR.headAt(body, rig, eye, at, 50) - 1.9) < 1e-6, 'the near side of its head');
+  assert.equal(CR.headAt(body, rig, eye, at, 1), -1, 'a wall in front of it stops the shot');
+  assert.equal(CR.headAt(body, rig, eye, new THREE.Vector3(0, 0, 1), 50), -1, 'it is behind the gun');
+  assert.equal(CR.headAt(body, rig, new THREE.Vector3(0, 1.8, 3), at, 50), -1, 'over its head');
+  assert.equal(CR.headAt({}, rig, eye, at, 50), -1, 'the stand-in body has no head bone');
+});

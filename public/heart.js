@@ -2468,6 +2468,8 @@
       let best = null;
       for (const e of bodies) {
         if (e.state === 'dead' || e.state === 'down' || e.state === 'rise' && e.t < .4) continue;
+        // (one on all fours is hit in the face where its face is)
+        if (e.type === 'drowned' && CR) { const t = CR.headAt(e.cr, e.rig, o, d, best ? best.distance : max); if (t >= 0) { best = { e, distance: t, y: o.y + d.y * t, head: true }; continue; } }
         const K = KINDS[e.type], ox = o.x - e.pos.x, oz = o.z - e.pos.z, a = d.x * d.x + d.z * d.z; if (a < 1e-5) continue;
         const r = K.radius, b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - r * r, disc = b * b - 4 * a * c; if (disc < 0) continue;
         let t = (-b - Math.sqrt(disc)) / (2 * a); if (t < 0) t = (-b + Math.sqrt(disc)) / (2 * a);

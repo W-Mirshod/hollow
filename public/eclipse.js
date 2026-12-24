@@ -1174,6 +1174,8 @@
           continue;
         }
         const up = e.state === 'rise' ? clamp01(e.t / K.rise) : 1; if (up < .3) continue;
+        // (one on all fours is hit in the face where its face is)
+        if (e.type === 'crawler' && CR && e.body) { const at = CR.headAt(e.body.cr, e.body.rig, o, d, distance); if (at >= 0) { distance = at; found = { e, distance: at, y: o.y + d.y * at, head: true }; continue; } }
         const ox = o.x - e.pos.x, oz = o.z - e.pos.z, a = d.x * d.x + d.z * d.z; if (a < 1e-5) continue;
         const b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - K.r * K.r, disc = b * b - 4 * a * c; if (disc < 0) continue;
         let at = (-b - Math.sqrt(disc)) / (2 * a); if (at < 0) at = (-b + Math.sqrt(disc)) / (2 * a);
