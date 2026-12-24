@@ -17,21 +17,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { io, sharp, REPO } from '../plain/tools.mjs';
-import { TILE, thin } from './kit.mjs';
+import { thin } from './kit.mjs';                  // (first: it says which realm this is)
+const { io, sharp, REPO, PARTS_DIR, files } = await import('../plain/tools.mjs');
 
 const require = createRequire(import.meta.url), argv = process.argv.slice(2), out = argv[0];
 const opt = {}, many = { view: [], at: [] };
 for (let i = 1; i < argv.length; i++) { const k = argv[i].replace(/^--/, ''), v = argv[i + 1] !== undefined && !/^--/.test(argv[i + 1]) ? argv[++i] : true; if (many[k]) { many[k].push(v); while (argv[i + 1] && !/^--/.test(argv[i + 1])) many[k].push(argv[++i]); } else opt[k] = v; }
 if (!out || !(opt.parts || opt.land || many.at.length)) { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(0, 24).join('\n')); process.exit(1); }
-const PARTS_DIR = process.env.PLAIN_PARTS, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k, DEG = Math.PI / 180;
+const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k, DEG = Math.PI / 180;
 let [W, H] = String(opt.size || (opt.parts ? '1280x620' : opt.top ? '900x900' : '1280x640')).split('x').map(Number); const SS = opt.fine ? 2 : 1; W *= SS; H *= SS;
 
 /* ---------------------------------------------------------------- the realm's files */
-const E = require(path.join(REPO, 'public/plain/world.js')), shim = '/home/user/abyss-tools/realm.cjs';
-if (!E.realm && fs.existsSync(shim)) E.realm = d => require(shim)(d);
-const P = require(path.join(REPO, 'public/abyss/map.js')), PAGES = path.join(REPO, 'public/abyss');
-for (const f of ['skulls', 'wax', 'roots', 'churches', 'silk', 'chains', 'marsh', 'teeth', 'broods', 'organ', 'climb', 'core', 'belfries', 'narthex', 'places', 'vault', 'floor', 'air']) if (fs.existsSync(path.join(PAGES, f + '.js'))) try { require(path.join(PAGES, f + '.js')); } catch (e) { console.warn(`! ${f}.js does not run yet: ${e.message}`); }
+require(path.join(REPO, 'public/plain/world.js'));
+const at = f => path.join(REPO, 'public', f), P = require(at('abyss/map.js'));
+for (const f of files().own) try { require(at(f)); } catch (e) { console.warn(`! ${f} does not run yet: ${e.message}`); }
 // Parts nobody has written a row for yet get one here, so a land that uses them can still be looked at.
 const SIZES = { skull: [.17, .2, .22], skull_heap: [1.6, .8, 1.5], skull_wall: [4, 2.6, .7], skull_wall_low: [4, 1.2, .7], skull_pillar: [1.1, 3.4, 1.1], skull_arch: [6.4, 6, 1.2], femur_stack: [3, 1.6, .9], bone_heap: [2.4, .8, 2.2], bones_loose: [1.6, .15, 1.4], rib_small: [2.6, 4.4, .8], rib_great: [12, 22, 3], vertebra: [2.8, 2.4, 2.9], niche_shrine: [1.6, 2.6, .9], bone_lamp: [.5, 2.4, .5], candle: [.12, .35, .12], candles_few: [.5, .4, .5], candles_many: [1.3, .6, 1.2], candle_bank: [3, 1.1, 1.4], candle_drift: [5, .5, 4], candle_tall: [.5, 1.9, .5], wax_mound_a: [6, 2.4, 5], wax_mound_b: [10, 4.6, 9], wax_pillar: [1.6, 5, 1.6], wax_hill: [24, 11, 22], wax_figure_a: [1, 1.9, 1], wax_figure_b: [1, 1.9, 1], wax_figure_c: [1, 1.9, 1], lantern: [.3, .5, .3], brazier: [.9, 1.1, .9], pew: [2.4, 1, .7], column_fallen: [6, 1, 1], column_stump: [1.2, 2, 1.2], church_rubble: [4, 1.4, 3.6], window_lit: [2.4, 5, .5], statue_hood_a: [1, 2.6, 1], statue_hood_b: [1, 2.6, 1], bell_fallen: [2.4, 2, 2.4], root_curtain: [6, 14, 2], root_great: [9, 60, 8], root_knee: [4, 2.2, 2], root_arch: [9, 6, 3], stalagmite_a: [1.6, 4, 1.6], stalagmite_b: [3, 9, 3], stalactite: [3, 12, 3], cocoon_hung: [.8, 3.4, .8], cocoon_stood: [.8, 2, .7], silk_sheet: [5, 6, .4], silk_floor: [4, .1, 4], chain_long: [.4, 40, .4], cage_hung: [1.4, 9, 1.4], cage_fallen: [1.5, 1.6, 2.4], iron_rail: [3, 1.1, .1], gibbet: [2.6, 6, .6], cilia: [1.2, 1.6, 1.2], clot: [2, .5, 1.8], bone_walk: [1.8, .35, 4], body_wrapped: [.5, .35, 1.9], tooth_small: [.7, .9, .6], molar_a: [3.2, 3.6, 3], fang_a: [1.6, 6, 1.6], egg: [.9, 1.3, .9], egg_cluster: [3, 1.7, 2.6], cord: [6, .5, 1], pipes_a: [5, 14, 2.4], pipes_b: [7, 22, 3], pipe_fallen: [.7, .7, 6] };
 const HANGING = new Set(['root_curtain', 'cocoon_hung', 'cage_hung', 'stalactite']), found = P.PARTS.get.bind(P.PARTS), made = new Set();

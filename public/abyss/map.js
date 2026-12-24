@@ -81,17 +81,25 @@
 
   /* ---------------------------------------------------------------- the realm */
   const P = E.realm({
-    id: 'abyss', min: MIN, max: MAX, start: START, regions: REGIONS,
-    edge: { depth: edge, wall: 2 }, gates: [STAIR],
+    id: 'abyss', min: MIN, max: MAX, regions: REGIONS, warp: .6, ceiling: 70,
+    edge: { depth: edge, wall: 2 }, gates: [{ id: 'stair', x: STAIR.x, z: STAIR.z, half: STAIR.half, inX: 0, inZ: 1, deep: 46, tall: 34 }],
     // (silt, wax and loam go to the value painted, the others only ever rise to it)
     channels: ['flags', 'ash', 'bone', 'skin', 'silt', 'wet', 'wax', 'loam'], sets: ['silt', 'wax', 'loam'],
     roads(road) {
       // The Processional: from the Stair past the Heart to the Narthex dead straight, then wandering on south.
-      road('processional', 'z', 0, 5, 'flags', 85, -716, 8790, { straight: [[-760, 470]] });
+      road('processional', 'z', 0, 5, 'flags', 85, -716, 8790, t => ease((t - 470) / 260));
       // Trails of trodden bone. (None crosses the story's country: its paths are the arteries.)
       [[-3850, 2.4], [-2750, 2], [-1650, 2.6], [1650, 2.4], [2750, 2], [3850, 2.6]].forEach(([x, h], i) => road('trail_n' + i, 'z', x, h, 'bone', 70, 60, 8200));
       [[1020, 2.6], [2160, 2.2], [3260, 2.6], [4380, 2], [5480, 2.6], [6600, 2.2], [7700, 2.6]].forEach(([z, h], i) => road('trail_e' + i, 'x', z, h, 'bone', 70, -4800, 4800));
     }
   });
-  return Object.assign(P, { HEART, START, DOOR, STAIR, BELFRIES, ALTARS, ARTERIES, VAULT: 200, edge });
+  // Pads: where the pickups that fell in through the hill stand, nose along the way: two by the story, the rest far out.
+  const road = P.ROADS.find(r => r.id === 'processional');
+  const PADS = Object.freeze([{ x: 14, z: 296, yaw: 0 }, { x: -14, z: -84, yaw: 0 }, ...[760, 1960, 3320, 4700, 6100, 7600].map((z, i) => ({ x: Math.round(road.c(z)) + (i % 2 ? -10 : 10), z, yaw: i % 2 ? Math.PI : 0 }))].map(Object.freeze));
+
+  // Ground nobody may build on: the arteries' beds (their arches are ways through) and the pads. (`quiet`: no name is shown there.)
+  for (const a of ARTERIES) for (let s = a.from + 4; s < a.to; s += 6.5) { const q = a.at(s); P.landmark({ id: a.id + ':' + Math.round(s), quiet: true, artery: a.index, x: q.x, z: q.z, r: 4.4, build() { } }); }
+  PADS.forEach((p, i) => P.landmark({ id: 'pad:' + i, quiet: true, x: p.x, z: p.z, r: 4.2, build() { } }));
+
+  return Object.assign(P, { PADS, HEART, START, DOOR, STAIR, BELFRIES, ALTARS, ARTERIES, VAULT: 200, edge });
 });

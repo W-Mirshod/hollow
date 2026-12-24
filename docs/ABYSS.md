@@ -54,7 +54,7 @@ The **Processional**, flagged, 10 m wide, runs straight north and south through 
 4. **The burst.** The Heart tears. The red goes out of the world. The Hollow Mother drops out of it.
 5. **The run.** Far north the vault cracks and a blade of white daylight falls on the Stair. 640 m, past the ribs, through the organ canyon, over the field of teeth, with the vault coming down behind and the candles going out, and the Mother after you; then up the Stair, through the petrified dead, into the light.
 
-On foot 10 to 20 minutes. **Cars:** pickups that fell in through the hill make sense for the outer country and for the run; pads in `places.js` (`P.PADS`), one before the Narthex, one north of the Heart.
+On foot 10 to 20 minutes. **Cars:** pickups that fell in through the hill make sense for the outer country and for the run; their places are `P.PADS` in `map.js`, one before the Narthex, one north of the Heart, the rest far out.
 
 ## Files and who owns them
 
@@ -74,13 +74,15 @@ Each family is one slice: its rows of parts, its land, its builder. **Edit only 
 | `chains` Chain Yards | `public/abyss/chains.js` | `…/chains.mjs` |
 | `broods` the Broods | `public/abyss/broods.js` | `…/broods.mjs` |
 | the Climb and the Stair | `public/abyss/climb.js` | `…/climb.mjs` |
-| the Heart, arteries, Rib Cathedral, altars, `nave` | `public/abyss/core.js` | `…/core.mjs` |
-| the four belfries and their machines | `public/abyss/belfries.js` | `…/belfries.mjs` |
+| the Heart itself and the arteries, their beat (`P.live`) | `public/abyss/core.js` | `scripts/abyss/core.mjs` |
+| the Rib Cathedral, the altars, the land `nave` | `public/abyss/nave.js` | `…/nave.mjs` |
+| belfries of Ash and of Chains, their machines | `public/abyss/belfry-fire.js` | `…/belfry-fire.mjs` |
+| the Drowned belfry and that of Whispers | `public/abyss/belfry-water.js` | `…/belfry-water.mjs` |
 | the Narthex, its door, the conductor | `public/abyss/narthex.js` | `…/narthex.mjs` |
-| the far landmarks, pads | `public/abyss/places.js` | `…/places.mjs` |
+| the far landmarks | `public/abyss/places-a.js`, `places-b.js` | `…/places-a.mjs`, `places-b.mjs` |
 | vault, glow-worms, light recipe, horizon | `public/abyss/vault.js` | `scripts/abyss/vault.mjs` |
 | the ground | `public/abyss/floor.js` | `scripts/abyss/ground.mjs` |
-| what moves in the air, the collapse | `public/abyss/air.js` | |
+| what moves in the air, the daylight, the collapse | `public/abyss/air.js` | |
 | our own surfaces | `scripts/abyss/tiles.mjs` | `scripts/abyss/surfaces.mjs` |
 | sound of the place | `public/abyss/sound.js` | |
 | the level: story, creatures, co-op | `public/heart.js` | |
@@ -102,7 +104,13 @@ A page file:
 });
 ```
 
-`P.part`, `P.land`, `P.landmark`, `P.fixed` and the block's tools are those of the plain. **New here:** `b.lamp(x, y, z, colour, size, { reach, power, id })` is a real light: it lights the ground, the walls and whoever stands near, with shadows. `colour`: 0 candle amber, 2 cold corpse-light, or `[r, g, b]` linear; `reach` metres (candle cluster 7, shrine 12, brazier 16, bonfire 24), `power` about 1. Budget: 2 to 10 lamps a block, each where a part with a flame stands. `b.grave(x, z)` marks where a creature may come up (at least 5 a block). There are no pyres.
+`P.part`, `P.land`, `P.landmark`, `P.fixed` and the block's tools are the engine's: read the header comments of `public/plain/world.js` from "a realm" down (rows of parts, what `b` offers), and `light.js`'s. What matters here:
+
+- `b.lamp(x, y, z, colour, size, { reach, power, id, group, live })` is a real light: it lights the ground, the walls and whoever stands near, and is stopped by whatever is solid. `colour` 0 is candle amber; the cold corpse-light is `[.35, .95, .85]`; **red belongs to core.js alone**. `reach` in metres (candle cluster 7, shrine 12, brazier 16, bonfire 22), `power` about 1. Two to ten a block, each where a part with a flame stands.
+- `b.put(name, x, z, yaw, scale, y, tiltX, tiltZ)` places only where it is free, `b.add` anywhere, `b.free(x, z, r)`, `b.reserve`, `b.paint`, `b.strip`, `b.rand`, `b.pick`, `b.chance`. Roads, arteries, pads and landmarks are kept free by `put` and `free`, not by `add`.
+- `b.grave(x, z)`: a creature may come up here, at least 5 a block. There are no pyres.
+- a landmark's `b.door(id, part, x, z, yaw, scale, y)` is a thing the story moves (`world.door(id, { yaw, x, y, z, solid })`); lamps with an `id` or `group` can be put out (`world.setLamp(id, 0..1)`); a part's `roof: { hx, hz, h }` keeps the sky's light out below it.
+- a part that hangs has its origin at its top and y below 0; place it with its y.
 
 **Ground channels** (`b.paint(channel, …)`, `b.strip(…)`, and a land's `ground`), eight masks 0..1:
 
@@ -156,8 +164,8 @@ Whoever owns the slice makes these names; everybody may place them. Sizes w × h
 ## Seeing what you make
 
 - `node scripts/abyss/peek.mjs <out.png> --parts skull_wall,skull_arch [--views 25:14,205:8] [--lod 1] [--clay]`: a sheet of parts from their files in `/home/user/abyss-parts`, drawn by the processor in a second or two. No browser, no queue: use it for nearly everything.
-- `node scripts/abyss/peek.mjs <out.png> --land teeth [--seed 7] [--block 12,20] [--view x,z,yaw[,y,pitch]]…`: a block of a land with its neighbours, under the realm's light, fog and lamps. Parts not made yet stand in as boxes. `--top` draws it from above.
-- The real renderer (`scripts/plain/view.mjs`, one browser at a time on the machine): only for a last look.
+- `node scripts/abyss/peek.mjs <out.png> --land teeth [--seed 7] [--block 12,20] [--view x,z,yaw[,y,pitch]]…`: a block of a land with its neighbours, under the realm's light, fog and lamps. Parts not made yet stand in as boxes. `--top` draws it from above, `--at x,z,yaw` stands anywhere in the world. Run it without arguments for all it can do.
+- The real renderer (`scripts/plain/view.mjs`, one browser at a time on the machine, minutes a picture) is the lead's. Ask in your report for what only it can show.
 
 **Budgets** are the plain's: 90 to 220 things a block, never above 380; about 25 kinds of part a block; 1.5 ms to make; triangles as in ECLIPSE_PLAIN.md (small things 150 to 700, medium 500 to 2,500, landmarks and cliff up to 12,000). Lighter is better.
 
