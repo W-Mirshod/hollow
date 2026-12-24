@@ -6,9 +6,9 @@ import { create } from '/landscape.mjs';
 
 const Q = new URLSearchParams(location.search), quality = Q.get('q') || 'high', gl = Q.has('gl');
 const P = await (async () => {                       // the pure files, in the game's order
-  const list = (await (await fetch('/__viewer/list')).json());
-  for (const f of list) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/plain/' + f; s.onload = ok; s.onerror = () => no(new Error(f)); document.head.append(s); });
-  return window.HollowPlain;
+  const { realm, files } = await (await fetch('/__viewer/list')).json();
+  for (const f of files) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/' + f; s.onload = ok; s.onerror = () => no(new Error(f)); document.head.append(s); });
+  return window.HollowPlain.realms.get(realm) || (console.error('no realm named', realm, '(public/' + realm + '/map.js makes it)'), window.HollowPlain);
 })();
 const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: gl, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); document.body.append(renderer.domElement);
@@ -22,13 +22,14 @@ const VIEW = window.VIEW = { THREE, TSL, scene, camera, renderer, land, P, quali
 
 if (Q.get('parts')) {
   /* ---------- a sheet of parts: ?parts=tomb_a,tomb_b  (&lod=0..2; &kit=1 as pack.mjs made them, thinned levels and all) ---------- */
-  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'), { TILES } = await (await fetch('/__viewer/tiles')).json();
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'), { TILES, METAL } = await (await fetch('/__viewer/tiles')).json();
   scene.fog = null; scene.background = new THREE.Color(0x777c80);
   const hemi = new THREE.HemisphereLight(0xb8c4d0, 0x5a5146, 1.6), sun = new THREE.DirectionalLight(0xffe2b8, 4.2); scene.add(hemi, sun, sun.target);
   const names = Q.get('parts').split(','), lod = +(Q.get('lod') || 0), cache = new Map();
   const material = async name => {
     if (cache.has(name)) return cache.get(name);
-    const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 }), t = await Promise.all(['c', 'n'].map(f => new Promise(ok => new THREE.TextureLoader().load(`/textures/plain/${name}/${f}-${TILES[name] ? 1024 : 512}.webp`, ok, undefined, () => ok(null)))));
+    const own = name.split('/').pop(), get = url => new Promise(ok => new THREE.TextureLoader().load(url, ok, undefined, () => ok(null)));   // (its own surface, or the plain's)
+    const m = new THREE.MeshStandardNodeMaterial({ metalness: METAL[own] || 0 }), t = await Promise.all(['c', 'n'].map(async f => { const file = `${own}/${f}-${TILES[own] ? 1024 : 512}.webp`; return await get(`/textures/${P.id}/${file}`) || (P.id === 'plain' ? null : get(`/textures/plain/${file}`)); }));
     const tint = TSL.attribute('color', 'vec4');
     if (t[0]) { for (const x of t) { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4; x.flipY = true; } t[0].colorSpace = THREE.SRGBColorSpace;
       const c = TSL.texture(t[0], TSL.uv()), d = TSL.texture(t[1], TSL.uv()), x = d.r.mul(2).sub(1), y = d.g.mul(2).sub(1), z = TSL.sqrt(TSL.max(.02, TSL.float(1).sub(x.mul(x)).sub(y.mul(y))));
@@ -38,7 +39,7 @@ if (Q.get('parts')) {
     cache.set(name, m); return m;
   };
   // the packed kit: a node a level, cut up again by surface
-  const kit = Q.has('kit') && { info: await (await fetch('/models/plain/kit.json')).json(), scene: await (async () => { const l = new GLTFLoader(); l.setMeshoptDecoder((await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder); return (await l.loadAsync('/models/plain/kit.glb')).scene; })() };
+  const kit = Q.has('kit') && { info: await (await fetch(`/models/${P.id}/kit.json`)).json(), scene: await (async () => { const l = new GLTFLoader(); l.setMeshoptDecoder((await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder); return (await l.loadAsync(`/models/${P.id}/kit.glb`)).scene; })() };
   const packed = n => {
     const g = new THREE.Group(), l = Math.min(lod, (kit.info.parts[n] || []).length - 1); if (l < 0) { console.error('no part in the kit', n); return null; }
     kit.scene.traverse(o => {
@@ -66,31 +67,31 @@ if (Q.get('parts')) {
 } else {
   /* ---------- the world ---------- */
   const world = VIEW.world = P.world(+(Q.get('seed') || 7));
-  const plain = VIEW.plain = P.stream({ THREE, TSL, renderer, scene, land, quality }); scene.add(plain.group);
+  const plain = VIEW.plain = P.stream({ THREE, TSL, renderer, scene, land, quality, live: P.live && P.live(TSL) }); scene.add(plain.group);
   const jobs = [plain.load()];
-  const env = { THREE, TSL, renderer, scene, camera, land, quality, plain };
+  const env = { THREE, TSL, renderer, scene, camera, land, quality, plain };   // (and each piece of scenery under its name, for those after it)
   // The lights are the game's (it owns one sun and one sky light); sky.js says how they stand at any hour: recipe(night).
   const hemi = new THREE.HemisphereLight(0xb8b49c, 0x4a4334, 1.7), sun = new THREE.DirectionalLight(0xffd9a0, 4), dir = new THREE.Vector3(.62, .5, .6).normalize(); scene.add(hemi, sun, sun.target);
   sun.castShadow = quality !== 'low'; sun.shadow.bias = -.0004; sun.shadow.normalBias = .05; const shadow = land.sunShadow(sun); shadow.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 62 : 46, 40);
-  if (P.sky) { VIEW.sky = P.sky(env); jobs.push(VIEW.sky.load?.()); }
+  // Whatever the world has beside its blocks: P.scenery names it, in this order (['sky', 'ground', 'life'] when it does not).
+  // Each P.<name>(env) -> { load?(), use?(world), update?(eye, dt, night) }.
+  const scenery = (P.scenery || ['sky', 'ground', 'life']).filter(k => P[k]);
+  for (const k of scenery) { VIEW[k] = env[k] = P[k](env); jobs.push(VIEW[k].load?.()); }
   VIEW.light = () => { const r = VIEW.sky?.recipe?.(VIEW.night); if (r) { hemi.color.setRGB(...r.hemi.sky); hemi.groundColor.setRGB(...r.hemi.ground); hemi.intensity = r.hemi.intensity; sun.color.setRGB(...r.sun.color); sun.intensity = r.sun.intensity; dir.set(...r.sun.dir).normalize(); scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density; renderer.toneMappingExposure = r.exposure; } shadow.follow(camera.position.x, 0, camera.position.z, dir); };
-  if (P.ground) { VIEW.ground = P.ground(env); jobs.push(VIEW.ground.load?.()); }
-  else {
+  if (!VIEW.ground) {
     const size = plain.masks.size, w = TSL.positionWorld.xz.div(size), a = TSL.texture(plain.masks.a, w), b = TSL.texture(plain.masks.b, w), m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
     m.colorNode = TSL.mix(TSL.mix(TSL.mix(TSL.mix(TSL.vec3(.1, .11, .05), TSL.vec3(.2, .17, .08), b.r), TSL.vec3(.09, .065, .045), a.r.max(a.a)), TSL.vec3(.03, .028, .026), a.g), TSL.vec3(.055, .055, .055), a.b);
     // (rings that widen with distance: one huge triangle under the eye loses its precision when it is clipped)
     const ring = new THREE.RingGeometry(0, 1, 48, 40).rotateX(-Math.PI / 2), rp = ring.attributes.position; for (let i = 0; i < rp.count; i++) { const r = Math.hypot(rp.getX(i), rp.getZ(i)), k = r ? (Math.exp(r * 7.6) - 1) * 1.5 / r : 0; rp.setXYZ(i, rp.getX(i) * k, 0, rp.getZ(i) * k); }
     const g = new THREE.Mesh(ring, m); g.frustumCulled = false; g.receiveShadow = true; scene.add(g); VIEW.flat = g;
   }
-  if (P.life) { VIEW.life = P.life(env); jobs.push(VIEW.life.load?.()); }
   await Promise.all(jobs);
-  plain.use(world); VIEW.life?.use?.(world); VIEW.ground?.use?.(world); VIEW.sky?.use?.(world);
+  plain.use(world); for (const k of scenery) VIEW[k].use?.(world);
   const f = new THREE.Vector3();
   VIEW.go = s => { camera.position.set(s.x, s.y ?? 1.68, s.z); camera.rotation.set(s.pitch || 0, s.yaw || 0, 0, 'YXZ'); camera.fov = s.fov || 72; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); if (s.night !== undefined) VIEW.night = s.night; camera.getWorldDirection(f); plain.fill?.(camera.position, f); };
   VIEW.tick = dt => {
     camera.getWorldDirection(f); plain.night.value = VIEW.night;
-    plain.update(camera.position, f, dt); VIEW.ground?.update?.(camera.position, dt, VIEW.night); VIEW.sky?.update?.(camera.position, dt, VIEW.night);
-    VIEW.life?.update?.(camera.position, dt, VIEW.night); VIEW.light();
+    plain.update(camera.position, f, dt); for (const k of scenery) VIEW[k].update?.(camera.position, dt, VIEW.night); VIEW.light();
     if (VIEW.flat) VIEW.flat.position.set(camera.position.x, 0, camera.position.z);
   };
   VIEW.stats = () => ({ ...plain.stats });

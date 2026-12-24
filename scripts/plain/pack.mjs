@@ -1,7 +1,10 @@
 // The Hollow: packs the plain's parts (one GLB each, from build/*.mjs and scans.mjs) into what the game loads:
 //   public/models/plain/kit.glb    every shape, node '<part>@<lod>#<tile|atlas>', meshopt-compressed
 //   public/models/plain/kit.json   { layers: { tile: [names], atlas: [names] }, parts: { name: [triangles a lod] },
-//                                    off: { name: [how many centimetres the second and third level stray from the first] } }
+//                                    off: { name: [how many centimetres the second and third level stray from the first] },
+//                                    metal: { surface: 0..1 } }
+// PLAIN_REALM=<realm> packs another world's: models/<realm>/. Its layers are given with their folder ('helion/marble',
+// 'plain/stone'), and of the plain's surfaces only those its parts use.
 // A part file's nodes are '<part>@<lod>'; levels of detail it does not bring are thinned from its finest. Its materials name
 // their surface: a tileable one (kit.mjs TILE) or an atlas skin (textures/plain/<skin>/).
 // `off` is measured, for levels made by hand too: stream.js gives way to a coarser level where that error is about a pixel.
@@ -9,20 +12,20 @@
 // usage: node scripts/plain/pack.mjs [part ...] [--quiet]     (PLAIN_OUT: where to, default public/models/plain; PLAIN_PARTS: from where)
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { core, functions, io, THREE, BVH, MeshoptSimplifier, MeshoptEncoder, ALL_EXTENSIONS, PARTS_DIR, REPO } from './tools.mjs';
-import { TILE } from './kit.mjs';
+import { core, functions, io, THREE, BVH, MeshoptSimplifier, MeshoptEncoder, ALL_EXTENSIONS, PARTS_DIR, REPO, REALM, country } from './tools.mjs';
+import { TILE, OWN, METAL } from './kit.mjs';
 
-const OUT = process.env.PLAIN_OUT || path.join(REPO, 'public/models/plain'), quiet = process.argv.includes('--quiet'), only = process.argv.slice(2).filter(a => !a.startsWith('-'));
-const ROWS = createRequire(import.meta.url)(path.join(REPO, 'public/plain/parts.js')).PARTS;
+const OUT = process.env.PLAIN_OUT || path.join(REPO, 'public/models', REALM), quiet = process.argv.includes('--quiet'), only = process.argv.slice(2).filter(a => !a.startsWith('-'));
+const ROWS = country().PARTS, PLAIN = REALM === 'plain';
 const LODS = [[.26, .03, 40], [.06, .12, 12]];      // the second and third level: share of the triangles, error allowed (of its size), at least so many
 const MOST = p => p.macro || Math.max(...p.size) > 12 ? 12000 : Math.max(...p.size) > 5.5 ? 6000 : Math.max(...p.size) > 1.5 ? 2500 : 700;
 const files = fs.readdirSync(PARTS_DIR).filter(f => f.endsWith('.glb') && (!only.length || only.includes(f.slice(0, -4)))).sort();
-const HANGS = new Set(['shroud_hung', 'wire']), SETS = ['tile', 'atlas'], warnings = [], warn = (name, text) => warnings.push(name.padEnd(20) + ' ' + text);
+const HANGS = new Set([...ROWS.values()].filter(p => p.hangs).map(p => p.name)), SETS = ['tile', 'atlas'], warnings = [], warn = (name, text) => warnings.push(name.padEnd(20) + ' ' + text);
 
 const doc = new core.Document().setLogger(new core.Logger(core.Verbosity.WARN)), buf = doc.createBuffer(), scene = doc.createScene(), report = {}, off = {};
 // Skins keep the numbers they had in the kit already there, so that one new skin does not renumber the rest.
-const tile = Object.keys(TILE); let atlas = []; try { atlas = JSON.parse(fs.readFileSync(path.join(OUT, 'kit.json'), 'utf8')).layers.atlas; } catch (e) { }
+const tile = PLAIN ? Object.keys(TILE) : []; let atlas = []; try { atlas = JSON.parse(fs.readFileSync(path.join(OUT, 'kit.json'), 'utf8')).layers.atlas; if (!PLAIN) atlas = atlas.map(s => s.split('/').pop()); } catch (e) { }
+const home = skin => [REALM, 'plain'].find(d => fs.existsSync(path.join(REPO, 'public/textures', d, skin))) || null;
 const used = new Set();
 const blank = () => ({ p: [], n: [], uv: [], c: [], l: [], i: [] }), WIDE = [['p', 3], ['n', 3], ['uv', 2], ['c', 4], ['l', 2]];
 
@@ -31,7 +34,7 @@ function read(node, name) {
   const out = { tile: blank(), atlas: blank() };
   for (const pr of node.getMesh().listPrimitives()) {
     const skin = pr.getMaterial()?.getName() || 'stone', set = skin in TILE ? 'tile' : 'atlas', list = set === 'tile' ? tile : atlas;
-    if (set === 'atlas') { used.add(skin); if (!fs.existsSync(path.join(REPO, 'public/textures/plain', skin))) warn(name, `unknown surface '${skin}': neither a tileable one nor a skin in textures/plain`); }
+    if (set === 'atlas') { used.add(skin); if (!home(skin)) warn(name, `unknown surface '${skin}': neither a tileable one nor a skin in textures/${REALM} or textures/plain`); }
     if (!list.includes(skin)) list.push(skin);
     const layer = list.indexOf(skin), g = out[set], base = g.p.length / 3, A = k => pr.getAttribute(k)?.getArray(), P = A('POSITION'), N = A('NORMAL'), U = A('TEXCOORD_0'), C = A('COLOR_0'), W = A('_SWAY');
     for (let v = 0; v < P.length / 3; v++) { g.p.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); g.n.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]); g.uv.push(U ? U[v * 2] : 0, U ? U[v * 2 + 1] : 0); if (C) g.c.push(C[v * 4], C[v * 4 + 1], C[v * 4 + 2], C[v * 4 + 3]); else g.c.push(.5, .5, .5, 0); g.l.push(layer, W ? W[v] : 0); }
@@ -158,6 +161,9 @@ for (const f of files) {
   }
 }
 if (!only.length) { const gone = atlas.filter(s => !used.has(s)); if (gone.length) warn('skins', 'not used by any part any more, still loaded: ' + gone.join(' ') + ' (delete kit.json and pack again to renumber)'); }
+for (const s of tile) if (!home(s)) warn('skins', `the surface '${s}' has no pictures yet: textures/${REALM}/${s}/`);
+if (Object.keys(OWN).length > 8) warn('skins', 'a world may add eight surfaces of its own');
+if (tile.length > 16) warn('skins', `${tile.length} tileable surfaces, at most 16 fit the memory of a phone`);
 if (atlas.length > 24) warn('skins', `${atlas.length} atlas skins, at most 24 fit the memory of a phone`);
 await doc.transform(functions.reorder({ encoder: MeshoptEncoder, target: 'size' }));
 doc.createExtension(ALL_EXTENSIONS.find(e => e.EXTENSION_NAME === 'KHR_mesh_quantization')).setRequired(true);
@@ -173,7 +179,8 @@ function terse(glb) {
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'kit.glb'), terse(await io().writeBinary(doc)));
 const rows = o => '{\n' + Object.keys(o).sort().map(k => `  ${JSON.stringify(k)}: ${JSON.stringify(o[k])}`).join(',\n') + '\n }';
-fs.writeFileSync(path.join(OUT, 'kit.json'), `{\n "layers": {\n  "tile": ${JSON.stringify(tile)},\n  "atlas": ${JSON.stringify(atlas)}\n },\n "parts": ${rows(report)},\n "off": ${rows(off)}\n}\n`);
+const named = list => PLAIN ? list : list.map(s => (home(s) || REALM) + '/' + s), metal = Object.fromEntries(Object.entries(METAL).filter(([s]) => tile.includes(s)));
+fs.writeFileSync(path.join(OUT, 'kit.json'), `{\n "layers": {\n  "tile": ${JSON.stringify(named(tile))},\n  "atlas": ${JSON.stringify(named(atlas))}\n },${PLAIN ? '' : `\n "metal": ${JSON.stringify(metal)},`}\n "parts": ${rows(report)},\n "off": ${rows(off)}\n}\n`);
 const total = [0, 1, 2].map(l => Object.values(report).reduce((n, t) => n + (t[l] || 0), 0));
 console.log(files.length, 'parts', (fs.statSync(path.join(OUT, 'kit.glb')).size / 1024).toFixed(0) + ' KB', total.map(n => (n / 1000).toFixed(0) + 'k').join(' / '), 'triangles, atlas', atlas.join(' ') || 'none');
 if (!quiet) for (const [n, t] of Object.entries(report)) console.log(' ', n.padEnd(22), t.join(' / ').padEnd(20), off[n].map(v => v + ' cm').join(' / '));
