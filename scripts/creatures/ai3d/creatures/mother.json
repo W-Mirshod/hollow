@@ -1,0 +1,1 @@
+{"height": 5.6, "lo": 4100, "clips": [["walk", "s:Proud_FW", {"loop": true, "face": "travel", "gait": true, "speed": 0.75}, "plant"], ["walk2", "s:Monk_FW", {"loop": true, "face": "travel", "gait": true, "up": 14}, "plant"], ["run", "s:BigSteps_FW", {"loop": true, "face": "travel", "gait": true, "speed": 1.25}, "lift"]]}

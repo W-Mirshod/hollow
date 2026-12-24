@@ -962,7 +962,7 @@
     const creepy = () => !env.creepy || !!env.creepy();
     const EYES = { lurker: { at: [.06, 0, .08], size: .06, color: 0xe6eed8 }, grinner: { at: [.05, 0, .08], size: .06, color: 0xffd080 }, hound: { at: [.05, 0, .12], size: .05, color: 0xc4f0dc }, brute: { at: [.12, 0, .16], size: .1, color: 0xff6040 }, mimic: { at: [.05, 0, .08], size: .04, color: 0xffffff } };
     // The night town's own creatures keep their painted skins, darker under the town's lifted fill.
-    const LOOK = { lurker: { tint: [.62, .6, .6], rough: .5 }, grinner: { tint: [.62, .58, .56], rough: .55 }, hound: { tint: [.8, .72, .7], rough: .45 }, brute: { tint: [.6, .56, .55], rough: .65 } };
+    const LOOK = { lurker: { tint: [.62, .6, .6], rough: .5 }, grinner: { tint: [.62, .58, .56], rough: .55 }, hound: { tint: [.52, .56, .58], rough: .42 }, brute: { tint: [.6, .56, .55], rough: .65 } };
     const rigs = new Map(); let loading = null;
     function load() {
       if (loading) return loading;

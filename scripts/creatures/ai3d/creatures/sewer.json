@@ -1,0 +1,80 @@
+{
+ "name": "sewer",
+ "height": 1.4,
+ "fps": 30,
+ "made_by": "sewer_clips.py through build4.py and quad.py (no motion capture)",
+ "clips": {
+  "idle": {
+   "frames": 120,
+   "seconds": 4.0,
+   "loop": true,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "walk": {
+   "frames": 24,
+   "seconds": 0.8,
+   "loop": true,
+   "speed": 1.7,
+   "floor": null,
+   "deep": false
+  },
+  "run": {
+   "frames": 14,
+   "seconds": 0.467,
+   "loop": true,
+   "speed": 5.4,
+   "floor": null,
+   "deep": false
+  },
+  "attack": {
+   "frames": 27,
+   "seconds": 0.9,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "attack2": {
+   "frames": 27,
+   "seconds": 0.9,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "hit": {
+   "frames": 15,
+   "seconds": 0.5,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "death": {
+   "frames": 57,
+   "seconds": 1.9,
+   "loop": false,
+   "speed": 0.0,
+   "floor": "rests on its trunk",
+   "deep": false
+  },
+  "rise": {
+   "frames": 75,
+   "seconds": 2.5,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": true
+  },
+  "scream": {
+   "frames": 54,
+   "seconds": 1.8,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  }
+ }
+}

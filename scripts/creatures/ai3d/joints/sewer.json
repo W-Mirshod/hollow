@@ -1,0 +1,15 @@
+{"hips":[0,0.42,0.68],"spine1":[0,0.16,0.70],"spine2":[0,-0.12,0.72],"spine3":[0,-0.40,0.76],"neck":[-0.01,-0.71,0.82],"head":[-0.015,-0.90,0.87],"headtop":[0.07,-1.30,0.93],
+"ju0":[0.03,-1.10,1.00],"ju1":[0.08,-1.46,1.05],"jd0":[0.02,-1.02,0.86],"jd1":[0.08,-1.43,0.72],"jl0":[0.15,-1.13,0.90],"jl1":[0.20,-1.30,0.90],"jr0":[-0.14,-1.18,0.90],"jr1":[-0.08,-1.38,0.90],
+"tail0":[-0.02,0.56,0.62],"tail1":[0.03,1.02,0.28],"tail2":[0.50,1.40,0.20],
+"clav_l":[0.08,-0.46,0.90],"shoulder_l":[0.25,-0.68,0.79],"elbow_l":[0.42,-0.54,0.42],"wrist_l":[0.42,-0.90,0.09],"tip_l":[0.45,-1.13,0.02],
+"clav_r":[-0.08,-0.46,0.90],"shoulder_r":[-0.25,-0.66,0.80],"elbow_r":[-0.40,-0.53,0.40],"wrist_r":[-0.44,-0.89,0.09],"tip_r":[-0.47,-1.12,0.02],
+"hip_l":[0.17,0.36,0.68],"knee_l":[0.40,0.19,0.27],"ankle_l":[0.35,0.60,0.27],"toe_l":[0.50,0.33,0.02],
+"hip_r":[-0.17,0.36,0.68],"knee_r":[-0.38,0.19,0.28],"ankle_r":[-0.26,0.60,0.27],"toe_r":[-0.45,0.33,0.02],
+"_opt":{"heat_proxy":9000,"blur":0.03,"bones":[
+["pelvis","hips","spine1",null],["spine_01","spine1","spine2","pelvis"],["spine_02","spine2","spine3","spine_01"],["spine_03","spine3","neck","spine_02"],["neck_01","neck","head","spine_03"],["Head","head","headtop","neck_01"],
+["jaw_u","ju0","ju1","Head"],["jaw_d","jd0","jd1","Head"],["jaw_l","jl0","jl1","Head"],["jaw_r","jr0","jr1","Head"],
+["tail_01","tail0","tail1","pelvis"],["tail_02","tail1","tail2","tail_01"],
+["clavicle_l","clav_l","shoulder_l","spine_03"],["upperarm_l","shoulder_l","elbow_l","clavicle_l"],["lowerarm_l","elbow_l","wrist_l","upperarm_l"],["hand_l","wrist_l","tip_l","lowerarm_l"],
+["clavicle_r","clav_r","shoulder_r","spine_03"],["upperarm_r","shoulder_r","elbow_r","clavicle_r"],["lowerarm_r","elbow_r","wrist_r","upperarm_r"],["hand_r","wrist_r","tip_r","lowerarm_r"],
+["thigh_l","hip_l","knee_l","pelvis"],["calf_l","knee_l","ankle_l","thigh_l"],["foot_l","ankle_l","toe_l","calf_l"],
+["thigh_r","hip_r","knee_r","pelvis"],["calf_r","knee_r","ankle_r","thigh_r"],["foot_r","ankle_r","toe_r","calf_r"]]}}

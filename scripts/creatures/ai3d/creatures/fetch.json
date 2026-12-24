@@ -1,0 +1,80 @@
+{
+ "name": "fetch",
+ "height": 1.9,
+ "fps": 30,
+ "made_by": "fetch_clips.py through build4.py and quad.py (no motion capture)",
+ "clips": {
+  "idle": {
+   "frames": 126,
+   "seconds": 4.2,
+   "loop": true,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "walk": {
+   "frames": 23,
+   "seconds": 0.767,
+   "loop": true,
+   "speed": 2.2,
+   "floor": null,
+   "deep": false
+  },
+  "run": {
+   "frames": 15,
+   "seconds": 0.5,
+   "loop": true,
+   "speed": 5.0,
+   "floor": null,
+   "deep": false
+  },
+  "attack": {
+   "frames": 34,
+   "seconds": 1.133,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "attack2": {
+   "frames": 36,
+   "seconds": 1.2,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "hit": {
+   "frames": 16,
+   "seconds": 0.533,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  },
+  "death": {
+   "frames": 57,
+   "seconds": 1.9,
+   "loop": false,
+   "speed": 0.0,
+   "floor": "rests on its trunk",
+   "deep": false
+  },
+  "rise": {
+   "frames": 84,
+   "seconds": 2.8,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": true
+  },
+  "scream": {
+   "frames": 60,
+   "seconds": 2.0,
+   "loop": false,
+   "speed": 0.0,
+   "floor": null,
+   "deep": false
+  }
+ }
+}

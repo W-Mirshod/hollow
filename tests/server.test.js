@@ -179,6 +179,15 @@ const decode = response => response.headers['content-encoding'] === 'br' ? zlib.
   : response.headers['content-encoding'] === 'gzip' ? zlib.gunzipSync(response.body) : response.body;
 const threeVersion = JSON.parse(require('node:fs').readFileSync(path.join(path.dirname(require.resolve('three/webgpu')), '..', 'package.json'), 'utf8')).version;
 
+test('a creature travels compressed and arrives whole; other models go as they are', async t => {
+  const f = await fixture(t), publicDir = f.configuration.publicDir, body = Buffer.from('glTF bones and moves '.repeat(400));
+  for (const dir of ['models/creatures', 'models/other']) { await fs.mkdir(path.join(publicDir, dir), { recursive: true }); await fs.writeFile(path.join(publicDir, dir, 'beast.glb'), body); }
+  const creature = await fetchRaw(f, '/models/creatures/beast.glb', { 'Accept-Encoding': 'gzip, br' }), other = await fetchRaw(f, '/models/other/beast.glb', { 'Accept-Encoding': 'gzip, br' });
+  assert.equal(creature.headers['content-encoding'], 'br'); assert.equal(creature.headers['content-type'], 'model/gltf-binary');
+  assert.ok(creature.body.length < body.length / 4); assert.deepEqual(decode(creature), body);
+  assert.equal(other.headers['content-encoding'], undefined); assert.deepEqual(other.body, body);
+});
+
 test('index.html stamps each local asset with its own content stamp; stamped URLs are compressed and cached forever', async t => {
   const f = await fixture(t);
   const publicDir = f.configuration.publicDir, script = 'window.fixture = true;\n'.repeat(200);

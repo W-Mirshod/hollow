@@ -12,23 +12,23 @@
   'use strict';
 
   // height: the creature's height in its file (metres); fly: it hangs in the air (its clips are idle, fly, glide, dive);
+  // deep: its rise starts under the ground (a level adds no sinking of its own);
   // speeds: ground speed (metres a second) of a clip at 1x, where the file's own figure is wrong; head: the head bone;
   // eyes: where they are from the head bone ([half their spacing, up, forward], metres), null for a creature that has none.
   const ROSTER = Object.freeze({
-    // The Eclipse: its horde, its fliers, and what comes at the end.
     // The Eclipse: its horde, its fliers, and what comes at the end.
     // A long-haired corpse in the faded suit it was buried in, coat and chest torn open: arms out, a stiff rocking walk.
     burial: Object.freeze({ name: 'The Buried', height: 1.86, lod: true, head: /^Head$/, eyes: Object.freeze([.038, .09, .185]) }),
     // Bald, flayed, its ribs laid bare to the spine: drags a leg, bends low when it runs.
     ribcage: Object.freeze({ name: 'The Opened', height: 1.92, lod: true, head: /^Head$/, eyes: Object.freeze([.037, .104, .14]) }),
     // A bloated grave corpse, its belly split into one great mouth of splintered ribs. Wades.
-    glutton: Object.freeze({ name: 'The Glutton', height: 2, lod: true, head: /^Head$/, eyes: null }),
-    // A hound put together out of a dead man: four human arms for legs, a stretched skull for a head.
-    fetch: Object.freeze({ name: 'The Fetch', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    glutton: Object.freeze({ name: 'The Glutton', height: 2.3, lod: true, deep: true, head: /^Head$/, eyes: null }),
+    // A skinned hound on four dead men's forearms, sewn on with black thread, a man's skull drawn out into its snout.
+    fetch: Object.freeze({ name: 'The Fetch', height: 1.9, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // Burned alive and still running, embers in its cracks, all its teeth bare.
-    cinder: Object.freeze({ name: 'The Cinder', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    cinder: Object.freeze({ name: 'The Cinder', height: 2, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.044, .108, .154]) }),
     // A mass grave that stood up and walks, grown to a house: the boss of the plain.
-    congregation: Object.freeze({ name: 'The Congregation', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    congregation: Object.freeze({ name: 'The Congregation', height: 8.5, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.164, .455, .085]) }),
     // A drowned bride hanging in the air, her jaw torn down to her collarbones.
     shroud: Object.freeze({ name: 'The Shroud', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // A parody of an angel: flayed, its legs withered into a tail, wings of its own stretched skin.
@@ -37,7 +37,7 @@
     choir: Object.freeze({ name: 'The Choir', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // A head that tore its own ears and cheeks into wings, spine trailing.
     severed: Object.freeze({ name: 'The Severed', height: 2, lod: true, head: /^Head$/, eyes: null }),
-    // A graveyard angel of stone, its face cracked open over teeth. Grinds, stops, grinds.
+    // A graveyard angel of stone with three heads: two weep, the middle one opens its mouth. Grinds, stops, grinds.
     mourner: Object.freeze({ name: 'The Mourner', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // Blood Eclipse.
     // A shadow that has grown flesh: one upright mouth for a face, a second pair of arms folded on its heart.
@@ -46,20 +46,20 @@
     eclipsed: Object.freeze({ name: 'The Eclipsed', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // The Hollow Heart.
     // A starved monk with his head forced up into the cracked bell; its weight swings him.
-    ringer: Object.freeze({ name: 'The Bellringer', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    ringer: Object.freeze({ name: 'The Bellringer', height: 2.25, lod: true, deep: true, head: /^Head$/, eyes: Object.freeze([.06, .304, .195]) }),
     // Bloated and white, belly to the floor, on limbs bent back like a spider's.
     drowned: Object.freeze({ name: 'The Drowned', height: 2, lod: true, head: /^Head$/, eyes: null }),
-    // Grey as the inside of an urn, dry, arms worn down to the bone it stabs with.
-    ashen: Object.freeze({ name: 'The Ashen', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    // Bones caked in ash, its toothed jaw split in two like horns, both arms worn down to blades.
+    ashen: Object.freeze({ name: 'The Ashen', height: 1.85, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // The heart's boss: a calm white face split in two, a belly like a birdcage and the arms reaching out of it.
-    mother: Object.freeze({ name: 'The Hollow Mother', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    mother: Object.freeze({ name: 'The Hollow Mother', height: 5.6, lod: true, head: /^Head$/, eyes: null }),
     // The night town (Who is alive?).
     // Too long and too many elbows; it unfolds, and it puts the lamps out.
     lurker: Object.freeze({ name: 'The Lurker', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // A smile cut to the ears, a knife in each hand. Skips.
     grin: Object.freeze({ name: 'The Grinner', height: 2, lod: true, head: /^Head$/, eyes: null }),
-    // Skinned and wet on four legs, a head that opens in petals of teeth.
-    sewer: Object.freeze({ name: 'The Sewer Hound', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    // Something between a man and a rat, long and hairless; its whole face is one hole full of human teeth.
+    sewer: Object.freeze({ name: 'The Sewer Hound', height: 1.4, lod: true, deep: true, head: /^Head$/, eyes: null }),
     // Aproned in skin, dragging its cleaver: the boss of the town.
     butcher: Object.freeze({ name: 'The Butcher', height: 2, lod: true, head: /^Head$/, eyes: null }),
     // Every level.

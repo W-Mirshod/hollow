@@ -98,7 +98,7 @@ def far_mesh(m, budget, name, size=1024):
     # Bake the near mesh's colour, bumps and roughness onto it: a short reach first, a long one where that found nothing
     # (alone, the long one picks up hair and lining that hang in front of the skin).
     old = me.materials[0]; mat = old.copy(); mat.name = name; me.materials[0] = mat; nt = mat.node_tree; bs = nt.nodes['Principled BSDF']; S = bpy.context.scene
-    S.render.engine = 'CYCLES'; S.cycles.device = 'CPU'; S.cycles.samples = 4; b = S.render.bake; b.use_selected_to_active = True; b.margin = 0
+    S.render.engine = 'CYCLES'; S.cycles.device = 'CPU'; S.cycles.samples = 4; b = S.render.bake; b.use_selected_to_active = True; b.margin = 0; b.use_clear = False
     for n in [n for n in nt.nodes if n.type in ('TEX_IMAGE', 'NORMAL_MAP', 'SEPARATE_COLOR')]: nt.nodes.remove(n)
     R.select_only([m, c]); bpy.context.view_layer.objects.active = c; tex = {}
     def bake(kind, what, colour, **k):

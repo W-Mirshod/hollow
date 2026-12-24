@@ -1098,7 +1098,8 @@ function ossuaryLevel(){
     onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
     hurt:ossuaryHurt,
     // The carved walls moved or the Sun Gate opened: the game's paths follow.
-    gridChanged:()=>{if(isOssuary())ossuaryNav();}
+    // (While the level is still being built there is no grid yet: buildOssuary makes the paths when it is.)
+    gridChanged:()=>{if(isOssuary()&&grid.length)ossuaryNav();}
   });
   return ossuaryWorld;
 }

@@ -1,0 +1,3 @@
+{"source":"scripted in build/ashen_clips.py (no captured motion)","fps":30,"clips":{
+"idle":{"s":4.6,"loop":true},"idle2":{"s":5.0,"loop":true},"walk":{"s":2.2,"loop":true,"speed":1.35},"walk2":{"s":2.4,"loop":true,"speed":1.05},"run":{"s":1.4,"loop":true,"speed":3.3},"sprint":{"s":1.27,"loop":true,"speed":6.0},
+"attack":{"s":1.13,"hit":0.3},"attack2":{"s":1.13,"hit":0.3},"hit":{"s":0.53},"death":{"s":2.9},"rise":{"s":2.5},"scream":{"s":2.2}}}

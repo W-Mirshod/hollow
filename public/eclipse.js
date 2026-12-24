@@ -380,9 +380,9 @@
     // (the embers in the cinder's cracks), breathing.
     const LOOK = {
       zombie: { tint: [.36, .37, .38], grey: 0, wet: .75, rim: .3 },
-      ghoul: { tint: [.38, .37, .37], grey: 0, wet: .6, rim: .35 },
-      crawler: { tint: [.38, .38, .39], grey: 0, wet: .65, rim: .35 },
-      burnt: { tint: [.46, .42, .4], grey: 0, wet: .8, rim: .4, emit: 1 },
+      ghoul: { tint: [.46, .44, .44], grey: 0, wet: .65, rim: .4 },
+      crawler: { tint: [.6, .57, .55], grey: .05, wet: .6, rim: .6 },
+      burnt: { tint: [.9, .87, .87], grey: 0, wet: .75, rim: .6, emit: 1 },
       colossus: { tint: [.38, .37, .37], grey: 0, wet: .65, rim: .5 },
       wraith: { tint: [.4, .41, .43], grey: 0, wet: .75, rim: .5 },
       fiend: { tint: [.4, .39, .39], grey: 0, wet: .65, rim: .5 },

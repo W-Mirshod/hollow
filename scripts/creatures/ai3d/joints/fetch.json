@@ -1,0 +1,14 @@
+{"hips":[-0.08,0.68,1.30],"spine1":[-0.08,0.36,1.33],"spine2":[-0.07,0.05,1.28],"spine3":[-0.06,-0.24,1.25],"neck":[-0.05,-0.56,1.32],"head":[-0.03,-0.85,1.40],"headtop":[0.0,-1.22,1.38],
+"jw0":[-0.01,-0.94,1.35],"jw1":[0.02,-1.19,1.15],
+"tail0":[-0.08,0.94,1.32],"tail1":[0.0,1.07,1.10],"tail2":[0.22,1.22,0.81],
+"clav_l":[0.04,-0.33,1.42],"shoulder_l":[0.15,-0.47,1.10],"elbow_l":[0.24,-0.29,0.77],"wrist_l":[0.32,-0.42,0.23],"kn_l":[0.38,-0.57,0.08],"tip_l":[0.42,-0.74,0.02],
+"clav_r":[-0.16,-0.33,1.42],"shoulder_r":[-0.27,-0.48,1.10],"elbow_r":[-0.33,-0.30,0.77],"wrist_r":[-0.41,-0.54,0.23],"kn_r":[-0.38,-0.70,0.08],"tip_r":[-0.33,-0.90,0.02],
+"hip_l":[0.07,0.72,1.22],"hock_l":[0.15,0.77,0.77],"ankle_l":[0.20,0.70,0.24],"toe_l":[0.26,0.45,0.02],
+"hip_r":[-0.22,0.74,1.22],"hock_r":[-0.34,0.84,0.77],"ankle_r":[-0.43,0.80,0.24],"toe_r":[-0.49,0.55,0.02],
+"_opt":{"heat_proxy":9000,"blur":0.025,"bones":[
+["pelvis","hips","spine1",null],["spine_01","spine1","spine2","pelvis"],["spine_02","spine2","spine3","spine_01"],["spine_03","spine3","neck","spine_02"],["neck_01","neck","head","spine_03"],["Head","head","headtop","neck_01"],["jaw","jw0","jw1","Head"],
+["tail_01","tail0","tail1","pelvis"],["tail_02","tail1","tail2","tail_01"],
+["clavicle_l","clav_l","shoulder_l","spine_03"],["upperarm_l","shoulder_l","elbow_l","clavicle_l"],["lowerarm_l","elbow_l","wrist_l","upperarm_l"],["hand_l","wrist_l","kn_l","lowerarm_l"],["fing_l","kn_l","tip_l","hand_l"],
+["clavicle_r","clav_r","shoulder_r","spine_03"],["upperarm_r","shoulder_r","elbow_r","clavicle_r"],["lowerarm_r","elbow_r","wrist_r","upperarm_r"],["hand_r","wrist_r","kn_r","lowerarm_r"],["fing_r","kn_r","tip_r","hand_r"],
+["thigh_l","hip_l","hock_l","pelvis"],["calf_l","hock_l","ankle_l","thigh_l"],["foot_l","ankle_l","toe_l","calf_l"],
+["thigh_r","hip_r","hock_r","pelvis"],["calf_r","hock_r","ankle_r","thigh_r"],["foot_r","ankle_r","toe_r","calf_r"]]}}

@@ -1,0 +1,3 @@
+{"height": 2.3, "lo": 3000, "clips": [
+ ["walk", "s:BigSteps_FW", {"loop": true, "face": "travel", "gait": true}, "plant"],
+ ["walk2", "s:Heavyset_FW", {"loop": true, "face": "travel", "gait": true}, "plant"]]}

@@ -1,0 +1,7 @@
+{"height": 2.25, "lo": 3000, "clips": [
+ ["idle", "s:Heavyset_ID", {"loop": true, "face": "pelvis", "up": 10}, "plant"],
+ ["idle2", "s:LimpRight_ID", {"loop": true, "face": "pelvis", "up": 10}, "plant"],
+ ["walk", "s:Heavyset_FW", {"loop": true, "face": "travel", "gait": true}, "plant"],
+ ["walk2", "s:SwingShoulders_FW", {"loop": true, "face": "travel", "gait": true}, "plant"],
+ ["run", "s:LimpRight_FR", {"loop": true, "face": "travel", "gait": true}, "lift"],
+ ["sprint", "skinny:sprint", {"loop": true, "gait": true}, "lift"]]}

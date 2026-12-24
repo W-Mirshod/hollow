@@ -1817,7 +1817,7 @@
     const rigs = new Map(); let loading = null;
     // How each is dressed under the lamps and the heart's glow: a tint over its own painted skin.
     const LOOK = { ringer: { tint: [.78, .76, .73], rough: .7 }, drowned: { tint: [.76, .8, .8], rough: .45 },
-      ashen: { tint: [.74, .73, .72], rough: .85 }, mother: { tint: [.76, .72, .7], rough: .55 } };
+      ashen: { tint: [.64, .6, .56], rough: .9 }, mother: { tint: [.64, .63, .66], rough: .5 } };
     function load() {
       if (loading) return loading;
       if (typeof window === 'undefined' || !CR) { loading = Promise.resolve(); return loading; }
