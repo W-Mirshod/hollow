@@ -19,8 +19,10 @@ const THREE_ADDON_RE = /^\/vendor\/three\/addons\/((?:[A-Za-z0-9_-]+\/){0,8}[A-Z
 const THREE_VERSIONED_RE = /^\/vendor\/three@([0-9A-Za-z.+-]{1,32})(\/.*)$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt']);
+// Models are mostly pictures, already compressed. The plain's kit is all shape: a third smaller on the way.
+const compressible = filename => COMPRESSIBLE.has(path.extname(filename).toLowerCase()) || filename.endsWith(path.join('plain', 'kit.glb'));
 // Files above this size are streamed from disk as before, uncompressed and uncached.
-const MAX_CACHED_FILE = 8 * 1024 * 1024;
+const MAX_CACHED_FILE = 12 * 1024 * 1024;
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 const brotliParams = (quality, size) => ({ params: {
@@ -337,7 +339,7 @@ function createGameServer(options = {}) {
     if (cached && cached.stamp === stamp) return cached.ready;
     const entry = { stamp, derived: new Map() };
     entry.ready = fs.promises.readFile(filename)
-      .then(body => represent(body, COMPRESSIBLE.has(path.extname(filename).toLowerCase())))
+      .then(body => represent(body, compressible(filename)))
       .then(rep => Object.assign(entry, { rep }));
     entry.ready.catch(() => { if (assets.get(filename) === entry) assets.delete(filename); });
     assets.set(filename, entry);

@@ -99,7 +99,7 @@
   // Where the four pickups stand, and the helicopters: bare ground, their ruts already in it.
   open('yard_north', 1, 111, 27, b => { for (const x of [-15, -9.5, 9.5, 15]) for (const f of [-.8, .8]) b.strip('track', x + f, -14, x + f + 2, 16, .4, .9, .6); b.paint('soil', -12, 2, 9, .55, .8); b.paint('soil', 13, 0, 9, .55, .8); });
   open('yard_mid', 1, 77, 27, b => { b.paint('soil', -12, 4, 8, .4, .8); b.paint('soil', 12, 6, 8, .4, .8); });
-  open('yard_air', 41, 150, 27, b => { for (const x of [-12.5, 12.5]) { b.paint('soil', x, 0, 11, .75, .4); b.paint('burnt', x, 0, 4, .5, .8); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + .2; b.add('lantern', x + sin(a) * 11.6, cos(a) * 11.6, a); if (i % 2) b.lamp(x + sin(a) * 11.6, .3, cos(a) * 11.6, 1, .5); } } });
+  open('yard_air', 41, 150, 27, b => { b.add('fuel_pump', 0, 0, PI / 2); b.lamp(0, 1.58, 0, 0, .8); for (const x of [-12.5, 12.5]) { b.paint('soil', x, 0, 11, .75, .4); b.paint('burnt', x, 0, 4, .5, .8); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + .2; b.add('lantern', x + sin(a) * 11.6, cos(a) * 11.6, a); if (i % 2) b.lamp(x + sin(a) * 11.6, .3, cos(a) * 11.6, 1, .5); } } });
 
   /* ================================================================ north, along the avenue */
   // The bell fell from nowhere. They have knelt round it since; two shear-legs show that somebody once meant to lift it.

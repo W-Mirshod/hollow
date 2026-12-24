@@ -52,6 +52,9 @@ function configureRenderer(){
   renderer.setSize(innerWidth,innerHeight);
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.12;
+  // The Eclipse is ten kilometres wide: each model's place is worked out from the camera's in 64 bits, so nothing trembles
+  // far from the middle of the world (the engine's own shaders would subtract two large 32-bit numbers).
+  renderer.highPrecision=true;
   renderer.shadowMap.enabled=qualityProfiles[qualityLevel].shadows;
   renderer.shadowMap.type=THREE.PCFShadowMap;
   renderer.info.autoReset=false;
@@ -103,6 +106,8 @@ spot.shadow.camera.near=0.2;spot.shadow.camera.far=26;spot.shadow.bias=-0.0006;s
 camera.add(spot);
 const spotTarget=new THREE.Object3D();spotTarget.position.set(0,-0.25,-6);camera.add(spotTarget);spot.target=spotTarget;
 const bounce=physical(new THREE.PointLight(0xffe7c4,0,4.5),2,1);camera.add(bounce);
+// Without the hand torch its two lamps are never lit: hidden, no material has to work them out (nor the torch's shadow).
+spot.visible=bounce.visible=TORCH;
 const muzzleLight=physical(new THREE.PointLight(0xffb060,0,12),5,1);muzzleLight.position.set(0.18,-0.1,-1.0);camera.add(muzzleLight);
 // Atmosphere (light shafts, dust, torch beam, beacons, tracers, blood, sparks): optional, the game runs without it.
 const _atmDir=new THREE.Vector3(),_atmMz=new THREE.Vector3(),_atmNd=new THREE.Vector3(),_atmIn={cameraPosition:camera.position,cameraDirection:_atmDir,torchOn:false,danger:0,flicker:1};
@@ -132,6 +137,17 @@ catch(e){console.warn('[The Hollow] grenades disabled:',e);ordnance=null;}
 // ?vehmodels=0 keeps the simple-shape stand-ins (no model downloads), for comparison and for weak links.
 try{vehicles=VEH?VEH.create({THREE,scene,quality:qualityLevel,models:new URLSearchParams(location.search).get('vehmodels')!=='0'}):null;}
 catch(e){console.warn('[The Hollow] vehicles disabled:',e);vehicles=null;}
+// Hidden things (creatures waiting their turn, cars out of sight, spent grenades) keep their places in the scene, but the
+// engine walks through every one of them each frame to work out where it stands. These skip the hidden ones; a thing shown
+// again works its place out in the same frame, before it is drawn.
+function skipHidden(root){
+  if(root)root.updateMatrixWorld=function(force){
+    if(this.matrixAutoUpdate)this.updateMatrix();
+    if(this.matrixWorldNeedsUpdate||force){if(this.parent)this.matrixWorld.multiplyMatrices(this.parent.matrixWorld,this.matrix);else this.matrixWorld.copy(this.matrix);this.matrixWorldNeedsUpdate=false;force=true;}
+    for(const c of this.children)if(c.visible||force)c.updateMatrixWorld(force);
+  };
+}
+skipHidden(scene);for(const name of ['vehicles','ordnance','arsenal'])skipHidden(scene.children.find(c=>c.name===name));
 const GKINDS=ORD?ORD.ORDER:['frag','fire','flash','sticky','smoke','holy'];
 const freshGrenades=()=>({frag:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
 const SEAT_DROP=.42;   // how far a seated teammate's body sinks below the seat mark (a crouched body reads as sitting)
@@ -176,6 +192,7 @@ ENV_MODS.push({apply(look){if(!window.HollowLooks)return;const L=filmLook();look
 const _clFog=new THREE.Color(),_clGrey=new THREE.Color(),_clWarm=new THREE.Color(1,.94,.86);
 const CLARITY_MOD=CLARITY&&!TORCH?({
   apply(look){
+    if(isEclipse()&&eclipseWorld)return;   // its sky sets its own light, hour by hour (plain/sky.js)
     const f=look.fog,L=CLARITY.lift({hemi:look.hemi.userData.level,fog:f&&'density' in f?f.density:0});
     // The sky light's colour at full strength (a dim night blue or a blood red counts as much as daylight), half way
     // to a warm white, so walls read in their own colours; the ground colour pulled up to it.
@@ -186,7 +203,7 @@ const CLARITY_MOD=CLARITY&&!TORCH?({
       if(lum<fl){_clFog.copy(f.color).multiplyScalar(fl/Math.max(.004,lum));_clGrey.setRGB(fl,fl,fl*1.04);_clFog.lerp(_clGrey,.5);f.color.lerp(_clFog,L.fogLift);}}
     look.exposure*=L.exposure;
   },
-  post(u,t){u.vignette.value*=CLARITY.LIFT.vignette;if(t&&t.toe)t.toe.value*=CLARITY.LIFT.toe;if(t)t.contrast.value*=CLARITY.LIFT.contrast;}
+  post(u,t){if(isEclipse()&&eclipseWorld)return;u.vignette.value*=CLARITY.LIFT.vignette;if(t&&t.toe)t.toe.value*=CLARITY.LIFT.toe;if(t)t.contrast.value*=CLARITY.LIFT.contrast;}
 }):null;
 const envSaved={on:false,fog:new THREE.Color(),fd:0,sky:new THREE.Color(),gnd:new THREE.Color(),hl:0,moonC:new THREE.Color(),ml:0,top:new THREE.Color(),hor:new THREE.Color(),disc:new THREE.Color()};
 const envLook={fog:null,hemi:null,moon:null,sky:null,setLight,exposure:1,state:''};
@@ -818,7 +835,7 @@ function eclipseLevel(){
   if(eclipseWorld)return eclipseWorld;
   const from=new THREE.Vector3();
   eclipseWorld=HollowEclipse.create({
-    THREE,TSL:window.TSL,scene,sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
+    THREE,TSL:window.TSL,scene,camera,get renderer(){return renderer;},sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
     quality:()=>qualityLevel,
     audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
     voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
@@ -845,14 +862,17 @@ function buildEclipse(){
     const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2,ring=Math.max(5.8,list.length*.62);
     if(index>=0)roomLoot.push(makeWeaponLoot(index,E.CENTRE.x+Math.sin(a)*ring,E.CENTRE.z+Math.cos(a)*ring,{id:'eclipse'}));
   });
-  // Behind the start: the cars and helicopters, the heavy guns on their cases and two grenade crates (vehicles.js).
-  if(vehicles)vehicles.spawn(VEH.PARKED);
+  // Round the start: the cars and helicopters, the heavy guns on their cases and two grenade crates (vehicles.js). Out on
+  // the plain a pickup stands at most of the landmarks, and there is fuel at two of them on the avenue (plain/landmarks.js).
+  const land=window.HollowPlain;eclipseCaches.clear();
+  if(vehicles)vehicles.spawn(VEH.PARKED.concat(land.PADS.map((p,i)=>({id:11+i,kind:'pickup',x:p.x,z:p.z,yaw:p.yaw}))));
   if(VEH){
     for(const a of VEH.ARMORY){const index=weaponDefs.findIndex(w=>w.id===a.gun);if(index>=0)roomLoot.push(makeWeaponLoot(index,a.x,a.z,{id:'armory'}));}
     if(ORD)VEH.CRATES.forEach((c,i)=>roomLoot.push(makeGrenadeCrate(c,i)));
-    (VEH.PUMPS||[]).forEach(makePump);
+    VEH.fuelStops(land.PUMPS);
+    for(const p of [...VEH.PUMPS,...land.PUMPS.filter((q,i)=>i%2===0)]){const g=new THREE.Group(),label=worldLabel('FUEL','#f0c27a',1.9);label.scale.y=.42;label.position.y=2.6;g.position.set(p.x,0,p.z);g.add(label);dynamicWorld.add(g);}
   }
-  const box=(x,z)=>{const g=new THREE.Group();
+  const box=(x,z)=>{const g=new THREE.Group(),at={x,z};world.resolve(at,.5);x=at.x;z=at.z;
     const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;g.add(b);
     const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
     g.position.set(x,0,z);g.rotation.y=rnd(0,6.28);maze.add(g);ammoBoxes.push({g,x,z,taken:false,back:0});};
@@ -860,8 +880,8 @@ function buildEclipse(){
   for(const d of [28,48,70,96])box(E.CENTRE.x+(d%3-1),E.CENTRE.z+d);
   for(const [dx,dz] of [[-30,0],[30,0],[0,-34],[-45,-43],[48,-43],[-45,47],[45,47]])box(E.CENTRE.x+dx,E.CENTRE.z+dz);
   for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
-  laserPickups=[[0,26],[-21,-2],[21,-2]].map(([dx,dz],i)=>{
-    const x=E.CENTRE.x+dx,z=E.CENTRE.z+dz,g=laserFX.pickup();g.position.set(x,0,z);
+  laserPickups=[[0,26],[-23,-2],[23,-2]].map(([dx,dz],i)=>{
+    const at={x:E.CENTRE.x+dx,z:E.CENTRE.z+dz};world.resolve(at,.6);const {x,z}=at,g=laserFX.pickup();g.position.set(x,0,z);
     const label=worldLabel('LASER BURST · WALK OVER','#ff9d8e',1.35);label.scale.y=.4;label.position.set(0,.75,0);label.visible=false;g.add(label);g.userData.label=label;
     laserGroup.add(g);return {id:i,g,x,z,taken:false,pending:false};});
   maze.updateMatrix();maze.matrixAutoUpdate=false;
@@ -911,7 +931,8 @@ function eclipseStep(dt){
   // Inside a smoke cloud the dead lose the survivor.
   if(mine&&!P.hidden&&!(ordnance&&ordnance.smokeAt(P.pos.x,P.pos.z)))targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
-  world.update(dt,{viewer:camera.position,targets,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z}:null,
+  eclipseCache(dt);
+  world.update(dt,{viewer:camera.position,moving:!!(vehicles&&rolling()),targets,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z}:null,
     authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
   const s=world.status(P.pos);nearestD=s.nearest;dramaEclipse(s);
   const target=s.alive?Math.max(0,1-s.nearest/18):0;danger+=(target-danger)*Math.min(1,dt*2);
@@ -926,19 +947,64 @@ function takeKit(){
   world.activate();
 }
 // Sideways limits of a survivor's position on this floor (what a partner's snapshot may say).
-const spanX=()=>isEclipse()?[-30,1030]:[-110,W*S+60],spanZ=()=>isEclipse()?[-30,1030]:[-70,W*S+70];
+const spanX=()=>isEclipse()?[window.HollowPlain.MIN.x,window.HollowPlain.MAX.x]:[-110,W*S+60],spanZ=()=>isEclipse()?[window.HollowPlain.MIN.z,window.HollowPlain.MAX.z]:[-70,W*S+70];
+// A vehicle turning its wheels near enough for its shadow to be seen moving.
+function rolling(){for(const v of vehicles.list())if((Math.abs(v.speed)>.05||v.y>.05)&&Math.hypot(v.x-P.pos.x,v.z-P.pos.z)<70)return true;return false;}
+// Caches lie out on the plain, one for every four or five blocks (128 m squares), a glint over each (plain/life.js):
+// ammunition, medicine or a laser charge. Walk over one. Each survivor finds their own; once taken they stay taken.
+const eclipseCaches=new Set();let eclipseCacheT=0;
+function eclipseCache(dt){
+  eclipseCacheT-=dt;if(eclipseCacheT>0)return;eclipseCacheT=.15;
+  const world=eclipseWorld;if(!world.world)return;
+  // Small things on the ground are not drawn from afar.
+  const near=(g,o)=>{const on=!o.taken&&(o.x-camera.position.x)**2+(o.z-camera.position.z)**2<4900;if(g.visible!==on)g.visible=on;};
+  for(const b of ammoBoxes)near(b.g,b);for(const l of roomLoot)near(l.g,l);for(const l of laserPickups)near(l.g,l);
+  if(state!=='play'||P.pos.y>1.2||ride&&Math.abs(vehicles.get(ride.id)?.speed||0)>6)return;
+  for(const c of world.world.spots('loot',P.pos.x,P.pos.z,4)){
+    if((c.x-P.pos.x)**2+(c.z-P.pos.z)**2>(ride?9:2.9))continue;const key=c.x.toFixed(1)+','+c.z.toFixed(1);if(eclipseCaches.has(key))continue;
+    if(c.kind==='cells'&&lasers>=LZ.max){if(laserFullT<=0){laserFullT=4;showMsg(`×${LZ.max}`,1.5);}continue;}
+    if(c.kind==='med'&&P.health>=100)continue;
+    eclipseCaches.add(key);if(world.life)world.life.collected(c.x,c.z);
+    const type=c.kind==='med'?'medical':c.kind==='cells'?'laser':'ammo';rewardLoot(type);sPickup(type==='ammo'?undefined:type);
+    if(type==='ammo'&&ORD){const k=GKINDS[Math.floor(Math.random()*GKINDS.length)];grenades[k]=Math.min(ORD.GRENADES[k].max,(grenades[k]||0)+1);}
+  }
+}
+// The map: the roads, the landmarks (named once the map is opened wide), the Crown. North is up.
+const MAP_NEAR=120,MAP_WIDE=1150;
 function drawEclipseMap(){
-  const E=HollowEclipse,c=mapCtx,range=mapExpanded?170:75,k=75/range,at=(x,z)=>[75+(x-P.pos.x)*k,75+(z-P.pos.z)*k];
-  const dot=(x,z,r,color)=>{const [px,pz]=at(x,z);c.fillStyle=color;c.beginPath();c.arc(px,pz,r,0,7);c.fill();};
+  const E=HollowEclipse,PL=window.HollowPlain,c=mapCtx,range=mapExpanded?MAP_WIDE:MAP_NEAR,k=75/range,at=(x,z)=>[75+(x-P.pos.x)*k,75+(z-P.pos.z)*k];
+  const dot=(x,z,r,color)=>{const [px,pz]=at(x,z);c.fillStyle=color;c.beginPath();c.arc(px,pz,r,0,7);c.fill();},inside=(x,z)=>Math.abs(x-P.pos.x)<range*1.05&&Math.abs(z-P.pos.z)<range*1.05;
   c.clearRect(0,0,150,150);c.fillStyle='rgba(20,16,12,.55)';c.fillRect(0,0,150,150);
+  // Roads bend: each is drawn point by point where it crosses the map.
+  const step=range/9;
+  for(const r of PL.ROADS){
+    const along=r.axis==='z'?P.pos.z:P.pos.x,across=r.axis==='z'?P.pos.x:P.pos.z;if(Math.abs(r.at-across)>range+80)continue;
+    c.strokeStyle=r.kind==='asphalt'?'rgba(216,208,194,.42)':'rgba(176,150,112,.3)';c.lineWidth=Math.max(r.kind==='asphalt'?1.6:1,r.half*2*k);c.beginPath();let on=false;
+    for(let t=Math.floor((along-range)/step)*step;t<=along+range+step;t+=step){const u=Math.max(r.from,Math.min(r.to,t)),[px,pz]=r.axis==='z'?at(r.c(u),u):at(u,r.c(u));if(on)c.lineTo(px,pz);else{c.moveTo(px,pz);on=true;}}
+    c.stroke();
+  }
+  // The Crown: nobody passes it but by the gate.
+  if(PL.crownDepth(P.pos.x,P.pos.z)<range*1.5){
+    c.strokeStyle='rgba(150,140,128,.85)';c.lineWidth=Math.max(2,9*k);c.beginPath();let on=false;const n=PL.CROWN_LENGTH/40;
+    for(let i=0;i<=n;i++){const q=PL.crownAt(i*40);if(Math.abs(q.x-P.pos.x)>range*1.3||Math.abs(q.z-P.pos.z)>range*1.3){on=false;continue;}const [px,pz]=at(q.x,q.z);if(on)c.lineTo(px,pz);else{c.moveTo(px,pz);on=true;}}
+    c.stroke();
+  }
   // The goal stays on the rim while it is out of range.
   const mark=(x,z,color,r)=>{let [px,pz]=at(x,z);const dx=px-75,dz=pz-75,d=Math.hypot(dx,dz);if(d>68){px=75+dx/d*68;pz=75+dz/d*68;}c.fillStyle=color;c.beginPath();c.moveTo(px,pz-r);c.lineTo(px+r,pz);c.lineTo(px,pz+r);c.lineTo(px-r,pz);c.fill();};
-  for(const l of eclipseMarks()){const [px,pz]=at(l.x,l.z);if(px>0&&px<150&&pz>0&&pz<150){c.fillStyle='rgba(150,140,128,.7)';c.fillRect(px-2,pz-2,4,4);}}
-  for(const b of ammoBoxes)if(!b.taken){const [px,pz]=at(b.x,b.z);c.fillStyle='#d8c35a';c.fillRect(px-1.5,pz-1.5,3,3);}
-  for(const s of healthShown)dot(s.x,s.z,1.8,'#4be08c');
-  for(const l of laserPickups)if(!l.taken){const [px,pz]=at(l.x,l.z);laserGlyph(c,px,pz);}
-  for(const l of roomLoot)if(!l.taken&&l.type==='weapon')dot(l.x,l.z,2,'#e7d9a2');
-  for(const e of eclipseWorld.enemies())if(!e.dead)dot(e.pos.x,e.pos.z,e.type==='colossus'?5:2.2,e.K.fly?'#ff9a3a':'#ff3a2a');
+  for(const p of PL.PLACES)if(inside(p.x,p.z)){
+    const [px,pz]=at(p.x,p.z),fuel=p.kind==='fuel';
+    if(!mapExpanded){c.strokeStyle='rgba(200,186,160,.35)';c.lineWidth=1;c.beginPath();c.arc(px,pz,Math.max(3,p.r*k),0,7);c.stroke();}
+    c.fillStyle=fuel?'#f0a24a':'rgba(214,202,180,.85)';c.beginPath();c.arc(px,pz,fuel?2.6:2,0,7);c.fill();
+  }
+  if(!mapExpanded){
+    for(const b of ammoBoxes)if(!b.taken&&inside(b.x,b.z)){const [px,pz]=at(b.x,b.z);c.fillStyle='#d8c35a';c.fillRect(px-1.5,pz-1.5,3,3);}
+    for(const s of healthShown)dot(s.x,s.z,1.4,'#4be08c');
+    for(const l of laserPickups)if(!l.taken&&inside(l.x,l.z)){const [px,pz]=at(l.x,l.z);laserGlyph(c,px,pz);}
+    for(const l of roomLoot)if(!l.taken&&l.type==='weapon'&&inside(l.x,l.z))dot(l.x,l.z,2,'#e7d9a2');
+    if(eclipseWorld.life)for(const l of eclipseWorld.life.loot)if(inside(l.x,l.z))dot(l.x,l.z,1.8,'#fff0b0');
+  }
+  if(vehicles)for(const v of vehicles.list())if(!v.wreck&&inside(v.x,v.z)&&!(ride&&ride.id===v.id)){const [px,pz]=at(v.x,v.z);c.save();c.translate(px,pz);c.rotate(-v.yaw);c.fillStyle='#c9b28a';c.fillRect(-1.4,-2.4,2.8,4.8);c.restore();}
+  for(const e of eclipseWorld.enemies())if(!e.dead&&inside(e.pos.x,e.pos.z))dot(e.pos.x,e.pos.z,e.type==='colossus'?5:mapExpanded?1.3:2.2,e.K.fly?'#ff9a3a':'#ff3a2a');
   if(eclipseWorld.phase==='day')mark(E.CENTRE.x,E.CENTRE.z,'#ffd36a',5);
   else if(eclipseWorld.phase==='dawn')mark(E.GATE.x,E.GATE.z,'#96eac5',5);
   const a=Math.atan2(-Math.cos(P.yaw),-Math.sin(P.yaw));
@@ -946,12 +1012,10 @@ function drawEclipseMap(){
   c.fillStyle='#fff';c.beginPath();c.arc(75,75,3.2,0,7);c.fill();
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R))mark(R.pos.x,R.pos.z,R.dn?(t%1<.5?'#ff3a22':'#7a1a10'):'#7fb2ff',R.dn?5:4);
 }
-let eclipseMarkCache={seed:0,list:[]};
-function eclipseMarks(){if(eclipseMarkCache.seed!==worldSeed)eclipseMarkCache={seed:worldSeed,list:HollowEclipse.layout(worldSeed).marks};return eclipseMarkCache.list;}
 function eclipseHUD(){
   const s=eclipseWorld.status(P.pos),north=P.pos.z>HollowEclipse.GATE.z?'north':'south';
   put($('objectivePips'),'hidden',true);
-  put($('locationText'),'text',String(s.phase==='day'?'THE GREAT CEMETERY':s.phase==='dawn'?'THE LONG NIGHT ENDS':'THE ECLIPSE'));
+  put($('locationText'),'text',String(s.phase==='day'||s.settled?(s.place||'The Eclipse').toUpperCase():s.phase==='dawn'?'THE LIGHT COMES BACK':'THE ECLIPSE'));
   put($('objectiveText'),'text',String(s.phase==='day'?`${Math.round(s.toKit)} m`:s.phase==='ritual'?'':
     s.phase==='dawn'?(s.gateOpen?`${s.horde?s.horde+'s · ':''}${Math.round(s.toGate)} m ${north}`:''):
     s.boss?'':s.wave===3?'3 / 3':`${s.wave} / 3 · ${s.left}s`));
@@ -1562,11 +1626,17 @@ function makeLoot(type,x,z,room){
 // How each gun lies on its case: [shift along the case, height, case length].
 const WEAPON_LIE={pistol:[.05,.2,1.05],smg:[.03,.2,1.05],magnum:[.07,.185,1.05],marksman:[.24,.19,1.35],lmg:[.19,.215,1.3],crossbow:[.1,.24,1.05],coach:[.18,.2,1.2],flare:[.05,.19,1.05],nailgun:[.04,.21,1.05],
   auto:[.1,.21,1.2],minigun:[.2,.26,1.35],barrett:[.3,.2,1.6],launcher:[.12,.24,1.2],rpg:[.3,.2,1.5],flamer:[.15,.24,1.3]};
+// A gun on the ground is one mesh per material (a dozen parts otherwise), shared by every copy of it.
+const lootModels=new Map();
+function lootModel(id){
+  if(!lootModels.has(id)){const m=HollowVisuals.makeWeapon(THREE,id,{world:true});m.userData={};lootModels.set(id,HollowVisuals.fuse(THREE,m));}
+  return lootModels.get(id).clone();
+}
 function makeWeaponLoot(index,x,z,room){
   const w=weaponDefs[index],group=new THREE.Group();group.position.set(x,0,z);dynamicWorld.add(group);
   const [shift,lift,length]=WEAPON_LIE[w.id]||[.22,.2,1.05];
   const crate=new THREE.Mesh(new THREE.BoxGeometry(.42,.16,length),new THREE.MeshStandardMaterial({color:lin(0x2d3429),roughness:.72,metalness:.3}));crate.position.y=.08;crate.userData.own=true;group.add(crate);
-  const model=HollowVisuals.makeWeapon(THREE,w.id,{world:true});model.userData.decoration=true;
+  const model=lootModel(w.id);model.userData.decoration=true;
   model.rotation.set(0,0,Math.PI/2);model.position.set(-.04,lift,shift);group.add(model);
   const label=worldLabel(w.name.toUpperCase()+' · [E]','#e7d9a2',1.2);label.scale.y=.4;label.position.set(0,.75,0);group.add(label);group.userData.label=label;
   return {id:room.id+':'+w.id,type:'weapon',weapon:index,x,z,g:group,taken:false,room};
@@ -1589,12 +1659,14 @@ function placeWeapons(){
 // Linear decay follows r128's (1-d/13)^2 pools within ~15% from 2 to 10 m without blowing out the ceiling.
 const practicalLights=Array.from({length:3},()=>{const l=physical(new THREE.PointLight(0xb4cadd,0,13),4.7,1);dynamicWorld.add(l);scene.add(l);return l;});
 if(realism)realism.setPracticals(practicalLights,maze);
+// The ward's ceiling lamps: one on low; none under the Eclipse's open sky.
+const practicalOn=i=>!(isEclipse()&&window.HollowEclipse)&&(qualityLevel!=='low'||i===0);
 const exitTint=lin(0xd09b62);
 function refreshRoomLights(){
   const viewer=state==='spect'||state==='pause'&&prevState==='spect'?watched().pos:P.pos;
     const nearest=roomLights.map(l=>({...l,d:Math.hypot(l.x-viewer.x,l.z-viewer.z)})).sort((a,b)=>a.d-b.d);
   for(const f of roomLights)if(f.cone)f.cone.setIntensity(0);
-  practicalLights.forEach((l,i)=>{l.userData.cone=null;l.visible=qualityLevel!=='low'||i===0;const info=nearest[i];if(!info||info.d>24||state==='menu'){setLight(l,0);return;}l.color.setHex(info.color,THREE.LinearSRGBColorSpace);l.position.set(info.x,2.85,info.z);setLight(l,(info.shelter?1.45:1.75)*(info.shelter?1:horror.snapshot().lighting));l.userData.cone=info.cone||null;
+  practicalLights.forEach((l,i)=>{l.userData.cone=null;l.visible=practicalOn(i);const info=nearest[i];if(!info||info.d>24||state==='menu'){setLight(l,0);return;}l.color.setHex(info.color,THREE.LinearSRGBColorSpace);l.position.set(info.x,2.85,info.z);setLight(l,(info.shelter?1.45:1.75)*(info.shelter?1:horror.snapshot().lighting));l.userData.cone=info.cone||null;
       if(exitPowered&&!exitOpen&&!info.shelter)l.color.lerp(exitTint,.35);});
   chaosLightsRefreshed(nearest);
 }
@@ -1972,7 +2044,7 @@ function updatePuffs(dt,sdt=dt){for(const sp of puffs){if(!sp.visible)continue;s
   if(arsenal){arsenal.setQuality(qualityLevel);arsenal.setEffects(preferences.effects);flareEvents(arsenal.update(sdt,camera.position));}
   if(ordnance){ordnance.setQuality(qualityLevel);ordnance.setEffects(preferences.effects);applyOrdnance(ordnance.update(sdt,ORDNANCE_CTX));}
   updateFoeBurn(sdt);
-  if(vehicles){vehicles.setQuality(qualityLevel);if(isEclipse()&&eclipseWorld)vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:eclipseWorld.phase!=='day',aimPitch:P.pitch});}
+  if(vehicles){vehicles.setQuality(qualityLevel);if(isEclipse()&&eclipseWorld)vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:eclipseWorld.darkness>.3,aimPitch:P.pitch,eye:camera.position});}
   if(ride)updateEngine(vehicles&&vehicles.get(ride.id));
   updateBurning(sdt);
   hurtFX.update(dt);
@@ -2245,7 +2317,7 @@ function setHell(){
   if(isHeart())heartLevel().show();else heartWorld?.hide();
   if(isCity())cityLevel().show();else cityWorld?.hide();
   weatherArrive();
-  if(ownWorld()){levelWarmUntil=0;setTimeout(warmLevel,0);}
+  if(ownWorld()){levelWarmUntil=0;curtain=isEclipse();setTimeout(warmLevel,0);}else curtain=false;
   canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   if(blackout)blackout.reset();
   torchOn=TORCH&&!isEclipse();torch.visible=false;gunOut=true;gun.visible=true;
@@ -2468,7 +2540,7 @@ function knownLevel(){const r=LEVELS.get(floor);return r&&r.seed===worldSeed?r:n
 function arrivalCell(){const z=W-2;return openCell(W-2,z)?[W-2,z]:[W-1,z];}
 function arrivalPoint(slot=0){
   const side=[0,.8,-.8,1.6][Math.min(3,slot)];
-  if(isEclipse()){const g=HollowEclipse.GATE;return {x:g.x+side*1.4,z:g.z+8+Math.abs(side),yaw:Math.PI};}
+  if(isEclipse()){const g=HollowEclipse.GATE;return {x:g.x+side*1.4,z:g.z+14+Math.abs(side),yaw:Math.PI};}
   if(isOssuary()){const b=HollowOssuary.BACK_ENTRY;return {x:b.x+side*1.2,z:b.z+Math.abs(side)*.6,yaw:b.yaw};}
   const [x,z]=center(...arrivalCell());return {x:x-Math.abs(side)*.6,z:z+side,yaw:Math.PI/2};
 }
@@ -2851,7 +2923,7 @@ function applyQuality(level,scale){
   renderer.shadowMap.enabled=profile.shadows;
   if(atm)atm.setQuality(level);if(realism)realism.setQuality(level);if(weather)weather.setQuality(level);if(gunRig)gunRig.setQuality(level);if(gunFx)gunFx.setQuality(level);if(landscape)landscape.setQuality(level);
   if(fx){fx.setQuality(level);if(!fx.enabled){$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;}}
-  muzzleLight.visible=level!=='low';practicalLights.forEach((light,i)=>light.visible=level!=='low'||i===0);
+  muzzleLight.visible=level!=='low';practicalLights.forEach((light,i)=>light.visible=practicalOn(i));
   spot.shadow.mapSize.set(profile.shadowSize,profile.shadowSize);
   if(nextAniso!==prevAniso)for(const world of [scene,fpScene])world.traverse(o=>{if(o.isMesh){const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>{for(const map of [m.map,m.normalMap,m.roughnessMap,m.userData?.transitionMap])if(map&&map.anisotropy!==nextAniso){map.anisotropy=nextAniso;map.needsUpdate=true;}});}});
 }
@@ -3053,6 +3125,7 @@ function alertMonsters(radius,x,z,sleepers=Math.min(radius,18)){
 }
 // A gunshot wakes the sleepers in earshot: the nearest at once, the furthest about a second later.
 function rouseByShot(x,z,noise){
+  if(isEclipse()&&eclipseWorld)eclipseWorld.startle(x,z,noise*2);
   for(const m of monsters)if(m.dormant&&!m.dead){const delay=RULES.shotWakeDelay(layDistance(m,x,z),noise);if(delay>=0)rouse(m,delay,x,z);}
 }
 // Schedules a sleeper to wake in `delay` seconds (an earlier schedule wins), heading for (x, z) once up.
@@ -3556,6 +3629,7 @@ function fire(){
   if(mag<=0){sDry();fireT=.3;semiFired=true;if(reserve>0||infiniteAmmo())startReload();else showMsg('0',1.5);return;}
   mag--;weapons[weaponIndex].mag=mag;fireT=w.interval;gunKick=1;flashT=w.bolt?0:.045;semiFired=true;sShot();NET.shots++;controls?.haptic(w.recoil>=.05||w.pellets>1?'heavy':'fire');
   if(!NET.inGame||NET.role==='host'){alertMonsters(w.noise,P.pos.x,P.pos.z,0);rouseByShot(P.pos.x,P.pos.z,w.noise);}
+  else if(isEclipse())eclipseWorld.startle(P.pos.x,P.pos.z,w.noise*2);
   _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);
   _shotQuat.setFromEuler(_shotEuler.set(P.pitch,P.yaw,0,'YXZ'));_shotDir.set(0,0,-1).applyQuaternion(_shotQuat);
   const spread=(w.spread*(aiming?.4:1)*(P.crouching?.65:1)+(P.moving?.008:0))*(GFX?GFX.bloomSpread(spreadBloom):1);
@@ -3684,7 +3758,7 @@ function launchFlare(hit,best){
 }
 function onFlare(d,peer){
   if(!arsenal||!Array.isArray(d)||d.length!==7||d[0]!==NET.gen||!NET.inGame||!REMOTES.get(peer))return;
-  const v=d.slice(1);if(!v.every(x=>Number.isFinite(x)&&Math.abs(x)<2000))return;
+  const v=d.slice(1);if(!v.every(x=>Number.isFinite(x)&&Math.abs(x)<20000))return;
   arsenal.flare({x:v[0],y:v[1],z:v[2]},{x:v[3],y:v[4],z:v[5]},{remote:true});
 }
 function flareEvents(list){
@@ -3784,7 +3858,7 @@ function ordnanceNet(type,kind,from,dir){
 }
 function onOrdnance(d,peer){
   if(!ordnance||!Array.isArray(d)||d.length!==9||d[0]!==NET.gen||!NET.inGame||!REMOTES.get(peer))return;
-  const v=d.slice(1);if(!v.every(x=>Number.isFinite(x)&&Math.abs(x)<2000))return;
+  const v=d.slice(1);if(!v.every(x=>Number.isFinite(x)&&Math.abs(x)<20000))return;
   const [type,k,x,y,z,dx,dy,dz]=v,from={x,y,z},dir={x:dx,y:dy,z:dz};
   if(type===0&&GKINDS[k])ordnance.throwGrenade(GKINDS[k],from,dir,{remote:true});
   else if(type===1&&(k===0||k===1))ordnance.fire(k?'rocket':'shell',from,dir,{remote:true});
@@ -4115,7 +4189,7 @@ function fireRocket(v,R){
 function fuelWatch(v,K,dt){
   const share=v.fuel/K.fuel,level=v.fuel<=0?3:share<VEH.PUMP.critical?2:share<VEH.PUMP.low?1:0;
   if(level>(ride.fuelWarn|0)){
-    showMsg(level===3?'OUT OF FUEL'+(K.type==='heli'?' · GLIDING DOWN':''):level===2?'FUEL CRITICAL':'LOW FUEL · PUMP BY THE HELICOPTERS',2.4);
+    showMsg(level===3?'OUT OF FUEL'+(K.type==='heli'?' · GLIDING DOWN':''):level===2?'FUEL CRITICAL':'LOW FUEL · PUMPS ARE MARKED ON THE MAP',2.4);
     sDry();sMetal(.1,320,.06);controls?.haptic('warn');
   }
   if(VEH.refuel(v,dt)){
@@ -4125,26 +4199,13 @@ function fuelWatch(v,K,dt){
   }
   ride.fuelWarn=Math.max(ride.fuelWarn|0,level);
 }
-// The pump between the helicopters: a weathered cabinet with a hose and a sign; vehicles stopped beside it fill up.
-function makePump(p){
-  const g=new THREE.Group();g.position.set(p.x,0,p.z);g.rotation.y=p.yaw||0;dynamicWorld.add(g);
-  const body=new THREE.MeshStandardMaterial({color:lin(0x7a2418),roughness:.7,metalness:.25}),grey=new THREE.MeshStandardMaterial({color:lin(0x2a2a28),roughness:.8,metalness:.4});
-  const add=(geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;m.userData.own=true;g.add(m);return m;};
-  add(new THREE.BoxGeometry(1.1,.12,.8),grey,0,.06,0);
-  add(new THREE.BoxGeometry(.8,1.5,.55),body,0,.87,0);
-  add(new THREE.BoxGeometry(.6,.36,.04),new THREE.MeshStandardMaterial({color:lin(0xd8d2b8),roughness:.5,emissive:lin(0x3a3420),emissiveIntensity:.6}),0,1.25,-.29).userData.own=true;
-  add(new THREE.BoxGeometry(.16,.3,.14),grey,.46,.95,-.1);
-  const hose=add(new THREE.TorusGeometry(.28,.035,6,14,Math.PI*1.4),grey,.5,.62,-.1);hose.rotation.set(0,Math.PI/2,Math.PI*.6);
-  const label=worldLabel('FUEL','#f0c27a',1.9);label.scale.y=.42;label.position.set(0,1.95,0);g.add(label);
-  return g;
-}
 function sendVehicle(v,left){
   if(!NET.inGame||!NET.g||!vehicles)return;const p=vehicles.pose(v.id);if(!p)return;
   NET.g.emit('vh',[NET.gen,v.id,r2(p.x),r2(p.y),r2(p.z),r3(p.yaw),r3(p.pitch),r3(p.roll),r2(p.speed),r2(p.rotor),r2(p.steer),Math.round(p.hp),Math.round(p.fuel),left?0:1]);
 }
 function onVehicle(d,peer){
   if(!vehicles||!isEclipse()||!Array.isArray(d)||d.length!==14||d[0]!==NET.gen||!NET.inGame||!REMOTES.get(peer))return;
-  if(!d.every(x=>Number.isFinite(x)&&Math.abs(x)<5000))return;
+  if(!d.every(x=>Number.isFinite(x)&&Math.abs(x)<20000))return;
   const v=vehicles.get(d[1]);if(!v)return;
   // Two at the same wheel: the one already driving keeps it.
   if(ride&&ride.id===v.id&&ride.seat===0)return;
@@ -4689,6 +4750,8 @@ function healthPlaces(){
     healthKey=key;healthSpots=[];
     for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
       const p={x:(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z:(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID};
+      // Thick on the ground where the fight is, one in three out on the plain.
+      if(p.x*p.x+(p.z-60)**2>170*170&&E.hash(ix,iz,73,worldSeed)>.34)continue;
       healthLayout.resolve(p,.6);
       healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
     }
@@ -5027,6 +5090,26 @@ async function warmPlayPipelines(){
 // everything the level may draw, under its own lights and exact postfx render target, without stalling frames while
 // models download.
 let levelWarmToken=0,levelWarmUntil=0;
+// The Eclipse opens behind a curtain (#curtain, styles.css) until its world is there and two frames of everything it may
+// draw are done, so that no shape, shader or picture arrives late, in the middle of a fight.
+let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null;
+function stepCurtain(){
+  const down=curtain&&(state==='play'||state==='pause');
+  if(down!==curtainDown){curtainDown=down;$('curtain')?.classList.toggle('down',down);}
+  if(down)grace=Math.max(grace,1);
+}
+const behindCurtain=n=>new Promise(resolve=>{curtainFrames=n;curtainDone=resolve;setTimeout(resolve,20000);});
+// Pictures reach the GPU when they are first drawn: hand them over now, a few milliseconds at a time.
+async function uploadPictures(token){
+  if(typeof renderer.initTexture!=='function')return;
+  const seen=new Set();
+  for(const root of [scene,fpScene])root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const k in m){const t=m[k];if(t&&t.isTexture&&!t.isRenderTargetTexture&&t.image)seen.add(t);}});
+  let from=performance.now();
+  for(const t of seen){
+    try{renderer.initTexture(t);}catch(e){}
+    if(performance.now()-from>8){await new Promise(resolve=>setTimeout(resolve,0));if(token!==levelWarmToken||graphicsDown)return;from=performance.now();}
+  }
+}
 async function warmLevel(){
   const token=++levelWarmToken,world=levelWorld();
   if(!world||typeof renderer.compileAsync!=='function'||graphicsDown){levelWarmUntil=0;return;}
@@ -5036,10 +5119,12 @@ async function warmLevel(){
     if(token!==levelWarmToken||world!==levelWorld())return;
     const undo=typeof world.prewarm==='function'?world.prewarm():null;
     if(weather)weather.prewarm(true);
-    try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+600);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);}
-    finally{if(undo)undo();if(weather)weather.prewarm(false);renderRequested=true;}
+    const covered=curtainDown,effects=on=>{gore.prewarm(on);laserFX.prewarm(on);gunFx?.prewarm?.(on);if(on&&atm)atm.prewarm();};if(covered)effects(true);
+    try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+600);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);
+      await uploadPictures(token);levelWarmUntil=0;if(token===levelWarmToken&&curtainDown){if(atm)atm.prewarm();await behindCurtain(3);}}
+    finally{if(undo)undo();if(weather)weather.prewarm(false);if(covered)effects(false);renderRequested=true;}
   }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
-  finally{if(token===levelWarmToken)levelWarmUntil=0;}
+  finally{if(token===levelWarmToken){levelWarmUntil=0;curtain=false;}}
 }
 function updateAtmosphere(dt){
   updateWeather(dt);
@@ -5390,7 +5475,8 @@ function stepSurvival(dt){
 function loop(){
   requestAnimationFrame(loop);
   envModsRestore();
-  timer.update();const rawDt=timer.getDelta(),dt=Math.min(.05,rawDt);t+=dt;frame++;
+  timer.update();const rawDt=timer.getDelta(),dt=Math.min(.05,rawDt);t+=dt;frame++;stepCurtain();
+  if(curtainDone&&curtainFrames--<=0){curtainDone();curtainDone=null;}
   const sdt=dopaFrame(rawDt,dt);
   if(rawDt>0&&!document.hidden)frameAverage=lerp(frameAverage,Math.min(rawDt*1000,1000),.065);
   autoQuality(rawDt);
@@ -5797,7 +5883,7 @@ function setAvatarName(o,n){const x=o.labelCv.getContext('2d');x.clearRect(0,0,2
   x.fillStyle='rgba(0,0,0,.55)';const w=Math.min(250,x.measureText(n).width+24);x.fillRect(128-w/2,12,w,40);x.fillStyle='#9fc1ff';x.fillText(n,128,33);o.labelTex.needsUpdate=true;}
 function claimRig(r){if(r.rig)return r.rig;const o=RIGS.find(o=>!o.owner)||makeRig();o.owner=r.peer;r.rig=o;r.lastNm='';r.dnLabel='';dressRig(o);return o;}
 function releaseRig(r){if(!r.rig)return;r.rig.owner=null;r.rig.avatar.visible=false;r.rig.avatar.rotation.x=0;if(r.rig.downRing)r.rig.downRing.visible=false;r.rig.grave.visible=false;setLight(r.rig.spot,0);setLight(r.rig.flash,0);r.rig=null;}
-function rigLights(on){for(const o of RIGS){o.spot.visible=on;o.flash.visible=on&&qualityLevel!=='low';if(!on){o.avatar.visible=false;o.grave.visible=false;}}if(!on)myGrave.visible=false;}
+function rigLights(on){for(const o of RIGS){o.spot.visible=on&&TORCH;o.flash.visible=on&&qualityLevel!=='low';if(!on){o.avatar.visible=false;o.grave.visible=false;}}if(!on)myGrave.visible=false;}
 const avatar=makeRig().avatar;
 // QA stand-ins for screenshots and checks: partner rigs in their rigged bodies, posed and driven from here each frame.
 // survivor({rig, x, y, z, yaw, pitch, turn, vx, vz, crouch, run, aim, reload, down, carried, seat, revive, carrying,
@@ -6000,7 +6086,7 @@ function readRemote(peer,pr){
   // rv: how many times this partner has revived each of the others; rg, rp: whom they are reviving now, and how far (tenths)
   r.rv=pr.rv&&typeof pr.rv==='object'&&NET.myPeer?finiteNumber(pr.rv[NET.myPeer],0,0):0;readDown(r,pr);r.rg=typeof pr.rg==='string'?pr.rg:'';r.rp=Math.floor(finiteNumber(pr.rp,0,0,10));
   if(NET.inGame&&r.gn===NET.gen&&r.ph==='play')mergeVisited(pr.vm);
-  if(Array.isArray(pr.lb)&&pr.lb.length>=3)r.lb=[Math.floor(finiteNumber(pr.lb[0],0,0,1e6)),finiteNumber(pr.lb[1],0,-110,W*S+60),finiteNumber(pr.lb[2],0,-70,W*S+70),finiteNumber(pr.lb[3],0,0,H)];
+  if(Array.isArray(pr.lb)&&pr.lb.length>=3)r.lb=[Math.floor(finiteNumber(pr.lb[0],0,0,1e6)),finiteNumber(pr.lb[1],0,...spanX()),finiteNumber(pr.lb[2],0,...spanZ()),finiteNumber(pr.lb[3],0,0,H)];
   // A guest's hits and requests: the host acts on them; every guest keeps them too, to carry on if it takes over.
   if(r.role==='guest'){r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
     r.gk=Math.floor(finiteNumber(pr.gk,0,0));if(r.grants.length)r.grants=r.grants.filter(g=>g.n>r.gk);}

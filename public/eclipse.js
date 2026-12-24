@@ -1,33 +1,33 @@
-// The Hollow: level 2, B2 · The Eclipse. A kilometre of open graveyard under a bright sky. At its centre a glowing kit waits;
-// taking it rings the survivor with fire, the sun is eaten, and the dead climb out of their graves while things dive
-// from the air. Three waves, then the Colossus; when it falls the north gate opens.
-// The top half is pure rules (layout, collision, waves, armour) and runs in node for tests/eclipse.test.js; create()
-// builds the world, the creatures and the show on the game's own scene.
+// The Hollow: level 2, B2 · The Eclipse. An open plain ten kilometres across, ringed by the Crown, a wall of standing
+// stones nobody has ever passed. At its heart, on the altar, a glowing kit waits; taking it rings the survivor with
+// fire, the sun is eaten, and the dead climb out of their graves while things dive from the air. Three waves, then the
+// Colossus; when it falls the gate in the Crown opens, two kilometres north, and everything the plain has buried runs
+// after whoever makes for it, under a sun that comes back with every hundred metres.
+//
+// What is where, how it is drawn, the ground, the sky and the air are public/plain/*.js (docs/ECLIPSE_PLAIN.md). Here:
+// the story, the creatures and the show. The top half is pure rules (waves, armour, creatures) and runs in node for
+// tests/eclipse.test.js; create() plays the level on the game's own scene.
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.HollowEclipse = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) {
+    const P = require('./plain/world.js');
+    for (const f of ['parts', 'crown', 'landmarks', 'lands-graves', 'lands-living']) require('./plain/' + f + '.js');
+    module.exports = factory(P);
+  } else root.HollowEclipse = factory(root.HollowPlain);
+})(typeof self !== 'undefined' ? self : this, function (P) {
   'use strict';
 
-  const SIZE = 1000;
-  const CENTRE = Object.freeze({ x: 500, z: 500 });
-  const START = Object.freeze({ x: 500, z: 628, yaw: 0 });
-  const GATE = Object.freeze({ x: 500, z: 428 });
+  const { SIZE, CENTRE, START, GATE } = P;
   // The way back to B1: a stair-head a few steps behind where a survivor first stands.
-  const BACK = Object.freeze({ x: 500, z: 632.5 });
-  const EDGE = 30;                       // metres of bare grass a survivor may walk past the last grave
-  const GRAVE = Object.freeze({ dx: 3.6, dz: 5 });
-  const TREE = 17, FENCE = 2.9, LANE = 45;
-  // Room to drive: the avenue (half width) and the cross lanes (half width) are kept clear for the cars, the cross
-  // lanes' fences stand just off their edge, and graves, trees and fence runs are thinned out across the field.
-  const AVENUE = 6, LANE_HALF = 4, FENCE_OFF = LANE_HALF + .4;
-  const DENSITY = Object.freeze({ graves: .72, trees: .2, fences: .16 });
+  const BACK = Object.freeze({ x: START.x, z: START.z + 4.5 });
+  const GATE_HALF = 3.4;                 // half the open gate's width (world.js holds survivors to it)
   const RITUAL = 14;                     // seconds of the cinematic
   const WAVES = Object.freeze([0, 60, 135]); // night seconds at which waves 1, 2 and 3 begin
   const ARMOR = 100;
+  // The plain of a seed. The country, its roads and landmarks are the same in every run; what stands between them is
+  // the seed's own. One is kept: the game asks for it from several places.
+  let kept = null;
+  function layout(seed) { seed = seed | 0 || 1; if (!kept || kept.seed !== seed) kept = P.world(seed); return kept; }
 
-  // Co-op guests: dead reckoning between the host's frames (ten a second, and now and then held up on a slow link).
   // A creature's target runs on at its speed between the last two frames, easing off, for at most 0.35 s of travel:
   // a frame held up shows as nothing, and one that never comes leaves the body standing, not sliding away.
   function lead(age) { return age <= .1 ? age : .1 + .25 * (1 - Math.exp(-(age - .1) / .25)); }
@@ -41,168 +41,8 @@
     e.hostTs = ts; e.age = 0;
   }
 
-  // name, model file, node, weight, collision radius, height, may lean
-  const GRAVES = Object.freeze([
-    // No crosses: tomb1, tomb5–7, headB, crossA and the Celtic cross are left out.
-    ...[2, 3, 4].map(i => ['tomb' + i, 'tombs', 'tomb' + i, 9, .5, 1.4, true]),
-    ['headA', 'stones2', 'headA', 6, .35, 1.05, true],
-    ['sarcophagus', 'stones2', 'sarcophagus', 3, 1, .8, false],
-    ['slabA', 'stones', 'slabA', 4, .45, 1.1, true], ['slabB', 'stones', 'slabB', 4, .42, 1.15, true],
-    ['marble', 'headstone', 'marble', 3, .45, 1.9, false],
-    ['mourner', 'laurenz', 'mourner', 1.2, .6, 2.1, false],
-    ['gargoyle', 'gargoyle', 'gargoyle', .8, .55, 1.7, false]
-  ].map(Object.freeze));
-  const WEIGHT = GRAVES.reduce((s, g) => s + g[3], 0);
 
-  function hash(a, b, salt, seed) {
-    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(salt | 0, 1274126177) ^ Math.imul(seed | 0, 1103515245);
-    h = Math.imul(h ^ (h >>> 15), 2246822519);
-    h = Math.imul(h ^ (h >>> 13), 3266489917);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  }
-
-  // The fixed buildings and statues: { model, node, x, z, yaw, scale, r (collision), h }.
-  function landmarks(seed) {
-    const list = [];
-    const add = (model, node, x, z, yaw, r, h, scale = 1) => list.push({ model, node, x, z, yaw, scale, r: r * scale, h: h * scale });
-    const face = (x, z) => Math.atan2(CENTRE.x - x, CENTRE.z - z);
-    add('ruin', 'chantry', 541, 477, face(541, 477) + Math.PI / 2, 5.6, 19);
-    for (let i = 0; i < 8; i++) {
-      const a = (i + .5) / 8 * Math.PI * 2, x = CENTRE.x + Math.sin(a) * 37, z = CENTRE.z + Math.cos(a) * 37;
-      add('crypt', 'crypt', x, z, face(x, z), 2.5, 5.4);
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = (i + .5) / 6 * Math.PI * 2, x = CENTRE.x + Math.sin(a) * 9.5, z = CENTRE.z + Math.cos(a) * 9.5;
-      add(i % 2 ? 'angels' : 'angel', i % 2 ? 'mourningAngel' : 'angel', x, z, face(x, z), .9, i % 2 ? 3.4 : 4.2);
-    }
-    for (const [x, z, s] of [[372, 338, 1.5], [668, 296, 1.9], [286, 566, 1.3], [724, 612, 1.4], [455, 207, 2.2]])
-      add('ruin', 'chantry', x, z, hash(x, z, 3, seed) * 6.28, 5.6, 19, s);
-    // Crypts and angels scattered over the whole kilometre.
-    for (let ix = 0; ix < 12; ix++) for (let iz = 0; iz < 12; iz++) {
-      const x = (ix + .2 + hash(ix, iz, 11, seed) * .6) * SIZE / 12, z = (iz + .2 + hash(ix, iz, 12, seed) * .6) * SIZE / 12;
-      if (Math.hypot(x - CENTRE.x, z - CENTRE.z) < 75 || onRoad(x, z, 4) || list.some(l => Math.hypot(l.x - x, l.z - z) < 12)) continue;
-      const roll = hash(ix, iz, 13, seed), yaw = (hash(ix, iz, 14, seed) - .5) * .8;
-      if (roll < .4) add('crypt', 'crypt', x, z, yaw, 2.5, 5.4);
-      else if (roll < .7) add('angel', 'angel', x, z, yaw, .9, 4.2);
-      else if (roll < .8) add('angels', 'mourningAngel', x, z, yaw, .9, 3.4);
-    }
-    add('gate', 'frame', GATE.x, GATE.z, 0, 0, 5.4);
-    return list;
-  }
-
-  // The avenue and the cross lanes, widened by `margin` metres either side.
-  function onRoad(x, z, margin = 0) {
-    return Math.abs(x - CENTRE.x) < AVENUE + margin || Math.abs(((z - CENTRE.z) % LANE + LANE * 1.5) % LANE - LANE / 2) < LANE_HALF + margin;
-  }
-  // Ground kept clear of graves and trees: the altar, the two avenues, the cross lanes, the start and the gate.
-  function clearing(x, z) {
-    if (Math.hypot(x - CENTRE.x, z - CENTRE.z) < 19) return true;
-    if (onRoad(x, z)) return true;
-    if (Math.hypot(x - START.x, z - START.z) < 6) return true;
-    return Math.abs(x - GATE.x) < 10 && Math.abs(z - GATE.z) < 6;
-  }
-
-  function create_layout(seed) {
-    const marks = landmarks(seed);
-    const blocked = (x, z, margin) => marks.some(l => Math.abs(l.x - x) < l.r + margin && Math.abs(l.z - z) < l.r + margin);
-    const graveCache = new Map(), treeCache = new Map();
-
-    function grave(ix, iz) {
-      const key = ix * 100003 + iz;
-      let g = graveCache.get(key);
-      if (g !== undefined) return g;
-      g = null;
-      let x = (ix + .5) * GRAVE.dx, z = (iz + .5) * GRAVE.dz;
-      if (x > 0 && x < SIZE && z > 0 && z < SIZE && hash(ix, iz, 1, seed) < DENSITY.graves) {
-        x += (hash(ix, iz, 3, seed) - .5) * .8; z += (hash(ix, iz, 4, seed) - .5) * 1.1;
-        if (!clearing(x, z) && !blocked(x, z, 1.4)) {
-          let pick = hash(ix, iz, 2, seed) * WEIGHT, v = 0;
-          while (v < GRAVES.length - 1 && pick > GRAVES[v][3]) pick -= GRAVES[v++][3];
-          const scale = .86 + hash(ix, iz, 7, seed) * .3, lean = GRAVES[v][6];
-          g = { v, x, z, yaw: (hash(ix, iz, 5, seed) - .5) * .34, tiltX: lean ? (hash(ix, iz, 6, seed) - .5) * .24 : 0,
-            tiltZ: lean ? (hash(ix, iz, 8, seed) - .5) * .18 : 0, scale, r: GRAVES[v][4] * scale, h: GRAVES[v][5] * scale };
-        }
-      }
-      if (graveCache.size > 20000) graveCache.clear();
-      graveCache.set(key, g);
-      return g;
-    }
-
-    function tree(ix, iz) {
-      const key = ix * 100003 + iz;
-      let t = treeCache.get(key);
-      if (t !== undefined) return t;
-      t = null;
-      const x = (ix + .15 + hash(ix, iz, 21, seed) * .7) * TREE, z = (iz + .15 + hash(ix, iz, 22, seed) * .7) * TREE;
-      if (x > 0 && x < SIZE && z > 0 && z < SIZE && hash(ix, iz, 23, seed) < DENSITY.trees && !clearing(x, z) && !blocked(x, z, 2.5))
-        t = { x, z, kind: hash(ix, iz, 24, seed) < .45 ? 'tree' : 'snag', yaw: hash(ix, iz, 25, seed) * 6.28, scale: .75 + hash(ix, iz, 26, seed) * .6 };
-      treeCache.set(key, t);
-      return t;
-    }
-
-    // Broken iron fences: short runs along the cross lanes, and the long wings either side of the gate.
-    // Segment i of line k spans x in [i, i + 1) * FENCE at z; returns 0 none, 1 whole, 2 or 3 broken.
-    const laneZ = k => CENTRE.z + k * LANE + FENCE_OFF;
-    function fence(i, k) {
-      const x = (i + .5) * FENCE, z = laneZ(k);
-      if (x < 0 || x > SIZE || z < 0 || z > SIZE || Math.abs(x - CENTRE.x) < AVENUE + 2.6 || Math.hypot(x - CENTRE.x, z - CENTRE.z) < 22) return 0;
-      if (hash(i >> 3, k, 31, seed) > DENSITY.fences) return 0;
-      const roll = hash(i, k, 32, seed);
-      return roll < .62 ? 1 : roll < .72 ? 2 : roll < .82 ? 3 : 0;
-    }
-    const wings = [];
-    for (const side of [-1, 1]) for (let i = 0; i < 12; i++) {
-      const x = GATE.x + side * (7 + FENCE * (i + .5));
-      wings.push({ x, z: GATE.z, kind: hash(i, side, 33, seed) < .8 ? 1 : 2 });
-    }
-
-    function circle(p, r, x, z, cr) {
-      const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz), limit = cr + r;
-      if (d < limit && d > 1e-6) { p.x = x + dx / d * limit; p.z = z + dz / d * limit; }
-    }
-    function bar(p, r, x, z, half) { // an east-west rail: half length, 0.18 m thick
-      if (Math.abs(p.z - z) < r + .09 && Math.abs(p.x - x) < half + r * .5) p.z = z + (p.z < z ? -1 : 1) * (r + .09);
-    }
-
-    function resolve(p, r) {
-      circle(p, r, CENTRE.x, CENTRE.z, 1.25);   // the altar
-      const gx = Math.floor(p.x / GRAVE.dx), gz = Math.floor(p.z / GRAVE.dz);
-      for (let ix = gx - 1; ix <= gx + 1; ix++) for (let iz = gz - 1; iz <= gz + 1; iz++) {
-        const g = grave(ix, iz); if (g) circle(p, r, g.x, g.z, g.r * .72);
-      }
-      const tx = Math.floor(p.x / TREE), tz = Math.floor(p.z / TREE);
-      for (let ix = tx - 1; ix <= tx + 1; ix++) for (let iz = tz - 1; iz <= tz + 1; iz++) {
-        const t = tree(ix, iz); if (t) circle(p, r, t.x, t.z, .45 * t.scale);
-      }
-      const k = Math.round((p.z - CENTRE.z - FENCE_OFF) / LANE), i = Math.floor(p.x / FENCE);
-      for (let n = i - 1; n <= i + 1; n++) if (fence(n, k)) bar(p, r, (n + .5) * FENCE, laneZ(k), FENCE / 2);
-      if (Math.abs(p.z - GATE.z) < 3) {
-        for (const w of wings) bar(p, r, w.x, w.z, FENCE / 2);
-        for (const side of [-1, 1]) { circle(p, r, GATE.x + side * 2.75, GATE.z, .62); bar(p, r, GATE.x + side * 5.2, GATE.z, 1.85); }
-      }
-      for (const l of marks) if (l.r && Math.abs(p.x - l.x) < l.r + 2 && Math.abs(p.z - l.z) < l.r + 2) circle(p, r, l.x, l.z, l.r);
-      p.x = Math.max(-EDGE, Math.min(SIZE + EDGE, p.x));
-      p.z = Math.max(-EDGE, Math.min(SIZE + EDGE, p.z));
-      return p;
-    }
-
-    // Does a bullet or a glance stop at this point?
-    function blocks(x, y, z) {
-      if (y < 0) return true;
-      if (y < 3) {
-        const g = grave(Math.floor(x / GRAVE.dx), Math.floor(z / GRAVE.dz));
-        if (g && y < g.h && Math.abs(x - g.x) < g.r * .8 && Math.abs(z - g.z) < g.r * .45) return true;
-      }
-      if (y < 5) {
-        const t = tree(Math.floor(x / TREE), Math.floor(z / TREE));
-        if (t && (x - t.x) ** 2 + (z - t.z) ** 2 < (.28 * t.scale) ** 2) return true;
-      }
-      for (const l of marks) if (l.r && y < l.h && Math.abs(x - l.x) < l.r && Math.abs(z - l.z) < l.r && (x - l.x) ** 2 + (z - l.z) ** 2 < (l.r * .85) ** 2) return true;
-      return false;
-    }
-
-    return { seed, marks, grave, tree, fence, laneZ, wings, resolve, blocks };
-  }
+  const hash = P.hash;
 
   // Armour takes a blow first. Once gone it stays gone. Returns [armour left, damage that reaches health, broke now].
   function absorb(armor, damage) {
@@ -211,9 +51,15 @@
     return [left <= 0 ? 0 : left, damage - taken, left <= 0];
   }
 
-  // When the Colossus falls the sun comes back and the horde climbs out round the altar. It stands there until CHARGE
-  // seconds into the dawn (30 s once the last of it is up), then runs at the survivors.
-  const HORDE = Object.freeze({ count: 100, from: 1.5, charge: 36, speed: 4.4, rise: ['zombie', 'ghoul', 'crawler', 'burnt'] });
+  // When the Colossus falls the horde climbs out round the altar. It stands there until CHARGE seconds into the dawn
+  // (30 s once the last of it is up), then runs at the survivors. The gate is far: whoever is left behind goes back into
+  // the earth, and others come up out of the graves ahead. chase: seconds between those, how many may be near one
+  // survivor at once (and on phones). stand: how many wait before the gate, and how near it wakes them.
+  const HORDE = Object.freeze({ count: 100, from: 1.5, charge: 36, speed: 4.4, rise: ['zombie', 'ghoul', 'crawler', 'burnt'],
+    chase: Object.freeze({ every: .55, near: 34, low: 20 }), stand: Object.freeze({ count: 26, low: 14, near: 175 }) });
+  // By day, far from the altar, a few of the dead are already about.
+  const STRAYS = Object.freeze({ from: 260, every: 15, most: 3, rise: ['zombie', 'zombie', 'crawler', 'zombie', 'ghoul'] });
+  const LOST = 78;                       // metres behind every survivor after which one of the dead sinks away
 
   function waveAt(night) { return night >= WAVES[2] ? 3 : night >= WAVES[1] ? 2 : 1; }
   // Per wave: seconds between risers, ground and air caps (one survivor), and what rises.
@@ -252,416 +98,98 @@
 
   const STATES = Object.freeze(['rise', 'walk', 'attack', 'dead', 'circle', 'warn', 'dive', 'retreat']);
 
-  /* ================================================================ the world and the show */
-  const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
-  const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
-  // Each model under its own content stamp (prepaint.js), else this script's.
-  const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
 
+  /* ================================================================ the world and the show */
   function create(env) {
     const THREE = env.THREE, TSL = env.TSL, scene = env.scene;
     const { uv, time, mx_noise_float, positionWorld, positionLocal, vec2, vec3, float, mix, smoothstep, uniform, texture,
-      abs, sin, cos, sign, dot, atan, length, exp, clamp, max, pow, cross, normalize, normalView, positionViewDirection } = TSL;
-    const lin = env.lin, untone = env.untone;
+      abs, sin, dot, length, clamp, pow, normalView, positionViewDirection } = TSL;
+    const lin = env.lin;
     const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
     const ramp = (a, b, v) => { const k = clamp01((v - a) / (b - a)); return k * k * (3 - 2 * k); };
     const rand = (a, b) => a + Math.random() * (b - a);
     const angle = (a, b, k) => { const tau = Math.PI * 2, d = ((b - a + Math.PI) % tau + tau) % tau - Math.PI; return a + d * k; };
+    // 1 below `lo`, 0 above `hi` (smoothstep with its edges reversed is undefined on some GPUs).
+    const fall = (lo, hi, x) => float(1).sub(smoothstep(lo, hi, x));
 
     const group = new THREE.Group(); group.name = 'eclipse';
-    // Where the sun stands: low in the north, 13.14 degrees up, as in the photographed sky (public/textures/sky/dusk).
-    const SUN_UP = 13.14 * Math.PI / 180;
-    const SUN = new THREE.Vector3(0, Math.sin(SUN_UP), -Math.cos(SUN_UP)).normalize();
-    // The landscape kit (landscape.mjs): photo-scanned ground, the photographed sky, image lighting, sun shadow, grass.
+    // The landscape kit (landscape.mjs): texture arrays and the sun's shadow box.
     const land = env.landscape || (typeof self !== 'undefined' && self.HollowLandscape && self.HollowLandscape.kit) || null;
 
-    let layout = null, seed = 1, shown = false, authoritative = true;
-    let phase = 'day', clock = 0, night = 0, dawn = 0, gateOpen = false, eclipse = 0, boss = null, bossDone = false;
-    let hordeUp = 0, frameN = 0, spawnT = 0, airT = 8, nextId = 1, players = 1, ambientT = 3, dirty = true, clockAll = 0, taken = false;
+    let world = null, seed = 1, shown = false, authoritative = true;
+    let phase = 'day', clock = 0, night = 0, dawn = 0, gateOpen = false, eclipse = 0, boss = null, bossDone = false, settled = false;
+    let hordeUp = 0, frameN = 0, spawnT = 0, airT = 8, nextId = 1, players = 1, ambientT = 3, clockAll = 0, taken = false;
+    let chaseT = 0, stood = false, strayT = 6, hordeAt = CENTRE;
     const enemies = new Map(), pools = new Map();
     const dealt = new Map();             // guest: total damage this player has done to each creature id
     const applied = new Map();           // host: totals already applied, per peer
     let baseline = false;                // host by handoff: a partner's first report sets their totals (adopt)
 
-    /* ---------- sky: one dome that goes from a bright afternoon to a black sun in a red sky ---------- */
-    const U = { k: uniform(0), moon: uniform(new THREE.Vector2(-.3, .04)), glow: uniform(0) };
-    const C = hex => { const c = untone(hex); return vec3(c.r, c.g, c.b); };
-    // 1 below `lo`, 0 above `hi` (smoothstep with its edges reversed is undefined on some GPUs).
-    const fall = (lo, hi, x) => float(1).sub(smoothstep(lo, hi, x));
-    const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
-    // The day sky's grade (photo): how much colour stays, how bright it is. The fog colour is read live, so the horizon
-    // melts into whatever the weather and the Blood Moon make of the fog.
-    const SKY = { sat: uniform(.72), dim: uniform(.9), haze: uniform(.82), warm: uniform(new THREE.Vector3(1, 1, 1)), curve: uniform(1), halo: uniform(.1) };
-    // Phones draw without the post pipeline (postfx.mjs: low renders directly), so without its film grade: there the
-    // sky and the fog take a little of its warmth and contrast themselves (show_frame sets these per tier).
-    const LOW_WARM = new THREE.Vector3(1.06, 1, .86), NO_WARM = new THREE.Vector3(1, 1, 1);
-    const fogColor = TSL.reference('color', 'color', scene.fog);
-    // The painted afternoon: drawn until the photograph has arrived (or when there is no kit).
-    function paintedDay(d, h) {
-      const day = mix(C(0xd9cfae), C(0x3d76bd), pow(h, .45));
-      const cloud = mx_noise_float(d.mul(vec3(3.2, 9, 3.2)).add(vec3(time.mul(.012), 0, 0))).add(mx_noise_float(d.mul(vec3(8, 20, 8))).mul(.5));
-      return mix(day, C(0xf2eee2), smoothstep(.2, .75, cloud).mul(smoothstep(.02, .3, h)).mul(.65));
+    /* ---------- the plain ---------- */
+    // Shapes, ground, sky and air (public/plain), made once when the level is first loaded and kept.
+    let plain = null, ground = null, sky = null, life = null, tier = '';
+    const facing = new THREE.Vector3(0, 0, -1);
+    const DOORS = P.crown.gate.doors.map(d => ({ part: 'gate_door', x: d.x, z: d.z, y: 0, yaw: d.yaw, s: 1 }));
+    let ajar = 0, ajarWas = -1;          // how far the gate's leaves stand open, 0..1
+    function stage() {
+      if (plain || !land) return;
+      const parts = { THREE, TSL, renderer: env.renderer, scene, camera: env.camera, land, quality: tier = env.quality() };
+      plain = P.stream(parts); parts.plain = plain; plain.group.name = 'plain'; plain.move(DOORS);
+      ground = P.ground(parts); sky = P.sky(parts); life = P.life(parts);
+      life.hear = heard;
+      group.add(plain.group, ground.group, sky.group, life.group);
+      if (world) for (const part of [plain, ground, sky, life]) part.use(world);
     }
-    // The photographed afternoon, drained and dimmed a little toward something ominous, its zenith heavier.
-    function photoDay(d, h, entry) {
-      const photo = land.skyNode(entry, d, SUN), grey = dot(photo, vec3(.2126, .7152, .0722));
-      const graded = mix(vec3(grey, grey, grey), photo, SKY.sat).mul(SKY.dim).mul(mix(float(1), float(.78), smoothstep(.25, 1, h)));
-      return land.untoneNode(pow(graded.max(0), SKY.curve).mul(SKY.warm));
-    }
-    function skyColour(day, photo) {
-      const d = positionLocal.normalize(), h = d.y.max(0), sun = vec3(SUN.x, SUN.y, SUN.z);
-      const dayCloud = day(d, h);
-      // Eclipse sky: blood at the horizon, near black overhead, cloud torn into a wheel round the sun.
-      const side = normalize(cross(vec3(0, 1, 0), sun)), up = normalize(cross(sun, side));
-      const px = dot(d, side), py = dot(d, up), front = smoothstep(-.2, .5, dot(d, sun));
-      const rad = length(vec2(px, py)), ang = atan(py, px);
-      const swirl = mx_noise_float(vec3(sin(ang.add(rad.mul(7)).sub(time.mul(.05))).mul(2.2), TSL.cos(ang.add(rad.mul(7)).sub(time.mul(.05))).mul(2.2), rad.mul(6).sub(time.mul(.09))));
-      const roil = mx_noise_float(d.mul(4.5).add(vec3(0, time.mul(.03), time.mul(.02)))).add(mx_noise_float(d.mul(11).sub(vec3(time.mul(.05), 0, 0))).mul(.45));
-      let red = mix(C(0x8e1408), C(0x170103), smoothstep(0, .55, h));
-      red = mix(red, C(0x030000), smoothstep(-.05, .55, roil).mul(.75));
-      red = red.add(C(0xa82210).mul(smoothstep(.05, .6, swirl).mul(exp(rad.mul(-2.6))).mul(front)));
-      const base = mix(dayCloud, red, U.k);
-      // The sun and the moon sliding over it. R: the sun's angular radius.
-      const R = .085;
-      const disc = fall(R * .96, R * 1.04, rad).mul(front);
-      const moonD = length(vec2(px, py).sub(U.moon.mul(R)));
-      const moon = fall(R * .98, R * 1.06, moonD).mul(front);
-      const halo = exp(rad.sub(R).max(0).mul(-26)).mul(front);
-      // The photo has its own glow round the sun: only the disc is added to it (and a little glow where no bloom does it).
-      const sunLight = C(0xfff2c8).mul(disc.mul(2.4).add(halo.mul(photo ? SKY.halo : .45))).mul(float(1).sub(U.k.mul(.85)));
-      // Corona: a ragged burning ring, streaming further downward like something bleeding.
-      const rays = mx_noise_float(vec3(sin(ang).mul(7), TSL.cos(ang).mul(7), time.mul(.22))).mul(.5).add(.5);
-      const out = rad.sub(R).max(0);
-      const ring = exp(out.mul(-62)).mul(1.7).add(exp(out.mul(-13)).mul(rays.mul(rays)).mul(1.3)).mul(smoothstep(R * .98, R * 1.01, rad));
-      const drip = mx_noise_float(vec3(px.mul(95), py.mul(5).add(time.mul(.25)), 3)).sub(.2).max(0).mul(fall(-R * 2.4, -R * .6, py)
-        .mul(smoothstep(-R * 5.2, -R * 1.6, py))).mul(fall(R * .5, R * 1.5, abs(px))).mul(2.6);
-      const corona = mix(C(0xff2a10), C(0xffe3c0), exp(out.mul(-90))).mul(ring.add(drip)).mul(front).mul(U.glow);
-      let color = base.add(sunLight.mul(float(1).sub(moon))).add(corona.mul(float(1).sub(moon.mul(fall(R * .95, R, rad)))));
-      color = mix(color, vec3(0, 0, 0), moon.mul(smoothstep(.05, .5, U.k)));
-      return color;
-    }
-    // The horizon: haze from the fog, and beyond the last graves a far wood and low hills, the fog's own colour darkened,
-    // black against the red at night. Elevations in radians; the band is periodic in the azimuth, so it has no seam.
-    // The wood's outline round the whole horizon, baked once: low hills, then tree crowns, ragged and uneven.
-    const WOOD = (() => {
-      const W = 2048, data = new Uint8Array(W * 4), n = (x, p, salt) => {
-        const i = Math.floor(x), f = x - i, t = f * f * (3 - 2 * f), a = hash(((i % p) + p) % p, 0, salt, 7), b = hash((((i + 1) % p) + p) % p, 0, salt, 7);
-        return a + (b - a) * t;
-      };
-      for (let i = 0; i < W; i++) {
-        const u = i / W, hills = n(u * 6, 6, 81) * .012 + n(u * 17, 17, 82) * .006;
-        const crowns = Math.abs(n(u * 160, 160, 83) - .5) * .012 + Math.abs(n(u * 640, 640, 84) - .5) * .006;
-        const gap = n(u * 40, 40, 85) < .22 ? .3 : 1;   // here and there the wood thins to low scrub
-        data[i * 4] = Math.round(255 * Math.min(1, (.002 + hills + crowns * gap) / .04));
+    // One step of the plain: what is near is brought in, what is far is dropped, the sky and the air move on.
+    function plainStep(dt, eye) {
+      if (!plain) return;
+      const q = env.quality();
+      if (q !== tier) { tier = q; for (const part of [plain, ground, sky, life]) part.setQuality(q); useShadow(true); }
+      env.camera.getWorldDirection(facing);
+      plain.night.value = eclipse;
+      plain.update(eye, facing, dt); ground.update(eye, dt, eclipse); sky.update(eye, dt, eclipse); life.update(eye, dt, eclipse);
+      // The gate's leaves swing when somebody is there to see it.
+      if (gateOpen && ajar < 1 && (Math.hypot(eye.x - GATE.x, eye.z - GATE.z) < 150 || settled)) ajar = settled ? 1 : Math.min(1, ajar + dt / 7);
+      if (ajar !== ajarWas) {
+        if (ajarWas === 0 && !settled) { whoosh(180, 5, .3, 0, 2, 70); tone('sawtooth', 46, 31, 5.5, .1); env.shake(.35); }
+        ajarWas = ajar; for (let i = 0; i < 2; i++) DOORS[i].yaw = P.crown.gate.open(ajar, i); plain.move(DOORS);
       }
-      const t = new THREE.DataTexture(data, W, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
-      t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = t.minFilter = THREE.LinearFilter;
-      t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
-      return t;
-    })();
-    function horizon(color, d) {
-      const e = TSL.asin(clamp(d.y, -1, 1)), u = TSL.fract(atan(d.z, d.x).div(Math.PI * 2).add(.5));
-      const top = texture(WOOD, vec2(u, .5)).level(0).r.mul(.04);
-      // (below 1.7 degrees under the horizon the band gives way to fogged ground: seen from a helicopter, say)
-      const wood = float(1).sub(smoothstep(top.sub(.0012), top, e)).mul(smoothstep(-.03, -.006, e));
-      const hazed = mix(color, fogColor, exp(e.max(0).mul(-26)).mul(SKY.haze));
-      return mix(hazed, mix(fogColor.mul(.5), fogColor, .45), wood);
-    }
-    skyMat.colorNode = horizon(skyColour(paintedDay), positionLocal.normalize());
-    // Called once the photograph is in: the same sky, the afternoon from the photo.
-    function photoSky(entry) {
-      skyMat.colorNode = horizon(skyColour((d, h) => photoDay(d, h, entry), true), positionLocal.normalize());
-      skyMat.needsUpdate = true;
     }
 
-    /* ---------- ground, grass, mist ---------- */
-    function groundTexture() {
-      const c = document.createElement('canvas'); c.width = c.height = 512;
-      const x = c.getContext('2d');
-      x.fillStyle = '#3d4a22'; x.fillRect(0, 0, 512, 512);
-      const blot = (px, py, r, col) => { for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) {
-        const g = x.createRadialGradient(px + ox, py + oy, 0, px + ox, py + oy, r);
-        g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(px + ox - r, py + oy - r, r * 2, r * 2); } };
-      for (let i = 0; i < 90; i++) blot(Math.random() * 512, Math.random() * 512, rand(20, 70), Math.random() < .5 ? 'rgba(74,55,32,.75)' : 'rgba(96,104,44,.5)');
-      for (let i = 0; i < 9000; i++) {
-        const px = Math.random() * 512, py = Math.random() * 512;
-        x.strokeStyle = `rgba(${rand(70, 160) | 0},${rand(90, 160) | 0},${rand(30, 70) | 0},${rand(.35, .8)})`;
-        x.lineWidth = 1; x.beginPath(); x.moveTo(px, py); x.lineTo(px + rand(-3, 3), py - rand(3, 8)); x.stroke();
+    /* ---------- light ---------- */
+    // The sky says how the sun, the sky light, the fog and the exposure stand at any hour (sky.js recipe). Image lighting
+    // from the game's own room is off out here: the sky light does its work. The view reaches the Crown.
+    const FAR = 2600;
+    let before = null;
+    function useLight(on) {
+      if (on && !before) {
+        before = { map: scene.environment, exposure: env.renderer.toneMappingExposure, far: env.camera.far, sky: env.sky.visible };
+        scene.environment = null; env.camera.far = FAR; env.camera.updateProjectionMatrix();
+      } else if (!on && before) {
+        scene.environment = before.map; env.renderer.toneMappingExposure = before.exposure; env.camera.far = before.far; env.camera.updateProjectionMatrix(); env.sky.visible = before.sky;
+        before = null;
       }
-      const t = new THREE.CanvasTexture(c);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-      return t;
+      if (on) { env.sky.visible = false; env.lights.sun.visible = true; }
     }
-    const groundMap = groundTexture();
-    const groundMat = new THREE.MeshStandardNodeMaterial({ roughness: .96, metalness: 0 });
-    {
-      const w = positionWorld.xz;
-      const patch = mx_noise_float(vec3(w.mul(.045), 0)).add(mx_noise_float(vec3(w.mul(.19), 7)).mul(.4));
-      const tex = texture(groundMap, w.mul(.19)).rgb;
-      const soil = tex.mul(vec3(.85, .62, .5));
-      groundMat.colorNode = mix(tex, soil, smoothstep(-.05, .45, patch)).mul(mix(float(.8), float(1.12), smoothstep(-.4, .6, mx_noise_float(vec3(w.mul(.011), 3)))));
-    }
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(3200, 3200), groundMat);
-    ground.rotation.x = -Math.PI / 2; ground.position.set(CENTRE.x, 0, CENTRE.z); ground.receiveShadow = true;
-    group.add(ground);
-
-    // The photo-scanned ground (landscape kit): five Poly Haven sets in two array textures, blended by where they lie:
-    // cracked asphalt down the avenue with crumbling edges and mud verges, tyre-rutted mud in the cross lanes and the
-    // vehicle yard, burnt earth round the altar and where the pyres will burn, dug earth on the grave plots, and the
-    // meadow everywhere else, dry or lush in broad patches. Heights from each map's brightness sharpen the blends
-    // (grass blades stand above the mud), damp ground darkens and shines.
-    const LAYERS = ['meadow', 'mud', 'track', 'asphalt', 'burnt'];
-    let terrainLow = false;
-    function terrainMaterial(arr) {
-      const low = terrainLow = env.quality() === 'low', { color: CA, detail: DA, index: L } = arr, w = positionWorld.xz;
-      const m = maskAt(w, false), NZ = land.noise();
-      // broad irregularity from the kit's noise texture: nA ~1.5 m blotches, nB ~19 to 37 m swells (-1..1)
-      const nzS = texture(NZ, w.div(48)), nzL = texture(NZ, w.div(300).add(.37));
-      const nA = nzS.b.mul(2).sub(1), nB = nzL.r.mul(1.2).add(nzL.g.mul(.8)).sub(1);
-      const one = float(1);
-      // where each ground lies
-      const dx = abs(w.x.sub(CENTRE.x)), edge = dx.add(nA.mul(.75));
-      const asphalt = one.sub(smoothstep(4.3, 5.4, edge));
-      const verge = one.sub(smoothstep(5.4, 7.6, edge.add(nB.mul(.9)))).mul(one.sub(asphalt));
-      const lane = one.sub(smoothstep(2.9, 4.3, laneDist(w).add(nA.mul(.6))));
-      const altar = one.sub(smoothstep(15, 19.5, length(w.sub(vec2(CENTRE.x, CENTRE.z))).add(nA.mul(1.2)).add(nB.mul(1.6))));
-      const notAltar = one.sub(altar);
-      const wAs = asphalt.mul(notAltar);
-      const wTr = max(lane.mul(one.sub(asphalt)), yardAt(w)).mul(notAltar);
-      const wBu = max(altar, m.g);
-      const wMu = max(verge, m.r.mul(.95)).mul(one.sub(wAs)).mul(notAltar).mul(one.sub(m.g));
-      const sum = wAs.add(wTr).add(wBu).add(wMu), over = max(sum, one);
-      const W = [one.sub(sum).max(0), wMu.div(over), wTr.div(over), wAs.div(over), wBu.div(over)];
-      // the five samples; normals go to world space on each map's own axes (the ruts run along x in the lanes)
-      const at = (name, st) => [texture(CA, st).depth(TSL.int(L[name])), texture(DA, st).depth(TSL.int(L[name]))];
-      const bump = (d, k, tx, tz, bx, bz) => {
-        const x = d.r.mul(2).sub(1).mul(k), y = d.g.mul(2).sub(1).mul(k), up = TSL.sqrt(max(float(.02), one.sub(x.mul(x)).sub(y.mul(y))));
-        return vec3(x.mul(tx).add(y.mul(bx)), up, x.mul(tz).add(y.mul(bz)));
-      };
-      let [mc, md] = at('meadow', w.div(2.6));
-      let mn = bump(md, 1, 1, 0, 0, 1);
-      if (!low) {
-        // the meadow again, turned and larger, mixed in by a slow noise: no visible tiling across the field
-        const r = vec2(w.x.mul(.8).sub(w.y.mul(.6)), w.x.mul(.6).add(w.y.mul(.8))).div(3.9);
-        const [mc2, md2] = at('meadow', r), k = smoothstep(-.3, .3, nB);
-        mc = mix(mc, mc2, k); md = mix(md, md2, k); mn = mix(mn, bump(md2, 1, .8, -.6, .6, .8), k);
-      }
-      const [uc, ud] = at('mud', w.div(1.9)), [tc, td] = at('track', vec2(w.y, w.x).div(2.6)), [ac, ad] = at('asphalt', w.div(3.6)), [bc, bd] = at('burnt', w.div(1.7));
-      const grey = c => dot(c, vec3(.2126, .7152, .0722));
-      // the meadow takes the grass's own colour (lush or dry as the mask says), the photo kept as its light and shade,
-      // more so further off where no blades stand, so the edge of the grass is not seen
-      const dist = length(w.sub(TSL.cameraPosition.xz));
-      const tinted = grassTint(m, float(.5)).mul(grey(mc.rgb).mul(10));
-      let meadow = mix(mc.rgb, tinted, mix(float(.5), float(.85), smoothstep(grassReach.mul(.35), grassReach, dist)));
-      // Beyond the blades the ground stands for them: a meadow seen with the low sun behind the viewer shows the lit
-      // sides of its blades, far brighter than flat ground lit 13 degrees from the horizon would be.
-      const toEye = TSL.cameraPosition.xz.sub(w), sunAt = vec2(SUN.x, SUN.z).normalize();
-      const behind = max(dot(toEye.div(max(dist, float(.001))), sunAt), float(0));
-      meadow = meadow.mul(one.add(behind.mul(behind).mul(CANOPY).mul(smoothstep(grassReach.mul(.5), grassReach, dist))));
-      meadow = meadow.mul(low ? one : nB.mul(.14).add(.9));
-      // the red-brown ruts drained toward dry churned earth, the burnt ground darkened
-      const track = mix(vec3(grey(tc.rgb)), tc.rgb, .5).mul(1.25), mud = uc.rgb.mul(.95), tar = ac.rgb.mul(.8), burnt = bc.rgb.mul(.9);
-      const C5 = [meadow, mud, track, tar, burnt], D5 = [md, ud, td, ad, bd];
-      const N5 = [mn, bump(ud, 1.1, 1, 0, 0, 1), bump(td, 1.8, 0, 1, 1, 0), bump(ad, .9, 1, 0, 0, 1), bump(bd, 1.1, 1, 0, 0, 1)];
-      const R5 = [[.62, 1], [.4, .95], [.35, .9], [.62, 1], [.55, 1]];
-      // specular strength: a meadow is a tangle of blades, not a surface, and has no sheen at a grazing look into the sun
-      const S5 = [.2, .55, .5, .75, .35];
-      // height blend: the brighter (higher) texel of two neighbours wins the edge between them
-      const H5 = C5.map((c, i) => W[i].add(grey(c).mul(1.6)));
-      let top = H5[0]; for (let i = 1; i < 5; i++) top = max(top, H5[i]);
-      const B5 = H5.map((h, i) => max(h.sub(top).add(.22), float(0)).mul(TSL.step(.001, W[i])));
-      let bsum = B5[0]; for (let i = 1; i < 5; i++) bsum = bsum.add(B5[i]);
-      const K5 = B5.map(b => b.div(max(bsum, float(1e-4))));
-      let color = C5[0].mul(K5[0]), rough = mix(float(R5[0][0]), float(R5[0][1]), D5[0].b).mul(K5[0]), n = N5[0].mul(K5[0]), spec = K5[0].mul(S5[0]);
-      for (let i = 1; i < 5; i++) {
-        color = color.add(C5[i].mul(K5[i]));
-        spec = spec.add(K5[i].mul(S5[i]));
-        rough = rough.add(mix(float(R5[i][0]), float(R5[i][1]), D5[i].b).mul(K5[i]));
-        n = n.add(N5[i].mul(K5[i]));
-      }
-      // under the blades the ground lies in their shade (near, where they stand; beyond them the ground is the grass)
-      const canopy = K5[0].mul(one.sub(m.r.mul(.8))).mul(one.sub(m.g)).mul(one.sub(smoothstep(grassReach.mul(.6), grassReach, dist)));
-      color = color.mul(one.sub(canopy.mul(.42)));
-      // damp: darker, and wet where it lies on earth rather than on the grass
-      const wet = m.a.mul(one.sub(K5[0].mul(.6))).mul(one.sub(K5[3].mul(.5)));
-      color = color.mul(one.sub(wet.mul(.38)));
-      rough = rough.mul(one.sub(wet.mul(.42)));
-      const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 1, metalness: 0 });
-      mat.name = 'eclipse-ground';
-      mat.colorNode = color; mat.roughnessNode = rough; mat.normalNode = land.toView(normalize(n));
-      mat.specularIntensityNode = mix(spec, float(1), wet.mul(.5));
-      return mat;
-    }
-
-    // The landscape's pieces arrive with the models (load): the ground's array textures, the photographed sky and the
-    // image lighting made from it. Until then (or without the kit) the painted ground and sky stay.
-    let landDone = null, landArr = null, skyEntry = null, envMap = null, envSaved = null;
-    const dayFog = new THREE.Color().copy(untone(0xa9b6bc));
-    function loadLand() {
-      if (!land) return Promise.resolve();
-      if (landDone) return landDone;
-      landDone = (async () => {
-        const [arr, sky] = await Promise.all([
-          land.layers(LAYERS).catch(error => { console.warn('[The Hollow] eclipse ground unavailable:', error); return null; }),
-          land.sky('dusk').ready]);
-        if (arr) { landArr = arr; ground.material = terrainMaterial(arr); }
-        if (sky) {
-          skyEntry = sky; photoSky(sky);
-          // the fog takes the photo's horizon, drained like the sky is
-          const h = sky.horizon, g = h.r * .2126 + h.g * .7152 + h.b * .0722, k = SKY.sat.value;
-          dayFog.setRGB(g + (h.r - g) * k, g + (h.g - g) * k, g + (h.b - g) * k).multiplyScalar(SKY.dim.value * .74);
-          envMap = land.skyEnvironment(sky, SUN, { ground: [.035, .032, .024] });
-          if (shown) useEnvironment(true);
-        }
-        dirty = true;
-      })().catch(error => console.warn('[The Hollow] eclipse landscape unavailable:', error));
-      return landDone;
-    }
-    // Image lighting from the sky while the level is shown; the game's own environment comes back when it is not.
-    function useEnvironment(on) {
-      if (on && envMap && !envSaved) { envSaved = { map: scene.environment, level: scene.environmentIntensity ?? 1 }; scene.environment = envMap; }
-      else if (!on && envSaved) { scene.environment = envSaved.map; scene.environmentIntensity = envSaved.level; envSaved = null; }
-    }
-    // The low sun's shadow, following the survivor (medium: 1024 map over 80 m, high: 2048 over 110 m; none on phones).
+    const SUN = new THREE.Vector3(...P.skyRecipe(0).sun.dir).normalize();
+    // The low sun's shadow, following the survivor: metres to each side of it, and up and down its own picture. What
+    // stands still is drawn into it when the survivor has moved on; every frame only while something near is moving.
     const sunShade = land ? land.sunShadow(env.lights.sun, { distance: 210, far: 430 }) : null;
-    const SHADOW = { high: [2048, 55], medium: [1024, 40] };
-    let shadeTier = '', shadeX = 1e9, shadeZ = 1e9, shadeDirty = true;
+    const SHADOW = { high: [2048, 62, 40], medium: [1024, 46, 30] };
+    let shadeX = 1e9, shadeZ = 1e9, shadeLists = -1, shadeN = 0, shadeRate = 0;
     function useShadow(on) {
-      const light = env.lights.sun, q = env.quality(), spec = on && sunShade ? SHADOW[q] : null;
-      light.castShadow = !!spec;
-      if (spec) {
-        if (shadeTier !== q) { sunShade.set(spec[0], spec[1], spec[1] * Math.sin(SUN_UP) + 9); shadeTier = q; shadeDirty = true; }
-        light.shadow.bias = -.0005; light.shadow.normalBias = q === 'high' ? .05 : .08;
-        light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; shadeX = shadeZ = 1e9;
-      } else { light.shadow.autoUpdate = true; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); if (!on) shadeTier = ''; }
+      const light = env.lights.sun, spec = on && sunShade ? SHADOW[env.quality()] : null;
+      light.castShadow = !!spec; shadeX = shadeZ = 1e9;
+      if (spec) { sunShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; }
+      else { light.shadow.autoUpdate = true; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
     }
-
-    // What lies where on the ground, one texel a metre (two on phones) over the whole field: r soil (the earth of each
-    // grave plot, trodden ground round the tombs), g scorch (where the pyres will burn), b dry grass, a damp ground.
-    // Baked from the layout (bakeGround) and read by the terrain and the grass.
-    const MASK = { size: env.quality() === 'low' ? 512 : 1024, origin: -12, span: 1024 };
-    const maskData = new Uint8Array(MASK.size * MASK.size * 4);
-    const maskTex = new THREE.DataTexture(maskData, MASK.size, MASK.size, THREE.RGBAFormat, THREE.UnsignedByteType);
-    maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping; maskTex.magFilter = THREE.LinearFilter; maskTex.minFilter = THREE.LinearMipmapLinearFilter;
-    maskTex.generateMipmaps = true; maskTex.colorSpace = THREE.NoColorSpace; maskTex.needsUpdate = true;
-    const maskAt = (w, level) => { const t = texture(maskTex, w.sub(MASK.origin).div(MASK.span)); return level ? t.level(0) : t; };
-    // Value noise for the bake (deterministic per seed), 0..1.
-    function vnoise(x, z, salt) {
-      const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
-      const a = hash(ix, iz, salt, seed), b = hash(ix + 1, iz, salt, seed), c = hash(ix, iz + 1, salt, seed), d = hash(ix + 1, iz + 1, salt, seed);
-      return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+    function castShadows(me) {
+      const light = env.lights.sun;
+      if (!light.castShadow || !sunShade) { light.target.position.set(me.x, 0, me.z); light.position.copy(SUN).multiplyScalar(60).add(light.target.position); light.target.updateMatrixWorld(); return; }
+      const lists = plain ? plain.stats.refills : 0; shadeN++;
+      if ((me.x - shadeX) ** 2 + (me.z - shadeZ) ** 2 > 2.25) { sunShade.follow(me.x, 0, me.z, SUN); shadeX = me.x; shadeZ = me.z; shadeLists = -1; }
+      if (lists !== shadeLists || shadeRate && shadeN % shadeRate === 0) { shadeLists = lists; light.shadow.needsUpdate = true; }
     }
-    const fbm = (x, z, salt) => vnoise(x, z, salt) * .55 + vnoise(x * 2.1, z * 2.1, salt + 1) * .3 + vnoise(x * 4.3, z * 4.3, salt + 2) * .15;
-    function bakeGround() {
-      const S = MASK.size, k = S / MASK.span, m = maskData;
-      const put = (x, z, ch, v) => {
-        const i = Math.floor((x - MASK.origin) * k), j = Math.floor((z - MASK.origin) * k);
-        if (i < 0 || j < 0 || i >= S || j >= S) return;
-        const o = (j * S + i) * 4 + ch; if (v > m[o]) m[o] = v;
-      };
-      const disc = (x, z, r, ch, v) => { for (let dz = -r; dz <= r; dz += 1 / k) for (let dx = -r; dx <= r; dx += 1 / k) { const q = Math.hypot(dx, dz) / r; if (q <= 1) put(x + dx, z + dz, ch, v * Math.min(1, (1 - q) * 2.2)); } };
-      // dry and damp: slow noise worked out on a 4 m grid and spread smoothly over the texels
-      const G = 257, step4 = MASK.span / (G - 1), dryG = new Float32Array(G * G), wetG = new Float32Array(G * G);
-      for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
-        const x = MASK.origin + i * step4, z = MASK.origin + j * step4;
-        dryG[j * G + i] = Math.min(1, Math.max(0, (fbm(x / 70, z / 70, 71) - .32) * 2.1));
-        wetG[j * G + i] = Math.min(1, Math.max(0, (fbm(x / 26, z / 26, 73) - .58) * 5));
-      }
-      const lerp2 = (a, fx, fz, i, j) => { const o = j * G + i; return (a[o] * (1 - fx) + a[o + 1] * fx) * (1 - fz) + (a[o + G] * (1 - fx) + a[o + G + 1] * fx) * fz; };
-      for (let j = 0; j < S; j++) {
-        const gz = (j + .5) / S * (G - 1), jz = Math.min(G - 2, Math.floor(gz)), fz = gz - jz;
-        for (let i = 0; i < S; i++) {
-          const gx = (i + .5) / S * (G - 1), ix = Math.min(G - 2, Math.floor(gx)), fx = gx - ix, o = (j * S + i) * 4;
-          m[o] = 0; m[o + 1] = 0; m[o + 2] = Math.round(255 * lerp2(dryG, fx, fz, ix, jz)); m[o + 3] = Math.round(255 * lerp2(wetG, fx, fz, ix, jz));
-        }
-      }
-      // Each grave's plot lies on its south side (the side a survivor coming up from the start sees), dug earth gone
-      // half to weed; the base of every stone is bare.
-      for (let iz = 0; iz < Math.ceil(SIZE / GRAVE.dz); iz++) for (let ix = 0; ix < Math.ceil(SIZE / GRAVE.dx); ix++) {
-        const g = layout.grave(ix, iz); if (!g) continue;
-        const v = 150 + Math.round(105 * hash(ix, iz, 75, seed));
-        for (let t = .35; t <= 2.1; t += .5 / k) for (let sx = -.45; sx <= .45; sx += .5 / k) put(g.x + sx + Math.sin(g.yaw) * t, g.z + Math.cos(g.yaw) * t, 0, v);
-        disc(g.x, g.z, .9, 0, 170);
-      }
-      // Trodden earth round the tombs, angels and the ruins.
-      for (const l of layout.marks) if (l.r) disc(l.x, l.z, l.r + 2.2, 0, 140);
-      // Scorch where the pyres will burn (the same 26 m grid as drawFire).
-      for (let ix = 0; ix < 40; ix++) for (let iz = 0; iz < 40; iz++) {
-        if (hash(ix, iz, 61, seed) > .42) continue;
-        const x = (ix + .2 + hash(ix, iz, 62, seed) * .6) * 26, z = (iz + .2 + hash(ix, iz, 63, seed) * .6) * 26;
-        if (Math.hypot(x - CENTRE.x, z - CENTRE.z) > 24) disc(x, z, 2.6 + hash(ix, iz, 64, seed) * 1.4, 1, 255);
-      }
-      maskTex.needsUpdate = true;
-    }
-
-    // Where grass grows: not on the asphalt, thin in the lanes' ruts, not in the altar's burnt ring, sparse on the
-    // plots and the scorch, thinner where the ground is wet.
-    const laneDist = w => abs(TSL.fract(w.y.sub(CENTRE.z).div(LANE).add(.5)).sub(.5)).mul(LANE);
-    // The vehicle yard behind the start: churned mud where the pickups and helicopters stand.
-    function yardAt(w) {
-      const ax = abs(w.x.sub(CENTRE.x)), az = abs(w.y.sub(657)), n = texture(land.noise(), w.div(40)).level(0).g.mul(4).sub(2);
-      return float(1).sub(smoothstep(19, 24, ax.add(n))).mul(float(1).sub(smoothstep(22, 28, az.add(n))));
-    }
-    function grassDensity(w) {
-      const m = maskAt(w, true);
-      const road = smoothstep(5.2, 7.4, abs(w.x.sub(CENTRE.x)));
-      const lane = mix(float(.1), float(1), smoothstep(3.1, 4.8, laneDist(w)));
-      const altar = smoothstep(17.5, 21, length(w.sub(vec2(CENTRE.x, CENTRE.z))));
-      const yard = float(1).sub(yardAt(w).mul(.85));
-      return road.mul(lane).mul(altar).mul(yard).mul(float(1).sub(m.r.mul(.8))).mul(float(1).sub(m.g)).mul(float(1).sub(m.a.mul(.45))).mul(.95);
-    }
-    // Grass colour per clump: olive where it is lush, straw where it is dry, dead brown on the plots.
-    const LUSH = [.026, .056, .011], STRAW = [.082, .07, .026], DEAD = [.04, .031, .019];
-    const grassTint = (m, h) => mix(mix(vec3(...LUSH), vec3(...STRAW), m.b.mul(.62).add(h.mul(.22)).min(1)), vec3(...DEAD), m.r.mul(.55));
-    function grassColour(w, h) {
-      return grassTint(maskAt(w, true), h).mul(h.mul(.4).add(.8));
-    }
-    const sunU = { dir: uniform(SUN.clone()), color: uniform(new THREE.Color(0, 0, 0)) };
-    // grid side, metres per clump, blades per clump, segments per blade
-    const GRASS = { high: [96, .42, 6, 3], medium: [80, .44, 5, 3], low: [64, .42, 5, 2] };
-    let field = null;
-    const grassReach = uniform(20);
-    // How much the far meadow brightens with the sun behind the viewer (show_frame: none once the sun is gone).
-    const CANOPY = uniform(1.1);
-    function makeGrass(q) {
-      if (!land) return null;
-      if (field) { group.remove(field.mesh); field.mesh.geometry.dispose(); field.material.dispose(); }
-      const [count, cell, blades, segments] = GRASS[q] || GRASS.medium;
-      field = land.grass({ count, cell, blades, segments, height: .48, width: q === 'high' ? .018 : .015, spread: .14, density: grassDensity, color: grassColour, sun: sunU, wind: .16 });
-      field.quality = q; grassReach.value = field.reach; group.add(field.mesh);
-      return field;
-    }
-    makeGrass(env.quality());
-
-    // The far graves: plain stone blocks with rounded shoulders, each its own shade of weathered grey, stretched to the
-    // size of the model it stands in for (farShape), so a grave keeps its outline when it changes at the near ring.
-    function tabletGeometry() {
-      const s = new THREE.Shape();
-      s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(.5, .8); s.quadraticCurveTo(.5, 1, 0, 1); s.quadraticCurveTo(-.5, 1, -.5, .8); s.lineTo(-.5, 0);
-      const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 3 });
-      g.translate(0, 0, -.5); g.deleteAttribute('uv'); return g;
-    }
-    const farFit = new Map(), _fb = new THREE.Box3(), _fc = new THREE.Vector3(), _fs = new THREE.Vector3(), _fq = new THREE.Quaternion(), _fm = new THREE.Matrix4();
-    function farShape(type) {
-      const key = type[1] + '/' + type[2], known = farFit.get(key);
-      if (known) return known;
-      const parts = statics.get(key);
-      if (!parts) return _fm.compose(_fc.set(0, 0, 0), _fq.identity(), _fs.set(.62, type[5] * .95, .17));
-      _fb.makeEmpty();
-      for (const p of parts) { if (!p.geometry.boundingBox) p.geometry.computeBoundingBox(); _fb.union(p.geometry.boundingBox); }
-      _fb.getCenter(_fc); _fb.getSize(_fs);
-      const m = new THREE.Matrix4().compose(_fc.setY(_fb.min.y), _fq.identity(), _fs.multiply(new THREE.Vector3(.9, .97, .85)));
-      farFit.set(key, m);
-      return m;
-    }
-    const farMat = new THREE.MeshStandardNodeMaterial({ color: lin(0x45443e), roughness: .95 });
-    {
-      const shade = TSL.hash(TSL.instanceIndex), lichen = TSL.hash(TSL.instanceIndex.add(TSL.uint(977)));
-      farMat.colorNode = TSL.materialColor.mul(shade.mul(shade).mul(.8).add(.45)).mul(mix(vec3(1, 1, 1), vec3(.82, .92, .7), lichen.mul(float(1).sub(smoothstep(.1, .8, positionLocal.y)))));
-    }
-    const FAR_MAX = 9000;
-    const farGraves = new THREE.InstancedMesh(tabletGeometry(), farMat, FAR_MAX);
-    farGraves.frustumCulled = false; farGraves.count = 0; group.add(farGraves);
 
     function softTexture(inner) {
       const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -670,61 +198,18 @@
       x.fillStyle = g; x.fillRect(0, 0, 128, 128);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
     }
-    const mistMat = new THREE.SpriteMaterial({ map: softTexture('rgba(190,120,110,0.9)'), transparent: true, depthWrite: false, opacity: 0 });
-    const mists = Array.from({ length: 26 }, (_, i) => {
-      const s = new THREE.Sprite(mistMat); s.scale.set(rand(9, 18), rand(1.6, 3.2), 1);
-      s.position.set(rand(-35, 35), rand(.3, .9), rand(-35, 35)); s.userData.drift = i % 2 ? rand(.2, .7) : -rand(.2, .7); group.add(s); return s;
-    });
 
-    /* ---------- lights ---------- */
-    const kitLight = env.physical(new THREE.PointLight(0xffd98a, 0, 24), 5, 1); kitLight.position.set(CENTRE.x, 2.6, CENTRE.z); group.add(kitLight);
-    const fireLights = [0, 1, 2, 3].map(() => { const l = env.physical(new THREE.PointLight(0xff6a1c, 0, 30), 6, 1); group.add(l); return l; });
+    // Three lamps for everything the show lights: the kit by day and the ring's near side by night, its far side, and
+    // the nearest pyre. (Always there: one more or less would build every lit surface anew.)
+    const fireLights = [0xffd98a, 0xff6a1c, 0xff6a1c].map(c => { const l = env.physical(new THREE.PointLight(c, 0, 30), 6, 1); group.add(l); return l; });
+    const KIT_GLOW = lin(0xffd98a), FIRE_GLOW = lin(0xff6a1c);
 
-    /* ---------- fire ---------- */
-    const flameMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
-    {
-      const u = uv(), w = positionWorld;
-      const n = mx_noise_float(vec3(w.x.mul(1.7).add(w.z.mul(1.3)), w.y.mul(1.5).sub(time.mul(3.1)), w.z.mul(.9)));
-      const n2 = mx_noise_float(vec3(w.x.mul(4.1), w.y.mul(3.6).sub(time.mul(5.3)), w.z.mul(4.1)));
-      const x = u.x.sub(.5).add(n.mul(.2).mul(u.y)).add(n2.mul(.07));
-      const width = float(1).sub(u.y).mul(.4).add(.03);
-      const shape = float(1).sub(smoothstep(float(0), width, abs(x))).mul(smoothstep(0, .1, u.y)).mul(float(1).sub(smoothstep(.35, 1, u.y.add(n.mul(.28)).add(n2.mul(.12)))));
-      flameMat.colorNode = mix(vec3(.55, .035, .004), vec3(1, .36, .035), smoothstep(.35, .95, shape)).mul(shape.mul(1.45));
-      flameMat.opacityNode = shape.mul(.82);
-    }
-    const FLAMES = 260;
-    const flames = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), flameMat, FLAMES);
-    flames.frustumCulled = false; flames.count = 0; flames.renderOrder = 3; group.add(flames);
-    const RING = 190, pyres = [];
-    const flameAt = Array.from({ length: FLAMES }, (_, i) => ({ a: i / RING * Math.PI * 2 + rand(-.02, .02), jitter: rand(-.55, .55), h: rand(1.1, 2.7), w: rand(.7, 1.4), phase: rand(0, 9) }));
-
-    const emberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, .75, .16), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const EMBERS = 340;
-    const embers = new THREE.InstancedMesh(new THREE.PlaneGeometry(.035, .06), emberMat, EMBERS);
-    embers.frustumCulled = false; embers.count = 0; group.add(embers);
-    const emberAt = Array.from({ length: EMBERS }, () => ({ x: rand(-22, 22), y: rand(0, 9), z: rand(-22, 22), v: rand(.4, 1.7), s: rand(.5, 1.6), p: rand(0, 6) }));
-
-    // Smoke: dark billows over the ring and the pyres, lit orange from below, thinning as it climbs.
-    const smokeMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    {
-      const u = uv(), w = positionWorld;
-      const n = mx_noise_float(vec3(u.x.mul(2.6).add(w.x.mul(.07)), u.y.mul(2.6).sub(time.mul(.22)), w.z.mul(.07)))
-        .add(mx_noise_float(vec3(u.mul(6.5), time.mul(.15))).mul(.5));
-      const soft = float(1).sub(smoothstep(.12, .5, length(u.sub(vec2(.5, .5)))));
-      smokeMat.colorNode = mix(vec3(.5, .12, .02), vec3(.022, .016, .014), smoothstep(.4, 4.5, w.y));
-      smokeMat.opacityNode = soft.mul(smoothstep(-.3, .55, n)).mul(fall(5, 17, w.y)).mul(smoothstep(.2, 1.4, w.y)).mul(.5);
-    }
-    const SMOKE = 84, smoke = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), smokeMat, SMOKE);
-    smoke.frustumCulled = false; smoke.count = 0; smoke.renderOrder = 2; group.add(smoke);
-
-    /* ---------- the altar and the kit ---------- */
+    /* ---------- the kit over the altar ---------- */
+    // The altar itself is the plain's (landmarks.js); what floats over its dish is the game's.
     const altar = new THREE.Group(); altar.position.set(CENTRE.x, 0, CENTRE.z); group.add(altar);
-    const stone = new THREE.MeshStandardMaterial({ color: lin(0x45423d), roughness: .9 });
-    for (const [r, h, y] of [[3.6, .14, .07], [2.7, .14, .2], [1.15, .75, .62]]) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * .94, r, h, 28), stone); m.position.y = y; m.receiveShadow = true; altar.add(m);
-    }
-    const kit = new THREE.Group(); kit.position.y = 1.65; altar.add(kit);
-    const steel = new THREE.MeshStandardMaterial({ color: lin(0x6d747a), metalness: .75, roughness: .35, emissive: lin(0x3a2c0c) });
+    const KIT_Y = 1.95;
+    const kit = new THREE.Group(); kit.position.y = KIT_Y; altar.add(kit);
+    const steel = new THREE.MeshStandardMaterial({ color: lin(0x6d747a), metalness: .4, roughness: .42, emissive: lin(0x3a2c0c) });
     const cloth = new THREE.MeshStandardMaterial({ color: lin(0x3d4230), roughness: .9, emissive: lin(0x1c1606) });
     {
       const helmet = new THREE.Group(); helmet.position.y = .55;
@@ -740,13 +225,13 @@
       }
     }
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture('rgba(255,214,120,0.95)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .35 }));
-    glow.scale.set(2.5, 2.5, 1); glow.position.y = 1.9; altar.add(glow);
+    glow.scale.set(2.5, 2.5, 1); glow.position.y = KIT_Y + .25; altar.add(glow);
     const beamMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
     const beamLevel = uniform(1);
     beamMat.colorNode = vec3(1, .8, .4);
-    beamMat.opacityNode = float(1).sub(uv().y).pow(1.6).mul(.3).mul(beamLevel).mul(sin(uv().y.mul(40).sub(time.mul(3))).mul(.12).add(.88));
+    beamMat.opacityNode = float(1).sub(uv().y).pow(1.6).mul(.3).mul(beamLevel).mul(normalView.dot(positionViewDirection).abs().pow(2.5)).mul(sin(uv().y.mul(40).sub(time.mul(3))).mul(.12).add(.88));
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(.7, 1.05, 70, 20, 1, true), beamMat); beam.position.y = 35; beam.renderOrder = 2; altar.add(beam);
-    const label = env.label('PRESS [E] TO CONTINUE', '#ffe3a0', 2.1); label.position.set(0, 2.95, 0); altar.add(label);
+    const label = env.label('PRESS [E] TO CONTINUE', '#ffe3a0', 2.1); label.position.set(0, 3.25, 0); altar.add(label);
 
     /* ---------- sheets: some of the dead climb out still wrapped ---------- */
     function sheetGeometry() {
@@ -775,143 +260,52 @@
       }
       moundGeo.computeVertexNormals();
     }
+    const sheetSample = new THREE.Mesh(sheetGeo, sheetMat); sheetSample.visible = false; group.add(sheetSample);   // for prewarm()
     const mounds = Array.from({ length: 30 }, () => { const m = new THREE.Mesh(moundGeo, moundMat); m.visible = false; group.add(m); return m; });
     let moundNext = 0;
     function mound(x, z, s) { const m = mounds[moundNext++ % mounds.length]; m.position.set(x, -.04, z); m.scale.set(s, s * .22, s * 1.5); m.visible = true; }
 
+
     /* ---------- assets ---------- */
-    const MODELS = ['tombs', 'stones', 'stones2', 'laurenz', 'headstone', 'crypt', 'fence', 'gate', 'tree', 'tree2', 'angel', 'angels', 'ruin', 'gargoyle'];
-    // No crosses anywhere on the field: the crypt keeps its spire, cut just below the cross on top (5.6 m model).
-    const CROSS_CUT = Object.freeze({ 'crypt/crypt': 4.9 });
     // The creatures come from the shared bestiary (creatures.js): rigged, skinned, animated; phones get the light files.
     const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
-    const statics = new Map(), rigs = new Map();
+    const rigs = new Map();
     let loading = null, loaded = false, loadedCount = 0;
-
-    // cutAbove: drop every triangle that reaches above this height (the crypt's ringed cross on its spire).
-    function bakeParts(node, cutAbove = Infinity) {
-      const parts = [];
-      node.traverse(o => {
-        if (!o.isMesh) return;
-        const src = o.geometry, g = new THREE.BufferGeometry();
-        for (const name of ['position', 'normal', 'uv']) {
-          const a = src.attributes[name]; if (!a) continue;
-          const n = a.itemSize, out = new Float32Array(a.count * n);
-          for (let i = 0; i < a.count; i++) { out[i * n] = a.getX(i); out[i * n + 1] = a.getY(i); if (n > 2) out[i * n + 2] = a.getZ(i); }
-          g.setAttribute(name, new THREE.BufferAttribute(out, n));
-        }
-        if (src.index) g.setIndex(src.index.clone());
-        g.applyMatrix4(o.matrixWorld);
-        if (cutAbove < Infinity) {
-          const pos = g.attributes.position, index = g.index ? g.index.array : Array.from({ length: pos.count }, (_, i) => i), keep = [];
-          for (let i = 0; i + 2 < index.length; i += 3)
-            if (Math.max(pos.getY(index[i]), pos.getY(index[i + 1]), pos.getY(index[i + 2])) <= cutAbove) keep.push(index[i], index[i + 1], index[i + 2]);
-          g.setIndex(keep);
-        }
-        g.computeBoundingSphere();
-        parts.push({ geometry: g, material: o.material });
-      });
-      return parts;
-    }
-
     function load() {
       if (loading) return loading;
+      stage();
       loading = (async () => {
-        const landReady = loadLand();
-        const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
-          import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
-        const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-        const base = new URL('models/eclipse/', SCRIPT || location.href);
-        // The files download together, but the work on each one (baking its parts, cutting its clips) waits for a
-        // quiet moment and goes one model at a time: this runs while the floor before is played.
+        const failed = what => error => console.warn('[The Hollow] eclipse:', what, 'skipped:', error);
+        // The files download together, but the work on each one waits for a quiet moment and goes one at a time: this
+        // runs while the menu, or the floor before, is on the screen.
         let gate = Promise.resolve();
         const quiet = () => new Promise(resolve => typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: 250 }) : setTimeout(resolve, 16));
         const turn = () => (gate = gate.then(quiet));
         // Creatures: the phone files on the low tier (one light mesh, small textures), else the full ones.
         const quality = env.quality() === 'low' ? 'low' : 'high', cast = [...new Set(BODIES.map(b => b.model))];
-        await Promise.all([...MODELS.map(async name => {
-          try {
-            const gltf = await loader.loadAsync(stamped(new URL(name + '.glb', base).href));
-            await turn();
-            gltf.scene.updateMatrixWorld(true);
-            for (const child of gltf.scene.children) statics.set(name + '/' + child.name, bakeParts(child, CROSS_CUT[name + '/' + child.name]));
-            loadedCount++;
-          } catch (error) { console.warn('[The Hollow] eclipse model skipped:', name, error); }
-        }), ...(CR ? cast : []).map(async name => {
-          try {
-            const rig = await CR.load(name, quality);
-            await turn();
-            rigs.set(name, rig); loadedCount++;
-          } catch (error) { console.warn('[The Hollow] eclipse creature skipped:', name, error); }
-        })]);
-        await landReady;
-        loaded = true; dirty = true;
-        furnish();
-      })().catch(error => { console.warn('[The Hollow] eclipse models unavailable:', error); loaded = true; loading = null; });
+        await Promise.all([
+          ...(plain ? [['shapes', plain], ['ground', ground], ['sky', sky], ['air', life]] : []).map(([name, part]) => part.load().then(() => { loadedCount++; }, failed(name))),
+          ...(CR ? cast : []).map(async name => {
+            try { const rig = await CR.load(name, quality); await turn(); rigs.set(name, rig); loadedCount++; } catch (error) { failed(name)(error); }
+          })]);
+        // The blocks round the start, made in the worker, so that the first frame finds them.
+        if (plain && world) await plain.prepare(START.x, START.z).catch(failed('blocks'));
+        loaded = true;
+      })().catch(error => { console.warn('[The Hollow] eclipse unavailable:', error); loaded = true; loading = null; });
       return loading;
     }
 
-    /* ---------- scenery: instanced around the survivor ---------- */
-    const instancers = new Map();
-    function instancer(key, capacity, shadow) {
-      let it = instancers.get(key);
-      if (it) return it;
-      const parts = statics.get(key); if (!parts) return null;
-      let tris = 0;
-      const meshes = parts.map(p => {
-        const m = new THREE.InstancedMesh(p.geometry, p.material, capacity);
-        tris += (p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count) / 3;
-        // Scenery casts the low sun's long shadows (medium and high: the sun casts none on phones).
-        m.name = key; m.frustumCulled = false; m.count = 0; m.receiveShadow = true; m.castShadow = shadow !== false; group.add(m); return m;
-      });
-      // A heavy model (a carved headstone of ten thousand triangles) gives way to its stand-in sooner: drawn, and drawn
-      // again into the sun's shadow, only in the inner part of the near ring.
-      it = { meshes, capacity, count: 0, tris, reach: Math.min(1, Math.max(.45, Math.sqrt(3000 / Math.max(1, tris)))), add(matrix) { if (this.count >= this.capacity) return; for (const m of this.meshes) m.setMatrixAt(this.count, matrix); this.count++; },
-        end() { for (const m of this.meshes) { m.count = this.count; m.instanceMatrix.needsUpdate = true; } } };
-      instancers.set(key, it);
-      return it;
-    }
-
-    const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
-    const place = (x, y, z, yaw, scale, tx = 0, tz = 0) => _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(tx, yaw, tz, 'YXZ')), _s.set(scale, scale, scale));
-
-    // The buildings, the fences by the gate and the gate itself: placed once the models are in.
-    let doors = null, furnished = null;
-    function furnish() {
-      if (!layout || !statics.size) return;
-      if (furnished) { group.remove(furnished); }
-      furnished = new THREE.Group(); group.add(furnished);
-      const mesh = (key, x, y, z, yaw, scale, into = furnished) => {
-        const parts = statics.get(key); if (!parts) return null;
-        const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = yaw; g.scale.setScalar(scale);
-        for (const p of parts) { const m = new THREE.Mesh(p.geometry, p.material); m.castShadow = true; m.receiveShadow = true; g.add(m); }
-        into.add(g); return g;
-      };
-      for (const l of layout.marks) { const g = mesh(l.model + '/' + l.node, l.x, 0, l.z, l.yaw, l.scale); if (g) g.userData.skyline = l.model === 'ruin'; }
-      doors = mesh('gate/doors', GATE.x, 0, GATE.z, 0, 1);
-      for (const w of layout.wings) mesh(w.kind === 1 ? 'fence/fence' : 'fence/brokenL', w.x, 0, w.z, 0, 1);
-      for (const side of [-1, 1]) mesh('fence/post', GATE.x + side * (7 + 12 * FENCE), 0, GATE.z, 0, 1);
-      // Every kind of scenery made now, not the first time one comes near: a new mesh mid-walk built its pipelines
-      // and uploaded its textures in that frame. Sizes as refill() asks for them.
-      const cap = env.quality() === 'low' ? 90 : 200;
-      for (const type of GRAVES) instancer(type[1] + '/' + type[2], cap);
-      instancer('tree/tree', 40); instancer('tree2/snag', 220);
-      for (const key of ['fence/fence', 'fence/brokenL', 'fence/brokenR']) instancer(key, 130);
-      instancer('fence/post', 60);
-      dirty = true;
-    }
+    const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
 
     // Before a compile pass (game.js warmLevel): everything this level may draw is drawn once, so the engine builds
-    // its pipelines in the background now instead of in one frame mid-play: every kind of scenery, the buildings, the
-    // fire and the burial mounds, and one body of each kind deep under the ground. Returns the undo.
+    // its pipelines in the background now instead of in one frame mid-play: the plain, the ring of fire, the burial
+    // mounds, and one body of each kind deep under the ground. Returns the undo.
     const warmedKeys = new Set();
     function prewarm() {
       if (!shown) return () => {};
-      const hidden = [], bodies = [];
-      group.traverse(o => {
-        if (o.visible === false) { o.visible = true; hidden.push(o); }
-        if (o.isInstancedMesh && o.count === 0) o.count = 1;
-      });
+      const hidden = [], bodies = [], eye = env.camera.position;
+      if (plain && loaded) plain.fill(eye, env.camera.getWorldDirection(facing));
+      group.traverse(o => { if (o.visible === false) { o.visible = true; hidden.push(o); } });
       if (loaded) for (const { kind, model, key } of BODIES) {
         const pool = pools.get(key) || pools.set(key, []).get(key);
         let body = pool.pop();
@@ -919,54 +313,18 @@
           stocked.set(key, (stocked.get(key) || 0) + 1);
           body = makeBody(kind, model);
           if (!body.ready) continue;
-          body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
         }
+        // Near and far shapes both, wherever they are: for the eye and for the sun's shadow.
+        body.g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.visible = true; } });
         warmedKeys.add(key);
-        body.g.visible = true; body.g.position.set(view.x < 1e8 ? view.x : CENTRE.x, -40, view.z < 1e8 ? view.z : CENTRE.z);
+        body.g.visible = true; body.g.position.set(eye.x, -40, eye.z);
         group.add(body.g); bodies.push(body);
       }
+      shadeLists = -1;   // and the sun's shadow of it all
       return () => {
         for (const o of hidden) o.visible = false;
         for (const body of bodies) { group.remove(body.g); if (body.cr) { body.cr.isFar = true; CR.setFar(body.cr, false); } pools.get(body.key).push(body); }
-        dirty = true;
       };
-    }
-
-    const view = { x: 1e9, z: 1e9 };
-    let tier = '';
-    function refill(x, z) {
-      view.x = x; view.z = z; dirty = false; shadeDirty = true;
-      const q = env.quality(), near = q === 'low' ? 34 : q === 'medium' ? 46 : 58, far = q === 'low' ? 120 : q === 'medium' ? 170 : 200;
-      for (const it of instancers.values()) it.count = 0;
-      let farCount = 0;
-      const gx = Math.floor(x / GRAVE.dx), gz = Math.floor(z / GRAVE.dz), rx = Math.ceil(far / GRAVE.dx), rz = Math.ceil(far / GRAVE.dz);
-      for (let ix = gx - rx; ix <= gx + rx; ix++) for (let iz = gz - rz; iz <= gz + rz; iz++) {
-        const d = Math.hypot((ix + .5) * GRAVE.dx - x, (iz + .5) * GRAVE.dz - z);
-        if (d > far) continue;
-        const g = layout.grave(ix, iz); if (!g) continue;
-        const type = GRAVES[g.v];
-        const it = d < near && instancer(type[1] + '/' + type[2], q === 'low' ? 90 : 200);
-        if (it && d < near * it.reach) { it.add(place(g.x, -.03, g.z, g.yaw, g.scale, g.tiltX, g.tiltZ)); continue; }
-        if (farCount < FAR_MAX) farGraves.setMatrixAt(farCount++, place(g.x, -.03, g.z, g.yaw, g.scale, g.tiltX, g.tiltZ).multiply(farShape(type)));
-      }
-      farGraves.count = farCount; farGraves.instanceMatrix.needsUpdate = true;
-      const treeFar = far * .75, tx = Math.floor(x / TREE), tz = Math.floor(z / TREE), tr = Math.ceil(treeFar / TREE);
-      for (let ix = tx - tr; ix <= tx + tr; ix++) for (let iz = tz - tr; iz <= tz + tr; iz++) {
-        const t = layout.tree(ix, iz); if (!t) continue;
-        const d = Math.hypot(t.x - x, t.z - z); if (d > treeFar) continue;
-        const it = t.kind === 'tree' && d < near ? instancer('tree/tree', 40) : instancer('tree2/snag', 220);
-        if (it) it.add(place(t.x, -.1, t.z, t.yaw, t.scale));
-      }
-      const k0 = Math.round((z - CENTRE.z) / LANE), i0 = Math.floor(x / FENCE), span = Math.ceil(near * 1.5 / FENCE);
-      for (let k = k0 - 2; k <= k0 + 2; k++) for (let i = i0 - span; i <= i0 + span; i++) {
-        const kind = layout.fence(i, k); if (!kind) continue;
-        const it = instancer(['', 'fence/fence', 'fence/brokenL', 'fence/brokenR'][kind], 130);
-        if (it) it.add(place((i + .5) * FENCE, 0, layout.laneZ(k), 0, 1));
-        if (layout.fence(i - 1, k) === 0) instancer('fence/post', 60)?.add(place(i * FENCE, 0, layout.laneZ(k), 0, 1));
-      }
-      for (const it of instancers.values()) it.end();
-      // Buildings and statues beyond the fog are not drawn; the towers stay as the skyline.
-      if (furnished) for (const o of furnished.children) o.visible = o.userData.skyline || Math.hypot(o.position.x - x, o.position.z - z) < far * .85;
     }
 
     /* ---------- sound ---------- */
@@ -1031,7 +389,7 @@
       maw: { tint: [.86, .5, .44], grey: .1, wet: .5, rim: 1.3 },
       stonewing: { tint: [.5, .5, .52], grey: .85, wet: .9, rim: 1.2 }
     };
-    // The red sky and the fire behind each silhouette; it is black at noon.
+    // What stands behind each silhouette once the sun is gone: the corona's cold light over the evening all round. Black by day.
     const RIM = uniform(new THREE.Color(0, 0, 0));
     const skins = new Map();
     function skin(src, kind) {
@@ -1121,12 +479,12 @@
         orbit: rand(0, 6.28), orbitR: rand(11, 20), height: rand(5, 10), wait: rand(3, 8), vel: new THREE.Vector3(), tx: x, tz: z, ty: y, tyaw: 0, hitAt: -99, sheeted: false,
         // Presentation only: measured speed, gait variety, hit springs, wings, banking, the fall.
         spd: 0, px: x, py: y, pz: z, pyaw: 0, gait: rand(.88, 1.12), kp: 0, kv: 0, kr: 0, kvr: 0, wing: rand(0, 6), wingA: 0, bank: 0, tilt: 0,
-        fallA: 0, fallV: 0, fallDir: -1, fallRoll: rand(-.35, .35), lastDir: null, step: 0 };
+        sink: 0, fallA: 0, fallV: 0, fallDir: -1, fallRoll: rand(-.35, .35), lastDir: null, step: 0 };
       e.maxHp = e.hp;
       enemies.set(id, e);
       if (!K.fly) {
         e.g.position.set(x, -K.size, z);
-        mound(x, z, K.boss ? 3.4 : 1);
+        mound(x, z, K.boss ? 3.4 : 1); if (life && phase !== 'dawn') life.burst(x, z, K.boss ? 3 : 1);
         e.sheeted = type === 'zombie' && hash(id, 3, 51, seed) < .3;
         if (e.sheeted) { const s = new THREE.Mesh(sheetGeo, sheetMat); s.position.set(x, -1.8, z); group.add(s); body.sheet = s; }
         if (body.actions.rise) play(body, 'rise', 0, true, body.actions.rise.getClip().duration / K.rise);
@@ -1302,6 +660,7 @@
         }
       }
       pitch += e.kp * (K.boss ? .2 : 1); roll += e.kr * (K.boss ? .2 : 1);
+      y -= ramp(0, 1, e.sink) * K.size;
       g.position.set(e.pos.x, y, e.pos.z); g.rotation.set(pitch, e.yaw, roll, 'YXZ');
       // On phones the far ones step their bones less often: nobody reads a stride forty metres off, and a hundred
       // skinned mixers a frame is most of a phone's budget. Near ones, the boss and every other tier run each frame.
@@ -1385,11 +744,10 @@
       const speed = (phase === 'dawn' ? Math.max(K.speed, HORDE.speed) : K.speed) * (e.flinch > 0 ? .25 : 1) * (best > 30 ? 1.45 : 1) * rush;
       const ox = e.pos.x, oz = e.pos.z;
       e.pos.x += Math.sin(heading) * speed * dt; e.pos.z += Math.cos(heading) * speed * dt;
-      if (!K.boss) layout.resolve(e.pos, K.r * .7);
+      if (!K.boss) world.resolve(e.pos, K.r * .7);
       if (sepGridOn) {
-        const cx = Math.floor(e.pos.x * .25), cz = Math.floor(e.pos.z * .25);
-        for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
-          const cell = sepGrid.get(((cx + ox + 1024) << 11) | (cz + oz + 1024));
+        for (let ox = -4; ox <= 4; ox += 4) for (let oz = -4; oz <= 4; oz += 4) {
+          const cell = sepGrid.get(sepKey(e.pos.x + ox, e.pos.z + oz));
           if (!cell) continue;
           for (let j = 0; j < cell.length; j++) {
             const o = cell[j]; if (o === e) continue;
@@ -1407,26 +765,49 @@
       const made = (e.pos.x - ox) * Math.sin(to) + (e.pos.z - oz) * Math.cos(to);
       e.stuckT = e.stuckT > .5 ? e.stuckT + dt : made < speed * dt * .35 ? e.stuckT + dt : Math.max(0, e.stuckT - dt);
       e.yaw = angle(e.yaw, heading, Math.min(1, dt * 5));
-      // One left far behind sinks away and comes up again nearer.
-      if (best > 60 && !K.boss && phase !== 'dawn') release(e);
+      // One left far behind sinks away, and others come up nearer (direct, chase). The Colossus does not give up: it goes
+      // under and breaks out of the ground beside whoever is nearest.
+      if (best < LOST || phase === 'dawn' && dawn < HORDE.charge + 6) { e.sink = Math.max(0, e.sink - dt); return; }
+      e.sink += dt * (best > 150 ? 1 : .45);
+      if (e.sink < 1) return;
+      if (!K.boss) { release(e); return; }
+      const spot = graveNear(tg, 20, 30) || [tg.x, tg.z - 22];
+      e.pos.x = spot[0]; e.pos.z = spot[1]; e.state = 'rise'; e.t = 0; e.sink = 0; mound(spot[0], spot[1], 3.4); if (life) life.burst(spot[0], spot[1], 3); boom(0, .5);
     }
 
     /* ---------- the director ---------- */
-    function riser(type, target, near = 9, far = 22) {
-      // A grave within sight of a survivor, preferring the ones ahead of them.
-      const forward = target.yaw == null ? null : Math.atan2(-Math.sin(target.yaw), -Math.cos(target.yaw));
-      let spot = null;
-      for (let tries = 0; tries < 24 && !spot; tries++) {
-        const a = forward != null && tries < 14 ? forward + rand(-1.1, 1.1) : rand(0, Math.PI * 2), d = rand(near, far);
-        const x = target.x + Math.sin(a) * d, z = target.z + Math.cos(a) * d;
-        const g = layout.grave(Math.floor(x / GRAVE.dx), Math.floor(z / GRAVE.dz));
-        const px = g ? g.x : x, pz = g ? g.z + 1.15 : z;
-        if (tries < 18 && !g) continue;
-        if ([...enemies.values()].some(e => !e.dead && !e.K.fly && Math.hypot(e.pos.x - px, e.pos.z - pz) < 1.6)) continue;
-        if (px < -EDGE || px > SIZE + EDGE || pz < -EDGE || pz > SIZE + EDGE) continue;
-        spot = [px, pz];
+    const _g = { x: 0, z: 0 };
+    const crowded = (x, z) => { for (const e of enemies.values()) if (!e.dead && !e.K.fly && (e.pos.x - x) ** 2 + (e.pos.z - z) ** 2 < 2.6) return true; return false; };
+    // How fast each survivor moves, from where they stood: whoever drives meets the dead ahead of them, not behind.
+    const paces = [];
+    function measure(dt, targets) {
+      paces.length = targets.length;
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i], p = paces[i] || (paces[i] = { x: t.x, z: t.z, vx: 0, vz: 0 }), vx = (t.x - p.x) / Math.max(dt, .001), vz = (t.z - p.z) / Math.max(dt, .001), ok = vx * vx + vz * vz < 3600, k = 1 - Math.exp(-dt * 3);
+        p.vx += ((ok ? vx : 0) - p.vx) * k; p.vz += ((ok ? vz : 0) - p.vz) * k; p.x = t.x; p.z = t.z;
       }
-      if (!spot) spot = [target.x + rand(-8, 8), target.z - near];
+    }
+    // A place for one of the dead to climb out, near..far metres from a survivor: a grave if there is one, else open
+    // ground. Ahead of whoever is moving, else within sight of them. Null when nothing suits.
+    function graveNear(target, near, far, toward) {
+      const i = targetsNow.indexOf(target), v = paces[i], speed = v ? Math.hypot(v.vx, v.vz) : 0;
+      let ahead = target.yaw == null ? null : Math.atan2(-Math.sin(target.yaw), -Math.cos(target.yaw)), wide = 1.1;
+      if (speed > 6) { ahead = Math.atan2(v.vx, v.vz); wide = .32; near += speed * 2.6; far += speed * 3.4; }
+      else if (toward != null) { ahead = toward; wide = .9; }
+      for (let tries = 0; tries < 24; tries++) {
+        const a = ahead != null && tries < 16 ? ahead + rand(-wide, wide) : rand(0, Math.PI * 2), d = rand(near, far);
+        const x = target.x + Math.sin(a) * d, z = target.z + Math.cos(a) * d, g = tries < 18 ? world.grave(x, z, 6) : null;
+        if (tries < 12 && !g) continue;
+        _g.x = g ? g[0] : x; _g.z = g ? g[1] : z;
+        if (!g) world.resolve(_g, .6); else if (P.crownDepth(_g.x, _g.z) < P.WALL + 1) continue;
+        if (Math.hypot(_g.x - target.x, _g.z - target.z) < near * .7 || crowded(_g.x, _g.z)) continue;
+        return [_g.x, _g.z];
+      }
+      return null;
+    }
+    let targetsNow = [];
+    function riser(type, target, near = 9, far = 22, toward) {
+      const spot = graveNear(target, near, far, toward) || [target.x + rand(-8, 8), target.z - near];
       const e = spawn(type, spot[0], spot[1], 0, nextId++);
       e.yaw = Math.atan2(target.x - spot[0], target.z - spot[1]);
       whoosh(130, 1.4, .1, 0, 1.4, 70);
@@ -1438,37 +819,61 @@
       e.orbit = a;
       return e;
     }
+    const pick = list => list[Math.floor(Math.random() * list.length)];
 
     function direct(dt, targets) {
       if (!targets.length || !loaded) return;
       const wave = waveAt(night), plan = PLAN[wave - 1], cap = caps(wave, players, env.quality() === 'low');
       let walking = 0, flying = 0;
       for (const e of enemies.values()) if (!e.dead) { if (e.K.fly) flying++; else walking++; }
-      const target = () => targets[Math.floor(Math.random() * targets.length)];
       spawnT -= dt; airT -= dt;
-      if (spawnT <= 0 && walking < cap.ground) {
-        spawnT = cap.every * rand(.7, 1.3);
-        riser(plan.rise[Math.floor(Math.random() * plan.rise.length)], target());
-      }
-      if (airT <= 0 && flying < cap.air) {
-        airT = rand(3, 6.5);
-        flier(plan.fly[Math.floor(Math.random() * plan.fly.length)], target());
-      }
+      if (spawnT <= 0 && walking < cap.ground) { spawnT = cap.every * rand(.7, 1.3); riser(pick(plan.rise), pick(targets)); }
+      if (airT <= 0 && flying < cap.air) { airT = rand(3, 6.5); flier(pick(plan.fly), pick(targets)); }
       if (wave === 3 && !boss && !bossDone) {
-        boss = riser('colossus', target(), 17, 24); boss.boss = false;
+        boss = riser('colossus', pick(targets), 17, 24); boss.boss = false;
         boom(0, .6); bell(.4, .12); env.shake(1);
         env.banner('THE COLOSSUS', { tone: 'danger', kicker: 'Bring it down', duration: 4 });
       }
     }
 
-    // A few each frame, spread in a spiral round the altar.
+    // A few each frame, spread in a spiral round the altar (or round the survivors, if they fought far from it).
     function raiseHorde(targets) {
       for (let n = 0; n < 5 && hordeUp < HORDE.count; n++, hordeUp++) {
-        const a = hordeUp * 2.39996, r = 5 + 12 * Math.sqrt((hordeUp + .5) / HORDE.count);
-        const e = spawn(HORDE.rise[hordeUp % HORDE.rise.length], CENTRE.x + Math.sin(a) * r, CENTRE.z + Math.cos(a) * r, 0, nextId++);
+        const a = hordeUp * 2.39996, r = 5 + 12 * Math.sqrt((hordeUp + .5) / HORDE.count) + (hordeAt === CENTRE ? 0 : 16);
+        _g.x = hordeAt.x + Math.sin(a) * r; _g.z = hordeAt.z + Math.cos(a) * r; if (hordeAt !== CENTRE) world.resolve(_g, .5);
+        const e = spawn(HORDE.rise[hordeUp % HORDE.rise.length], _g.x, _g.z, 0, nextId++);
         e.voiceT = rand(2, 60);
         const at = targets[0]; if (at) e.yaw = Math.atan2(at.x - e.pos.x, at.z - e.pos.z);
       }
+    }
+    // The way out: those outrun go back into the earth (think), and the graves ahead, toward the gate, give up others.
+    // Before the gate itself the last of them stand up together.
+    function chase(dt, targets) {
+      if (!targets.length || settled) return;
+      const low = env.quality() === 'low';
+      chaseT -= dt;
+      if (chaseT <= 0) {
+        chaseT = HORDE.chase.every * rand(.7, 1.3);
+        const t = pick(targets); let near = 0;
+        for (const e of enemies.values()) if (!e.dead && !e.K.fly && (e.pos.x - t.x) ** 2 + (e.pos.z - t.z) ** 2 < 75 * 75) near++;
+        if (near < (low ? HORDE.chase.low : HORDE.chase.near) && enemies.size < 104 && t.z > GATE.z + 40) riser(pick(HORDE.rise), t, 20, 44, Math.atan2(GATE.x - t.x, GATE.z - t.z));
+      }
+      if (!stood && targets.some(t => Math.hypot(t.x - GATE.x, t.z - GATE.z) < HORDE.stand.near)) {
+        stood = true;
+        for (let i = 0, n = low ? HORDE.stand.low : HORDE.stand.count; i < n && enemies.size < 110; i++) {
+          _g.x = GATE.x + (i % 2 ? 1 : -1) * (2.5 + (i >> 1) * 1.7 + rand(-.5, .5)); _g.z = GATE.z + 24 + (i % 3) * 5 + rand(-1.5, 1.5); world.resolve(_g, .5);
+          spawn(HORDE.rise[i % 4], _g.x, _g.z, 0, nextId++).yaw = 0;
+        }
+        bell(0, .14); boom(.3, .45);
+      }
+    }
+    // By day, and once it is over: far from the altar one of the dead is about, now and then.
+    function wander(dt, targets) {
+      if (!loaded || (strayT -= dt) > 0) return;
+      strayT = STRAYS.every * rand(.6, 1.5);
+      const far = targets.filter(t => Math.hypot(t.x - CENTRE.x, t.z - CENTRE.z) > STRAYS.from && t.z > GATE.z + 60); if (!far.length) return;
+      let up = 0; for (const e of enemies.values()) if (!e.dead) up++;
+      if (up < STRAYS.most + players) riser(pick(STRAYS.rise), pick(far), 26, 48);
     }
 
     /* ---------- phases ---------- */
@@ -1476,6 +881,7 @@
     function activate() {
       if (phase !== 'day' || !loaded) return false;
       phase = 'ritual'; clock = 0; taken = true;
+      if (authoritative) for (const e of enemies.values()) die(e, true);
       begin();
       return true;
     }
@@ -1485,17 +891,20 @@
       env.onKit();
       chime(); boom(.9, .55); whoosh(220, 3.2, .35, .9, .6, 900);
       startCrackle(); startChoir();
+      if (life) life.startle(CENTRE.x, CENTRE.z, 200);
     }
     const beat = (name, at, fn) => { if (ritual && clock >= at && !ritual.beats.has(name)) { ritual.beats.add(name); fn(); } };
 
     function toNight() {
       phase = 'night'; night = 0; spawnT = 1; airT = 9; announced = 0; ritual = null;
     }
-    function toDawn() {
-      phase = 'dawn'; dawn = 0; hordeUp = 0;
+    const FALLEN = ['THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The gate in the stones is opening · two kilometres north', duration: 5 }];
+    function toDawn(targets) {
+      phase = 'dawn'; dawn = 0; hordeUp = 0; stood = false; chaseT = 0;
+      const t = targets && targets[0]; hordeAt = t && Math.hypot(t.x - CENTRE.x, t.z - CENTRE.z) > 170 ? { x: t.x, z: t.z } : CENTRE;
       for (const e of enemies.values()) die(e, true);
       stopSound(); boom(0, .5); bell(.8, .14); bell(3.2, .1);
-      env.banner('THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The sun returns · the north gate is opening', duration: 4.5 });
+      env.banner(...FALLEN);
     }
 
     /* ---------- stocking ---------- */
@@ -1538,8 +947,8 @@
       }
     }
 
-    // Spatial hash for O(N) ground-creature separation (4 m cells, reused arrays).
-    const sepGrid = new Map(), sepPool = [];
+    // Spatial hash for O(N) ground-creature separation (4 m cells, reused arrays; keys come round again every 8 km).
+    const sepGrid = new Map(), sepPool = [], sepKey = (x, z) => ((Math.floor(x * .25) & 2047) << 11) | (Math.floor(z * .25) & 2047);
     let sepGridOn = false;
     function buildSepGrid() {
       for (const arr of sepGrid.values()) { arr.length = 0; sepPool.push(arr); }
@@ -1548,7 +957,7 @@
       if (!sepGridOn) return;
       for (const e of enemies.values()) {
         if (e.dead || e.K.fly) continue;
-        const k = ((Math.floor(e.pos.x * .25) + 1024) << 11) | (Math.floor(e.pos.z * .25) + 1024);
+        const k = sepKey(e.pos.x, e.pos.z);
         let cell = sepGrid.get(k);
         if (!cell) { cell = sepPool.length ? sepPool.pop() : []; sepGrid.set(k, cell); }
         cell.push(e);
@@ -1556,37 +965,36 @@
     }
 
     // Who wears the full mesh: the nearest few within reach (the boss first); the rest, and all on phones, the light one.
-    const lodList = [];
+    // Those few cast shadows on the high tier while there is a sun to cast them. One too far to be made out is not drawn.
+    const lodList = [], OUT = 260;
+    const nearer = (a, b) => a.lodD - b.lodD;
     function lodPass(me) {
       if (!CR) return;
-      const q = env.quality(), reach = HC.farAt(q), max = HC.nearMax(q);
-      lodList.length = 0;
-      for (const e of enemies.values()) if (e.body.cr) { e.lodD = Math.hypot(e.pos.x - me.x, e.pos.z - me.z) - (e.K.boss ? 1e3 : 0); lodList.push(e); }
-      lodList.sort((a, b) => a.lodD - b.lodD);
-      for (let i = 0; i < lodList.length; i++) CR.setFar(lodList[i].body.cr, !(i < max && lodList[i].lodD < reach));
+      const q = env.quality(), reach = HC.farAt(q), max = HC.nearMax(q), shade = q === 'high' && eclipse < .97;
+      lodList.length = 0; let casting = 0;
+      for (const e of enemies.values()) if (e.body.cr) { e.lodD = Math.hypot(e.pos.x - me.x, e.pos.z - me.z) - (e.K.boss ? 1e3 : 0); e.g.visible = e.lodD < OUT; lodList.push(e); }
+      lodList.sort(nearer);
+      for (let i = 0; i < lodList.length; i++) {
+        const cr = lodList[i].body.cr, full = i < max && lodList[i].lodD < reach; CR.setFar(cr, !full);
+        const cast = shade && lodList[i].lodD < 40 && casting < 10; if (cast) casting++;
+        if (cr.casts !== cast) { cr.casts = cast; for (const m of cr.near) m.castShadow = cast && !cr.far.length; for (const m of cr.far) m.castShadow = cast; }
+      }
+      shadeRate = casting ? 1 : 0;
     }
 
     /* ---------- per frame ---------- */
-    // ctx: { targets (living survivors), authoritative, viewer (camera position), local }
+    // ctx: { targets (living survivors), authoritative, viewer (camera position), local, moving (a vehicle is near) }
     let rush = 1; // creature pace from the game (a Blood Moon speeds them up)
     function update(dt, ctx) {
-      if (!shown || !layout) return;
+      if (!shown || !world) return;
       authoritative = ctx.authoritative !== false;
       players = Math.max(1, ctx.players || 1);
       rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1; // a Blood Moon's pace (game.js)
       clockAll += dt;
       const me = ctx.viewer;
-      watcher = ctx.local || me;
+      watcher = ctx.local || me; targetsNow = ctx.targets;
       stockUp(me);
-      const q = env.quality();
-      if (q !== tier && tier) {
-        if (field && field.quality !== q) makeGrass(q);
-        useShadow(true);
-        // phones drop the ground's second meadow sample and its broad shading (the material is rebuilt once)
-        if (landArr && (q === 'low') !== terrainLow) { const old = ground.material; ground.material = terrainMaterial(landArr); old.dispose(); }
-      }
-      if (dirty || tier !== q || Math.hypot(me.x - view.x, me.z - view.z) > 5) { tier = q; refill(me.x, me.z); }
-      if (field) field.update(me.x, me.z);
+      if (authoritative) measure(dt, ctx.targets);
 
       if (phase === 'ritual') {
         clock += dt;
@@ -1599,7 +1007,7 @@
           const at = { x: ritual.x, z: ritual.z, yaw: 0 };
           // The first of the dead rises inside the ring, the fire behind it, for the camera.
           const dx = CENTRE.x - ritual.x, dz = CENTRE.z - ritual.z, d = Math.hypot(dx, dz), ux = d > .5 ? dx / d : 0, uz = d > .5 ? dz / d : -1;
-          const first = spawn('zombie', CENTRE.x + ux * 12.2, CENTRE.z + uz * 12.2, 0, nextId++);
+          const first = spawn('zombie', CENTRE.x + ux * 9.4, CENTRE.z + uz * 9.4, 0, nextId++);
           first.yaw = Math.atan2(-ux, -uz); ritual.riser = first;
           for (let i = 0; i < 4; i++) riser(i === 3 ? 'ghoul' : 'zombie', at, 8 + i, 16 + i);
           for (let i = 0; i < 2; i++) flier(i ? 'skull' : 'wraith', at);
@@ -1612,18 +1020,20 @@
           announced = wave;
           if (wave > 1) { bell(0, .14); env.banner(`WAVE ${wave} OF 3`, { tone: 'danger', kicker: wave === 2 ? 'They are faster now' : 'The ground splits open', duration: 3 }); }
         }
-        if (authoritative) { direct(dt, ctx.targets); if (bossDone) toDawn(); }
+        if (authoritative) { direct(dt, ctx.targets); if (bossDone) toDawn(ctx.targets); }
       } else if (phase === 'dawn') {
         const was = dawn;
         dawn += dt;
         if (authoritative && loaded && dawn >= HORDE.from) raiseHorde(ctx.targets);
-        if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: 'A hundred rise at the altar', duration: 4 }); }
-        if (was < HORDE.charge && dawn >= HORDE.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', CENTRE.x, 2, CENTRE.z, 1); env.banner('RUN', { tone: 'danger', kicker: 'The horde is coming', duration: 3 }); }
-        if (dawn > 4 && !gateOpen) { gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('RUN', 3); }
-      }
+        if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: 'A hundred rise behind you · take a car', duration: 4 }); }
+        if (was < HORDE.charge && dawn >= HORDE.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', hordeAt.x, 2, hordeAt.z, 1); env.banner('RUN', { tone: 'danger', kicker: 'North, to the gate', duration: 3 }); }
+        if (authoritative && dawn >= HORDE.charge) { if (settled) wander(dt, ctx.targets); else chase(dt, ctx.targets); }
+        if (dawn > 4 && !gateOpen) { gateOpen = world.gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('RUN', 3); }
+      } else if (authoritative) wander(dt, ctx.targets);
 
       frameN++;
       if (frameN % 6 === 0) lodPass(me);
+      if (ctx.moving) shadeRate = 1;
       if (authoritative) buildSepGrid(); else sepGridOn = false;
       for (const e of enemies.values()) {
         if (authoritative) think(e, dt, ctx.targets);
@@ -1643,140 +1053,101 @@
             if (hit) env.hurt(e, e.K.dmg);
           }
         }
+        // A crowd, and whoever is far off, moves its bones every third frame.
         e.owed = (e.owed || 0) + dt;
-        if (enemies.size > 45 && !e.dead && e.state !== 'rise' && (frameN + e.id) % 3 && Math.hypot(e.pos.x - me.x, e.pos.z - me.z) > 14) continue;
+        const away = Math.hypot(e.pos.x - me.x, e.pos.z - me.z);
+        if (!e.dead && e.state !== 'rise' && (away > 90 || enemies.size > 45 && away > 14) && (frameN + e.id) % 3) continue;
         const step = e.owed; e.owed = 0;
         if (!animate(e, step)) release(e);
       }
       show_frame(dt, me, ctx);
     }
 
-    const _fog = new THREE.Color(), _warmFog = new THREE.Color(.95, .9, .8);
-    const GRADE = { contrast: 0, saturation: 1, grain: 0, vignette: 0, bloom: 0, shadow: [1, 1, 1], high: [1, 1, 1] };
+    // How far the sun is gone while the survivors make for the gate: it comes back with every hundred metres.
+    const sunward = me => { const k = clamp01((CENTRE.z - me.z) / (CENTRE.z - GATE.z)); return .9 * Math.pow(1 - k, .8); };
     function show_frame(dt, me, ctx) {
       // How far gone the sun is: 0 afternoon, 1 totality.
-      const goal = phase === 'day' ? 0 : phase === 'ritual' ? ramp(2.5, 8.2, clock) : phase === 'night' ? 1 : 1 - ramp(0, 5, dawn);
-      eclipse += (goal - eclipse) * (1 - Math.exp(-dt * 4));
-      const k = eclipse;
-      U.k.value = ramp(.15, .95, k);
-      U.glow.value = ramp(.82, 1, k) * (.92 + .08 * Math.sin(clockAll * 2.3));
-      U.moon.value.set(-3.4 * (1 - ramp(0, .96, k)), .5 * (1 - ramp(0, .96, k)));
-      const e = env.lights, lit = !!envSaved;
-      // Night: almost no fill, so the fire, the torch and the red backlight do the drawing; the far graves are black
-      // shapes against a blood horizon rather than everything washed in red. By day with the photographed sky, the sky
-      // itself lights the field (image lighting) and the low sun rakes it, warm, with long shadows.
-      e.hemi.color.copy(lin(0xb8cbe6)).lerp(lin(0x5a2420), k); e.hemi.groundColor.copy(lin(0x4a4430)).lerp(lin(0x080302), k);
-      env.setLight(e.hemi, lit ? .1 - .02 * k : .5 - .36 * k);
-      e.sun.color.copy(lin(lit ? 0xffd8ae : 0xffe6c0)).lerp(lin(0xff2c18), ramp(.3, 1, k));
-      if (e.sun.castShadow && sunShade) {
-        // The sun and all shadow-casting scenery are static: only re-render the 2048px shadow map when the viewer shifts or scenery refills.
-        if (shadeDirty || (me.x - shadeX) ** 2 + (me.z - shadeZ) ** 2 > 2.25) {
-          sunShade.follow(me.x, 0, me.z, SUN);
-          e.sun.shadow.autoUpdate = false; e.sun.shadow.needsUpdate = true;
-          shadeX = me.x; shadeZ = me.z; shadeDirty = false;
-        }
-      } else { e.sun.target.position.set(0, 0, 0); e.sun.position.copy(SUN).multiplyScalar(60); }
-      const sunLevel = lit ? 1.75 - 1.4 * ramp(0, .75, k) + .3 * ramp(.85, 1, k) : .7 - .45 * ramp(0, .75, k) + .3 * ramp(.85, 1, k);
-      env.setLight(e.sun, sunLevel);
-      const phone = env.quality() === 'low';
-      SKY.warm.value.copy(phone ? LOW_WARM : NO_WARM); SKY.curve.value = phone ? 1.16 : 1; SKY.halo.value = phone ? .3 : .1;
-      if (lit) scene.environmentIntensity = (phone ? .62 : .74) * (1 - ramp(0, .8, k)) + .04;
-      sunU.color.value.copy(e.sun.color).multiplyScalar(sunLevel * .5 * (1 - .6 * k));
-      CANOPY.value = 1.1 * (1 - ramp(0, .6, k));
-      _fog.copy(dayFog); if (phone) _fog.multiply(_warmFog);
-      _fog.lerp(untone(0x1c0302), ramp(.1, .9, k));
-      scene.fog.color.copy(_fog); scene.fog.density = (lit ? .0049 : .0036) + (lit ? .0095 : .0108) * k;
-      farMat.color.copy(lin(0x3a3934)).lerp(lin(0x140908), k);
-      RIM.value.setRGB(1.1, .12, .035).multiplyScalar(ramp(.55, 1, k));
-      mistMat.opacity = .16 * ramp(.5, 1, k);
-      for (const s of mists) {
-        s.position.x += s.userData.drift * dt;
-        if (s.position.x - me.x > 36) s.position.x -= 72; else if (me.x - s.position.x > 36) s.position.x += 72;
-        if (s.position.z - me.z > 36) s.position.z -= 72; else if (me.z - s.position.z > 36) s.position.z += 72;
-      }
+      const goal = phase === 'day' || settled ? 0 : phase === 'ritual' ? ramp(2.5, 8.2, clock) : phase === 'night' ? 1 : 1 + (sunward(me) - 1) * ramp(1, 9, dawn);
+      eclipse += (goal - eclipse) * (1 - Math.exp(-dt * (phase === 'dawn' && dawn > 10 ? .5 : 4)));
+      const k = eclipse, r = P.skyRecipe(k), e = env.lights;
+      e.hemi.color.setRGB(...r.hemi.sky); e.hemi.groundColor.setRGB(...r.hemi.ground); env.setLight(e.hemi, r.hemi.intensity / (e.hemi.userData.scale || 1));
+      e.sun.color.setRGB(...r.sun.color); env.setLight(e.sun, r.sun.intensity / (e.sun.userData.scale || 1));
+      scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density;
+      env.renderer.toneMappingExposure = r.exposure;
+      castShadows(me);
+      RIM.value.setRGB(.44, .58, .55).multiplyScalar(ramp(.86, 1, k));
 
       // The kit waits until it is taken; its light and pillar are the way in.
-      kit.visible = glow.visible = beam.visible = !taken; label.visible = !taken && Math.hypot(me.x - CENTRE.x, me.z - CENTRE.z) < 8;
-      label.rotation.y = Math.atan2(me.x - CENTRE.x, me.z - CENTRE.z);
-      kit.rotation.y += dt * .8; kit.position.y = 1.65 + Math.sin(clockAll * 1.9) * .08;
-      const away = ramp(3, 18, Math.hypot(me.x - CENTRE.x, me.z - CENTRE.z));
-      glow.material.opacity = .2 + .22 * away + .08 * Math.sin(clockAll * 3.1);
-      beamLevel.value = .12 + .88 * away;
-      env.setLight(kitLight, taken ? 0 : .55 + .15 * Math.sin(clockAll * 3.1));
+      const off = Math.hypot(me.x - CENTRE.x, me.z - CENTRE.z);
+      altar.visible = !taken && off < 1600;
+      if (altar.visible) {
+        label.visible = off < 8; label.rotation.y = Math.atan2(me.x - CENTRE.x, me.z - CENTRE.z);
+        kit.rotation.y += dt * .8; kit.position.y = KIT_Y + Math.sin(clockAll * 1.9) * .08;
+        // A thread of light to walk toward from afar, hardly there once one stands before the altar.
+        glow.material.opacity = .2 + .22 * ramp(3, 18, off) + .08 * Math.sin(clockAll * 3.1);
+        beamLevel.value = .1 + 1.1 * ramp(8, 120, off);
+      }
 
-      drawFire(dt, me);
+      burnRing(me);
+      plainStep(dt, me);
       // The game silences everything now and then; the choir and the fire come back while a survivor stands.
       if (phase !== 'day' && phase !== 'dawn' && ctx.local && !choir) { startChoir(); startCrackle(); }
       if (crackle) {
-        const d = Math.abs(Math.hypot(me.x - CENTRE.x, me.z - CENTRE.z) - 15);
+        const d = Math.min(Math.abs(off - 15), pyreAt ? Math.max(0, Math.hypot(pyreAt.x - me.x, pyreAt.z - me.z) - 2) : 99);
         crackle.g.gain.setTargetAtTime(Math.max(.004, .06 - d * .003) * (Math.random() < .12 ? 2.4 : 1), crackle.ac.currentTime, .04);
       }
-      if (doors) doors.position.y += ((gateOpen ? -4.2 : 0) - doors.position.y) * Math.min(1, dt * .8);
-      if (phase !== 'day') {
+      if (phase !== 'day' && !settled) {
         ambientT -= dt;
         if (ambientT <= 0) { ambientT = rand(4, 9); const pick = Math.random(); if (pick < .35) env.voice('shrieker', 'howl', me.x + rand(-30, 30), 3, me.z + rand(-30, 30), .7); else if (pick < .6) bell(0, .05); else whoosh(rand(150, 420), 3.5, .07, 0, 5, rand(90, 600)); }
+      } else {
+        // The plain by day: wind over the grass, and something far away that is not wind.
+        ambientT -= dt;
+        if (ambientT <= 0) { ambientT = rand(7, 15); whoosh(rand(220, 520), rand(4, 7), .035, 0, 3, rand(160, 380)); if (Math.random() < .16) bell(rand(0, 2), .018); }
       }
+      if ((placeT -= dt) <= 0) { placeT = .5; arrive(ctx.local || me); }
     }
 
-    // Fire: a ring racing outward round the altar, then pyres burning here and there across the graves.
-    function drawFire(dt, me) {
-      if (phase === 'day') { flames.count = 0; embers.count = 0; smoke.count = 0; for (const l of fireLights) env.setLight(l, 0); return; }
-      const since = phase === 'ritual' ? clock - 1 : 99, grow = ramp(0, 2.6, since), radius = 3.5 + 11.8 * grow, height = ramp(0, .8, since) * (phase === 'dawn' ? 1 - ramp(0, 6, dawn) : 1);
-      const low = env.quality() === 'low';
-      let n = 0;
-      for (let i = 0; i < RING && height > 0; i += low ? 2 : 1) {
-        const f = flameAt[i], r = radius + f.jitter, x = CENTRE.x + Math.sin(f.a) * r, z = CENTRE.z + Math.cos(f.a) * r;
-        const flick = .8 + .2 * Math.sin(clockAll * 7 + f.phase);
-        place(x, -.06, z, Math.atan2(me.x - x, me.z - z), 1); _s.set(f.w * (low ? 1.6 : 1), f.h * height * flick * (1 + (1 - grow) * .8), 1); _m.compose(_p, _q, _s);
-        flames.setMatrixAt(n++, _m);
+    // Where the survivor is: the landmark they stand in, else the land. A landmark says its name the first time.
+    let placeT = 0, place = '', placeName = '';
+    const seenPlaces = new Set();
+    function arrive(at) {
+      let found = null; for (const p of P.PLACES) if (p.name && (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < p.r * p.r) { found = p; break; }
+      const id = found ? found.id : P.landAt(at.x, at.z); if (id === place) return;
+      const first = place === ''; place = id; placeName = found ? found.name : (P.LANDS.get(id) || {}).name || '';
+      if (first || !found || seenPlaces.has(id)) { seenPlaces.add(id); return; }
+      seenPlaces.add(id);
+      if (phase === 'day' || settled) { env.banner(found.name.toUpperCase(), { tone: 'objective', duration: 2.6 }); bell(0, .03); }
+    }
+
+    // The ring of fire races outward round the altar and burns through the night; its lamps, and the nearest pyre's.
+    let pyreAt = null, pyreT = 0;
+    const _near = [];
+    function burnRing(me) {
+      const since = phase === 'ritual' ? clock - 1 : phase === 'day' || settled ? -1 : 99, grow = ramp(0, 2.6, since), radius = 3.5 + 11.8 * grow;
+      const height = ramp(0, .8, since) * (phase === 'dawn' ? 1 - ramp(0, 9, dawn) : 1) * (1 + (1 - grow) * .8), low = env.quality() === 'low';
+      if (life) { life.ring.x = CENTRE.x; life.ring.z = CENTRE.z; life.ring.radius = radius; life.ring.height = height; }
+      const flick = () => .85 + Math.random() * .3;
+      const [a, b, c] = fireLights;
+      if (height <= 0) {
+        a.color.copy(KIT_GLOW); a.position.set(CENTRE.x, 2.8, CENTRE.z); env.setLight(a, taken ? 0 : .55 + .15 * Math.sin(clockAll * 3.1)); env.setLight(b, 0);
+      } else {
+        const toMe = Math.atan2(me.x - CENTRE.x, me.z - CENTRE.z);
+        a.color.copy(FIRE_GLOW); a.position.set(CENTRE.x + Math.sin(toMe) * radius, 1.7, CENTRE.z + Math.cos(toMe) * radius); env.setLight(a, .85 * height * flick());
+        b.position.set(CENTRE.x - Math.sin(toMe) * radius * .7, 1.9, CENTRE.z - Math.cos(toMe) * radius * .7); env.setLight(b, low ? 0 : .8 * height * flick());
       }
-      // Pyres: fixed places on a 26 m grid, the nearest ones alight.
-      if (since > 2.5) {
-        pyres.length = 0;
-        const gx = Math.floor(me.x / 26), gz = Math.floor(me.z / 26);
-        for (let ix = gx - 2; ix <= gx + 2; ix++) for (let iz = gz - 2; iz <= gz + 2; iz++) {
-          if (hash(ix, iz, 61, seed) > .42) continue;
-          const x = (ix + .2 + hash(ix, iz, 62, seed) * .6) * 26, z = (iz + .2 + hash(ix, iz, 63, seed) * .6) * 26;
-          if (Math.hypot(x - CENTRE.x, z - CENTRE.z) > 24) pyres.push({ x, z, d: Math.hypot(x - me.x, z - me.z) });
-        }
-        pyres.sort((a, b) => a.d - b.d);
-        for (const p of pyres) for (let j = 0; j < 4 && n < FLAMES; j++) {
-          const f = flameAt[RING + (n % (FLAMES - RING))], x = p.x + Math.sin(j * 2.2) * .35, z = p.z + Math.cos(j * 2.2) * .35;
-          place(x, -.05, z, Math.atan2(me.x - x, me.z - z), 1); _s.set(1.1, (j ? 1 : 1.8) * (.85 + .15 * Math.sin(clockAll * 8 + f.phase)) * height, 1); _m.compose(_p, _q, _s);
-          flames.setMatrixAt(n++, _m);
-        }
+      if (life && (pyreT -= 1) <= 0) {
+        pyreT = 20; _near.length = 0; life.heaps(me.x, me.z, 60, _near); pyreAt = null; let best = 1e9;
+        for (let i = 0; i < _near.length; i += 3) { const d = (_near[i] - me.x) ** 2 + (_near[i + 1] - me.z) ** 2; if (_near[i + 2] > .1 && d < best) { best = d; pyreAt = { x: _near[i], z: _near[i + 1], burning: _near[i + 2] }; } }
       }
-      flames.count = n; flames.instanceMatrix.needsUpdate = true;
-      // Columns of smoke: eight round the ring, then the nearest pyres, each a train of billows.
-      let m = 0;
-      if (height > 0 && env.quality() !== 'low') {
-        const sources = [];
-        for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + .3; sources.push([CENTRE.x + Math.sin(a) * radius, CENTRE.z + Math.cos(a) * radius]); }
-        for (const p of pyres.slice(0, 6)) sources.push([p.x, p.z]);
-        for (let i = 0; i < sources.length && m < SMOKE; i++) for (let j = 0; j < 6 && m < SMOKE; j++) {
-          const t = (clockAll * .07 + j / 6 + i * .37) % 1, x = sources[i][0] + t * t * 7, z = sources[i][1] + t * 2.5, y = .6 + t * 15;
-          place(x, y, z, Math.atan2(me.x - x, me.z - z), 1, 0, i + j * 1.3); _s.set(2.2 + t * 9, 2.2 + t * 9, 1).multiplyScalar(height); _m.compose(_p, _q, _s);
-          smoke.setMatrixAt(m++, _m);
-        }
-      }
-      smoke.count = m; smoke.instanceMatrix.needsUpdate = true;
-      // Four lights: the ring's near side, its far sides, and the nearest pyre.
-      const toMe = Math.atan2(me.x - CENTRE.x, me.z - CENTRE.z), flick = () => .85 + Math.random() * .3;
-      [0, 2.1, -2.1].forEach((off, i) => {
-        const l = fireLights[i]; l.position.set(CENTRE.x + Math.sin(toMe + off) * radius, 1.7, CENTRE.z + Math.cos(toMe + off) * radius);
-        env.setLight(l, (low && i ? 0 : .85) * height * flick());
-      });
-      const p = pyres[0]; if (p) fireLights[3].position.set(p.x, 1.8, p.z);
-      env.setLight(fireLights[3], p && since > 2.5 && !low ? 1.1 * flick() : 0);
-      const count = phase === 'dawn' && dawn > 6 ? 0 : low ? 120 : EMBERS, shownK = ramp(2, 8, since + (phase === 'ritual' ? 0 : 99));
-      for (let i = 0; i < count; i++) {
-        const m = emberAt[i];
-        m.y += m.v * dt; if (m.y > 9) { m.y = 0; m.x = rand(-22, 22); m.z = rand(-22, 22); }
-        const x = me.x + m.x + Math.sin(clockAll * .7 + m.p) * .8, z = me.z + m.z + Math.cos(clockAll * .6 + m.p) * .8;
-        place(x, m.y, z, Math.atan2(me.x - x, me.z - z), m.s * shownK, 0, Math.sin(m.p + clockAll * 2) * .6);
-        embers.setMatrixAt(i, _m);
-      }
-      embers.count = count; embers.instanceMatrix.needsUpdate = true;
+      if (pyreAt) c.position.set(pyreAt.x, 2, pyreAt.z);
+      env.setLight(c, pyreAt && !low ? 1.2 * pyreAt.burning * flick() : 0);
+    }
+    // What the plain does that can be heard (life.js).
+    function heard(what, x, y, z) {
+      const me = watcher, d = me ? Math.hypot(x - me.x, z - me.z) : 40, near = 1 / (1 + d / 18);
+      if (what === 'crows') { for (let i = 0; i < 4; i++) whoosh(rand(900, 1500), .16, .06 * near, i * .11 + rand(0, .05), 6, 700); env.voice('crawler', 'snarl', x, y, z, .25 * near); }
+      else if (what === 'river') { whoosh(700, 6, .12, 0, 1.2, 1500); whoosh(240, 7, .1, .4, .8, 420); }
+      else if (what === 'pyre') whoosh(260, 1.6, .3 * near, 0, .7, 900);
     }
 
     /* ---------- the cinematic camera ---------- */
@@ -1891,14 +1262,14 @@
     }
 
     /* ---------- co-op ---------- */
-    // Host to guests, ten times a second: [phase, clock, night, dawn, gate, boss hp, [[id, kind, x, z, y, yaw, state, attacks, hp]]]
+    // Host to guests, ten times a second: [phase, clock, night, dawn, gate, boss down, [[id, kind, x, z, y, yaw, state, attacks, hp]], settled]
     const PHASES = ['day', 'ritual', 'night', 'dawn'];
     function frame() {
       const list = [];
       // Bodies a moment dead are left out: the guest already has them falling.
       for (const e of enemies.values()) if (!e.dead || e.t < 1.2) list.push([e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.pos.y * 10),
         Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10)]);
-      return [PHASES.indexOf(phase), Math.round(clock * 10), Math.round(night * 10), Math.round(dawn * 10), gateOpen ? 1 : 0, bossDone ? 1 : 0, list.slice(0, 112)];
+      return [PHASES.indexOf(phase), Math.round(clock * 10), Math.round(night * 10), Math.round(dawn * 10), gateOpen ? 1 : 0, bossDone ? 1 : 0, list.slice(0, 112), settled ? 1 : 0];
     }
     // ts: the host's clock when it sent the frame, in seconds (absent from an older page).
     function apply(data, ts) {
@@ -1908,13 +1279,13 @@
         const was = phase; phase = next;
         if (was === 'day') { taken = true; begin(); }
         if (next === 'night') { ritual = null; announced = 0; }
-        if (next === 'dawn') { dawn = 0; stopSound(); env.banner('THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The sun returns · the north gate is opening', duration: 4.5 }); bell(.5, .14); }
+        if (next === 'dawn') { dawn = 0; stopSound(); env.banner(...FALLEN); bell(.5, .14); }
       }
       const num = v => Number.isFinite(v) ? v : 0;
       if (phase === 'ritual' && Math.abs(clock - num(data[1]) / 10) > .6) clock = num(data[1]) / 10;
       if (phase === 'night') night = num(data[2]) / 10;
       if (phase === 'dawn') dawn = Math.max(dawn, num(data[3]) / 10);
-      gateOpen = !!data[4]; bossDone = !!data[5];
+      gateOpen = !!data[4]; if (world) world.gateOpen = gateOpen; bossDone = !!data[5]; settled = data[7] === 1;
       const seen = new Set();
       // At most eight new bodies a frame: the rest of a crowd that appears at once (the horde) comes on the next ones.
       let fresh = 0;
@@ -1972,76 +1343,73 @@
 
     /* ---------- on and off ---------- */
     function clearEnemies() { for (const e of [...enemies.values()]) release(e); boss = null; }
+    function doorsTo(k) { ajar = k; ajarWas = -1; }
     function build(worldSeed) {
       clearEnemies(); stopSound();
-      seed = worldSeed | 0 || 1;
-      layout = create_layout(seed);
-      bakeGround();
-      phase = 'day'; clock = night = dawn = 0; gateOpen = false; eclipse = 0; bossDone = false; taken = false; ritual = null; nextId = 1; hordeUp = 0;
+      seed = worldSeed | 0 || 1; world = layout(seed); world.gateOpen = false;
+      phase = 'day'; clock = night = dawn = 0; gateOpen = false; settled = false; eclipse = 0; bossDone = false; taken = false; ritual = null; nextId = 1; hordeUp = 0;
+      chaseT = 0; stood = false; strayT = 6; hordeAt = CENTRE; paces.length = 0; place = placeName = ''; seenPlaces.clear(); pyreAt = null;
       dealt.clear(); applied.clear(); baseline = false; for (const m of mounds) m.visible = false;
-      if (doors) doors.position.y = 0;
-      view.x = view.z = 1e9; dirty = true;
-      if (loaded) furnish();
+      doorsTo(0);
+      stage();
+      if (plain) { for (const part of [plain, ground, sky, life]) part.use(world); if (loaded) plain.prepare(START.x, START.z); }
       load();
-      return layout;
+      return world;
     }
     function setShown(on) {
       if (on === shown) return;
       shown = on;
-      if (on) { scene.add(group); env.sky.material = skyMat; env.lights.sun.visible = true; dirty = true; useEnvironment(true); useShadow(true); }
-      else { scene.remove(group); clearEnemies(); stopSound(); useEnvironment(false); useShadow(false); }
+      if (on) { scene.add(group); useLight(true); useShadow(true); }
+      else { scene.remove(group); clearEnemies(); stopSound(); useShadow(false); useLight(false); }
     }
 
     return {
       load, build, update, camera, bodyBlocks, frameHead, trace, hit, laser, frame, apply, report, applyHits, adopt, activate, clearEnemies, prewarm,
       show: () => setShown(true), hide: () => setShown(false), stopSound,
-      resolve: (p, r) => layout && layout.resolve(p, r),
-      blocks: (x, y, z) => !!layout && layout.blocks(x, y, z),
+      resolve: (p, r) => world && world.resolve(p, r),
+      blocks: (x, y, z) => !!world && world.blocks(x, y, z),
       // The game sets the sky and moonlight for every floor it enters; this takes them back.
-      keepSky() { if (shown) { env.sky.material = skyMat; env.lights.sun.visible = true; useEnvironment(true); } },
+      keepSky() { if (shown) useLight(true); },
       // slack: how much further a partner may seem to be (their position reaches the host a little late).
       canTake(p, slack = 0) { return phase === 'day' && Math.hypot(p.x - CENTRE.x, p.z - CENTRE.z) < 4.4 + slack; },
-      escaped(p) { return gateOpen && Math.abs(p.x - GATE.x) < 2.4 && p.z < GATE.z - .5 && p.z > GATE.z - 9; },
+      // Through the gate: past its doors, between its walls.
+      escaped(p) { return gateOpen && Math.abs(p.x - GATE.x) < GATE_HALF + .5 && p.z < GATE.z - 5 && p.z > GATE.z - 30; },
       get loaded() { return loaded; },
       get phase() { return phase; },
-      // How far the eclipse has gone (0 afternoon .. 1 totality): the art direction's look follows it (looks.js).
-      get darkness() { return eclipse; },
+      // How far the light has gone (0 afternoon .. 1 totality): the art direction's look follows it (looks.js).
+      get darkness() { return sky ? sky.gone(eclipse) : eclipse; },
       get cinematic() { return phase === 'ritual'; },
       get gateOpen() { return gateOpen; },
+      // The plain, for the game's other systems: the world's numbers, and who hears a shot or feels a wheel.
+      get world() { return world; }, get plain() { return plain; }, get life() { return life; }, get ground() { return ground; }, get sky() { return sky; },
+      startle(x, z, r) { if (life && shown) life.startle(x, z, r); },
+      // Everything round a place made beforehand (a respawn, a partner's side): resolves when arriving there costs nothing.
+      prepare: (x, z) => plain && loaded ? plain.prepare(x, z) : Promise.resolve(),
       enemies: () => enemies.values(),
-      // The film look for the post pipeline: a cleaner afternoon, then a hard, drained, grainy night.
-      grade() {
-        const k = eclipse, g = GRADE;
-        g.contrast = .27 + .17 * k; g.saturation = .92 - .1 * k; g.grain = .32 + .2 * k; g.vignette = .48 + .26 * k; g.bloom = .55 + .35 * k;
-        g.shadow[0] = .93 - .07 * k; g.shadow[1] = .97 - .08 * k; g.shadow[2] = 1.05 - .03 * k;
-        g.high[0] = 1.07 + .05 * k; g.high[1] = 1 - .05 * k; g.high[2] = .88 - .06 * k;
-        return g;
-      },
       status(p) {
         let alive = 0, nearest = 99;
         for (const e of enemies.values()) if (!e.dead) { alive++; nearest = Math.min(nearest, Math.hypot(e.pos.x - p.x, e.pos.z - p.z)); }
-        return { phase, loaded, models: loadedCount, wave: waveAt(night), left: Math.max(0, Math.ceil((WAVES[waveAt(night)] || WAVES[2]) - night)), alive, nearest, gateOpen,
+        return { phase, loaded, models: loadedCount, wave: waveAt(night), left: Math.max(0, Math.ceil((WAVES[waveAt(night)] || WAVES[2]) - night)), alive, nearest, gateOpen, settled, place: placeName,
           toKit: Math.hypot(p.x - CENTRE.x, p.z - CENTRE.z), toGate: Math.hypot(p.x - GATE.x, p.z - GATE.z),
-          horde: phase === 'dawn' ? Math.max(0, Math.ceil(HORDE.charge - dawn)) : 0,
+          horde: phase === 'dawn' && !settled ? Math.max(0, Math.ceil(HORDE.charge - dawn)) : 0,
           boss: boss && !boss.dead ? { hp: Math.max(0, boss.hp), max: boss.maxHp } : null };
       },
       // A survivor coming back to a level already survived: the Colossus is down, the horde has gone through, the sun is
-      // up and the north gate stands open. Nothing hunts here any more.
+      // up and the gate stands open. Only strays are about.
       settle() {
         clearEnemies(); stopSound();
-        phase = 'dawn'; taken = true; bossDone = true; gateOpen = true; eclipse = 0; ritual = null;
-        hordeUp = HORDE.count; dawn = HORDE.charge + 60; night = 0; clock = 0;
-        if (doors) doors.position.y = -4.2;
-        dirty = true;
+        phase = 'dawn'; taken = true; bossDone = true; settled = true; gateOpen = true; if (world) world.gateOpen = true; eclipse = 0; ritual = null;
+        hordeUp = HORDE.count; dawn = HORDE.charge + 60; night = 0; clock = 0; stood = true;
+        doorsTo(1);
       },
       // The stair-head just behind the start, down to B1: within reach of a survivor who walks back to it.
       // Not while the ritual or the night is on: the dead do not let anyone leave that way once it has begun.
       atBack(p, slack = 0) { return (phase === 'day' || gateOpen) && Math.hypot(p.x - BACK.x, p.z - BACK.z) < 2.2 + slack; },
       // QA only: jump the clock.
       skip(seconds) { if (phase === 'ritual') clock += seconds; else if (phase === 'night') night += seconds; else if (phase === 'dawn') dawn += seconds; },
-      debug: { riser: (type, target, a, b) => riser(type, target, a, b), flier: (type, target) => flier(type, target) }
+      debug: { riser: (type, target, a, b) => riser(type, target, a, b), flier: (type, target) => flier(type, target), get eclipse() { return eclipse; }, get shadeRate() { return shadeRate; } }
     };
   }
 
-  return { SIZE, CENTRE, START, GATE, BACK, EDGE, GRAVE, AVENUE, LANE, LANE_HALF, DENSITY, onRoad, GRAVES, RITUAL, WAVES, ARMOR, HORDE, KINDS, KIND_IDS, modelFor, layout: create_layout, absorb, waveAt, caps, hash, create };
+  return { SIZE, CENTRE, START, GATE, GATE_HALF, BACK, RITUAL, WAVES, ARMOR, HORDE, STRAYS, LOST, KINDS, KIND_IDS, modelFor, layout, absorb, waveAt, caps, hash, create };
 });

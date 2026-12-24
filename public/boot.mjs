@@ -7,7 +7,7 @@ window.HollowBooting = true;
 
 // Classic scripts share globals and run in this order; `.mjs` entries are imported as ES modules in place.
 // game.js stays last: it requires every global above it.
-const BOOT_ORDER = ['systems.js', 'locomotion.js', 'camerafx.js', 'looks.js', 'clarity.js', 'monster-anim.js', 'creature-ai.js', 'horror.js', 'audio.js', 'player-audio.js', 'score.js', 'weapon-audio.js', 'navigation.js', 'visuals.js', 'gunrig.js', 'gunfx.js', 'heads.js', 'controls.js', 'aimassist.js', 'chaos.js', 'hudfx.js', 'killcam.js', 'killfx.js', 'kill-audio.js', 'hitzones.js', 'gore.js', 'hurtfx.js', 'drama.js', 'laser.js', 'arsenal.js', 'ordnance.js', 'vehicles.js', 'downed.js', 'survivors.js', 'netsmooth.js', 'levels.js', 'nemesis.js', 'manor.js', 'creatures.js', 'eclipse.js', 'bloodeclipse.js', 'heart.js', 'city.js', 'bloodmoon.js', 'voice.js', 'game.js'];
+const BOOT_ORDER = ['systems.js', 'locomotion.js', 'camerafx.js', 'looks.js', 'clarity.js', 'monster-anim.js', 'creature-ai.js', 'horror.js', 'audio.js', 'player-audio.js', 'score.js', 'weapon-audio.js', 'navigation.js', 'visuals.js', 'gunrig.js', 'gunfx.js', 'heads.js', 'controls.js', 'aimassist.js', 'chaos.js', 'hudfx.js', 'killcam.js', 'killfx.js', 'kill-audio.js', 'hitzones.js', 'gore.js', 'hurtfx.js', 'drama.js', 'laser.js', 'arsenal.js', 'ordnance.js', 'vehicles.js', 'downed.js', 'survivors.js', 'netsmooth.js', 'levels.js', 'nemesis.js', 'manor.js', 'creatures.js', 'plain/world.js', 'plain/parts.js', 'plain/crown.js', 'plain/landmarks.js', 'plain/lands-graves.js', 'plain/lands-living.js', 'plain/ground.js', 'plain/sky.js', 'plain/life.js', 'plain/stream.js', 'eclipse.js', 'bloodeclipse.js', 'heart.js', 'city.js', 'bloodmoon.js', 'voice.js', 'game.js'];
 
 const query = new URLSearchParams(location.search);
 const IS_TOUCH = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 1;
@@ -84,18 +84,19 @@ try {
   const scripts = Promise.all(BOOT_ORDER.slice(0, -1).map(entry => entry.endsWith('.mjs') ? import(stamped('./' + entry)) : loadScript(entry)));
   scripts.catch(() => {});
   // Optional effect modules: a failure only disables that layer, never the game.
-  const effects = Promise.allSettled([import(stamped('./postfx.mjs')), import(stamped('./atmosphere.mjs')), import(stamped('./realism.mjs')), import(stamped('./weather.mjs')), import(stamped('./landscape.mjs'))]);
+  const effects = Promise.allSettled([import(stamped('./postfx.mjs')), import(stamped('./atmosphere.mjs')), import(stamped('./realism.mjs')), import(stamped('./weather.mjs')), import(stamped('./landscape.mjs')), import(stamped('./engine.mjs'))]);
   const renderer = await createRenderer();
   performance.mark('hollow:renderer');
   window.HollowRenderer = renderer;
   window.HollowBackend = renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   window.HollowCreateRenderer = createRenderer;
-  const [post, atmosphere, realism, weather, landscape] = await effects;
+  const [post, atmosphere, realism, weather, landscape, engine] = await effects;
   if (post.status === 'rejected') console.warn('[The Hollow] post-processing disabled:', post.reason);
   if (atmosphere.status === 'rejected') console.warn('[The Hollow] atmosphere disabled:', atmosphere.reason);
   if (realism.status === 'rejected') console.warn('[The Hollow] realism layer disabled:', realism.reason);
   if (weather.status === 'rejected') console.warn('[The Hollow] weather disabled:', weather.reason);
   if (landscape.status === 'rejected') console.warn('[The Hollow] landscape kit disabled:', landscape.reason);
+  if (engine.status === 'rejected') console.warn('[The Hollow] the engine stays as it comes:', engine.reason);
   await scripts;
   performance.mark('hollow:scripts');
   await adoptPrepainted();

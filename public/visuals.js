@@ -1385,6 +1385,21 @@
     return root;
   }
 
+  // Everything visible under `root` as one mesh per material: for things that only lie there (a gun on its case).
+  function fuse(THREE, root) {
+    root.updateMatrixWorld(true);
+    const inverse = root.matrixWorld.clone().invert(), found = [];
+    (function walk(o) { if (o !== root && !o.visible) return; if (o.isMesh) found.push(o); for (const c of o.children) walk(c); })(root);
+    for (const m of found) { m.matrix.multiplyMatrices(inverse, m.matrixWorld).decompose(m.position, m.quaternion, m.scale); m.userData.dynamic = false; }
+    root.children.slice().forEach(c => root.remove(c));
+    for (const m of found) { m.children.length = 0; root.add(m); }
+    batch(THREE, root);
+    // The two biggest parts draw the shadow; the rest lies within it.
+    const size = m => m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count;
+    root.children.slice().sort((a, b) => size(b) - size(a)).forEach((m, i) => { m.castShadow = m.castShadow && i < 2; });
+    return root;
+  }
+
   // Smooth deterministic 3D value noise in [0, 1] for per-vertex tints.
   function hash3(a, b, c) {
     let v = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 1274126177)) | 0;
@@ -4975,6 +4990,6 @@
     if (group.parent) group.parent.remove(group);
   }
 
-  global.HollowVisuals = Object.freeze({ makeMonster, makeWeapon, makeFlashlight, makeSurvivor, decorateRoom, decorateWard, enhanceMaterial, createEnvironment, disposeEnvironment, disposeGroup, configure, surface, adoptSurface, settleSurfaces, whenPainted, surfacePlan, deriveMaps, viewEnvironment,
+  global.HollowVisuals = Object.freeze({ makeMonster, makeWeapon, fuse, makeFlashlight, makeSurvivor, decorateRoom, decorateWard, enhanceMaterial, createEnvironment, disposeEnvironment, disposeGroup, configure, surface, adoptSurface, settleSurfaces, whenPainted, surfacePlan, deriveMaps, viewEnvironment,
     decorateOutdoorRoom, decorateGrounds, decorateHorizon, OUTDOOR_LOOKS, LATE_SURFACES });
 })(window);

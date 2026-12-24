@@ -44,6 +44,13 @@ body[data-level="graveyard"] #floorTint { opacity: 1; background: radial-gradien
 #flash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse, transparent 60%, rgba(119, 54, 43, .28)); opacity: 0; }
 /* Scare blackouts (clarity.js): the world drops to black for a breath; the HUD stays on top. No transition: it cuts. */
 #blackout { position: fixed; inset: 0; pointer-events: none; background: #000; opacity: 0; will-change: opacity; }
+/* The curtain over a world that is still arriving: a black sun and its ring of light. It lifts once the first frames are drawn. */
+#curtain { position: fixed; inset: 0; z-index: 7; pointer-events: none; background: #060504; opacity: 0; visibility: hidden; transition: opacity .9s ease-out, visibility 0s .9s; display: grid; place-items: center; }
+#curtain.down { opacity: 1; visibility: visible; transition: none; }
+#curtain i { width: min(38vmin, 300px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #060504 49%, #ffe9b8 50.5%, rgba(255, 196, 104, .5) 53%, rgba(214, 120, 40, .16) 60%, transparent 71%); }
+#curtain.down i { animation: corona 2.6s ease-in-out infinite alternate; }
+@keyframes corona { from { opacity: .55; transform: scale(.985); } to { opacity: 1; transform: scale(1.015); } }
+@media (prefers-reduced-motion: reduce) { #curtain.down i { animation: none; } }
 /* No hand torch any more: its touch button and battery row are gone unless ?torch=1 brings it back. */
 body.no-torch .touch-torch, body.no-torch #batRow { display: none !important; }
 

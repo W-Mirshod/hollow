@@ -59,17 +59,18 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 
 ## B2 · The Eclipse
 
-B2 is open sky and a graveyard one kilometre square, with bare grass beyond it (`public/eclipse.js`). It begins bright and empty. Walk north to the pillar of light, arm yourself from the gun cases round it, and press **E** (touch **USE**) at the kit.
+B2 is a plain ten kilometres square under a dying sun (`public/eclipse.js` is the story, `public/plain/` the world; the plan, the numbers it must keep and how to add to it are in [`docs/ECLIPSE_PLAIN.md`](docs/ECLIPSE_PLAIN.md)). It begins bright and empty. Walk north to the thread of light, arm yourself from the gun cases round the altar, and press **E** (touch **USE**) at the kit.
 
-The ground is kept open for the cars: the north–south avenue is 12 m wide and each cross lane (every 45 m) 8 m wide, with their fences set just off the edge, and graves, trees, fence runs and the scattered crypts and angels are thinned out and kept off the roads (`AVENUE`, `LANE_HALF` and `DENSITY` in `public/eclipse.js`).
-
+- **A world of our own blocks.** The plain is made of 128 m blocks: eleven kinds of land (a necropolis, war stones, burial pits, a field of bones, burnt country, standing stones, orchards, villages, deadwood, wheat and a mire), blended into each other, and 31 landmarks (the roofless cathedral, the drowned carnival, the dry pumps, the place where the sun came down…), laid out by a seed, so every run has another plain and every player in a room the same one. Blocks ahead are made in a background worker and those behind are let go, so walking, driving and flying never wait.
+- **The Crown.** The plain is closed by a ring of basalt columns up to seventy metres high that nothing passes, on foot, by car or by air. The only way out is the gate in its north side, two kilometres up the avenue; it swings open when the Colossus falls.
+- **Getting about.** Pickups and two helicopters stand at the start, a pickup at most landmarks, and there is fuel at the two filling stations on the avenue. **M** opens the map: roads, landmarks, fuel (amber) and cars. Caches of ammunition, medicine and laser charges lie out on the plain, a glint over each.
 - **The kit** restores health to 100% and puts on a helmet and protective clothing: a second bar of 100 that takes every blow first. When it is used up it breaks off and cannot be refilled. What is left of it carries on to later floors; it is given once a run.
 - **The eclipse.** A ring of fire races round the altar, the sun is eaten and the camera watches it (about 14 seconds; **Enter** skips it in solo play).
 - **Three waves** follow: the risen, ghouls, crawlers and the Burnt climb out of the graves, while reaper wraiths, winged fiends and skulls, flint maws and gargoyles circle and dive (each shrieks first). The third wave brings the Colossus; when it falls, the north gate opens onto the stair down to B3 · The Ossuary.
 - In co-op the host runs the creatures and anyone can take the kit; everyone gets health and armour.
 - Opening the game with `?eclipse=0` plays level 2 as the underground maze B2 · The Hollow (13 rooms, 3 floodgate keys, all six guns), which several browser specs use.
 
-The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the pause screen links to. Keep that file when copying the models.
+The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the menu links to, and [`public/models/plain/CREDITS.html`](public/models/plain/CREDITS.html) for the plain. Keep both files when copying the models.
 
 ## L3 · Blood Eclipse
 

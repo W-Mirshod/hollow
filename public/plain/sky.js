@@ -30,9 +30,10 @@
   /* ---------------------------------------------------------------- the light */
   // How far the light has gone, 0..1: a little while the moon crosses, then nearly all of it in the last fifth.
   const gone = n => .22 * ease(n / .85) + .78 * ease((n - .79) / .195);
-  // Linear colours. Key to fill is about 6 : 1 on an upright stone by day, 3 : 1 at totality.
-  const DAY = { sky: [.52, .56, .50], ground: [.48, .40, .26], hemi: 1.0, sun: [1, .80, .48], sunI: 4.7, fog: [.200, .166, .098], density: .0037, thin: .195, exposure: 1.05 };
-  const DARK = { sky: [.30, .46, .44], ground: [.26, .20, .12], hemi: 1.3, sun: [.66, .84, .82], sunI: 1.4, fog: [.056, .034, .016], density: .0034, thin: .075, exposure: 1.4 };
+  // Linear colours. There is no torch in this game, so nothing near may sink into black: the sky's own light is strong, and
+  // the side of a stone that faces away from the sun still shows what it is, by day and at totality.
+  const DAY = { sky: [.52, .56, .50], ground: [.48, .40, .26], hemi: 3.4, sun: [1, .80, .48], sunI: 8.5, fog: [.200, .166, .098], density: .0037, thin: .195, exposure: 1.12 };
+  const DARK = { sky: [.30, .46, .44], ground: [.26, .20, .12], hemi: 4.4, sun: [.66, .84, .82], sunI: 2.8, fog: [.056, .034, .016], density: .0034, thin: .075, exposure: 1.45 };
   const out = { hemi: { sky: [0, 0, 0], ground: [0, 0, 0], intensity: 0 }, sun: { color: [0, 0, 0], intensity: 0, dir: SUN }, fog: { color: [0, 0, 0], density: 0, thin: 0 }, exposure: 1 };
   const mix3 = (o, a, b, k) => { for (let i = 0; i < 3; i++) o[i] = lerp(a[i], b[i], k); }, geo = (a, b, k) => a * Math.pow(b / a, k);
   function recipe(night) {
@@ -69,7 +70,7 @@
     let quality = env.quality || 'high';
     const group = new THREE.Group(); group.name = 'plain-sky'; scene.add(group);
     const U = {
-      gone: goneU, moon: uniform(new THREE.Vector2(2, 1)), corona: uniform(0), black: uniform(0), thin: uniform(.0007), far: uniform(new THREE.Vector2(.4, 1 / 5000)), stone: uniform(new THREE.Color()), lit: uniform(new THREE.Color()), eyes: uniform(0), eye: uniform(new THREE.Vector3()), depth: uniform(2000), bead: uniform(0), stars: uniform(0), fog: uniform(new THREE.Color()),
+      gone: goneU, moon: uniform(new THREE.Vector2(2, 1)), corona: uniform(0), black: uniform(0), thin: uniform(.0007), far: uniform(new THREE.Vector2(.4, 1 / 5000)), stone: uniform(new THREE.Color()), lit: uniform(new THREE.Color()), eyes: uniform(0), eye: uniform(new THREE.Vector3()), depth: uniform(2000), bead: uniform(0), stars: uniform(0), fog: TSL.reference('color', 'color', scene.fog),
       high: uniform(new THREE.Vector2()), low: uniform(new THREE.Vector2()), time: uniform(0), pixel: uniform(.0015)
     };
     const S = new THREE.Vector3(...SUN), side = new THREE.Vector3(0, 1, 0).cross(S).normalize(), up = S.clone().cross(side), node = v => vec3(v.x, v.y, v.z);
@@ -251,8 +252,7 @@
         const k = gone(night), r = recipe(night);
         dome.position.copy(eye); dome.scale.setScalar(camera.far * .92);
         U.gone.value = k;
-        // (as the scene has it now: weather and the Blood Moon bend the fog, and the horizon must melt into that)
-        if (scene.fog) U.fog.value.copy(scene.fog.color); else U.fog.value.setRGB(r.fog.color[0], r.fog.color[1], r.fog.color[2]);
+        // (the fog's colour is read as the frame is drawn: weather and the Blood Moon bend it, and the horizon must melt into that)
         U.corona.value = ease((night - .925) / .06); U.black.value = ease((night - .88) / .07); U.stars.value = ease((night - .92) / .08);
         U.bead.value = ease((night - .90) / .05) * (1 - ease((night - .955) / .025));
         // first contact at 0, the last bead at .95, wholly covered from .97

@@ -210,7 +210,7 @@
       if (x) { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,214,150,.9)'); g.addColorStop(.35, 'rgba(255,150,60,.3)'); g.addColorStop(1, 'rgba(255,90,20,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
       return texture(c && x ? c : null);
     }
-    let flashKind = '', flashFrames = 0, flashOn = false;
+    let flashKind = '', flashFrames = 0, flashOn = false, warming = false;
     function flashParts() {
       if (flashGroup) return;
       starTex = texture(paintStars()); starTex.repeat.set(.5, .5);
@@ -424,7 +424,7 @@
       // The flash: on while the game says so, and for at least one drawn frame after the shot.
       const want = !!flashGroup && (o.flash || flashFrames > 0 || holdFlash) && o.rig !== false;
       flashOn = want && placeFlash();
-      if (flashGroup) flashGroup.visible = flashOn;
+      if (flashGroup) flashGroup.visible = flashOn || warming;
       if (flashFrames > 0 && !o.paused && !frozen) flashFrames--;
       if (stepCases(dt) || brassStraight.count || brassNecked.count || hulls.count) writeCases();
       if (scope) scope.set(!!o.scope, o.scopeOpts);
@@ -435,6 +435,11 @@
       holeHead = holeCount = 0; if (holeMesh) { holeMesh.count = 0; }
       if (flashGroup) flashGroup.visible = false;
       if (scope) scope.set(false);
+    }
+    // While on, the flash is drawn with every frame (under a curtain): its pictures and shaders are ready before the first shot.
+    function prewarm(on) {
+      flashParts(); warming = !!on; flashGroup.visible = warming;
+      if (warming) for (const m of flashGroup.children) m.visible = true;
     }
     function setQuality(q) {
       if (!TIERS[q] || q === tier) return;
@@ -456,7 +461,7 @@
       if (flashGroup) { fp.remove(flashGroup); star.geometry.dispose(); plumeA.geometry.dispose(); star.material.dispose(); halo.material.dispose(); if (halo.material.map) halo.material.map.dispose(); plumeA.material.dispose(); starTex.dispose(); plumeTex.dispose(); }
       if (scope) scope.dispose();
     }
-    return Object.freeze({ shot, dump, hole, update, clear, setQuality, snapshot, dispose, qa });
+    return Object.freeze({ shot, dump, hole, update, clear, prewarm, setQuality, snapshot, dispose, qa });
   }
 
   return Object.freeze({ GUNS, CASES, TIERS, DUMPS, recoilKick, bloomStep, bloomSpread, aimSensitivity, create });

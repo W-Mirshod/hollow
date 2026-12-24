@@ -32,3 +32,8 @@ roughness. Add one line per set: `<folder>: <Poly Haven id>, <author>, CC0, <lin
 ## Skies
 
 - sky/dusk: scythian_tombs_puresky, Sergej Majboroda (original) and Jarod Guest (sky edits), CC0, https://polyhaven.com/a/scythian_tombs_puresky
+- sky/plain (by day): citrus_orchard_road_puresky, Dimitrios Savva (original) and Jarod Guest (sky edits), CC0, https://polyhaven.com/a/citrus_orchard_road_puresky
+- sky/plain-scud (the cloud that crosses it): overcast_soil_puresky, Sergej Majboroda (original) and Jarod Guest (sky edits), CC0, https://polyhaven.com/a/overcast_soil_puresky
+- sky/plain-corona, sky/plain-outlines: made for this game (scripts/plain/sky.mjs)
+
+The Eclipse's own surfaces: `plain/CREDITS.md`.

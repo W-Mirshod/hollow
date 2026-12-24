@@ -13,6 +13,7 @@
 //     burst(x, z, size)     clods and dust where a grave opens
 //     splash(x, z, size)    a step in water
 //     collected(x, z)       a cache was taken: its glint goes out
+//     ring                  { x, z, radius, height }: a circle of fire; height 0 is none
 //     loot                  the caches in range that still shine: [{ kind, x, z }], read only
 //     heaps(x, z, range, out)  pyres round a point (x, z, burning 0..1 triples), for sound and warmth
 //     hear                  set it to fn(what, x, y, z) to give things their sound: 'crows' take off, the 'river' of them
@@ -28,9 +29,9 @@
   // eye, embers and the fires that throw them, moths and the lamps they keep to, clods and drops (pooled). Crows in flocks,
   // stream: how many cross the sky at totality. marsh: cold lights. Budgets: 60 k / 40 k / 12 k triangles, 14 / 10 / 6 draws.
   const TIERS = Object.freeze({
-    high: Object.freeze({ heaps: 8, heapFar: 250, sheets: 120, near: 9, mid: 4, fires: 46, ribbons: 64, deep: 3, mist: 116, puffs: 40, ash: 900, dust: 240, leaves: 170, embers: 40, hot: 8, moths: 8, lamps: 8, bits: 180, clods: 18, flocks: 5, stream: 340, marsh: 10, loot: 16, shadow: true }),
-    medium: Object.freeze({ heaps: 6, heapFar: 205, sheets: 72, near: 7, mid: 3, fires: 32, ribbons: 36, deep: 2, mist: 80, puffs: 28, ash: 520, dust: 150, leaves: 110, embers: 28, hot: 6, moths: 6, lamps: 6, bits: 120, clods: 14, flocks: 4, stream: 200, marsh: 8, loot: 12, shadow: false }),
-    low: Object.freeze({ heaps: 3, heapFar: 150, sheets: 26, near: 4, mid: 2, fires: 14, ribbons: 14, deep: 1, mist: 44, puffs: 14, ash: 200, dust: 60, leaves: 50, embers: 18, hot: 4, moths: 4, lamps: 4, bits: 60, clods: 8, flocks: 2, stream: 60, marsh: 5, loot: 8, shadow: false })
+    high: Object.freeze({ heaps: 8, heapFar: 250, ring: 150, sheets: 120, near: 9, mid: 4, fires: 46, ribbons: 64, deep: 3, mist: 116, puffs: 40, ash: 900, dust: 240, leaves: 170, embers: 40, hot: 8, moths: 8, lamps: 8, bits: 180, clods: 18, flocks: 5, stream: 340, marsh: 10, loot: 16, shadow: true }),
+    medium: Object.freeze({ heaps: 6, heapFar: 205, ring: 110, sheets: 72, near: 7, mid: 3, fires: 32, ribbons: 36, deep: 2, mist: 80, puffs: 28, ash: 520, dust: 150, leaves: 110, embers: 28, hot: 6, moths: 6, lamps: 6, bits: 120, clods: 14, flocks: 4, stream: 200, marsh: 8, loot: 12, shadow: false }),
+    low: Object.freeze({ heaps: 3, heapFar: 150, ring: 60, sheets: 26, near: 4, mid: 2, fires: 14, ribbons: 14, deep: 1, mist: 44, puffs: 14, ash: 200, dust: 60, leaves: 50, embers: 18, hot: 4, moths: 4, lamps: 4, bits: 60, clods: 8, flocks: 2, stream: 60, marsh: 5, loot: 8, shadow: false })
   });
   const MAX = TIERS.high, PYRES = 192, REACH = 760;  // pyres remembered at once; metres after which one is forgotten
   const FLOCK = 9, RESIDENT = MAX.flocks * FLOCK;    // crows to a flock
@@ -255,14 +256,18 @@
     /* ---------- the flames ---------- */
     // Cards that turn to the eye, several to a fire, each tongue rooted at its own place among the logs, so the fire has
     // depth and changes as one walks round it. iA: x, y, z, height; iB: width, seed of the card, seed of the pyre, share of light.
-    let flames = null;
-    function makeFlames() {
-      const g = strip(6), a = attr(g, 'iA', MAX.sheets), b = attr(g, 'iB', MAX.sheets), m = soft(), gx = positionGeometry.x, gy = uv().y;
-      const burn = burning(iB.z), beat = textureLevel(field, vec2(T.mul(.061).add(iB.y.mul(7.7)), iB.y.mul(3.1)), 0).r;
-      const tall = iA.w.mul(beat.mul(.62).add(.66)).mul(burn);
-      m.positionNode = Fn(() => { const lean = uWind.xy.mul(gy.mul(gy).mul(tall).mul(.2)); return vec3(iA.x.add(lean.x), iA.y.add(gy.mul(tall)), iA.z.add(lean.y)); })();
-      facing(m, vec3(gx.mul(iB.x).mul(burn.mul(.5).add(.5)), 0, 0));
-      const vis = flat(vec3(seen(length(iA.xz.sub(uEye.xz)), THIN), iB.w, iB.y), 'vFlame'), size = flat(vec2(iB.x, iA.w), 'vFlameSize');
+    // The ring of fire at the altar is the same fire laid in a circle, iA.x: angle, iA.z: metres off the circle; where it
+    // lies, how wide it is and how high it burns is `ring` (eclipse.js moves it), so it costs the CPU nothing.
+    let flames = null, circle = null;
+    const ring = { x: 0, z: 0, radius: 0, height: 0 }, ringV = vector(), uRing = uniform(ringV);
+    function makeFlames(inRing) {
+      const n = inRing ? MAX.ring : MAX.sheets, g = strip(6), a = attr(g, 'iA', n), b = attr(g, 'iB', n), m = soft(), gx = positionGeometry.x, gy = uv().y;
+      const burn = inRing ? uRing.w : burning(iB.z), beat = textureLevel(field, vec2(T.mul(.061).add(iB.y.mul(7.7)), iB.y.mul(3.1)), 0).r;
+      const tall = iA.w.mul(beat.mul(.62).add(.66)).mul(burn), far = uRing.z.add(iA.z);
+      const foot = inRing ? vec2(uRing.x.add(sin(iA.x).mul(far)), uRing.y.add(cos(iA.x).mul(far))) : iA.xz;
+      m.positionNode = Fn(() => { const lean = uWind.xy.mul(gy.mul(gy).mul(tall).mul(.2)); return vec3(foot.x.add(lean.x), iA.y.add(gy.mul(tall)), foot.y.add(lean.y)); })();
+      facing(m, vec3(gx.mul(iB.x).mul(burn.min(1).mul(.5).add(.5)), 0, 0));
+      const off = length(foot.sub(uEye.xz)), vis = flat(vec3(seen(off, THIN).mul(smoothstep(.7, 3.6, off)), iB.w, iB.y), 'vFlame'), size = flat(vec2(iB.x, iA.w), 'vFlameSize');
       m.colorNode = Fn(() => {
         const q = uv(), u = q.x.mul(2).sub(1), v = q.y, s = vis.z.mul(9.7);
         // noise in metres, rising; the finer it is the faster it climbs, and each layer bends the next
@@ -281,7 +286,11 @@
         const cover = smoothstep(.01, .16, f).mul(vis.x).mul(vis.y);
         return vec4(c.mul(cover), cover.mul(smoothstep(.03, .42, f)).mul(.8));
       })();
-      flames = { mesh: draw('flames', g, m, 6), a, b, n: 0 };
+      const d = { mesh: draw(inRing ? 'ring' : 'flames', g, m, 6), a, b, n: 0 };
+      if (!inRing) { flames = d; return; }
+      circle = d;
+      for (let i = 0; i < n; i++) { const o = i * 4; a.array[o] = (i * .61803 % 1) * Math.PI * 2; a.array[o + 1] = .1; a.array[o + 2] = R(-.6, .6); a.array[o + 3] = R(.7, 1.9); b.array[o] = R(.9, 1.8); b.array[o + 1] = rnd(); b.array[o + 3] = .6; }
+      push(a, 0, n); push(b, 0, n); count(circle, tier.ring);
     }
 
     /* ---------- soft things: smoke, mist, dust ---------- */
@@ -747,7 +756,7 @@
 
     async function load() {
       if (loading) return loading;
-      return loading = (async () => { makeHeaps(); makeSoft(); makeGlows(); makeFlames(); makeMotes(); makeCrows(); loaded = true; seat();
+      return loading = (async () => { makeHeaps(); makeSoft(); makeGlows(); makeFlames(); makeFlames(true); makeMotes(); makeCrows(); loaded = true; seat();
         if (!plain || !plain.load) return;
         await Promise.resolve(plain.load()).catch(() => {});
         for (const name of PERCH) if (P.PARTS.has(name)) { topOf(P.PARTS.get(name)); await new Promise(ok => setTimeout(ok, 0)); }
@@ -933,6 +942,7 @@
       if (dirtyBits) { dirtyBits = false; push(motes.a, bitsFrom, tier.bits); push(motes.b, bitsFrom, tier.bits); push(motes.c, bitsFrom, tier.bits); }
       if (dirtyPuffs) { dirtyPuffs = false; push(haze.a, puffFrom, tier.puffs); push(haze.b, puffFrom, tier.puffs); push(haze.c, puffFrom, tier.puffs); }
       if (dirtyRings) { dirtyRings = false; push(glows.a, MOVING, RINGS); push(glows.b, MOVING, RINGS); push(glows.c, MOVING, RINGS); }
+      ringV.set(ring.x - origin.x, ring.z - origin.z, ring.radius, ring.height); show(circle, ring.height > .01);
       show(flames, night > LIT); show(heap, true); show(crows, true);
       let draws = 0, tris = 0; for (let i = 0; i < meshes.length; i++) { const m = meshes[i], g = m.geometry; if (m.visible && g.instanceCount) { draws += m.castShadow ? 2 : 1; tris += g.instanceCount * g.index.count / 3 * (m.castShadow ? 2 : 1); } }
       stats.draws = draws; stats.triangles = tris;
@@ -945,9 +955,9 @@
     function setQuality(q) {
       if (q === quality || !TIERS[q]) return;
       quality = q; tier = TIERS[q]; asked = true;
-      if (loaded) { heap.mesh.castShadow = tier.shadow; arrangeSoft(); arrangeMotes(); }
+      if (loaded) { count(circle, tier.ring); heap.mesh.castShadow = tier.shadow; arrangeSoft(); arrangeMotes(); }
     }
-    self = { group, load, use, update, setQuality, stats, startle, burst, splash, collected, loot, heaps, hear: null };
+    self = { group, load, use, update, setQuality, stats, startle, burst, splash, collected, loot, heaps, ring, hear: null };
     return self;
   }
   P.life = life;

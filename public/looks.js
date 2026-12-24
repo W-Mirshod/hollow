@@ -29,14 +29,14 @@
     // Title screen behind the menu: a quiet, cold still.
     menu: look({ lift: [0.004, 0.008, 0.01], gain: [0.98, 0.99, 1.0], shadow: [0.88, 0.97, 1.02], high: [1.04, 1.0, 0.9],
       saturation: 0.82, keepReds: 0.6, toe: 0.02, contrast: 0.2, vignette: 0.42, grain: 0.12 }),
-    // B2 The Eclipse, early: a sick afternoon. The light is bleached and jaundiced, the shadows already cold green.
-    eclipse: look({ lift: [0.004, 0.01, 0.012], gamma: [0.96, 0.99, 1.02], gain: [1.0, 0.97, 0.86], shadow: [0.84, 0.94, 0.97],
-      high: [1.1, 1.02, 0.8], balance: 0.08, saturation: 0.56, keepReds: 0.9, toe: 0.04, contrast: 0.36, bloom: 0.5, threshold: 1.05,
-      vignette: 0.66, grain: 0.36, chromatic: 0.003, fog: [0.9, 0.97, 0.95], exposure: 0.86 }),
-    // ...and at the eclipse's peak: drained night, crushed blacks, a hard rim of amber where light survives.
-    eclipseDeep: look({ lift: [0.002, 0.009, 0.01], gamma: [0.94, 0.98, 1.0], gain: [1.05, 0.95, 0.82], shadow: [0.72, 0.9, 0.95],
-      high: [1.16, 1.0, 0.72], balance: 0.18, saturation: 0.5, keepReds: 1, toe: 0.06, contrast: 0.46, bloom: 0.85, threshold: 0.95,
-      vignette: 0.8, grain: 0.52, chromatic: 0.0035, fog: [0.85, 0.96, 0.95], exposure: 0.92 }),
+    // B2 The Eclipse, early: a sick afternoon. Its sky does most of the work (plain/sky.js); the film only settles it.
+    eclipse: look({ lift: [0.002, 0.006, 0.006], gamma: [1, 1.01, 1], gain: [1.01, 1, 0.95], shadow: [0.88, 0.98, 0.97],
+      high: [1.06, 1.01, 0.88], balance: 0.04, saturation: 0.80, keepReds: 0.9, toe: 0.015, contrast: 0.22, bloom: 0.55,
+      threshold: 1.1, vignette: 0.42, grain: 0.30 }),
+    // ...and once the sun is gone: a cold corona over an evening all round, amber where a fire burns.
+    eclipseDeep: look({ lift: [0.001, 0.006, 0.007], gamma: [1, 1.02, 1.02], gain: [1.03, 1, 0.93], shadow: [0.82, 0.98, 0.98],
+      high: [1.08, 1, 0.84], balance: 0.06, saturation: 0.84, keepReds: 1, toe: 0.01, contrast: 0.20, bloom: 0.6,
+      threshold: 1.1, vignette: 0.42, grain: 0.32 }),
     // B1 Blackwater Ward / the maze floors: sodium tubes over wet green-black tile.
     hell: look({ lift: [0.004, 0.012, 0.01], gain: [1.04, 1.0, 0.88], shadow: [0.78, 0.97, 0.94], high: [1.12, 1.02, 0.78],
       balance: 0.05, saturation: 0.7, keepReds: 0.9, toe: 0.04, contrast: 0.32, bloom: 0.6, vignette: 0.6, grain: 0.4, fog: [0.9, 1.0, 0.95] }),

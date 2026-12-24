@@ -48,34 +48,38 @@
       rockets: Object.freeze({ count: 8, interval: .55, pods: Object.freeze([Object.freeze([-1.6, 1, -.9]), Object.freeze([1.6, 1, -.9])]) }) })
   });
   const ORDER = Object.freeze(['pickup', 'scout', 'gunship']);
-  // Parked south of the start (500, 628) where the avenue (x 496.6–503.4) crosses the lane at z 635 and runs on: the
-  // cars face out along the lanes, the helicopters sit on the avenue behind the start. None of it is ground the
-  // level uses: graves, trees and fences keep clear of the avenue and the lanes.
+  // In the ruts of the yard ahead of the start (0, 128), either side of the avenue, their noses to the north, where the
+  // road runs past the altar to the gate; the helicopters on their two rings of lanterns, east of the camp. The plain
+  // keeps all of it open (public/plain/landmarks.js: yard_north, yard_mid, yard_air).
   const PARKED = Object.freeze([
-    Object.freeze({ id: 1, kind: 'pickup', x: 490, z: 635, yaw: Math.PI / 2 }),
-    Object.freeze({ id: 2, kind: 'pickup', x: 480, z: 635, yaw: Math.PI / 2 }),
-    Object.freeze({ id: 3, kind: 'pickup', x: 510, z: 635, yaw: -Math.PI / 2 }),
-    Object.freeze({ id: 4, kind: 'pickup', x: 520, z: 635, yaw: -Math.PI / 2 }),
-    Object.freeze({ id: 7, kind: 'scout', x: 500, z: 657, yaw: 0 }),
-    Object.freeze({ id: 8, kind: 'gunship', x: 500, z: 676, yaw: 0 })
+    Object.freeze({ id: 1, kind: 'pickup', x: -8.5, z: 106, yaw: 0 }),
+    Object.freeze({ id: 2, kind: 'pickup', x: -14, z: 103, yaw: 0 }),
+    Object.freeze({ id: 3, kind: 'pickup', x: 10.5, z: 106, yaw: 0 }),
+    Object.freeze({ id: 4, kind: 'pickup', x: 16, z: 103, yaw: 0 }),
+    Object.freeze({ id: 7, kind: 'scout', x: 28.5, z: 150, yaw: 0 }),
+    Object.freeze({ id: 8, kind: 'gunship', x: 53.5, z: 150, yaw: 0 })
   ]);
-  // The heavy guns stand on their cases along the avenue between the stair and the helicopters.
+  // The heavy guns stand on their cases along both sides of the avenue, on the way from the start to the altar.
   const ARMORY = Object.freeze([
-    Object.freeze({ gun: 'auto', x: 498.2, z: 641 }), Object.freeze({ gun: 'minigun', x: 501.8, z: 641 }),
-    Object.freeze({ gun: 'barrett', x: 498.2, z: 644.5 }), Object.freeze({ gun: 'launcher', x: 501.8, z: 644.5 }),
-    Object.freeze({ gun: 'rpg', x: 498.2, z: 648 }), Object.freeze({ gun: 'flamer', x: 501.8, z: 648 })
+    Object.freeze({ gun: 'auto', x: -4.4, z: 114 }), Object.freeze({ gun: 'minigun', x: 4.4, z: 114 }),
+    Object.freeze({ gun: 'barrett', x: -4.4, z: 108.5 }), Object.freeze({ gun: 'launcher', x: 4.4, z: 108.5 }),
+    Object.freeze({ gun: 'rpg', x: -4.4, z: 103 }), Object.freeze({ gun: 'flamer', x: 4.4, z: 103 })
   ]);
   // Grenade crates: which kinds, and where.
   const CRATES = Object.freeze([
-    Object.freeze({ x: 503, z: 632.2, kinds: Object.freeze(['frag', 'fire', 'smoke']) }),
-    Object.freeze({ x: 497, z: 651.5, kinds: Object.freeze(['flash', 'sticky', 'holy']) })
+    Object.freeze({ x: 3.6, z: 121, kinds: Object.freeze(['frag', 'fire', 'smoke']) }),
+    Object.freeze({ x: -3.6, z: 121, kinds: Object.freeze(['flash', 'sticky', 'holy']) })
   ]);
-  // The fuel pump on the avenue between the two helicopters: anything stopped beside it fills up (and the gunship's pods
-  // are reloaded). reach: m from the pump to the vehicle's middle; rate: share of a full tank a second.
-  const PUMPS = Object.freeze([Object.freeze({ x: 503.6, z: 666.5, yaw: -Math.PI / 2 })]);
+  // The fuel pump between the two helicopters: anything stopped beside it fills up (and the gunship's pods are
+  // reloaded). reach: m from the pump to the vehicle's middle; rate: share of a full tank a second.
+  const PUMPS = Object.freeze([Object.freeze({ x: 41, z: 150, yaw: 0 })]);
+  // Pumps the level itself has along its roads (fuelStops).
+  let stops = [];
+  function fuelStops(list) { stops = (list || []).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.z)); }
   const PUMP = Object.freeze({ reach: 6.5, rate: .16, low: .25, critical: .08 });
   const ENTER = 3.4;   // how close a survivor must stand to get in (from the vehicle's middle, plus half its length)
   const MAX_ALT = 75;
+  const SIGHT = 380;   // m from the eye at which one is no longer drawn (update's eye)
 
   function make(spec) {
     const K = KINDS[spec.kind];
@@ -229,6 +233,7 @@
   function pumpFor(v) {
     if (!v || v.wreck || v.y > .6 || Math.abs(finite(v.speed, 0)) > 1.5) return null;
     for (const p of PUMPS) if (Math.hypot(p.x - v.x, p.z - v.z) <= PUMP.reach) return p;
+    for (const p of stops) if (Math.hypot(p.x - v.x, p.z - v.z) <= PUMP.reach) return p;
     return null;
   }
   // One step of filling up at a pump: fuel, then the gunship's rockets. Returns true while something went in.
@@ -394,7 +399,8 @@
       const K = KINDS[v.kind], shape = model.clone(true);
       shape.name = 'model-' + v.kind;
       const shadow = quality !== 'low';
-      shape.traverse(m => { if (m.isMesh) m.castShadow = shadow; });
+      // Glass, lamps and plates throw no shadow of their own: the body's is there already.
+      shape.traverse(m => { if (m.isMesh) m.castShadow = shadow && !m.material.transparent && (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) > 900; });
       for (const c of v.body.children) c.visible = false;
       v.body.add(shape); v.shape = shape;
       const part = name => shape.children.find(c => c.name === name);
@@ -419,6 +425,7 @@
         }
         const tail = part('tail'); if (tail) v.tail3d = tail;
       }
+      for (const c of v.body.children.slice()) if (!c.visible) v.body.remove(c);   // the stand-in is not needed again
       v.burnt = false;   // a wreck dressed late burns again on its next update
       place(v);
     }
@@ -499,7 +506,7 @@
       return { x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll, speed: v.speed, rotor: v.rotor, steer: v.steer, hp: v.hp, fuel: v.fuel };
     }
 
-    // Per frame. ctx: { driven: id | null, world: { resolve, blocks }, night (lamps on) }.
+    // Per frame. ctx: { driven: id | null, world: { resolve, blocks }, night (lamps on), eye (the camera's place) }.
     function update(dt, ctx) {
       if (disposed) return;
       const c = ctx || {}, h = Math.max(0, finite(dt, 0)), world = c.world || {};
@@ -520,6 +527,12 @@
           v.netT = (v.netT || 0) + h;
           if (v.netT > 3) { v.net = null; v.driver = null; }
         } else if (v.id !== c.driven) idle(v, h, world);
+        // One too far off to be made out is neither drawn nor turned.
+        if (c.eye) {
+          const far = (v.x - c.eye.x) ** 2 + (v.z - c.eye.z) ** 2 > SIGHT * SIGHT;
+          if (v.g && v.g.visible === far) { v.g.visible = !far; if (far && v.smoke) for (const p of v.smoke) p.s.visible = false; }
+          if (far) continue;
+        }
         // Wheels, rotors, lamps.
         if (v.wheels) for (const wh of v.wheels) { wh.spin.rotation.x = -v.wheel; wh.pivot.rotation.y = wh.front ? -v.steer * .55 : 0; }
         if (v.rotor3d) { v.rotor3d.rotation.y = v.rotorAngle; v.tail3d.rotation.x = v.rotorAngle * 2.3; v.disc.material.opacity = Math.max(0, v.rotor - .4) * .35; }
@@ -589,5 +602,5 @@
     });
   }
 
-  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, bumperAt, pointAt, pumpFor, refuel, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
+  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, bumperAt, pointAt, pumpFor, refuel, fuelStops, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
 });

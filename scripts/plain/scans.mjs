@@ -30,6 +30,8 @@ async function download(url, file) {
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); return file;
 }
 const repo = f => async () => path.join(REPO, 'public/models', f);
+// Two sources kept with the scripts: the game itself no longer loads them.
+const kept = f => async () => path.join(REPO, 'scripts/plain/sources', f);
 // Objaverse keeps Sketchfab models under their id, in numbered folders.
 const objaverse = (folder, id) => () => download(`https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/${folder}/${id}.glb`, path.join(RAW_DIR, 'objaverse', id, id + '.glb'));
 const polyhaven = (id, res = '2k') => async () => {
@@ -408,7 +410,7 @@ const SKINS_OF = {
     look: { mean: .2, tone: [.99, .98, .9], keep: .2, flat: .6, moss: .5, damp: .6, ...WEAR },
     parts: {
       marble: { from: objaverse('000-005', '40524358a8c84360a748723596fef12f'), place: { turn: [0, -45, 0], square: { above: 2, below: 6.5 }, box: [[-2, .7, -.6], [2, 9, .6]], height: 1.86 }, tris: [1500, 450, 80], density: slab, erase: [{ box: [-.3, .22, .31, 1.2] }, { box: [-.02, 1.2, .24, 1.38] }, { box: [-.03, 1.38, .09, 1.5] }] },
-      gargoyle: { from: repo('eclipse/gargoyle.glb'), place: { height: 1.7, sink: .04 }, tris: [2000, 640, 140], hard: 60, look: { mean: .15, tone: [.95, 1, .9], keep: .25, flat: .3, contrast: .9 } }
+      gargoyle: { from: kept('gargoyle.glb'), place: { height: 1.7, sink: .04 }, tris: [2000, 640, 140], hard: 60, look: { mean: .15, tone: [.95, 1, .9], keep: .25, flat: .3, contrast: .9 } }
     }
   },
   skin_angel: {
@@ -417,7 +419,7 @@ const SKINS_OF = {
   },
   skin_mourning: {
     look: { mean: .19, tone: [1, .97, .87], keep: .5, flat: .1, contrast: 1.2, moss: .45, damp: .6, lichen: .4, grit: .1 },
-    parts: { mourning_angel: { from: repo('eclipse/angels.glb'), place: { height: 3.4, sink: .05 }, tris: [2500, 800, 140], hard: 65 } }
+    parts: { mourning_angel: { from: kept('angels.glb'), place: { height: 3.4, sink: .05 }, tris: [2500, 800, 140], hard: 65 } }
   },
   skin_wood: {
     look: { mean: .1, tone: [1, .93, .8], keep: .5, flat: .45, moss: .35, damp: .5, lichen: 0, grit: .12 },

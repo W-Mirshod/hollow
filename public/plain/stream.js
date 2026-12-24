@@ -18,6 +18,7 @@
 //     prepare(x, z) -> promise   makes what is needed round a place beforehand, in the worker (before a jump, at a level's start)
 //     fill(eye, forward)         makes it all at once, here and now (behind a loading screen only)
 //     warm(camera, draw) -> promise   builds every pipeline, so that none is built in play
+//     move(list)                 things of the kit that something else moves (the gate's leaves)
 //     memory() }                 megabytes on the GPU
 // land: the landscape kit (landscape.mjs). Shapes: models/plain/kit.glb, nodes '<part>@<lod>#<tile|atlas>', and kit.json.
 (function (root, factory) {
@@ -425,7 +426,7 @@
         // (from here to the end of join() nothing waits: what was drawn before, if anything, gives way in one go)
         lean = quality === 'low'; await join(); makeMaterials(tile, atlas); build(); makeLamps();
         for (const m of [...old.meshes, old.lamps && old.lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); } for (const t of old.pictures) t.dispose();
-        loaded = moved = dirty = true; towersOf = null;
+        loaded = moved = dirty = true; towersOf = moverPack = null;
       })();
     }
     function makeMaterials(tile, atlas) {
@@ -493,7 +494,7 @@
     /* ---------- which blocks ---------- */
     // active: the blocks drawn, nearest first. seat: the same by place, in a grid that wraps. want: those still missing.
     const SEATS = 16, MOST = 200;
-    let active = [], activeN = 0, spare = [], packs = [], towers = [], towersOf = null, at = { bx: 1e9, bz: 1e9 }, dirty = true, fresh = true, version = 0;
+    let active = [], activeN = 0, spare = [], packs = [], towers = [], towersOf = null, movers = [], moverPack = null, at = { bx: 1e9, bz: 1e9 }, dirty = true, fresh = true, version = 0;
     const seat = new Array(SEATS * SEATS).fill(null), order = new Int32Array(MOST), dist = new Float32Array(MOST), wantX = new Int32Array(MOST), wantZ = new Int32Array(MOST); let wantN = 0;
     const seatOf = (bx, bz) => (bz & SEATS - 1) * SEATS + (bx & SEATS - 1);
     const last = { x: 1e9, y: 0, z: 1e9, fx: 0, fy: 0, fz: 0, angle: 0 };
@@ -585,6 +586,7 @@
         for (const s of squares.values()) towers.push(pack(s.x0, s.z0, 1024, [...s.by].map(([kind, data]) => ({ kind, data }))));
       }
       let n = 0; for (let i = 0; i < activeN; i++) packs[n++] = drawn(active[i]); for (let i = 0; i < towers.length; i++) packs[n++] = towers[i];
+      if (movers.length) packs[n++] = moverPack || (moverPack = pack(movers[0].x - 512, movers[0].z - 512, 1024, movers.map(m => ({ kind: batches.get(P.PARTS.get(m.part)).id, data: [m.x - movers[0].x + 512, m.y || 0, m.z - movers[0].z + 512, m.s || 1, m.yaw || 0, 0, 0, 0] }))));
       see.angle = Math.min(1.55, lens + LOOSE); last.angle = lens + LOOSE - TURN;
       if (!sunKnown) { sun.hw = sun.hh = tier.near; sun.reach = tier.near * 1.42; }
       sunWas.cx = sun.cx; sunWas.cy = sun.cy; sunWas.rx = sun.rx; sunWas.ux = sun.ux; sunWas.uz = sun.uz;
@@ -692,13 +694,16 @@
       at.bx = 1e9; dirty = true;
       if (lean && loaded && q !== 'low') { loading = null; load(); }   // the finer shapes and pictures come after, and take the coarse ones' place
     }
+    // Things of the kit that something else moves (the gate's leaves): [{ part, x, z, y, yaw, s }], all within 500 m of the
+    // first. Call it again when one has moved: it costs what a refill costs, a fifth of a millisecond.
+    function move(list) { movers = list || []; moverPack = null; dirty = true; }
     function memory() {
       const mb = v => +(v / 1048576).toFixed(1), tex = t => t.image.width * t.image.height * (t.image.depth || 1) * (t.format === THREE.RGFormat ? 2 : 4) * (t.generateMipmaps ? 4 / 3 : 1); let shapesB = 0;
       if (joined) { for (const k in joined.attributes) shapesB += joined.attributes[k].array.byteLength; shapesB += joined.index.array.byteLength; }
       return { surfaces: mb(pictures.reduce((n, t) => n + tex(t), 0)), masks: mb(tex(maskA) + tex(maskB)), shapes: mb(shapesB), things: mb(list ? list.room * 32 : 0), triangles: joined ? joined.index.count / 3 - 1 : 0 };
     }
     return {
-      group, load, use, update, setQuality, night, stats, eye: eyeU, origin, thin: THIN, wrap, prepare, fill, warm, memory,
+      group, load, use, update, setQuality, night, stats, eye: eyeU, origin, thin: THIN, wrap, prepare, fill, warm, move, memory,
       masks: { a: maskA, b: maskB, size: WINDOW },
       materials: () => mats, batches, get loaded() { return loaded; }, get active() { return active; }, get quality() { return quality; }, precise,
       // the sun's shadow box, as { right, left, top, bottom } half sides: what it holds is what casts
