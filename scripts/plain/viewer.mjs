@@ -8,6 +8,8 @@ const Q = new URLSearchParams(location.search), quality = Q.get('q') || 'high', 
 const P = await (async () => {                       // the pure files, in the game's order
   const { realm, files } = await (await fetch('/__viewer/list')).json();
   for (const f of files) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/' + f; s.onload = ok; s.onerror = () => no(new Error(f)); document.head.append(s); });
+  // (the maker needs every one of the world's own files, those too that register nothing and so never named themselves)
+  const R = window.HollowPlain.realms.get(realm), own = files.filter(f => f.startsWith(realm + '/')).map(f => new URL('/' + f, location.href).href); if (R && realm !== 'plain') R.FILES.splice(0, R.FILES.length, ...R.FILES.filter(f => !own.includes(f)), ...own);
   return window.HollowPlain.realms.get(realm) || (console.error('no realm named', realm, '(public/' + realm + '/map.js makes it)'), window.HollowPlain);
 })();
 const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: gl, powerPreference: 'high-performance' });
