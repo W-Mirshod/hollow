@@ -1,24 +1,27 @@
 # blender -b rig0.blend -P repose.py -- rig.blend : lays the standing body down into its crawl and makes that the rest pose. The skin is carried there in many
 # small steps, each point turning with the bones it hangs on, so that joints bend like flesh and keep their thickness (one big step would pinch them flat).
 import bpy, sys, os, numpy as np; sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.expanduser('~/lib/motion-kit')]
-import motion as M, crawl; from crawl import *; from mathutils import Matrix
+import motion as M, crawl, knee_d; from crawl import *; from mathutils import Matrix
 out = sys.argv[sys.argv.index('--') + 1]; arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE'); m = bpy.data.objects['body']; rg = M.Rig(arm, m); crawl.wear(rg)
 b = Beast(1); b.jaw += C['rest_jaw'] - C['jaw']; P = b.solve(3); K = 120; Q = M.Pose(r, K + 1); t = np.linspace(0, 1, K + 1); t = t * t * (3 - 2 * t)
 for a in r.names: Q.d[a] = slerp(np.repeat(np.eye(3)[None], K + 1, 0), np.repeat(P.d[a], K + 1, 0), t)
 Q.move = P.move * t[:, None]; D, H = Q.world(); V = rg.V.copy(); n = len(V); W = np.zeros((n, len(r.names))); order = {a: i for i, a in enumerate(r.names)}
 for k in range(4): np.add.at(W, (np.arange(n), [order[rg.names[i]] for i in rg.gi[:, k]]), rg.gw[:, k])
 use = [np.where(W[:, i] > 0)[0] for i in range(len(r.names))]
+me = m.data; TR = np.empty(len(me.polygons) * 3, np.int32); me.polygons.foreach_get('vertices', TR); TR = TR.reshape(-1, 3); LEG = {s: W[:, [order[a + '_' + s] for a in ('thigh', 'thigh_tw', 'calf', 'foot')]].sum(1).clip(0, 1) for s in 'lr'}
+for s in 'lr': V = knee_d.thin(V, TR, LEG[s], {a: r.head[a + '_' + s] for a in ('thigh', 'calf', 'foot')}, *C.get('knee_thin', [.34, .26]))
 for k in range(K):
     d = np.zeros_like(V)
     for i, a in enumerate(r.names): j = use[i]; A = D[a][k + 1] @ D[a][k].T; d[j] += W[j, i][:, None] * ((V[j] - H[a][k]) @ A.T + H[a][k + 1] - V[j])
     V += d
-me = m.data; E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); l0 = np.linalg.norm(rg.V[E[:, 0]] - rg.V[E[:, 1]], axis=1); l1 = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1); q = l1 / np.maximum(l0, .012); print('REPOSE edges drawn over 1.8x', int((q > 1.8).sum()), 'most', round(float(q.max()), 2), 'pressed under .4x', int((l1 / np.maximum(l0, .004) < .4).sum()))
+E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); l0 = np.linalg.norm(rg.V[E[:, 0]] - rg.V[E[:, 1]], axis=1); l1 = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1); q = l1 / np.maximum(l0, .012); print('REPOSE edges drawn over 1.8x', int((q > 1.8).sum()), 'most', round(float(q.max()), 2), 'pressed under .4x', int((l1 / np.maximum(l0, .004) < .4).sum()))
 # where skin was bunched or drawn, let it settle: the tensions even out between neighbours, along the surface
 bad = np.zeros(n); np.maximum.at(bad, E[:, 0], np.abs(np.log(np.maximum(q, .2)))); np.maximum.at(bad, E[:, 1], np.abs(np.log(np.maximum(q, .2)))); hold = W[:, [order[a] for a in ('Head', 'jaw', 'hand_l', 'hand_r', 'foot_l', 'foot_r')]].sum(1) > .5; reg = np.empty(n, np.int32); me.attributes['region'].data.foreach_get('value', reg); hold |= reg > 10; deg = np.maximum(np.bincount(E.ravel(), minlength=n), 1)[:, None]
 for _ in range(4): a = np.zeros(n); np.add.at(a, E[:, 0], bad[E[:, 1]]); np.add.at(a, E[:, 1], bad[E[:, 0]]); bad = np.maximum(bad * .8, a / deg[:, 0])
 w = np.clip((bad - .25) / .5, 0, 1)[:, None] * .5 * (~hold)[:, None]
 for _ in range(C.get('settle', 10)):
     for s in (1, -.9): a = np.zeros_like(V); np.add.at(a, E[:, 0], V[E[:, 1]]); np.add.at(a, E[:, 1], V[E[:, 0]]); V = V + s * w * (a / deg - V)
+for s in 'lr': V = knee_d.bony(V, TR, LEG[s], *[H[a + '_' + s][-1] for a in ('calf', 'thigh', 'foot')], **C.get('knee', {}))
 # rags hang where the floor now is: each swings about the place it is sewn on, along the skin under it, and trails on the floor if it is long enough
 N_ = np.zeros_like(V); T_ = np.empty(len(me.polygons) * 3, np.int32); me.polygons.foreach_get('vertices', T_); T_ = T_.reshape(-1, 3); fn = np.cross(V[T_[:, 1]] - V[T_[:, 0]], V[T_[:, 2]] - V[T_[:, 0]]); [np.add.at(N_, T_[:, i], fn) for i in range(3)]; N_ /= np.linalg.norm(N_, axis=1, keepdims=True) + 1e-12
 par = np.arange(n)

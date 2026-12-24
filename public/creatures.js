@@ -38,7 +38,7 @@
     // A torn-off head that flies on wings of its own skin, one eye white, the other a hole, its spine for a tail.
     severed: Object.freeze({ name: 'The Severed', height: .9, lod: true, fly: true, head: /^Head$/, eyes: null }),
     // A graveyard angel of stone with three heads: two weep, the middle one opens its mouth. Grinds, stops, grinds.
-    mourner: Object.freeze({ name: 'The Mourner', height: 2, lod: true, head: /^Head$/, eyes: null }),
+    mourner: Object.freeze({ name: 'The Mourner', height: 1.7, lod: true, fly: true, head: /^Head$/, eyes: null }),
     // Blood Eclipse.
     // A shadow that has grown flesh: one upright mouth for a face, a second pair of arms folded on its heart.
     unlit: Object.freeze({ name: 'The Unlit', height: 2.2, lod: true, deep: true, head: /^Head$/, eyes: null }),

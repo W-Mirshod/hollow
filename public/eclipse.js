@@ -389,7 +389,7 @@
       fiend: { tint: [.4, .39, .39], grey: 0, wet: .65, rim: .5 },
       skull: { tint: [.42, .41, .41], grey: 0, wet: .6, rim: .35 },
       maw: { tint: [.4, .38, .38], grey: 0, wet: .6, rim: .5 },
-      stonewing: { tint: [.4, .4, .41], grey: 0, wet: .95, rim: .45 }
+      stonewing: { tint: [.36, .365, .37], grey: 0, wet: .75, rim: .22 }
     };
     // What stands behind each silhouette once the sun is gone: the corona's cold light over the evening all round. Black by day.
     const RIM = uniform(new THREE.Color(0, 0, 0)), FILL = uniform(new THREE.Color(0, 0, 0));   // FILL: light from nowhere (sky.js `body`)

@@ -1,0 +1,11 @@
+{
+ "height": 1.7, "lo": 2500, "lo_tex": 1024, "root": "pelvis", "head": "Head",
+ "wings": [["wing1", "wing2", "wing3"]],
+ "jaws": {"jaw": [1, 0, 0]},
+ "arms": ["upperarm", "lowerarm", "hand"],
+ "chains": [{"bones": ["sinew_1", "sinew_2"], "stiff": 0.02, "drag": 0.35, "gravity": 9.8, "limit": 38}],
+ "clips": {
+  "idle": {"frames": 96}, "fly": {"frames": 44}, "glide": {"frames": 90}, "dive": {"frames": 30},
+  "attack2": {"frames": 26}, "hit": {"frames": 24}, "death": {"frames": 45}
+ }
+}
