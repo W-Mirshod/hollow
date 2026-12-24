@@ -1393,6 +1393,7 @@
       let src = null;
       for (const [clip, at] of CASTS) {
         const b = CR.body(rig), a = b.actions[clip] || b.actions.idle, mesh = b.near[0], from = mesh.geometry; src = src || mesh.material;
+        b.model.updateMatrixWorld(true); const head = b.headBone, turn = head ? head.getWorldQuaternion(new THREE.Quaternion()).invert() : new THREE.Quaternion();
         a.play(); a.time = a.getClip().duration * at; b.mixer.update(0); b.model.scale.setScalar(k); b.model.updateMatrixWorld(true); mesh.skeleton.update();
         const n = from.attributes.position.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) {
@@ -1402,13 +1403,32 @@
         }
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
         geo.setAttribute('uv', from.attributes.uv); geo.setIndex(from.index); geo.computeBoundingSphere();
-        const eyes = rig.info.eyes || [.03, .08, .1], face = new THREE.Vector3(0, 1.7, .15);
-        if (b.headBone) { b.headBone.getWorldPosition(face); face.y += eyes[1] * k; face.z += eyes[2] * k; }
-        casts.push({ geo, face, half: eyes[0] * k });
+        const cast = { geo, tears: null, eyes: null, turn }; if (head) { turn.premultiply(head.getWorldQuaternion(new THREE.Quaternion())); weep(cast, head.getWorldPosition(new THREE.Vector3()), k); }
+        casts.push(cast);
       }
       return { casts, mat: new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, normalScale: src.normalScale, roughnessMap: src.roughnessMap, color: 0xb0a49a, roughness: 1, metalness: 0 }) };
     }
     const _nor = new THREE.Vector3();
+    // Its tears lie on the carved cheeks: two ribbons of light from the eyes down, found by looking straight at the face.
+    // [across at the eye, across at the end], from its head bone, in the file's own metres; down is how far they run.
+    const TEARS = Object.freeze({ left: [-.043, -.05], right: [.039, .049], eye: .155, down: .125 });
+    function weep(cast, head, k) {
+      const ray = new THREE.Raycaster(), stone = new THREE.Mesh(cast.geo), pos = [], idx = [], out = new THREE.Vector3(0, 0, 1).applyQuaternion(cast.turn), side = new THREE.Vector3(1, 0, 0).applyQuaternion(cast.turn);
+      const mid = new THREE.Vector3(), at = new THREE.Vector3(), ROWS = 10; let eyes = 0;
+      for (const [from, to] of [TEARS.left, TEARS.right]) {
+        let depth = null;
+        for (let i = 0; i <= ROWS; i++) {
+          const t = i / ROWS; at.set(from + (to - from) * t, TEARS.eye - TEARS.down * t, .4).multiplyScalar(k).applyQuaternion(cast.turn).add(head);
+          ray.set(at, _nor.copy(out).negate()); const hit = ray.intersectObject(stone, false)[0]; if (!hit || depth !== null && Math.abs(hit.distance - depth) > .04 * k) break;
+          depth = hit.distance; if (!i) { mid.add(hit.point); eyes++; }
+          const half = (i ? .0045 * (1 - t * .6) : .007) * k, n = pos.length / 3;
+          for (const s of [-1, 1]) { at.copy(hit.point).addScaledVector(out, .004 * k).addScaledVector(side, s * half); pos.push(at.x, at.y, at.z); }
+          if (i) idx.push(n - 2, n, n - 1, n - 1, n, n + 1);
+        }
+      }
+      if (!eyes) return;
+      cast.eyes = mid.divideScalar(eyes); cast.tears = new THREE.BufferGeometry(); cast.tears.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cast.tears.setIndex(idx);
+    }
     function dressStatue(fig, pose, weeping) {
       const inner = fig.userData.inner || new THREE.Group(); if (!fig.userData.inner) { fig.add(inner); fig.userData.inner = inner; }
       inner.clear(); fig.userData.pose = pose;
@@ -1417,9 +1437,12 @@
       else { const mesh = new THREE.Mesh(figGeo || (figGeo = figureGeo()), materials().stone); mesh.castShadow = true; inner.add(mesh); }
       if (weeping) {
         // tears of red light down the face: how to tell a Mourner from the statues it stands among, if you look
-        for (const s of [-1, 1]) { const tear = new THREE.Mesh(new THREE.BoxGeometry(.02, .32, .02), materials().eye); tear.position.set(s * .06, 1.72, .16); if (cast) tear.position.set(cast.face.x + s * cast.half, cast.face.y - .17, cast.face.z + .01); inner.add(tear); }
+        if (cast && cast.tears) inner.add(new THREE.Mesh(cast.tears, materials().eye));
+        else for (const s of [-1, 1]) { const tear = new THREE.Mesh(new THREE.BoxGeometry(.02, .32, .02), materials().eye); tear.position.set(s * .06, 1.72, .16); inner.add(tear); }
       }
       const [lean, turn] = POSE[pose % POSE.length]; inner.rotation.set(lean, turn, 0);
+      // its eyeshine sits in the carved eyes (MOURNER_EYES counts from a little behind and under them)
+      const head = fig.userData.head; if (head && cast && cast.eyes) { head.quaternion.setFromEuler(inner.rotation); head.position.copy(cast.eyes).applyQuaternion(head.quaternion); head.quaternion.multiply(cast.turn); head.translateY(-MOURNER_EYES.at[1]); head.translateZ(-MOURNER_EYES.at[2]); }
     }
     function dressTree(tree) {
       tree.userData.tree = true; tree.clear();
