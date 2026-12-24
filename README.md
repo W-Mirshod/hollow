@@ -97,6 +97,14 @@ Under the hill lies the inside of something that never quite died: ten kilometre
 - **The run.** What lived in it comes after you and the vault comes down behind: seven hundred metres north and up the last stair, into daylight.
 - **The border** is a cliff of the petrified dead climbing over one another. Nothing passes it. `?heart=0` leaves the level out.
 
+## "Who is alive?" · the Folded Town
+
+A night of its own, off the campaign's route: the last entry in the level picker, alone or for up to four in co-op. A small industrial town, two in the morning, an hour after rain. Somebody folded it shut. At its edge the streets stand up and climb into the dark, and the far side of the town hangs overhead with its street lamps for stars. The only way out is by air, through the one hole in it, over the market (`public/city.js` is the story, `public/town/` the world, [`docs/TOWN.md`](docs/TOWN.md) the plan).
+
+- **Ten steps.** The town map on the bus, a key in one of four houses, a fuse in a boarded house and one in a school, clinic, cinema or baths, the breaker at the waterworks, two more fuses in the tunnels, the radio mast, a stand in the market, three flares, and the helicopter.
+- **Light is shelter.** The Lurker breaks lamps, one house after another. Every two minutes a siren calls the roll and the street lamps go out: only a lit house is safe, and one of the doors that opens to you is not a neighbour's.
+- **Every house can be entered.** Ten kinds of town (the High Street, brick terraces, an old court of cottages, suburbs, an estate of slabs and towers, works, a park, allotments, drowned streets, the tunnels) stretch five kilometres each way to the Fold, and pickups stand ready to see them.
+
 ## The Follower
 
 One creature comes with you from level to level (`public/nemesis.js`), and it learns how you play. It is very tall, in a rotten black overcoat, with one patient smile, unlike anything else on the level.
