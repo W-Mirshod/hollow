@@ -383,7 +383,8 @@
           try {
             const gltf = await loader.loadAsync(stamped(new URL(kind + '.glb', base).href));
             if (disposed) return;
-            gltf.scene.traverse(m => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; if (m.material && m.material.map) m.material.map.anisotropy = 4; } });
+            gltf.scene.updateMatrixWorld(true);
+            gltf.scene.traverse(m => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; if (m.material && m.material.map) m.material.map.anisotropy = 4; age(m); } });
             models.set(kind, gltf.scene);
             for (const v of vehicles.values()) if (v.kind === kind) dress(v);
           } catch (error) { console.warn('[The Hollow] vehicle model unavailable, keeping the stand-in:', kind, error); }
@@ -392,6 +393,27 @@
       })().catch(error => { console.warn('[The Hollow] vehicle models unavailable:', error); return false; });
       return modelsLoading;
     }
+    // These have stood out on the plain: no showroom gloss and no bare chrome (with nothing to mirror, both are black holes in
+    // the picture). The pickup's paint is an old green gone chalky, rusting through, mud to the sills, ash on whatever looks up.
+    const glow = new THREE.Color(0, 0, 0), lit = [], T = o.TSL || (typeof window !== 'undefined' && window.TSL) || null, fill = T && T.uniform ? T.uniform(new THREE.Color(0, 0, 0)) : null;
+    function age(mesh) {
+      const m = mesh.material; if (!m || m.transparent || !m.isMeshStandardMaterial || m.userData.aged) return; m.userData.aged = true;
+      m.metalness *= .3; m.roughness = Math.max(m.roughness, .5); m.color.multiplyScalar(.6);
+      if (m.map || !fill || !THREE.MeshStandardNodeMaterial || m.color.getHex() !== 0) { if (m.map) m.emissiveMap = m.map; lit.push(m); shine(m); return; }
+      const { positionLocal, positionWorld, normalWorld, vec3, sin, smoothstep, mix } = T, e = mesh.matrixWorld.elements, size = k => Math.hypot(e[k * 4], e[k * 4 + 1], e[k * 4 + 2]);
+      const p = positionLocal.mul(vec3(size(0), size(1), size(2))), wave = (a, b, c) => sin(p.x.mul(a).add(sin(p.y.mul(b)).mul(1.7)).add(sin(p.z.mul(c)).mul(2.1)));
+      const n = wave(3.1, 5.3, 2.3).add(wave(8.7, 11.9, 6.1).mul(.55)).add(wave(23, 31, 19).mul(.3)).mul(.54);   // -1..1, cheap
+      const rust = smoothstep(.42, .62, n), mud = smoothstep(1.02, .42, positionWorld.y.add(n.mul(.16))), ash = smoothstep(.55, .95, normalWorld.y).mul(n.mul(.25).add(.5));
+      const paint = mix(mix(mix(vec3(.058, .083, .068).mul(n.mul(.16).add(1)), vec3(.115, .046, .02), rust), vec3(.13, .095, .057), mud.mul(.8)), vec3(.17, .152, .118), ash);
+      const old = own(new THREE.MeshStandardNodeMaterial({ roughness: .62, metalness: 0, side: m.side })); old.userData.aged = true;
+      old.colorNode = paint; old.emissiveNode = paint.mul(fill); mesh.material = old;
+    }
+    // Light from nowhere on their own colours, for a level where they stand against the sun. null: none.
+    function light(color) {
+      if (color ? glow.equals(color) : !glow.getHex()) return; if (color) glow.copy(color); else glow.setRGB(0, 0, 0);
+      if (fill) fill.value.copy(glow).multiplyScalar(.6); lit.forEach(shine);
+    }
+    function shine(m) { m.emissive.copy(glow).multiplyScalar(.6); if (!m.map) m.emissive.multiply(m.color); }
     // Swaps a vehicle's stand-in shapes for its model: the model's wheels and rotors take over the turning.
     function dress(v) {
       const model = models.get(v.kind);
@@ -597,7 +619,7 @@
       list: () => [...vehicles.values()], get: id => vehicles.get(id) || null,
       seat: (id, i) => { const v = vehicles.get(id); return v ? seatAt(v, i) : null; },
       bumper: id => { const v = vehicles.get(id); return v ? bumperAt(v) : null; },
-      setQuality: q => { if (q) quality = q; }, root, load,
+      setQuality: q => { if (q) quality = q; }, root, load, light,
       dressed: () => [...vehicles.values()].filter(v => v.shape).map(v => v.kind)
     });
   }

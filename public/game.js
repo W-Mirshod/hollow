@@ -846,7 +846,7 @@ function eclipseLevel(){
     flash:()=>{if(preferences.effects)fxFlash=Math.max(fxFlash,.9);},
     debris:(x,y,z)=>{if(atm)atm.debris(x,y,z,{dir:_atmNd.set(0,1,0),color:0x3a2a1c,sparks:0});},
     blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
-    onKit:takeEclipseKit,lightBodies:c=>{if(SURV)SURV.light(c);},
+    onKit:takeEclipseKit,lightBodies:c=>{if(SURV)SURV.light(c);if(vehicles)vehicles.light(c);},
     onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
     hurt:eclipseHurt
   });
