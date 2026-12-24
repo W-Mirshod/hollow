@@ -475,7 +475,7 @@
     const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), gap3 = eye => Math.hypot(eye.x - S.pad.x, eye.z - S.pad.z);
     // The ride: beside it past the roofs, the square and the streets turning below; then it leaves the eye behind and climbs into the
     // hole, small before the moon, while the lamps of the town overhead go out.
-    const shot = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), weight: 0, bars: 0 }, _m = new THREE.Matrix4(), _to = new THREE.Vector3();
+    const shot = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), weight: 0, bars: 0, still: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() } }, _m = new THREE.Matrix4(), _to = new THREE.Vector3();
     const me = () => env.myId ? env.myId() : 'me', riding = () => !!st && st.stage === 'gone' && st.aboard.includes(String(me()));
     function camera() {
       if (!riding()) { shot.weight = 0; return null; }
@@ -485,7 +485,9 @@
       // First the machine, then what lies under it, then up after it.
       const low = ease((t - 3) / 2.6), out = ease((t - 7.4) / 2.2);
       _to.set(h.x + (S.pad.x - h.x) * low, h.y + 1 + (-h.y - 1) * low * .92, h.z + (S.pad.z - 26 - h.z) * low); _to.lerp(h, out);
-      shot.quaternion.setFromRotationMatrix(_m.lookAt(shot.position, _to, UP)); return shot;
+      shot.quaternion.setFromRotationMatrix(_m.lookAt(shot.position, _to, UP));
+      // For whoever has camera motion off: one view from the edge of the square, the machine rising through it.
+      shot.still.position.set(S.pad.x + 8.4, 2.2, S.pad.z + 9.9); shot.still.quaternion.setFromRotationMatrix(_m.lookAt(shot.still.position, _to.set(S.pad.x, 6, S.pad.z), UP)); return shot;
     }
 
     /* ---------- sound: synthesized, nothing to load ---------- */

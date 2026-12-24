@@ -5535,8 +5535,10 @@ function loop(){
   }
   // The level takes the camera now and then (The Eclipse, while the sun goes out).
   const cine=state==='play'?openLevel()?.camera?.()||null:null;
+  // With camera motion off it only cuts to a view that stands still, where the level has one.
   if(cine&&preferences.motion){camera.position.lerp(cine.position,cine.weight);camera.quaternion.slerp(cine.quaternion,cine.weight);}
-  fpRig.visible=!(cine&&cine.weight>.05&&preferences.motion)&&!(ride&&ride.seat===0);
+  else if(cine?.still){camera.position.copy(cine.still.position);camera.quaternion.copy(cine.still.quaternion);}
+  fpRig.visible=!(cine&&(preferences.motion?cine.weight>.05:cine.still))&&!(ride&&ride.seat===0);
   {const bars=cine?cine.bars:0,el=$('cineBars');if(el&&el.dataset.k!==bars.toFixed(2)){el.dataset.k=bars.toFixed(2);el.style.setProperty('--bars',bars.toFixed(2));document.body.classList.toggle('cinematic',bars>.05);}}
   baseFov=lerp(baseFov,aiming&&!reloadT&&!P.running?(rigOn?RIG.adsFov(weaponDefs[weaponIndex].id,55):55):72,1-Math.exp(-dt*10));
   const fov=baseFov+(spectating?0:cam.fov);
