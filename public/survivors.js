@@ -108,6 +108,7 @@
     const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _m3 = new THREE.Matrix4(), _m4 = new THREE.Matrix4();
     const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0), Z = new THREE.Vector3(0, 0, 1);
 
+    const lit = [], glow = new THREE.Color(0, 0, 0);   // see light()
     function load() {
       if (loading) return loading;
       loading = (async () => {
@@ -124,6 +125,7 @@
           g.scene.traverse(o => {
             if (!o.isMesh) return;
             o.castShadow = true; o.receiveShadow = true;
+            const m = o.material; if (m.map && m.emissive && !m.emissiveMap) { m.emissiveMap = m.map; m.emissive.copy(glow); lit.push(m); }
             // Culled by a sphere that holds every pose (lying, over a shoulder), not the bind pose's.
             if (o.isSkinnedMesh) o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 1.7);
           });
@@ -514,11 +516,13 @@
       return ctl;
     }
 
+    // Light from nowhere on their own colours, for a level so bright that dark clothes would be a hole in it. null: none.
+    function light(color) { if (color ? glow.equals(color) : !glow.getHex()) return; if (color) glow.copy(color); else glow.setRGB(0, 0, 0); for (const m of lit) m.emissive.copy(glow); }
     function snapshot() {
       return { loaded: !!assets, failed, lite: !!opt.lite, dressed: dressed.size, ready: [...dressed].filter(c => c.ready).length,
         clips: assets ? [...assets.clips.keys()] : [] };
     }
-    return { load, dress, snapshot, get ready() { return !!assets; }, get failed() { return failed; } };
+    return { load, dress, light, snapshot, get ready() { return !!assets; }, get failed() { return failed; } };
   }
 
   // What a dressed body is doing, for QA.

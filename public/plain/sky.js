@@ -32,16 +32,16 @@
   const gone = n => .22 * ease(n / .85) + .78 * ease((n - .79) / .195);
   // Linear colours. There is no torch in this game, so nothing near may sink into black: the sky's own light is strong, and
   // the side of a stone that faces away from the sun still shows what it is, by day and at totality.
-  const DAY = { sky: [.52, .56, .50], ground: [.48, .40, .26], hemi: 3.4, sun: [1, .80, .48], sunI: 8.5, fog: [.200, .166, .098], density: .0037, thin: .195, exposure: 1.12 };
-  const DARK = { sky: [.30, .46, .44], ground: [.26, .20, .12], hemi: 4.4, sun: [.66, .84, .82], sunI: 2.8, fog: [.056, .034, .016], density: .0034, thin: .075, exposure: 1.45 };
-  const out = { hemi: { sky: [0, 0, 0], ground: [0, 0, 0], intensity: 0 }, sun: { color: [0, 0, 0], intensity: 0, dir: SUN }, fog: { color: [0, 0, 0], density: 0, thin: 0 }, exposure: 1 };
+  const DAY = { sky: [.52, .56, .50], ground: [.48, .40, .26], hemi: 3.4, sun: [1, .80, .48], sunI: 8.5, fog: [.200, .166, .098], density: .0037, thin: .195, exposure: 1.12, body: [1.15, 1.05, .82] };
+  const DARK = { sky: [.30, .46, .44], ground: [.26, .20, .12], hemi: 4.4, sun: [.66, .84, .82], sunI: 2.8, fog: [.056, .034, .016], density: .0034, thin: .075, exposure: 1.45, body: [.62, .74, .72] };
+  const out = { hemi: { sky: [0, 0, 0], ground: [0, 0, 0], intensity: 0 }, sun: { color: [0, 0, 0], intensity: 0, dir: SUN }, fog: { color: [0, 0, 0], density: 0, thin: 0 }, exposure: 1, body: [0, 0, 0] };   // (body: light the living and the dead are given besides, or their dark clothes are holes in the picture against the sun)
   const mix3 = (o, a, b, k) => { for (let i = 0; i < 3; i++) o[i] = lerp(a[i], b[i], k); }, geo = (a, b, k) => a * Math.pow(b / a, k);
   function recipe(night) {
     const k = gone(clamp01(night));
     mix3(out.hemi.sky, DAY.sky, DARK.sky, k); mix3(out.hemi.ground, DAY.ground, DARK.ground, k); out.hemi.intensity = lerp(DAY.hemi, DARK.hemi, k);
     mix3(out.sun.color, DAY.sun, DARK.sun, k); out.sun.intensity = geo(DAY.sunI, DARK.sunI, k);
     for (let i = 0; i < 3; i++) out.fog.color[i] = geo(DAY.fog[i], DARK.fog[i], k);
-    out.fog.density = lerp(DAY.density, DARK.density, k); out.fog.thin = lerp(DAY.thin, DARK.thin, k); out.exposure = lerp(DAY.exposure, DARK.exposure, k);
+    out.fog.density = lerp(DAY.density, DARK.density, k); out.fog.thin = lerp(DAY.thin, DARK.thin, k); out.exposure = lerp(DAY.exposure, DARK.exposure, k); mix3(out.body, DAY.body, DARK.body, k);
     return out;
   }
 

@@ -391,7 +391,7 @@
       stonewing: { tint: [.5, .5, .52], grey: .85, wet: .9, rim: 1.2 }
     };
     // What stands behind each silhouette once the sun is gone: the corona's cold light over the evening all round. Black by day.
-    const RIM = uniform(new THREE.Color(0, 0, 0));
+    const RIM = uniform(new THREE.Color(0, 0, 0)), FILL = uniform(new THREE.Color(0, 0, 0));   // FILL: light from nowhere (sky.js `body`)
     const skins = new Map();
     function skin(src, kind) {
       const key = src.uuid + kind;
@@ -405,12 +405,12 @@
       if (src.normalMap) m.normalScale.copy(src.normalScale);
       const raw = src.map ? texture(src.map).rgb.mul(vec3(src.color.r, src.color.g, src.color.b)) : vec3(src.color.r, src.color.g, src.color.b);
       const grey = dot(raw, vec3(.2126, .7152, .0722));
-      m.colorNode = mix(raw, vec3(grey), L.grey).mul(vec3(...L.tint));
+      const own = mix(raw, vec3(grey), L.grey).mul(vec3(...L.tint)); m.colorNode = own;
       // Flesh and stone are never metal; a map's glossiest spots stay a damp sheen, not chrome.
       if (src.roughnessMap) m.roughnessNode = clamp(texture(src.roughnessMap).g, .5, 1).mul(Math.min(1, L.wet + .25));
       else m.roughness = L.wet;
       const facing = clamp(dot(normalView, positionViewDirection), 0, 1), rim = pow(float(1).sub(facing), 3.2).mul(L.rim);
-      let glow = RIM.mul(rim);
+      let glow = RIM.mul(rim).add(own.mul(FILL).mul(Math.min(1, 1.3 / (L.tint[0] + L.tint[1] + L.tint[2]))));   // (the darkest need it most)
       if (L.glow) {
         // Cinders still alight in the deepest cracks, breathing.
         const hot = smoothstep(.32, .7, raw.r.sub(raw.g.mul(.7)));
@@ -1076,7 +1076,7 @@
       scene.fog.color.setRGB(...r.fog.color); scene.fog.density = r.fog.density;
       env.renderer.toneMappingExposure = r.exposure;
       castShadows(me);
-      RIM.value.setRGB(.44, .58, .55).multiplyScalar(ramp(.86, 1, k));
+      RIM.value.setRGB(.44, .58, .55).multiplyScalar(ramp(.86, 1, k)); FILL.value.setRGB(...r.body); env.lightBodies?.(FILL.value);
 
       // The kit waits until it is taken; its light and pillar are the way in.
       const off = Math.hypot(me.x - CENTRE.x, me.z - CENTRE.z);
@@ -1361,7 +1361,7 @@
       if (on === shown) return;
       shown = on;
       if (on) { scene.add(group); useLight(true); useShadow(true); }
-      else { scene.remove(group); clearEnemies(); stopSound(); useShadow(false); useLight(false); }
+      else { scene.remove(group); clearEnemies(); stopSound(); useShadow(false); useLight(false); env.lightBodies?.(null); }
     }
 
     return {
