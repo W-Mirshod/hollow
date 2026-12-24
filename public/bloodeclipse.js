@@ -137,8 +137,8 @@
   const NOISE = Object.freeze({ shot: 40, run: 12, walk: 5, crouch: 1.4, water: 2, mirror: 34, gate: 200, laser: 30 });
   const SIGHT = Object.freeze({ cone: .95, torch: 22, lantern: 18, dark: 6, touch: 2.2, lanternReach: 5, beam: 6 });
   const MOURNER = Object.freeze({ name: 'The Mourner', speed: 3.9, fast: 5.2, reach: 1.3, damage: 34, cooldown: 1.4, radius: .4, height: 2.2, head: 1.95, reform: 24, skip: 2.6 });
-  const SHADE = Object.freeze({ name: 'A Shade', hp: 4.5, walk: 1.5, hunt: 5.1, reach: 1.45, damage: 22, cooldown: 1.25, radius: .4, height: 2.3, head: 2.05, vision: 20, hearing: 6, burn: 2.5 });
-  const ECLIPSED = Object.freeze({ name: 'The Eclipsed', hp: 70, speed: 3.3, rage: 4.4, reach: 2.3, damage: 52, cooldown: 1.8, radius: .75, height: 3.4, head: 2.95, down: 22, laser: 25 });
+  const SHADE = Object.freeze({ name: 'A Shade', hp: 4.5, walk: 1.5, hunt: 5.1, reach: 1.45, stand: 1.3, damage: 22, cooldown: 1.25, radius: .4, height: 2.3, head: 2.05, vision: 20, hearing: 6, burn: 2.5 });
+  const ECLIPSED = Object.freeze({ name: 'The Eclipsed', hp: 70, speed: 3.3, rage: 4.4, reach: 2.6, stand: 2.35, damage: 52, cooldown: 1.8, radius: .75, height: 3.4, head: 2.95, down: 22, laser: 25 });
 
   // Where the decorative statues stand on the avenue, facing it; the Mourners hide among them.
   const STATUES = Object.freeze((() => {
@@ -1752,6 +1752,7 @@
         goal = e.seenAt; speed = (e.state === 'hunt' ? SHADE.hunt * (stage === 3 ? 1.12 : 1) : SHADE.hunt * .7) * rush;
         if (!seen && Math.hypot(goal.x - e.pos.x, goal.z - e.pos.z) < 1) { e.state = 'roam'; e.t = 0; e.seenAt = null; e.goal = null; return; }
         if (!seen && e.state === 'hunt') e.state = 'search';
+        if (seen && sd < SHADE.stand) { e.yaw = angle(e.yaw, Math.atan2(seen.x - e.pos.x, seen.z - e.pos.z), Math.min(1, dt * 8)); return; }   // near enough to strike: it waits there, not inside you
       } else {
         if (!e.goal || Math.hypot(e.goal.x - e.pos.x, e.goal.z - e.pos.z) < 1) {
           // Roam toward the survivors more often than not, through the dark.
@@ -1828,7 +1829,8 @@
         return;
       }
       if (bd < ECLIPSED.reach && e.cool <= 0) { e.state = 'attack'; e.t = 0; e.struck = false; e.yaw = Math.atan2(best.x - e.pos.x, best.z - e.pos.z); if (env.voice) env.voice('warden', 'attack', e.pos.x, 3, e.pos.z, 1); return; }
-      stepToward(e, best, e.hp < ECLIPSED.hp / 2 ? ECLIPSED.rage : ECLIPSED.speed, dt, ECLIPSED.radius, fields);
+      // (it stops at arm's length: any nearer and you would see nothing but its robe)
+      if (bd > ECLIPSED.stand || !clear(g, e.pos.x, e.pos.z, best.x, best.z)) stepToward(e, best, e.hp < ECLIPSED.hp / 2 ? ECLIPSED.rage : ECLIPSED.speed, dt, ECLIPSED.radius, fields);
       e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 4));
       if (e.voiceT <= 0 && env.voice) { e.voiceT = rand(4, 8); env.voice('warden', Math.random() < .5 ? 'howl' : 'growl', e.pos.x, 3, e.pos.z, 1); }
     }
