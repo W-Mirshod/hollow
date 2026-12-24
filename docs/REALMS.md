@@ -30,6 +30,21 @@ not the plain, `tests/plain.test.js` for the plain.
 A tool that every world should have is added with `HollowPlain.tool(P => ({ name: ... }))`, with a second argument `true`
 when the worker needs it too.
 
+## A world of many files
+
+A world is written in as many small scripts as is pleasant to work in. They travel as one: `public/<id>/all.js` only names
+them, in the order they run (`map.js` first), and `server.js` sends all of them for it, one behind the other. That one name
+goes into `BOOT_ORDER` (boot.mjs) and `index.html`; the workshop's viewer reads the same list. In node it loads them too:
+
+```js
+// The Hollow Heart's world, in the order it is put together.
+//= map.js skulls.js wax.js
+//= vault.js floor.js air.js
+if (typeof module === 'object') for (const [, l] of require('node:fs').readFileSync(__filename, 'utf8').matchAll(/^\/\/= (.+)$/gm)) for (const f of l.trim().split(/\s+/)) require('./' + f);
+```
+
+The worker runs the same file: nothing in it may touch the page (`document`, `window`) while it loads.
+
 ## What the game asks of a level
 
 `game.js` treats a level as an open world as soon as the object its module's `create()` returns has `open`.

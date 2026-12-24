@@ -336,12 +336,29 @@ function createGameServer(options = {}) {
     return rep;
   }
 
+  // The dozens of small scripts an open world is written in travel as one: <folder>/all.js only names them, in order
+  // (lines of `//= map.js wax.js`), and what is sent for it is all of them, one behind the other.
+  const JOINED = 'all.js', JOIN_RE = /^\/\/= (.+)$/gm;
+  async function joinedParts(filename) {
+    const list = await fs.promises.readFile(filename, 'utf8'), folder = path.dirname(filename);
+    return Promise.all([...list.matchAll(JOIN_RE)].flatMap(m => m[1].trim().split(/\s+/)).filter(name => /^[\w-]+\.js$/.test(name) && name !== JOINED)
+      .map(async name => ({ name, filename: path.join(folder, name), stats: await fs.promises.stat(path.join(folder, name)) })));
+  }
+  async function loadJoined(filename, stats) {
+    const parts = await joinedParts(filename), stamp = [{ stats }, ...parts].map(p => p.stats.size + ':' + p.stats.mtimeMs).join('|');
+    return keepAsset(filename, stamp, async () => Buffer.concat((await Promise.all(parts.map(p => fs.promises.readFile(p.filename))))
+      .flatMap((body, i) => [Buffer.from(`/* ${parts[i].name} */\n`), body, Buffer.from('\n;\n')])));
+  }
+
   function loadAsset(filename, stats) {
-    const stamp = stats.size + ':' + stats.mtimeMs;
+    if (path.basename(filename) === JOINED) return loadJoined(filename, stats);
+    return keepAsset(filename, stats.size + ':' + stats.mtimeMs, () => fs.promises.readFile(filename));
+  }
+  function keepAsset(filename, stamp, read) {
     const cached = assets.get(filename);
     if (cached && cached.stamp === stamp) return cached.ready;
     const entry = { stamp, derived: new Map() };
-    entry.ready = fs.promises.readFile(filename)
+    entry.ready = read()
       .then(body => represent(body, compressible(filename)))
       .then(rep => Object.assign(entry, { rep }));
     entry.ready.catch(() => { if (assets.get(filename) === entry) assets.delete(filename); });
