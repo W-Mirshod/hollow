@@ -68,6 +68,6 @@
   // Wall that ran off from it, 9 m long along x, 1.3 m thick, alike on both sides: _a stands 7 m high, _b falls toward its +x end.
   P.part('arrival_wall_a', { size: [10.6, 7.8, 3.6], solid: box(4.5, .75, 6.5), far: 420 });
   P.part('arrival_wall_b', { size: [10.8, 6.2, 4.4], solid: [box(1.6, .75, 5.6, { x: -2.9 }), box(1.3, .75, 3.4, { x: 0 }), box(1.6, .75, 1.2, { x: 2.9 })], far: 420 });
-  P.part('arrival_bench', { size: [2.6, .56, .86], solid: box(1.3, .36, .5), far: 170 });
+  P.part('arrival_bench', { size: [2.6, .56, .86], solid: box(1.3, .36, .5), far: 170, shadow: false });
   P.part('arrival_lamp', { size: [1.5, 2.65, 1.5], solid: box(.56, .44, 2.6), far: 220 });           // a light in a niche, open toward +z: flame and lamp at y 1.42, z .12
 });

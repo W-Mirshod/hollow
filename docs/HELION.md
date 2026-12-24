@@ -8,7 +8,7 @@ Level 3, Blood Eclipse, rebuilt from nothing: a white holy city on ten kilometre
 
 Helion worshipped the sun. On the day of the eclipse its priests stopped the sun over the city with three great mirrors, so that it would never be dark. The sea, which goes where the sky tells it, stood up all round the horizon and never fell. The city drowned, the city dried. Everyone who knelt that day still kneels, turned to salt, facing the sun. The moon has been sliding over that stopped sun ever since, a little more each hour.
 
-The survivor comes down the Pilgrims' Stair in the south. Straight ahead, thousands of kneeling backs, a white avenue, an altar with a bronze eye hung over it, a bronze gate, and behind and above all of it **a wave 130 m high, frozen as it breaks over the city, with a black sun standing on its lip.** That one picture is the level. Everything else serves it.
+The survivor comes down the Pilgrims' Stair in the south. Straight ahead, thousands of kneeling backs, a white avenue, an altar with a bronze eye hung over it, a bronze gate, and behind and above all of it **a wave up to 300 m high, frozen as it breaks over the city, with a black sun standing on its lip.** That one picture is the level. Everything else serves it.
 
 **The look: ivory, black, one red.**
 - Everything men made is white: marble, lime plaster, salt. It is what makes the level readable without a torch, under any sky.
@@ -27,7 +27,7 @@ References to have in mind: the Great Wave (its claws of foam), salt flats at Uy
 Metres; x east, z south, **north is -z, and the sun is north**. The Sun Altar is (0, 0). The world is x -5120 .. 5120, z -1024 .. 9216, in blocks of 128 m. Yaw 0 looks north. A part's front is +z.
 
 - **The sun**: straight north on the avenue's axis (azimuth 0), 21 degrees up, direction to it `(0, .3584, -.9336)`. It does not move: the city stopped it. Its disc is .105 rad in radius, twelve times larger than life.
-- **The sea's foot** is a rounded rectangle, x +-4860, z -440 .. 9000, corners 1600, with slow bays of some 50 m (none within 500 m of the gate). The wave is 90 to 140 m high, 140 at the gate, its lip hanging 25 to 45 m inward.
+- **The sea's foot** is a rounded rectangle, x +-4860, z -440 .. 9000, corners 1600, with slow bays of some 50 m (none within 500 m of the gate). The wave is 90 to 140 m high; on both sides of the gate it rears up to about 300 m, and dips to 140 m between, where the sun stands. Its lip hangs 25 to 45 m inward (`stand()` in sea.js).
 - **The avenue**: x = 0, 14 m wide, marble, straight from the gate to z = 700, then a causeway that sways on south.
 - **The cross streets**, 8 m wide, marble: `z = 168` from x -560 to 560, `z = -192` from -430 to 430. **The long streets**: `x = -232` and `x = 240`, z -192 to 560. The mirrors and the Hall of Hours stand where these meet, so the core is a simple grid one can hold in one's head.
 - Beyond the core, causeways and cart tracks about every kilometre.
@@ -66,7 +66,7 @@ The run: stair, mirror 0, mirror 2, altar, mirror 1, altar, gate is about 2.5 km
 
 **Aqueducts** (not a land: fixed lines, like the pylons of the plain): arches 17 m tall that march for kilometres from the sea to the city. Follow one and one gets home.
 
-**Landmarks out there**, each seen from 600 m and more, each with a cache: the Arena (-640, 780), Fallen Helios (900, 640), the Pharos and the dry quay (1650, 960), the Tomb of the First King (-2400, 900), the Whale (-1250, 1500), the Unfinished Idol (2700, 2300), the Temple of the Wheel (420, 2600), the Brine Mirror (-700, 2900), the Flagship (3400, 1200), Leviathan (-4300, 2700, half out of the Standing Sea), the Orrery (1900, 4300), the Choir of Buoys (-2100, 5200), the Stair to Nothing (120, 6600), the Thousand Suns (-900, 7900).
+**Landmarks out there**, each seen from 600 m and more, each with a cache: the Arena (-640, 780), Fallen Helios (900, 640), the Pharos and the dry quay (1650, 960), the Tomb of the First King (-2400, 900), the Whale (-1250, 1500), the Unfinished Idol (2700, 2300), the Temple of the Wheel (420, 2600), the Brine Mirror (-700, 2900), the Flagship (3400, 1200), Leviathan (-4755, 2700, half out of the Standing Sea), the Orrery (1900, 4300), the Choir of Buoys (-2100, 5200), the Stair to Nothing (120, 6600), the Thousand Suns (-900, 7900).
 
 **Cars** make sense everywhere but in the lanes: the avenue, the cross streets, the plaza and all of the open lands are wide enough, and salt is the best road there is. Pickups stand at the stair's foot, by the Arena, on the quay, at the quarry and in the pans.
 
@@ -126,6 +126,7 @@ state = {
   up: { id: true }   the slabs that stand out of the ground now (P.slabsUp(stage, mirrors, seed), machines.js, pure)
   gate: 0..1         how far the Sun Gate is open
   bell: seconds since the great bell was struck (large: at rest)
+  blink: seconds the lamps still gutter after time has slipped (they light nobody's way meanwhile)
 }
 ```
 
@@ -149,4 +150,8 @@ state = {
 
 ## What it may cost
 
-As the plain: high 220 draws, 900 k triangles, 4 ms of JavaScript; low 90 draws, 200 k triangles. Lighter than the old Blood Eclipse on every quality. Kit at most 12 MB in a file, all of Helion 25 MB (phones 9 MB).
+Measured at the start: high about 220 draws and 375 k triangles, low 110 draws and 160 k; JavaScript under 4 ms. Lighter than the old Blood Eclipse on every quality (`tiers` in `map.js` says how soon shapes give way; small things cast no shadow: `shadow: false`). Kit at most 12 MB in a file, all of Helion 25 MB, of which a visitor loads one kit and one size of each picture. `tests/helion.test.js` holds the budgets, the border and the roads.
+
+**Still water** (`ground.js`, `mirrored`) shows the sky of the hour in few strokes: haze, evening ring, sun or corona, and the wave. The game has no reflections to lend, so what changes in `sky.js` HOURS changes there by itself, but a new thing in the sky has to be told to it.
+
+**Evenly readable without a torch**: mean of the picture and of the ground at least 45 of 255 at every stage, judged in the game with its film look, pixels under 16 below a fifth.

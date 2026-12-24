@@ -24,7 +24,7 @@
     eclipsed: { model: 'eclipsed', size: 3.4, head: [.09, .02, .14], look: { tint: [1, 1, 1], rough: .95 } }
   };
   const STONE = 2.2;                                 // metres a weeping one stands
-  const BODY = 58, SEEN = { high: 260, medium: 210, low: 150 }, FULL = 13;     // metres: up to which each has a body of its own; up to which they are seen; up to which it wears the full shape
+  const BODY = 58, SEEN = { high: 260, medium: 210, low: 130 }, FULL = 13;     // metres: up to which each has a body of its own; up to which they are seen; up to which it wears the full shape
 
   P.figures = function figures(env) {
     const THREE = env.THREE, HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null, dread = typeof self !== 'undefined' && self.HollowCreatureAI ? self.HollowCreatureAI.createDread(THREE) : null;
@@ -66,7 +66,7 @@
         const full = still(b.near[0]), far = b.far.length ? still(b.far[0]) : full;
         // (alive it floats; a statue stands on what is under it, with whatever hangs lowest of its hem sunk in)
         const low = Float32Array.from({ length: full.attributes.position.count }, (_, i) => full.attributes.position.getY(i)).sort(), up = -low[low.length * .012 | 0]; for (const g of new Set([full, far])) { g.translate(0, up, 0); g.computeBoundingSphere(); }
-        const thin = thinned(far, .115, LEAN[pose]), cast = { full, far, thin, tears: null, eyes: null, turn };
+        const thin = thinned(far, quality() === 'low' ? .16 : .115, LEAN[pose]), cast = { full, far, thin, tears: null, eyes: null, turn };
         if (head) { turn.premultiply(head.getWorldQuaternion(new THREE.Quaternion())); const at = head.getWorldPosition(new THREE.Vector3()); at.y += up; weep(cast, full, at, k); }
         casts.push(cast);
       });
@@ -144,7 +144,7 @@
     function stones(list, eye, dt, torch, sees) {
       const reach = SEEN[quality()] || 260, low = quality() === 'low'; crowdT -= dt; const again = crowdT <= 0; if (again) { crowdT = .12; for (const m of crowd) m.count = 0; }
       for (let i = 0; i < list.length; i++) {
-        const s = list[i]; if (!s.ready) continue; const dx = s.pos.x - eye.x, dz = s.pos.z - eye.z, d = Math.sqrt(dx * dx + dz * dz), there = !(s.crumbled > 0), near = there && d < BODY; s.off = d;
+        const s = list[i]; if (!s.ready) continue; const dx = s.pos.x - eye.x, dz = s.pos.z - eye.z, d = Math.sqrt(dx * dx + dz * dz), there = !(s.crumbled > 0), near = there && d < (low ? 18 : BODY); s.off = d;
         if (near) {
           if (!s.g) figure(s); const full = !low && d < (s.full ? FULL + 2 : FULL); if (s.shown !== s.pose || s.full !== full) attitude(s, full);
           s.g.position.set(s.pos.x, s.pos.y, s.pos.z); s.g.rotation.y = s.yaw; s.tears.visible = !!(s.awake && s.wet && d < 45); if (dread && torch) dread.shine(s, torch, EYES, 1, sees);
@@ -216,15 +216,16 @@
       } else e.inner.rotation.x = st === 'down' ? -1.3 * clamp01(e.t * 2) : 0;
       if ((st === 'burn' || sunny) && off < 45 && Math.random() < dt * 9 && env.debris) env.debris(e.pos.x + rand(-.3, .3), (e.pos.y || 0) + rand(.6, 2), e.pos.z + rand(-.3, .3));
     }
-    // It comes down out of the sun and never quite stands on the ground.
+    // It comes down out of the sun, folded up, opens on the way (spread out against the light it would look like a cross) and
+    // never quite stands on the ground.
     function flight(e, dt, st, has, off) {
       const t = e.t, k = clamp01(t / FALLS), own = !!e.mixer; e.phase = (e.phase || 0) + dt;
       e.inner.position.y = st === 'descend' ? 34 * (1 - k) * (1 - k) + .4 : st === 'down' ? own ? .45 * (1 - clamp01(t / .3)) : -.9 : st === 'rise' && own ? .45 * clamp01((t - 1.6) / .9) : st === 'gone' ? -t * 1.2 : .45 + Math.sin(e.phase * 1.7) * .18;
       e.halo.visible = st !== 'down' && st !== 'gone' && !(st === 'rise' && t < 1.6); e.halo.scale.setScalar(3 + Math.sin(e.phase * 6) * .12 + (st === 'descend' ? 5 * (1 - k) : 0));
       if (!own) { e.inner.rotation.x = st === 'down' ? -.5 : 0; return; }
       if (st === 'attack' && !/^attack/.test(e.current)) e.blow = (e.blow || 0) + 1;
-      pose(e, st === 'down' ? 'death' : st === 'attack' ? e.blow % 2 === 0 && has('attack2') ? 'attack2' : 'attack' : st === 'rise' && has('rise') ? 'rise' : st === 'gone' && has('hit') ? 'hit' : has('idle2') ? 'idle2' : 'idle', st === 'down' || st === 'attack' || st === 'rise');
-      const now = e.actions[e.current]; if (now) now.timeScale = st === 'rise' ? now.getClip().duration / UP : st === 'attack' ? now.getClip().duration / 1.6 : 1; e.mixer.update(dt);
+      pose(e, st === 'down' ? 'death' : st === 'attack' ? e.blow % 2 === 0 && has('attack2') ? 'attack2' : 'attack' : (st === 'rise' || st === 'descend') && has('rise') ? 'rise' : st === 'gone' && has('hit') ? 'hit' : has('idle2') ? 'idle2' : 'idle', st === 'down' || st === 'attack' || st === 'rise' || st === 'descend');
+      const now = e.actions[e.current]; if (now) now.timeScale = st === 'rise' ? now.getClip().duration / UP : st === 'descend' ? now.getClip().duration / FALLS : st === 'attack' ? now.getClip().duration / 1.6 : 1; e.mixer.update(dt);
     }
     function frameHead(e) {
       const head = e && e.g && e.g.userData.head; if (!head || !e.headBone || head.parent !== e.g) return;         // (it rides on the head bone already)

@@ -186,6 +186,8 @@
       follow(eye, dt, state); t = timed('machines', t);
       const k = clamp01(state.k || 0); plain.night.value = k * (1 - .8 * clamp01(state.dawn || 0)); plain.update(eye, facing, dt); t = timed('stream', t);
       for (const name of order) { const piece = pieces[name]; if (!piece || !piece.update) continue; try { piece.update(eye, dt, k); } catch (error) { failed(name)(error); if (piece.group) group.remove(piece.group); pieces[name] = null; } t = timed(name, t); }
+      // When time slips every lamp gutters for a breath or two, and lights nobody's way meanwhile (bloodeclipse.js, lamplight).
+      if (state.blink > 0 && plain.lamps && plain.lamps.gain) plain.lamps.gain.value *= .1 + .6 * Math.max(0, Math.sin(clock * 17) * Math.sin(clock * 7.3)) ** 2;
       light(eye, k); stats.js = performance.now() - t0;
     }
 

@@ -17,11 +17,11 @@
   const lamp = (name, def, lit) => { P.part(name, def); P.part(name + '_lit', { size: lit, far: def.far * 1.25, keep: .1, shadow: false }); };
 
   /* ---------- rubble ---------- */
-  P.part('rubble_s', { size: [1.15, .44, 1.02], solid: post(.3, .35), far: 100, shadow: true });
-  P.part('rubble_m', { size: [2.02, .79, 1.73], solid: post(.58, .6, .05, -.05), far: 160 });
+  P.part('rubble_s', { size: [1.15, .44, 1.02], solid: post(.3, .35), far: 100, shadow: false });
+  P.part('rubble_m', { size: [2.02, .79, 1.73], solid: post(.58, .6, .05, -.05), far: 160, shadow: false });
   P.part('rubble_l', { size: [3.47, 1.3, 3.38], solid: [post(1.1, 1, -.05, .2), box(.5, .4, .5, { x: -1.25, z: .1 }), box(.35, .5, .6, { x: 1.2 })], far: 240 });
   P.part('rubble_corner', { size: [2.1, 1.54, 2.2], solid: [box(.42, .62, 1.2, { x: -.58, z: -.4 }), box(.4, .42, .6, { x: .22, z: -.35 }), box(.32, .26, .6, { x: -.6, z: .45 })], far: 200 });   // fills the angle of two walls, one on its -x side, one on its -z side; the corner is at (-1.1, -1.1)
-  P.part('marble_scatter', { size: [3.44, .32, 3.22], far: 140 });                                    // flat: under walls that lost their slabs, on squares
+  P.part('marble_scatter', { size: [3.44, .32, 3.22], shadow: false, far: 140 });                                    // flat: under walls that lost their slabs, on squares
   P.part('tile_shards', { size: [1.24, .18, 1.38], far: 90, shadow: false });                         // under the eaves
   P.part('stair_broken', { size: [1.86, .84, 1.6], solid: [box(.4, .36, .75, { x: -.32, z: -.35 }), box(.5, .3, .4, { x: -.4, z: .35 }), box(.32, .5, .42, { x: .6, z: -.1 })], far: 170 });   // its steps climb toward -z and end in the air
   P.part('lintel_fallen', { size: [2.7, .59, 1.17], solid: box(1.25, .27, .5, { yaw: -.2 }), far: 180 });   // along x, broken in the middle, a word of the city's signs on it; before a door that lost it
@@ -32,16 +32,16 @@
   P.part('skull', { size: [.27, .24, .28], far: 60, shadow: false });                                 // looks +z; may stand on steps and ledges
   P.part('skulls_three', { size: [.69, .24, .52], far: 80, shadow: false });
   P.part('skeleton_lying', { size: [1.05, .27, 2.11], far: 130 });                                    // on its back in the salt, its head at -z, a hand on its eyes
-  P.part('skeleton_sitting', { size: [.83, .88, 1.15], solid: post(.3, .8, 0, -.2), far: 130 });      // its back to a wall: the wall's face at z -.42. A small gold sun lies in its lap
-  P.part('bone_heap', { size: [1.97, .53, 1.79], solid: box(.5, .36, .4, { z: -.05 }), far: 160 });
+  P.part('skeleton_sitting', { size: [.83, .88, 1.15], solid: post(.3, .8, 0, -.2), far: 130, shadow: false });      // its back to a wall: the wall's face at z -.42. A small gold sun lies in its lap
+  P.part('bone_heap', { size: [1.97, .53, 1.79], shadow: false, solid: box(.5, .36, .4, { z: -.05 }), far: 160 });
   P.part('bone_drift', { size: [4.3, .74, 1.59], solid: box(1.95, .28, .55, { z: -.32 }), far: 220 }); // blown along the foot of a wall: the wall's face at z -.55. One every 3.8 m makes a long one
   P.part('ox_skull', { size: [1.01, .53, .76], far: 120, shadow: true });                             // looks +z
   P.part('ribcage', { size: [.94, .8, 1.89], solid: box(.36, .75, .6), far: 150 });                   // of a beast, half in the ground, along z
 
   /* ---------- what pilgrims carried ---------- */
   P.part('sandals', { size: [.4, .07, .46], far: 50, shadow: false });                                // a pair, their heels at -z: before doors, beside water, at the edge of things
-  P.part('sandal_pile', { size: [2.54, .74, 2.16], solid: post(.72, .5), far: 190 });                 // at the gates and temple doors, where all took them off
-  P.part('staffs', { size: [1.07, 1.92, .75], solid: box(.45, .14, 1.6, { z: -.16 }), far: 150 });    // lean on a wall: its face at z -.26
+  P.part('sandal_pile', { size: [2.54, .74, 2.16], shadow: false, solid: post(.72, .5), far: 190 });                 // at the gates and temple doors, where all took them off
+  P.part('staffs', { size: [1.07, 1.92, .75], shadow: false, solid: box(.45, .14, 1.6, { z: -.16 }), far: 150 });    // lean on a wall: its face at z -.26
   P.part('satchel', { size: [.58, .21, .46], far: 70, shadow: false });
   P.part('begging_bowls', { size: [.61, .22, .63], far: 70, shadow: false });
   P.part('sun_string', { size: [1.16, .04, .44], far: 70, shadow: false });                           // small discs on a cord, dropped; also on steps
@@ -58,8 +58,8 @@
   P.part('hair_braids', { size: [1.06, .21, .91], far: 90, shadow: false });                          // cut off and thrown together; the shears lie well beside it
 
   /* ---------- what the sea left ---------- */
-  P.part('driftwood', { size: [2.49, .59, .87], solid: box(.95, .17, .38), far: 170 });               // along x
-  P.part('wrack_planks', { size: [2.52, .39, 1.61], far: 150 });                                      // of a boat's side, along x
+  P.part('driftwood', { size: [2.49, .59, .87], shadow: false, solid: box(.95, .17, .38), far: 170 });               // along x
+  P.part('wrack_planks', { size: [2.52, .39, 1.61], shadow: false, far: 150 });                                      // of a boat's side, along x
   P.part('nets_dried', { size: [2.09, .47, 1.89], solid: box(.5, .38, .35, { x: -.15, z: -.1 }), far: 150 });
   P.part('rope_coil', { size: [.93, .21, 1.2], far: 90, shadow: false });
   P.part('fish_bones', { size: [1.04, .09, .61], far: 90, shadow: false });                           // its head at +x
@@ -86,11 +86,11 @@
   P.part('barricade_sacks', { size: [3.6, .74, 1.69], solid: [box(1.4, .33, .6, { x: .1, z: .08 }), box(.3, .22, .4, { x: 1.4, z: -.35 })], far: 220 });   // waist high to one who kneels; front +z
   P.part('survivor_camp', { size: [2.1, .47, 2.2], solid: box(.3, .2, .42, { x: .72, z: -.65 }), far: 150 });   // bedroll, dead fire, pack. A cache: b.loot at (.1, .1) from its middle, between bed and fire
   P.part('city_chest', { size: [1.28, .64, 1.04], solid: box(.5, .29, .6), far: 150 });               // front +z
-  P.part('city_chest_open', { size: [1.28, .8, 1.14], solid: box(.5, .29, .43), far: 150 });          // the same chest at the same place, open, lined with red: loot stands at its middle, .25 m up, or before it at z .75
+  P.part('city_chest_open', { size: [1.28, .8, 1.14], solid: box(.5, .29, .43), far: 150, shadow: false });          // the same chest at the same place, open, lined with red: loot stands at its middle, .25 m up, or before it at z .75
 
   /* ---------- small horrors: one to a place, never on a road ---------- */
   P.part('teeth_ledge', { size: [1, .3, .49], solid: box(.48, .12, .28), far: 80 });                  // real ones, set in plaster; front +z, its back (z -.13) to a wall, or on a step
-  P.part('bell_heap', { size: [.95, .35, .89], far: 100, shadow: true });                             // hand bells without clappers
+  P.part('bell_heap', { size: [.95, .35, .89], far: 100, shadow: false });                             // hand bells without clappers
   P.part('eye_pebbles', { size: [.74, .09, .74], far: 60, shadow: false });                           // painted; all look up
   P.part('wrapped_long', { size: [1.11, .41, 3.85], far: 170, shadow: true });                        // tied like the dead, too long, bent where nobody bends; along z, its head at -z
   return P;

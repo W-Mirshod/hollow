@@ -43,7 +43,7 @@
   P.part('quarry_scaffold', { size: [5.5, 6.1, 2.5], solid: [-2.6, -.85, .9, 2.6].map(x => round(.12, 2.4, { x, z: .65 })), far: 340 });                    // leans on a face .9 m behind its middle
   P.part('quarry_tools', { size: [1.8, .55, 1.4], solid: box(.65, .4, .32), far: 90, shadow: false });
   P.part('wedge_row', { size: [3.3, .65, 1.8], solid: box(1.4, .5, .45), far: 120 });
-  P.part('chip_baskets', { size: [1.5, .8, 1.5], solid: round(.45, .4, { x: -.15 }), far: 110 });
+  P.part('chip_baskets', { size: [1.5, .8, 1.5], shadow: false, solid: round(.45, .4, { x: -.15 }), far: 110 });
   P.part('chip_heap', { size: [3.2, .95, 2.7], solid: round(.95, .55), far: 190 });
   P.part('quarry_leanto', { size: [4.9, 2.9, 4], far: 280, keep: 2.6, roof: box(2.3, 1.6, 2), solid: [[-2.1, 1.25], [0, 1.25], [2.1, 1.25], [-2.1, -1.35], [2.1, -1.35]].map(([x, z]) => round(.1, 2, { x, z })).concat([box(.85, .23, .42, { x: -.7, z: -.75 })]) });   // open in front (+z); lamp at [.9, 1.85, 1.3]
   return P;

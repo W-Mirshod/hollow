@@ -61,8 +61,8 @@
   P.part('banner_pole', { size: [1.65, 6.15, .8], solid: round(.16, 5.4, -.6, 0), far: 280, keep: .6 });                            // the pole at x -.6, the cloth flies to +x
   P.part('tent_pilgrim', { size: [5.3, 2.9, 4.8], solid: [...ring(2.02, .2, 1.3, .36, 8), round(.07, 2.7, .03, -.01)], roof: { hx: 1.45, hz: 1.45, h: 1.7 }, far: 260, keep: 2.5, lamp: [.45, 1.7, .1] });   // its door toward +z, 1.4 m wide
   P.part('tent_collapsed', { size: [4, 1.75, 3.8], solid: [round(.5, 1.2, -.58, .1), round(.4, .5, .75, -.35)], far: 220, keep: 1.8 });
-  P.part('bedding_rolls', { size: [1.2, .62, 2.1], solid: box(.5, .36, .58, { z: -.06 }), far: 120, keep: .8 });
+  P.part('bedding_rolls', { size: [1.2, .62, 2.1], solid: box(.5, .36, .58, { z: -.06 }), far: 120, shadow: false, keep: .8 });
   P.part('canopy_poles', { size: [4.2, 3.3, 3.4], solid: [round(.08, 2.9, -1.93, -1.54), round(.08, 2.6, 1.91, -1.5), round(.08, 2.8, 1.87, 1.55), round(.08, 2.7, -1.93, 1.52)], roof: { hx: 1.7, hz: 1.3, h: 2.2 }, far: 240, keep: 2.2, lamp: [0, 2, 0] });
-  P.part('cloth_bundles', { size: [1.65, .6, 1.4], solid: [round(.37, .5, -.42, .02), round(.3, .42, .18, .36)], far: 120, keep: .7 });
+  P.part('cloth_bundles', { size: [1.65, .6, 1.4], shadow: false, solid: [round(.37, .5, -.42, .02), round(.3, .42, .18, .36)], far: 120, keep: .7 });
   P.part('prayer_mat', { size: [.85, .07, 1.65], far: 80, keep: .5, shadow: false });                                               // its half sun toward -z, where the sun is
 });

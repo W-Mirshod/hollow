@@ -6,4 +6,4 @@
 //= lamps.js aqueducts.js landmarks-giants.js landmarks-wonders.js core.js core-mirrors.js core-altar.js
 //= lands-city.js lands-temple.js lands-sea.js lands-dead.js machines.js
 //= sky.js ground.js life.js sea.js sound.js stage.js story-figures.js
-if (typeof module === 'object') for (const [, l] of require('node:fs').readFileSync(__filename, 'utf8').matchAll(/^\/\/= (.+)$/gm)) for (const f of l.trim().split(/\s+/)) require('./' + f);
+if (typeof module === 'object') { module.exports = require('./map.js'); for (const [, l] of require('node:fs').readFileSync(__filename, 'utf8').matchAll(/^\/\/= (.+)$/gm)) for (const f of l.trim().split(/\s+/)) require('./' + f); }

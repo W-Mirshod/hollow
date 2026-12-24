@@ -43,7 +43,7 @@
   P.part('salt_polygons_b', { size: [5.7, .16, 6.6], far: 110, keep: .6, shadow: false });
   P.part('brine_rim', { size: [5, .26, 5], far: 170, keep: 2.6, shadow: false });                       // paint the ground's water into it, r 1.9; highest toward +z
   P.part('salt_bank', { size: [7.6, 1.25, 2.1], solid: box(2.6, .4, .9, { z: -.75 }), far: 230, keep: .8 });   // lies along x, its upright back at z -1.15 against a wall, sloping to +z
-  P.part('salt_drift_small', { size: [2.6, .55, 1.2], far: 110, keep: .4 });                            // the same, small: its back at z -.55
+  P.part('salt_drift_small', { size: [2.6, .55, 1.2], shadow: false, far: 110, keep: .4 });                            // the same, small: its back at z -.55
   P.part('salt_mushroom', { size: [1.55, 1.6, 1.45], solid: [round(.34, 1.1), round(.66, 1.55, { y0: .95 })], far: 190 });
   P.part('salt_boulder', { size: [1.8, 1.05, 1.5], solid: round(.68, .85), far: 170 });
   P.part('salt_pillar_a', { size: [2.8, 4.8, 2.6], solid: round(.85, 4.4), far: 340 });                 // looks toward +z
