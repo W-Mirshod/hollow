@@ -435,6 +435,10 @@
     // and up again with whoever is aboard.
     const heli = new THREE.Group(); heli.name = 'city-helicopter'; heli.visible = false; group.add(heli);
     let rotor = null, tail = null, rotorT = 0; const lampAt = new THREE.Vector3(), aim = new THREE.Vector3(), _hole = new THREE.Vector3(), HIGH = 120;
+    function dropHeli() {
+      heli.traverse(o => { if (!o.isMesh) return; const m = o.material; o.geometry.dispose(); m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); });
+      heli.clear(); rotor = tail = null;
+    }
     async function loadHeli() {
       const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
       const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
@@ -1038,7 +1042,7 @@
     }
     function free() {
       if (!plain || shown) return; if (!loaded) { loading?.then(() => free()); return; }
-      clearEnemies(); for (let i = parts.length - 1; i >= 0; i--) parts[i].free?.(); sound?.free?.(); parts.length = 0; for (const k in scenery) delete scenery[k]; plain = sound = null; tier = ''; loading = null; loaded = false; heli.clear(); rotor = tail = null;
+      clearEnemies(); for (let i = parts.length - 1; i >= 0; i--) { parts[i].free?.(); if (parts[i].group) group.remove(parts[i].group); } sound?.free?.(); parts.length = 0; for (const k in scenery) delete scenery[k]; plain = sound = null; tier = ''; loading = null; loaded = false; dropHeli();
       for (const l of pools.values()) l.length = 0;
     }
     function setShown(on) {
