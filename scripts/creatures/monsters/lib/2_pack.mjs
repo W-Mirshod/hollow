@@ -71,7 +71,7 @@ const tex = cfg.tex || 1024;
 await doc.transform(
   textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^baseColor/, resize: [tex, tex], quality: cfg.q || 82 }),
   textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^normal/, resize: [cfg.normal || tex, cfg.normal || tex], quality: cfg.nq || 90 }),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(?!baseColor|normal)/, resize: [cfg.orm || 512, cfg.orm || 512], quality: cfg.oq || 80 }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(?!baseColor|normal)/, resize: [cfg.orm || 512, cfg.orm || 512], quality: 80 }),
   prune({ keepLeaves: true }),
   meshopt({ encoder: MeshoptEncoder, level: cfg.level || 'medium' })
 );

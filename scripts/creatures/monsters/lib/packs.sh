@@ -1,0 +1,2 @@
+# packs.sh <in.glb> <name> <out dir> [q nq oq] [far colour far normal] : the full file and the phone file
+cd ~/pack; node pack.mjs "$1" "$3/$2.glb" "{\"tex\":1280,\"normal\":1024,\"orm\":512,\"fartex\":512,\"level\":\"high\",\"tolerance\":0.0006,\"q\":${4:-72},\"nq\":${5:-66},\"oq\":${6:-60}}" | tail -1; node pack.mjs "$1" "$3/$2_lo.glb" "{\"tex\":${7:-768},\"normal\":${8:-768},\"orm\":256,\"keep\":\"_lod\$\",\"level\":\"high\",\"tolerance\":0.0006,\"q\":78,\"nq\":72,\"oq\":65}" | tail -1; ls -l "$3/$2.glb" "$3/$2_lo.glb" | awk '{print $5,$9}'

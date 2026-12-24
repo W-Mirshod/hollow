@@ -32,6 +32,31 @@ def slerp(a, b, w):
     """Between two sets of rotation matrices, w 0..1 (array over frames or a number)."""
     qa, qb = m2q(a), m2q(b); d = (qa * qb).sum(-1, keepdims=True); qb = np.where(d < 0, -qb, qb); d = np.clip(np.abs(d), 0, 1); th = np.arccos(d); w = np.asarray(w, float); w = w.reshape(w.shape + (1,) * (th.ndim - w.ndim))
     s = np.sin(th); near = s < 1e-4; s = np.where(near, 1, s); return q2m(np.where(near, (1 - w) * qa + w * qb, (np.sin((1 - w) * th) * qa + np.sin(w * th) * qb) / s))
+def calm(R, cap=30, reach=3):
+    """Spreads a turn that happens in one frame over its neighbours until no step is more than `cap` degrees. The ends stay."""
+    q = same_side(m2q(np.asarray(R, float))); n = len(q)
+    for _ in range(400):
+        step = 2 * np.degrees(np.arccos(np.clip(np.abs((q[1:] * q[:-1]).sum(1)), 0, 1))); bad = np.nonzero(step > cap)[0]
+        if not len(bad) or n < 4: break
+        w = np.zeros(n)
+        for i in bad: w[max(1, i + 1 - reach):min(n - 1, i + 1 + reach)] = 1
+        w[0] = w[-1] = 0; m = q.copy(); m[1:-1] = q[:-2] + 2 * q[1:-1] + q[2:]; q = q + (m / np.linalg.norm(m, axis=1, keepdims=True) - q) * w[:, None]; q /= np.linalg.norm(q, axis=1, keepdims=True)
+    return q2m(q)
+def steady(e, p, sure, cap=22):
+    """Which way an elbow or knee points (p) while the limb's line (e) swings close past that way: there p jumps to the other side in one frame.
+    Measured as an angle in a frame that is carried along with the limb without rolling, the jump becomes a turn over several frames."""
+    n = len(e); r = np.empty((n, 3)); r[0] = p[0]
+    for i in range(1, n): v = r[i - 1] - e[i] * (r[i - 1] @ e[i]); r[i] = v / max(np.linalg.norm(v), 1e-9)
+    s = np.cross(e, r); th = np.unwrap(np.arctan2((p * s).sum(1), (p * r).sum(1)))
+    if n < 4 or np.degrees(np.abs(np.diff(th))).max() < cap: return p
+    w = np.clip(sure, .02, 1)[:, None] ** 2; x = np.arange(n); K = np.exp(-.5 * ((x[:, None] - x) / 1.6) ** 2) * w[:, 0]; t2 = (K @ th) / K.sum(1); ends = np.minimum(1, np.minimum(x, n - 1 - x) / 4); th = th + (t2 - th) * ends
+    for _ in range(600):
+        bad = np.nonzero(np.degrees(np.abs(np.diff(th))) > cap)[0]
+        if not len(bad): break
+        k = np.zeros(n)
+        for i in bad: k[max(1, i - 2):min(n - 1, i + 4)] = 1
+        m = th.copy(); m[1:-1] = (th[:-2] + 2 * th[1:-1] + th[2:]) / 4; th = th + (m - th) * k
+    return norm(r * np.cos(th)[:, None] + s * np.sin(th)[:, None])
 def curve(n, keys, loop=False, fps=FPS):
     """A channel from [(second, value), ...]: smooth, no overshoot (monotone cubic); flat where it turns round. Values may be vectors."""
     t = np.arange(n) / fps; k = sorted(keys, key=lambda x: x[0]); x = np.array([a[0] for a in k], float); v = np.array([a[1] for a in k], float); flat = v.ndim == 1; v = v.reshape(len(x), -1)
@@ -114,10 +139,11 @@ class Pose:
         r = self.rig; D, H = self.world(); A = H[up]; Dp = D[r.parent[up]]; keep = D[end] if turn is None else np.broadcast_to(turn, (self.n, 3, 3)); u0 = r.head[lo] - r.head[up]; w0 = r.head[end] - r.head[lo]; a, b = np.linalg.norm(u0), np.linalg.norm(w0)
         T = np.broadcast_to(np.asarray(target, float), (self.n, 3)); d = T - A; L = np.linalg.norm(d, axis=1); m = (a + b); s = soft * m; k = m * .999 - s
         L2 = np.where(L > s, s + k * (1 - np.exp(-(L - s) / k)), L); L2 = np.maximum(L2, abs(a - b) * 1.02 + 1e-6); e = norm(d); pole = np.broadcast_to(np.asarray(pole, float), (self.n, 3)); p = norm(pole - e * (pole * e).sum(1, keepdims=True))
+        p = steady(e, p, np.linalg.norm(pole - e * (pole * e).sum(1, keepdims=True), axis=1) / np.maximum(np.linalg.norm(pole, axis=1), 1e-9))
         c = np.clip((a * a + L2 * L2 - b * b) / (2 * a * L2), -1, 1)[:, None]; u = e * c + p * np.sqrt(1 - c * c); mid = A + u * a; w = norm(A + e * L2[:, None] - mid)
         ref = -np.eye(3)[1] if up.startswith('thigh') else np.eye(3)[1]
         def frame(x, q): q = norm(q - x * (q * x).sum(-1, keepdims=True)); return np.stack([x, q, np.cross(x, q)], -1)
-        Du = mul(frame(u, p), tr(frame(norm(u0), ref))); Dw = mul(frame(w, p), tr(frame(norm(w0), ref)))
+        Fu = frame(u, p); hinge = Fu[..., 2]; Du = mul(Fu, tr(frame(norm(u0), ref))); Dw = mul(np.stack([w, np.cross(hinge, w), hinge], -1), tr(frame(norm(w0), ref)))   # both halves share the hinge: bent past a right angle, the lower one must not turn over
         self.d[up] = mul(tr(Dp), Du); self.d[lo] = mul(tr(Du), Dw); self.d[end] = mul(tr(Dw), keep); return self
     def leg(self, s, ankle, turn=None, pole=(0, -1, 0)): return self.ik('thigh_' + s, 'calf_' + s, 'foot_' + s, ankle, pole, turn)
     def arm(self, s, wrist, pole=(0, 1, -.3), turn=None): return self.ik('upperarm_' + s, 'lowerarm_' + s, 'hand_' + s, wrist, pole, turn)

@@ -1,0 +1,2 @@
+# far.sh <name> <full shape .glb> <triangles> : a far (phone) mesh of its own from the full shape, regions in regions_far.json -> work/<name>_far.npz, which build.py's far_mesh picks up
+. ~/env.sh; export AI BLENDER KIT HOLLOW_WORK; cd ~/work/$1; $BLENDER -b --factory-startup -P ~/work/kit2/shell.py -- $2 far.blend 1.9 $3 regions_far.json 2>&1 | grep --line-buffered -E "Error|SHELL|line"; cp far.blend.npz ~/work/work/$1_far.npz

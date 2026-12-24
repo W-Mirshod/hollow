@@ -3,6 +3,7 @@
 // mesh, re-encodes textures as WebP and compresses everything with meshopt.
 //   node pack.mjs <in.glb> <out.glb> '<json>'
 // json: { tex: 1024, normal: 1024, orm: 512, tris: 20000 (simplify meshes above it), keep: "regex of mesh names to keep",
+//         fartex: 512, q / nq / oq: WebP quality of colour / normal / roughness, level: 'high', tolerance: of the keyframes,
 //         drop: "regex of mesh names to drop", hideLod: true, anims: "regex of animation names to keep" }
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -67,14 +68,14 @@ if (cfg.tris) {
     console.log('simplified', Math.round(total), '->', Math.round(after));
   }
 }
-const tex = cfg.tex || 1024;
-await doc.transform(
-  textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^baseColor/, resize: [tex, tex], quality: cfg.q || 82 }),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^normal/, resize: [cfg.normal || tex, cfg.normal || tex], quality: cfg.nq || 90 }),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(?!baseColor|normal)/, resize: [cfg.orm || 512, cfg.orm || 512], quality: 80 }),
-  prune({ keepLeaves: true }),
-  meshopt({ encoder: MeshoptEncoder, level: cfg.level || 'medium' })
-);
+// "fartex": size of the far mesh's own pictures where both meshes are in one file (there it is only seen from far away).
+const tex = cfg.tex || 1024, size = [tex, cfg.normal || tex, cfg.orm || 512], q = [cfg.q || 82, cfg.nq || 90, cfg.oq || 80], slots = [/^baseColor/, /^normal/, /^(?!baseColor|normal)/];
+for (const m of root.listMaterials()) if (/_lod(\.\d+)?$/.test(m.getName())) for (const t of [m.getBaseColorTexture(), m.getNormalTexture(), m.getMetallicRoughnessTexture(), m.getOcclusionTexture()]) t?.setName('far_' + t.getName());
+for (const far of cfg.fartex ? [true, false] : [false]) for (let i = 0; i < 3; i++) {
+  const n = far ? Math.min(size[i], cfg.fartex) : size[i];
+  await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', slots: slots[i], resize: [n, n], quality: q[i], pattern: cfg.fartex ? (far ? /^far_/ : /^(?!far_)/) : /^/ }));
+}
+await doc.transform(prune({ keepLeaves: true }), meshopt({ encoder: MeshoptEncoder, level: cfg.level || 'medium' }));
 await io.write(output, doc);
 let tris = 0;
 for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) tris += (prim.getIndices()?.getCount() || 0) / 3;

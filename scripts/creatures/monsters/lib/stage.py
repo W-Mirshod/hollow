@@ -7,8 +7,8 @@ def rigged(o): return next(x for x in o if x.type == 'ARMATURE')
 if not more:
     bpy.ops.wm.open_mainfile(filepath=W + f'work/{key}_rig.blend'); arm = rigged(bpy.data.objects); m = [o for o in bpy.data.objects if o.type == 'MESH'][0]; R.flatten(arm, [m], []); p = R.head_of(arm, 'pelvis')
     for o in (arm, m): o.matrix_world = Matrix.Translation((-p.x, -p.y, 0)) @ o.matrix_world
-    R.select_only([arm, m]); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True); m.name = m.data.name = key; m.data.validate()
-    lo = B.far_mesh(m, cfg['lo'], key + '_lod', cfg.get('lo_tex', 1024)); R.log('tris', R.tris([m]), 'lod', R.tris([lo])); bpy.ops.wm.save_as_mainfile(filepath=W + f'work/{key}_far.blend')
+    R.select_only([arm, m]); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True); m.name = m.data.name = key; m.data.validate(); m['shift'] = (-p.x, -p.y)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import far_mesh as FM; lo = FM.far_mesh(m, cfg['lo'], key + '_lod', cfg.get('lo_tex', 1024), cfg.get('dense', ())); [o.pop('shift', None) for o in (m, lo)]; R.log('tris', R.tris([m]), 'lod', R.tris([lo])); bpy.ops.wm.save_as_mainfile(filepath=W + f'work/{key}_far.blend')
 else:
     src = W + f'work/{key}_far.blend'; bpy.ops.wm.open_mainfile(filepath=src if os.path.exists(src) else W + f'work/{key}_rig.blend'); bpy.context.scene.render.fps = R.FPS; arm = rigged(bpy.data.objects); ms = [o for o in bpy.data.objects if o.type == 'MESH']
     lo = [o for o in ms if o.name.endswith('_lod')] or ms; T = R.resolve(arm, {c: c for c in R.CANON if c in arm.data.bones}); meta = json.load(open(W + 'clips/clips.json')); S = {k: B.shipped(k) for k in {c[1].split(':')[0] for c in cfg['clips']} - {'s'}}; acts = []

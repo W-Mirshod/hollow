@@ -55,8 +55,9 @@ word for word is in `monsters/lib/`; put both folders on the Python path. The mo
 - `quad.py` and `moves.py` (Fetch, Sewer Hound): a four-legged skeleton and its gaits, all scripted.
 - `air.py` (the flyers): wings, tails and loose cloth in a loop that closes.
 - `flaps.py` (weights along the skin for a mouth or wound that opens), `lowpoly_keep.py` (spends the triangles on the regions
-  you name: face, hands), `bake_reach.py` (a bake that finds the far side of deep folds), `gutter.py` (bleeds colour past the
-  texture's edges: Blender 4.5 leaves dark seams on a small far mesh without it).
+  you name: face, hands), `bake_reach.py` (a bake that finds the far side of deep folds), `congregation/shell.py`
+  with `far_mesh.py` (a far mesh cut from one closed skin round a body made of many loose parts).
+- `ai3d/gutter.mjs`: colours the empty texels round the patches of a finished far mesh, where an older bake left thin dark lines.
 
 Blows must land in the clip when the game says so: the Eclipse's walkers at .5 s, the Congregation .85, the Unlit .5, the
 Eclipsed at 44% of its clip, everything in the Heart and the town .3, the Mother .7, the Butcher .45 and 1.1, the Follower at
