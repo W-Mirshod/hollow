@@ -19,13 +19,10 @@
 //     vertex shader reads the masks and decides what a blade is, so grass, sedge and wheat share the triangles.
 //     The list of patches in view is dealt again only when the eye has moved or turned a little (some microseconds).
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./world.js'));
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./floor.js'));
   else factory(root.HollowPlain);
 })(typeof self !== 'undefined' ? self : this, function (P) {
   'use strict';
-  const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
-  const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
-  const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const WINDOW = 1024, SMALL = 64, SNAP = 4;          // metres: the masks' period, the surfaces' period, the corner's step
 
   // The nine grounds. file: its set under textures/plain (stand: what serves until it is there). tile: metres a repeat;
@@ -77,36 +74,7 @@
     const one = float(1), turn = v => vec2(v.x.mul(.6).sub(v.y.mul(.8)), v.x.mul(.8).add(v.y.mul(.6))), back = v => vec2(v.x.mul(.6).add(v.y.mul(.8)), v.y.mul(.6).sub(v.x.mul(.8)));
     const toView = n => cameraViewMatrix.mul(vec4(n, 0)).xyz, grey = c => dot(c, vec3(.2126, .7152, .0722));
 
-    // One noise for all of it, 256 texels: r, g the slope of a lumpy little land (hummocks a metre or two across), b its
-    // height, a slow blotches. Read once over 64 m (the lie of the ground underfoot) and once, turned, over 204.8 m.
-    const NOISE = (() => {
-      const S = 256, h = new Float32Array(S * S), data = new Uint8Array(S * S * 4), H = P.hash, wrap = (v, n) => ((v % n) + n) % n;
-      const value = (x, y, n, salt) => {
-        const u = x / S * n, v = y / S * n, i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g);
-        const at = (p, q) => H(wrap(p, n), wrap(q, n), salt, 11);
-        return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
-      };
-      const N = 26;                                     // hummocks a side
-      const domes = (x, y) => {
-        const u = x / S * N, v = y / S * N, i = Math.floor(u), j = Math.floor(v); let top = 0;
-        for (let q = j - 1; q <= j + 1; q++) for (let p = i - 1; p <= i + 1; p++) {
-          const a = wrap(p, N), b = wrap(q, N), r = .45 + .5 * H(a, b, 3, 11), dx = p + H(a, b, 1, 11) - u, dy = q + H(a, b, 2, 11) - v, d = 1 - (dx * dx + dy * dy) / (r * r);
-          if (d > 0) top = Math.max(top, d * (2 - d) * (.35 + .65 * H(a, b, 4, 11)));
-        }
-        return top;
-      };
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) h[y * S + x] = domes(x, y) * .2 + value(x, y, 7, 21) * .36 + value(x, y, 19, 22) * .27 + value(x, y, 53, 23) * .17;
-      let lo = 1e9, hi = -1e9; for (const v of h) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      const byte = v => Math.max(0, Math.min(255, Math.round(v * 255)));
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-        const o = y * S + x, sx = h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S], sy = h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x];
-        data[o * 4] = byte(.5 - sx * 3.2); data[o * 4 + 1] = byte(.5 - sy * 3.2); data[o * 4 + 2] = byte((h[o] - lo) / (hi - lo));
-        data[o * 4 + 3] = byte((value(x, y, 13, 31) * .6 + value(x, y, 29, 32) * .4 - .5) * 1.5 + .5);
-      }
-      const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat, THREE.UnsignedByteType);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-      t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace; t.name = 'plain-lie'; t.needsUpdate = true; return t;
-    })();
+    const NOISE = P.groundwork.lie(THREE);              // (one noise for all of it: floor.js)
     const lieAt = p => p.add(U.small).div(SMALL), swellAt = p => turn(p.add(U.big)).div(204.8);
 
     // Where the roads run: a row each, the middle every 8 m (r here, g at the next step), so that ruts and lanes follow them.
@@ -147,67 +115,14 @@
     const LIE = .3, SWELL = .26, STAND = .62;
 
     /* ---------- the surface ---------- */
-    const LUM = [.2126, .7152, .0722];
-    const lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }, srgb = v => Math.round(255 * Math.min(1, v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055));
-    // The sets, straight into two array textures, graded on the way: colour pulled to its mean, the texel's height (how
-    // much lighter than its fellows it is) into the colour's alpha, relief and roughness spread as the table says. The
-    // detail stays at 512 (relief is seen by its light, not its texels) and saves a third of the memory.
-    const bitmap = async url => {
-      const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
-      const blob = await r.blob(); try { return await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch (e) { return createImageBitmap(blob); }
-    };
-    const pixels = (image, size) => {
-      const c = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size }), x = c.getContext('2d', { willReadFrequently: true });
-      x.drawImage(image, 0, 0, size, size); if (image.close) image.close(); return x.getImageData(0, 0, size, size).data;
-    };
-    const L = new Float32Array(256); for (let i = 0; i < 256; i++) L[i] = lin(i);
-    function gradeColor(out, o0, src, l) {
-      const n = src.length, mean = [0, 0, 0]; let count = 0, m2 = 0, m1 = 0;
-      for (let o = 0; o < n; o += 52) { for (let c = 0; c < 3; c++) mean[c] += L[src[o + c]]; const g = (src[o] * 2 + src[o + 1] * 5 + src[o + 2]) >> 3; m1 += g; m2 += g * g; count++; }
-      m1 /= count; const spread = 52 / Math.max(4, Math.sqrt(m2 / count - m1 * m1));
-      const gain = mean.map((v, c) => Math.pow(l.mean[c] / Math.max(1e-4, v / count), l.pull));
-      if (l.tinted) { const y = gain.reduce((s, g, c) => s + g * mean[c] / count * LUM[c], 0); for (let c = 0; c < 3; c++) gain[c] *= GREY / y; }
-      const [R, G, B] = gain.map(g => { const t = new Uint8Array(256); for (let i = 0; i < 256; i++) t[i] = srgb(L[i] * g); return t; });
-      for (let i = 0, o = o0; i < n; i += 4, o += 4) {
-        const h = 128 + (((src[i] * 2 + src[i + 1] * 5 + src[i + 2]) >> 3) - m1) * spread;
-        out[o] = R[src[i]]; out[o + 1] = G[src[i + 1]]; out[o + 2] = B[src[i + 2]]; out[o + 3] = h < 0 ? 0 : h > 255 ? 255 : h;
-      }
-    }
-    function gradeDetail(out, o0, src, l) {
-      const bump = new Uint8Array(256), rough = new Uint8Array(256);
-      for (let i = 0; i < 256; i++) { bump[i] = Math.max(0, Math.min(255, Math.round(127.5 + (i - 127.5) * l.bump))); rough[i] = Math.round(255 * (l.rough[0] + (l.rough[1] - l.rough[0]) * i / 255)); }
-      for (let i = 0, o = o0; i < src.length; i += 4, o += 4) { out[o] = bump[src[i]]; out[o + 1] = bump[src[i + 1]]; out[o + 2] = rough[src[i + 2]]; out[o + 3] = 255; }
-    }
-    const arrays = new Map();
-    function surfaces(size) {
-      if (arrays.has(size)) return arrays.get(size);
-      const job = (async () => {
-        const base = new URL('../textures/', SCRIPT || location.href), n = LAYERS.length, D = 512, color = new Uint8Array(size * size * 4 * n), detail = new Uint8Array(D * D * 4 * n);
-        const one = async (set, file, px) => pixels(await bitmap(stamped(new URL(`${set}/${file}-${px}.webp`, base).href)), px);
-        await Promise.all(LAYERS.map(async (l, i) => {
-          let set = 'plain/g_' + l.id, c; try { c = await one(set, 'c', size); } catch (e) { set = l.stand; c = await one(set, 'c', size); }
-          gradeColor(color, i * size * size * 4, c, l); gradeDetail(detail, i * D * D * 4, await one(set, 'n', D), l);
-        }));
-        const make = (data, px, srgb, name) => {
-          const t = new THREE.DataArrayTexture(data, px, px, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-          t.anisotropy = size > 512 ? 8 : 4; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.name = name; t.needsUpdate = true;
-          t.onUpdate = () => { t.image.data = null; t.onUpdate = null; };      // (it lies on the GPU now: some forty megabytes given back)
-          return t;
-        };
-        return { color: make(color, size, true, 'plain-ground/c'), detail: make(detail, D, false, 'plain-ground/n') };
-      })().catch(e => { console.warn('[The Hollow] the plain\'s ground has no surfaces:', e.message || e); return null; });
-      arrays.set(size, job); return job;
-    }
-    const blank = v => { const t = new THREE.DataArrayTexture(new Uint8Array(LAYERS.length * 4).map((_, i) => v[i % 4]), 1, 1, LAYERS.length); t.needsUpdate = true; return t; };
-    const COLOR = blank([90, 80, 60, 128]), DETAIL = blank([128, 128, 230, 255]);
-    let arrColor = COLOR, arrDetail = DETAIL; const samplers = [];   // every node that reads them, to hand them another size
+    const cloth = P.groundwork.wardrobe(THREE, LAYERS.map(l => ({ ...l, set: 'plain/g_' + l.id })), 'plain-ground');
 
     function terrainMaterial(low) {
       const m = plain.precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 })); m.name = 'plain-ground' + (low ? '-low' : '');
       const at = varying(positionGeometry.xz, 'vGround'), lat = varying(vec2(across(U.roadZ, positionGeometry.x, positionGeometry.z, U.along.y), across(U.roadX, positionGeometry.z, positionGeometry.x, U.along.x)), 'vAcross');
       const gN = property('vec3', 'gNormal'), gR = property('float', 'gRough'), gE = property('vec3', 'gShine'), gS = property('float', 'gSpecular');
       m.setupSpecular = () => { TSL.specularColor.assign(vec3(.04).mul(gS)); TSL.specularColorBlended.assign(vec3(.04).mul(gS)); TSL.specularF90.assign(gS); };   // (a meadow is a tangle, it has no sheen)
-      const fetch2 = (arr, st, layer, gx, gy) => { const t = texture(arr, st).depth(layer).grad(gx, gy); samplers.push(t); return t; };
+      const fetch2 = (arr, st, layer, gx, gy) => { const t = texture(arr, st).depth(layer).grad(gx, gy); cloth.samplers.push(t); return t; };
       m.colorNode = Fn(() => {
         const p = at.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), w = p.add(U.big).div(WINDOW), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
         const hold = one.sub(smoothstep(U.reach.sub(70), U.reach, dist)).toVar();
@@ -266,14 +181,14 @@
           return select(q.road, select(ew, f.yx, f), f);
         };
         const q1 = sample(top, turned), L1 = int(top.y.add(.5));
-        const c = fetch2(arrColor, q1.st, L1, q1.gx, q1.gy).toVar(), d = (low ? vec4(.5, .5, .9, 1) : fetch2(arrDetail, q1.st, L1, q1.gx, q1.gy)).toVar();
+        const c = fetch2(cloth.color, q1.st, L1, q1.gx, q1.gy).toVar(), d = (low ? vec4(.5, .5, .9, 1) : fetch2(cloth.detail, q1.st, L1, q1.gx, q1.gy)).toVar();
         const slope = (low ? vec2(0) : relief(d, top, turned, q1)).toVar(), k = float(0).toVar();
         If(part.greaterThan(.02).and(water.lessThan(.025)), () => {      // (under a closed film of water nobody sees the bed)
-          const q2 = sample(other, oturned), L2 = int(other.y.add(.5)), c2 = fetch2(arrColor, q2.st, L2, q2.gx, q2.gy).toVar();
+          const q2 = sample(other, oturned), L2 = int(other.y.add(.5)), c2 = fetch2(cloth.color, q2.st, L2, q2.gx, q2.gy).toVar();
           // the higher texel of the two stands: stones out of mud, straws over soil, a crumbled edge instead of a soft one
           k.assign(smoothstep(.42, .58, part.add(c2.a.sub(c.a).mul(min(part.mul(1.7), .75)))));
           c.assign(mix(c, c2, k));
-          if (!low) { const d2 = fetch2(arrDetail, q2.st, L2, q2.gx, q2.gy).toVar(); slope.assign(mix(slope, relief(d2, other, oturned, q2), k)); d.assign(mix(d, d2, k)); }
+          if (!low) { const d2 = fetch2(cloth.detail, q2.st, L2, q2.gx, q2.gy).toVar(); slope.assign(mix(slope, relief(d2, other, oturned, q2), k)); d.assign(mix(d, d2, k)); }
         });
         if (low) {                                       // relief from the height itself, by how it changes from pixel to pixel (least on asphalt: its grit would glitter)
           const hx = dFdx(c.a), hy = dFdy(c.a), det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x)), g = vec2(hx.mul(dy.y).sub(hy.mul(dx.y)), hy.mul(dx.x).sub(hx.mul(dy.x))).div(select(abs(det).lessThan(1e-9), float(1e-9), det));
@@ -345,18 +260,6 @@
       m.normalNode = toView(gN); m.roughnessNode = gR; m.emissiveNode = gE;
       return m;
     }
-    // Faces of a hand's breadth under the eye, widening with distance to 2.6 km.
-    function terrainMesh() {
-      const A = 48, R = 46, far = 2600, pos = new Float32Array((R * A + 1) * 3), nor = new Float32Array(pos.length), index = [];
-      nor[1] = 1;
-      for (let i = 0; i < R; i++) { const t = (i + 1) / R, r = (Math.exp(t * 8.2) - 1) / (Math.exp(8.2) - 1) * (far - 12) + t * 12; for (let j = 0; j < A; j++) { const o = (1 + i * A + j) * 3, g = (j + (i & 1) * .5) / A * Math.PI * 2; pos[o] = Math.cos(g) * r; pos[o + 2] = Math.sin(g) * r; nor[o + 1] = 1; } }
-      for (let j = 0; j < A; j++) index.push(0, 1 + (j + 1) % A, 1 + j);
-      for (let i = 0; i < R - 1; i++) for (let j = 0; j < A; j++) { const a = 1 + i * A + j, b = 1 + i * A + (j + 1) % A, c = a + A, d = b + A; if (i & 1) index.push(a, b, d, a, d, c); else index.push(a, b, c, b, d, c); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(index);
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-      return g;
-    }
-
     /* ---------- the blades ---------- */
     // One patch of blades, the same for every place (turned, mirrored and shifted by the place's own numbers). They are
     // listed so that any first part of the list covers the patch evenly: a coarser ring simply holds fewer of them.
@@ -455,7 +358,7 @@
       return m;
     }
     const mats = { ground: [null, null], blade: null };
-    const terrain = new THREE.Mesh(terrainMesh(), new THREE.MeshStandardNodeMaterial()); terrain.name = 'plain-ground'; terrain.renderOrder = 2;
+    const terrain = new THREE.Mesh(P.groundwork.disc(THREE), new THREE.MeshStandardNodeMaterial()); terrain.name = 'plain-ground'; terrain.renderOrder = 2;
     terrain.receiveShadow = true; terrain.frustumCulled = false; terrain.matrixAutoUpdate = false; terrain.visible = false; group.add(terrain);
     const sets = new Map(); let rings = [];               // tier -> its meshes, nearest ring first
     function blades(q) {
@@ -534,16 +437,9 @@
     }
     // Something heavy lies on the grass (a pickup, a body): i 1, the survivor is 0. World metres.
     function press(i, x, z, r = 1.5, strength = 1) { if (U.press[i]) U.press[i].value.set(x - corner.x, z - corner.z, r, strength); }
-    const handOver = arr => {
-      if (!arr || arr.color === arrColor) return; const was = [arrColor, arrDetail];
-      for (const t of samplers) t.value = t.value === arrColor ? arr.color : arr.detail;
-      arrColor = arr.color; arrDetail = arr.detail; for (const t of was) t.dispose();
-      for (const [size, job] of arrays) job.then(a => { if (a !== arr) arrays.delete(size); });      // (fetched again if it is ever wanted back)
-    };
     function load() {
       return loading || (loading = (async () => {
-        const arr = await surfaces(quality === 'low' ? 512 : 1024);
-        if (arr) { arrColor = arr.color; arrDetail = arr.detail; }
+        cloth.wear(await cloth.get(quality === 'low' ? 512 : 1024));
         mats.blade = bladeMaterial(); wear(quality); corner.x = 1e9; terrain.visible = true; ready = true;
       })());
     }
@@ -552,7 +448,7 @@
     function setQuality(q) {
       if (!TIERS[q] || q === quality) return;
       if (!ready) { quality = q; tier = TIERS[q]; return; }
-      wear(q); corner.x = 1e9; surfaces(q === 'low' ? 512 : 1024).then(arr => { if (quality === q) handOver(arr); });
+      wear(q); corner.x = 1e9; cloth.get(q === 'low' ? 512 : 1024).then(arr => { if (quality === q) cloth.wear(arr); });
     }
     return { group, load, use() { last.x = 1e9; }, update, setQuality, press, stats, uniforms: U, terrain, get rings() { return rings; } };
   }

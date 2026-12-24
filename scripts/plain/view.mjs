@@ -50,7 +50,8 @@ export async function open(browser, url, size, before) {
   const [width, height] = String(size).split('x').map(Number), page = await browser.newPage({ viewport: { width, height } }), seen = new Set();
   page.on('pageerror', e => console.log('PAGE ERROR', e.message)); page.on('console', m => { const t = m.text().slice(0, 300); if ((m.type() === 'error' || m.type() === 'warning') && !seen.has(t)) { seen.add(t); console.log(m.type(), t); } });
   if (before) await page.addInitScript(before);
-  await page.goto(url); await page.waitForFunction(() => window.VIEW && VIEW.ready, null, { timeout: 150000 });
+  const broke = new Promise((ok, no) => page.once('pageerror', e => no(new Error('the page broke before it was ready: ' + e.message)))); broke.catch(() => {});
+  await page.goto(url); await Promise.race([broke, page.waitForFunction(() => window.VIEW && VIEW.ready, null, { timeout: 150000 })]);
   return page;
 }
 

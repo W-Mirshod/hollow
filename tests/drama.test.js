@@ -286,7 +286,7 @@ test('the game loads drama.js before game.js and checks it', () => {
   assert.ok(order.includes('drama.js'), 'in the boot order');
   assert.ok(order.indexOf('drama.js') < order.indexOf('game.js'), 'before the game');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.match(pkg.scripts.check, /node --check public\/drama\.js/);
+  assert.equal(pkg.scripts.check, 'node scripts/check.mjs');   // it finds every script by itself
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   for (const id of ['dramaTitle', 'dramaPulse']) assert.match(html, new RegExp(`id="${id}"`), id);
   assert.match(html, /<link rel="preload" href="drama\.js" as="script">/, 'preloaded');

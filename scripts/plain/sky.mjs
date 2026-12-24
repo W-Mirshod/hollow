@@ -11,10 +11,10 @@
 // Sources: 'Citrus Orchard Road (Pure Sky)' by Dimitrios Savva and Jarod Guest, 'Overcast Soil (Pure Sky)' by Sergej
 // Majboroda and Jarod Guest; polyhaven.com, CC0.
 //
-// usage: node scripts/plain/sky.mjs [clouds|corona|outlines]     (PLAIN_RAW: the downloads, PLAIN_PARTS: the parts, OUT: another place for the results)
+// usage: node scripts/plain/sky.mjs [clouds|corona|outlines]     (PLAIN_RAW: the downloads, PLAIN_PARTS: the parts, OUT: another place for the results;
+//        PLAIN_REALM=<realm> ... outlines: another world's horizon, textures/sky/<realm>-outlines)
 import fs from 'node:fs'; import path from 'node:path';
-import { createRequire } from 'node:module';
-import { sharp, io, THREE, RAW_DIR, PARTS_DIR, REPO } from './tools.mjs';
+import { sharp, io, THREE, RAW_DIR, PARTS_DIR, REPO, REALM, country } from './tools.mjs';
 const OUT = path.resolve(process.env.OUT || path.join(REPO, 'public/textures/sky')), RAW = path.join(RAW_DIR, 'polyhaven-skies'), what = process.argv[2] || 'all';
 fs.mkdirSync(RAW, { recursive: true }); fs.mkdirSync(OUT, { recursive: true });
 const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v, ease = v => { v = clamp01(v); return v * v * (3 - 2 * v); };
@@ -127,15 +127,15 @@ if (what === 'all' || what === 'corona') await corona();
 /* ---------- the outlines on the horizon ---------- */
 const CELL_W = 64, CELL_H = 128, FINE = 8;
 async function outlines() {
-  const P = createRequire(import.meta.url)(path.join(REPO, 'public/plain/parts.js')), I = io(), names = [], box = [], eyes = {}, cells = [];
+  const P = country(), I = io(), names = [], box = [], eyes = {}, cells = [];
   for (const p of P.PARTS.values()) {
-    const file = path.join(PARTS_DIR, p.name + '.glb'); if (!p.macro || p.size[1] < 9 || p.name === 'wire' || p.name === 'crown_foot' || p.name.startsWith('crown_carving') || !fs.existsSync(file)) continue;
+    const file = path.join(PARTS_DIR, p.name + '.glb'); if (!p.macro || p.size[1] < 9 || p.skyline === false || !fs.existsSync(file)) continue;
     const tris = [], e = [], v = new THREE.Vector3(), eye = [0, 0, 0]; let x0 = 1e9, x1 = -1e9, h = 0, d = 0;
     for (const node of (await I.read(file)).getRoot().listNodes().filter(n => n.getName() === p.name + '@0')) {
       const m = new THREE.Matrix4().fromArray(node.getWorldMatrix());
       for (const pr of node.getMesh().listPrimitives()) {
         const pos = pr.getAttribute('POSITION'), col = pr.getAttribute('COLOR_0'), pts = [];
-        for (let i = 0; i < pos.getCount(); i++) { v.fromArray(pos.getElement(i, e)).applyMatrix4(m); pts.push([v.x, v.y, v.z]); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); h = Math.max(h, v.y); d = Math.max(d, Math.abs(v.z)); if (p.name.startsWith('colossus') && col && col.getElement(i, e)[3] > .3 && v.z > 0 && v.y > p.size[1] * .6) { eye[0] += Math.abs(v.x); eye[1] += v.y; eye[2]++; } }
+        for (let i = 0; i < pos.getCount(); i++) { v.fromArray(pos.getElement(i, e)).applyMatrix4(m); pts.push([v.x, v.y, v.z]); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); h = Math.max(h, v.y); d = Math.max(d, Math.abs(v.z)); if (p.eyes || p.name.startsWith('colossus') && col && col.getElement(i, e)[3] > .3 && v.z > 0 && v.y > p.size[1] * .6) { eye[0] += Math.abs(v.x); eye[1] += v.y; eye[2]++; } }
         for (const i of pr.getIndices().getArray()) tris.push(pts[i]);
       }
     }
@@ -156,7 +156,7 @@ async function outlines() {
       cells.push(cell);
     }
   }
-  const f = path.join(OUT, 'plain-outlines.webp');
+  const f = path.join(OUT, REALM + '-outlines.webp');
   await sharp(Buffer.concat(cells), { raw: { width: CELL_W, height: CELL_H * cells.length, channels: 1 } }).webp({ quality: 80, effort: 6 }).toFile(f);
   fs.writeFileSync(f.replace('.webp', '.json'), JSON.stringify({ w: CELL_W, h: CELL_H, names, box, eyes }) + '\n');
   console.log(f, (fs.statSync(f).size / 1024 | 0) + ' KB,', names.length, 'shapes', JSON.stringify(eyes));

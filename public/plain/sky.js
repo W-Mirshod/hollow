@@ -12,7 +12,7 @@
 // P.sky(env) -> { group, load(), use(world), update(eye, dt, night), setQuality(q), recipe(night), sun, sunScreen(cam, to), stats, ... }
 // P.haze(env) -> a node: the air's colour where a material looks, to use as fog in place of the scene's one colour.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./world.js'));
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./horizon.js'));
   else factory(root.HollowPlain);
 })(typeof self !== 'undefined' ? self : this, function (P) {
   'use strict';
@@ -70,7 +70,7 @@
     let quality = env.quality || 'high';
     const group = new THREE.Group(); group.name = 'plain-sky'; scene.add(group);
     const U = {
-      gone: goneU, moon: uniform(new THREE.Vector2(2, 1)), corona: uniform(0), black: uniform(0), thin: uniform(.0007), far: uniform(new THREE.Vector2(.4, 1 / 5000)), stone: uniform(new THREE.Color()), lit: uniform(new THREE.Color()), eyes: uniform(0), eye: uniform(new THREE.Vector3()), depth: uniform(2000), bead: uniform(0), stars: uniform(0), fog: TSL.reference('color', 'color', scene.fog),
+      gone: goneU, moon: uniform(new THREE.Vector2(2, 1)), corona: uniform(0), black: uniform(0), bead: uniform(0), stars: uniform(0), fog: TSL.reference('color', 'color', scene.fog),
       high: uniform(new THREE.Vector2()), low: uniform(new THREE.Vector2()), time: uniform(0), pixel: uniform(.0015)
     };
     const S = new THREE.Vector3(...SUN), side = new THREE.Vector3(0, 1, 0).cross(S).normalize(), up = S.clone().cross(side), node = v => vec3(v.x, v.y, v.z);
@@ -152,82 +152,8 @@
     dome.frustumCulled = false; dome.renderOrder = 900; dome.name = 'plain-sky'; group.add(dome);
 
     /* ---------- the horizon ---------- */
-    // Everything tall that is fixed to the world, as flat shapes standing at their true bearing and height just this side
-    // of the sky. Only the order (far ones first, so that they cover each other rightly) is the CPU's work: a sort of
-    // some thirteen hundred numbers every time the eye has moved forty metres.
-    const STEP = 40;                                 // metres walked between two sorts
-    let line = null, things = [], sorted = null, forWorld = null, atX = 1e9, atZ = 1e9, atQ = '', outlines = null;
-    // scripts/plain/sky.mjs drew them: each tall part seen from its front and from its side, one below the other.
-    async function loadOutlines() {
-      const at = new URL('../textures/sky/plain-outlines.json', SCRIPT || location.href).href, info = await (await fetch(stamped(at))).json(), picture = await bitmap('plain-outlines', false);
-      const { w, h } = info, n = info.names.length * 2 + 1, data = new Uint8Array(w * h * n).fill(255, w * h * (n - 1));   // (the last: a plain block, for a part without a picture)
-      const c = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h * (n - 1)) : Object.assign(document.createElement('canvas'), { width: w, height: h * (n - 1) }), x = c.getContext('2d', { willReadFrequently: true });
-      x.drawImage(picture, 0, 0); const px = x.getImageData(0, 0, w, h * (n - 1)).data;
-      for (let k = 0; k < n - 1; k++) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) data[(k * h + h - 1 - j) * w + i] = px[((k * h + j) * w + i) * 4];
-      const tex = new THREE.DataArrayTexture(data, w, h, n); tex.format = THREE.RedFormat; tex.type = THREE.UnsignedByteType; tex.colorSpace = THREE.NoColorSpace; tex.name = 'plain-outlines';
-      tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
-      outlines = { tex, kinds: new Map(info.names.map((name, i) => [name, { i, box: info.box[i], eye: info.eyes[name] }])), blank: n - 1 };
-    }
-    function horizon(world) {
-      const batches = env.plain && env.plain.batches;
-      things = world.fixed.filter(f => f.part.macro && f.part.size[1] * f.s >= 9 && f.part.name !== 'wire' && f.part.name !== 'crown_foot' && !f.part.name.startsWith('crown_carving')).map(f => {
-        const o = outlines.kinds.get(f.part.name), [w, h, d] = f.part.size, [x0, x1, top, deep] = o ? o.box : [-w / 2, w / 2, h, d / 2], e = o && o.eye;
-        // c: which picture, how far the thing itself is drawn, then its eyes (aside, up) or how far it leans and -1
-        return { x: f.x, z: f.z, part: f.part, bt: batches && batches.get(f.part), a: [f.x, f.z, f.y, f.yaw], b: [x0 * f.s, x1 * f.s, top * f.s, deep * f.s], c: [o ? o.i * 2 : -1, 0, e ? e[0] * f.s : Math.tan(f.tz), e ? e[1] * f.s : -1] };
-      });
-      if (line) { group.remove(line.mesh); line.mesh.geometry.dispose(); line = null; }
-      if (!things.length) return;
-      sorted = new Float64Array(things.length);
-      const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-      const at = ['hA', 'hB', 'hC'].map(n => { const a = new THREE.InstancedBufferAttribute(new Float32Array(things.length * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; });
-      g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-      const mesh = new THREE.Mesh(g, flat || (flat = silhouettes(outlines.tex))); mesh.frustumCulled = false; mesh.renderOrder = -20; mesh.name = 'plain-horizon'; group.add(mesh);
-      line = { mesh, at };
-      for (let i = 0; i < 6; i++) arrange(camera.position);                  // (so that the first sort on the way is not the engine's first)
-      atX = 1e9;
-    }
-    let flat = null;
-    function silhouettes(tex) {
-      const { attribute, positionGeometry, varying, abs, cos, max, min } = TSL;
-      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }); m.name = 'plain-horizon';
-      m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation;
-      const A = attribute('hA', 'vec4'), B = attribute('hB', 'vec4'), C = attribute('hC', 'vec4'), q = positionGeometry;
-      const rel = A.xy.sub(U.eye.xz), D = length(rel), dir = rel.div(D), far = C.y;
-      // its front or its side, whichever is nearer to what one sees, as wide as it is from there
-      const phi = A.w.sub(atan(dir.x.negate(), dir.y.negate())), face = cos(phi), turn = sin(phi), high = B.z.mul(q.y), eyed = TSL.step(0, C.w), sideways = TSL.step(abs(face), abs(turn).mul(.999));
-      const sgn = v => TSL.step(0, v).mul(2).sub(1), across = q.x.mul(2).sub(1);
-      const front = mix(B.x, B.y, q.x).sub(high.mul(C.z).mul(float(1).sub(eyed))).mul(face).add(across.mul(abs(turn).mul(B.w).mul(.6).mul(sgn(face))));
-      const aside = across.mul(B.w).mul(turn).add(across.mul(abs(face).mul(B.y.sub(B.x)).mul(.3).mul(sgn(turn))));
-      const x = mix(front, aside, sideways);
-      // (the real thing sinks into the ground over the last tenth of its range: this stands behind it by then)
-      const shown = smoothstep(.76, .87, D.div(far));
-      const R = U.depth.mul(min(D.div(12000), 1).mul(.16).add(.74)), k = R.div(D);
-      const P0 = vec3(dir.x.mul(R).sub(dir.y.mul(x).mul(k)), A.z.add(high).sub(U.eye.y).mul(k), dir.y.mul(R).add(dir.x.mul(x).mul(k)));
-      m.positionNode = P0.mul(TSL.step(.001, shown));
-      const clearD = D.mul(U.thin), clear = max(exp(clearD.mul(clearD).negate()), U.far.x.mul(exp(D.mul(U.far.y).negate())));
-      const vUv = varying(q.xy, 'hUv'), vKind = varying(TSL.select(C.x.lessThan(0), float(outlines.blank), C.x.add(sideways)), 'hKind').setInterpolation('flat'), vShow = varying(shown, 'hShown'), vClear = varying(clear.mul(mix(float(1), smoothstep(-6, 40, A.z.add(high)).mul(.5).add(.5), smoothstep(1200, 4000, D))), 'hClear');
-      const size = R.mul(U.pixel), vPx = varying(vec2(x, high).mul(k).div(size), 'hPx');                // where one is on it, in pixels from its foot
-      const vEye = varying(vec3(C.z.mul(k).div(size), C.w.mul(k).div(size), max(face, 0).mul(eyed).mul(shown)), 'hEye');
-      const sky = varying(mix(U.fog, air(TSL, U.fog, vec3(dir.x, 0, dir.y), U.gone), env.haze ? float(1) : smoothstep(1500, 4000, D)), 'hSky');
-      const stone = varying(mix(U.lit, U.stone, smoothstep(900, 2800, D)), 'hStone');                    // near ones as the light leaves them, so that the hand-over does not show; far ones only dark
-      m.colorNode = Fn(() => {
-        const a = texture(tex, vUv).depth(TSL.int(vKind.add(.5))).r.sub(.5).mul(1.6).add(.5).clamp(0, 1).mul(vShow).toVar(), c = mix(sky, stone, vClear).mul(a).toVar();
-        const e = vec2(abs(vPx.x).sub(vEye.x), vPx.y.sub(vEye.y)), d2 = dot(e, e);
-        c.addAssign(vec3(1, .095, .02).mul(exp(d2.mul(-2.4)).mul(3).add(exp(d2.mul(-.45)).mul(.035))).mul(vEye.z).mul(vClear.mul(.7).add(.3)).mul(U.eyes));
-        return vec4(c, a);
-      })();
-      return m;
-    }
-    // Far ones first.
-    function arrange(eye) {
-      const n = things.length;
-      for (let i = 0; i < n; i++) { const t = things[i], d = Math.hypot(t.x - eye.x, t.z - eye.z), far = t.c[1] = t.bt ? t.bt.far : t.part.far; sorted[i] = d < far * .76 - STEP ? 1e9 + i : Math.floor(30000 - d) * 4096 + i; }
-      sorted.sort();
-      let m = 0; const [A, B, C] = line.at;
-      for (; m < n; m++) { const v = sorted[m]; if (v >= 1e9) break; const t = things[v % 4096], o = m * 4; for (let k = 0; k < 4; k++) { A.array[o + k] = t.a[k]; B.array[o + k] = t.b[k]; C.array[o + k] = t.c[k]; } }
-      for (const a of line.at) { a.clearUpdateRanges(); a.addUpdateRange(0, m * 4); a.needsUpdate = true; } line.mesh.geometry.instanceCount = m; line.mesh.visible = m > 0;
-      atX = eye.x; atZ = eye.z; atQ = quality;
-    }
+    // Beyond the drawn range the Crown and every landmark stand as silhouettes (horizon.js), in the air's own colours.
+    const line = P.horizon(env, { group, air: (d, D) => mix(U.fog, air(TSL, U.fog, d, U.gone), env.haze ? float(1) : smoothstep(1500, 4000, D)) });
 
     async function bitmap(name, flip) {
       const url = stamped(new URL('../textures/sky/' + name + '.webp', SCRIPT || location.href).href), r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
@@ -239,16 +165,15 @@
     let clock = 0;
     const size = new THREE.Vector2();
     return {
-      group, dome, sun: S, recipe, gone, get stats() { return { draws: line ? 2 : 1, horizon: line ? line.mesh.geometry.instanceCount : 0 }; }, textures: { clouds: cloudTex, scud: scudTex, phone: phoneTex, corona: coronaTex },
+      group, dome, sun: S, recipe, gone, get stats() { return { draws: line.count ? 2 : 1, horizon: line.count }; }, textures: { clouds: cloudTex, scud: scudTex, phone: phoneTex, corona: coronaTex },
       reset(seconds = 0) { clock = seconds; },                               // where the wind stands
-      load: () => Promise.all([pictures(quality), loadOutlines().catch(e => console.warn('[The Hollow] the horizon is empty:', e.message))]),
-      use(world) { forWorld = world; if (outlines) { horizon(world); forWorld = null; } },
+      load: () => Promise.all([pictures(quality), line.load()]),
+      use: line.use,
       setQuality(q) { if (q === quality) return; quality = q; pictures(q); dome.material = mats[q === 'low' ? 'low' : 'full']; },
       // Where the sun stands on the screen, for a flare: -1..1 across and up, z 1 in front of the lens and 0 behind it.
       sunScreen(cam, to) { to.copy(S).transformDirection(cam.matrixWorldInverse); const front = to.z < -.02; if (front) to.multiplyScalar(100).applyMatrix4(cam.projectionMatrix); to.z = front ? 1 : 0; return to; },
       update(eye, dt, night) {
         clock += dt;
-        if (forWorld && outlines) { horizon(forWorld); forWorld = null; }
         const k = gone(night), r = recipe(night);
         dome.position.copy(eye); dome.scale.setScalar(camera.far * .92);
         U.gone.value = k;
@@ -261,11 +186,10 @@
         const w = Math.sin(clock * .0045) * .9, v = Math.sin(clock * .0071) * 1.1;
         U.high.value.set(w * .8, w * .6); U.low.value.set(v * .95, v * .3); U.time.value = clock * .05 % (Math.PI * 200);
         // the horizon
-        const rho = r.fog.density * r.fog.thin; if (env.plain && env.plain.thin) env.plain.thin.value = r.fog.thin;
-        U.thin.value = rho; U.far.value.set(lerp(FAR_DAY[0], FAR_DARK[0], k), 1 / lerp(FAR_DAY[1], FAR_DARK[1], k)); U.eyes.value = ease((night - .9) / .1);
-        U.stone.value.setRGB(lerp(.050, .0035, k), lerp(.046, .0045, k), lerp(.034, .0042, k)); U.lit.value.setRGB(lerp(.050, .0085, k), lerp(.046, .0125, k), lerp(.034, .0122, k)); U.eye.value.copy(eye); U.depth.value = camera.far * .9;
-        if (line) { line.mesh.position.copy(eye); if ((eye.x - atX) ** 2 + (eye.z - atZ) ** 2 > STEP * STEP || atQ !== quality) arrange(eye); }
-        renderer.getDrawingBufferSize(size); U.pixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, size.y);
+        if (env.plain && env.plain.thin) env.plain.thin.value = r.fog.thin;
+        const h = line.look; h.thin.value = r.fog.density * r.fog.thin; h.far.value.set(lerp(FAR_DAY[0], FAR_DARK[0], k), 1 / lerp(FAR_DAY[1], FAR_DARK[1], k)); h.eyes.value = ease((night - .9) / .1);
+        h.stone.value.setRGB(lerp(.050, .0035, k), lerp(.046, .0045, k), lerp(.034, .0042, k)); h.lit.value.setRGB(lerp(.050, .0085, k), lerp(.046, .0125, k), lerp(.034, .0122, k));
+        line.update(eye); renderer.getDrawingBufferSize(size); U.pixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, size.y);
       }
     };
   }

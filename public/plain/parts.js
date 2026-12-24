@@ -115,15 +115,15 @@
   const feet = (x, z0, z1, r, h) => [[-x, z0], [x, z0], [-x, z1], [x, z1]].map(([x, z]) => ({ r, h, x, z }));
   P.part('pylon', { size: [13, 34, 7], solid: [...feet(3, -3, 3, .3, 9), box(1, 1, 20, { y0: 9 }), box(5, .6, 32, { y0: 20 })], far: 1100, macro: true });
   P.part('pylon_bent', { size: [13, 16.4, 23], solid: [...feet(3, -4.5, 1.5, .3, 9), box(4.4, 5, 15, { z: 9, y0: 6 })], far: 1100, macro: true });
-  P.part('wire', { size: [12.2, 34, 100], far: 640, macro: true, shadow: false });                   // five sagging lines along z, 100 m long, at their true height: put at y = 0 half way between two pylons 100 m apart
+  P.part('wire', { size: [12.2, 34, 100], far: 640, macro: true, shadow: false, skyline: false });                   // five sagging lines along z, 100 m long, at their true height: put at y = 0 half way between two pylons 100 m apart
 
   /* ---------- the Crown ---------- */
   T([
     ['crown_a', [38, 96, 23]], ['crown_b', [32, 78, 22]], ['crown_c', [48, 112, 29]], ['crown_d', [40, 62, 27]]
   ], size => ({ size, far: 1000, macro: true, shadow: false }));
   // What is carved on some of them: each stands exactly where its stone does (same place, turn, size and lean).
-  T([['crown_carving_a', [28.8, 11.4, 3.7]], ['crown_carving_b', [25.4, 14, 4]], ['crown_carving_c', [19, 18, 4.7]], ['crown_carving_d', [11, 21.6, 8.7], box(5.4, 1.4, 6, { x: -6, z: 13.2, yaw: .1 })]], (size, solid) => ({ size, solid, far: 340, macro: true, shadow: false }));
-  P.part('crown_foot', { size: [18, 9, 12.3], solid: [{ r: 4.1, h: 6, z: -.6 }, { r: 3.1, h: 3.6, x: 4.8, z: -.3 }, { r: 3, h: 3.2, x: -4.9, z: .1 }], far: 520, macro: true, shadow: false });  // broken stone heaped at its foot
+  T([['crown_carving_a', [28.8, 11.4, 3.7]], ['crown_carving_b', [25.4, 14, 4]], ['crown_carving_c', [19, 18, 4.7]], ['crown_carving_d', [11, 21.6, 8.7], box(5.4, 1.4, 6, { x: -6, z: 13.2, yaw: .1 })]], (size, solid) => ({ size, solid, far: 340, macro: true, shadow: false, skyline: false }));
+  P.part('crown_foot', { size: [18, 9, 12.3], solid: [{ r: 4.1, h: 6, z: -.6 }, { r: 3.1, h: 3.6, x: 4.8, z: -.3 }, { r: 3, h: 3.2, x: -4.9, z: .1 }], far: 520, macro: true, shadow: false, skyline: false });  // broken stone heaped at its foot
   P.part('colossus_mourner', { size: [46, 91, 41], far: 1700, macro: true, shadow: false });          // a hooded figure of stone, bowed, its hands joined, one shoulder fallen (at +x); ember eyes (emissive) that light in the dark
   P.part('colossus_mourner_b', { size: [44, 90, 43], far: 1700, macro: true, shadow: false });        // the same, both hands over its face, a slab gone from its flank (at -x); the eyes burn between the fingers
 

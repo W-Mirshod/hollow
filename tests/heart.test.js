@@ -140,7 +140,7 @@ test('the game boots heart.js before game.js, checks it, and plays it as the las
   const boot = fs.readFileSync(path.join(__dirname, '../public/boot.mjs'), 'utf8');
   assert.ok(boot.indexOf("'heart.js'") > 0 && boot.indexOf("'heart.js'") < boot.indexOf("'game.js'"));
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'));
-  assert.ok(pkg.scripts.check.includes('public/heart.js'));
+  assert.equal(pkg.scripts.check, 'node scripts/check.mjs');   // it finds every script by itself
   const game = fs.readFileSync(path.join(__dirname, '../public/game.js'), 'utf8');
   assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR/);
   assert.match(game, /code:'L5',name:'The Hollow Heart'/);

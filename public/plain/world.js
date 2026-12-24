@@ -101,7 +101,7 @@
   //                   the way in, metres one may go beyond the foot (14), and how high it is (7)
   //   roads(road)     road(id, axis, at, half, kind, sway, from, to, bend): a curve along z (axis 'z': x at z) or x, `at` metres
   //                   off, `half` its half width, kind: the ground channel it paints, sway: metres it swings (times bend(t))
-  //   regions         [x, z, land, reach]: the lands' middles; a larger reach pushes a border out. warp: how far borders wander (1)
+  //   regions         [x, z, land, reach]: the lands' middles; a larger reach pushes a border out. warp: how far borders wander (1), or a function of the place (x, z)
   //   channels        the names of the ground's eight masks (default: the plain's). verge: the one a road's edge breaks into.
   //                   sets: those that paint sets rather than raises. ground: what a land has of each when it says nothing.
   //   ceiling         metres above which nothing solid stands (60), the border apart
@@ -192,8 +192,8 @@
     const _near = new Float64Array(RN), _share = new Float64Array(KINDS.length);
     // The nearest region's number; with `shares`, _share holds what part of the ground each kind of land has here.
     function region(x, z, shares) {
-      const u = x / 210, v = z / 210, p = x / 67, q = z / 67;
-      const wx = x + (noise(u, v, 501) - .5) * 260 * warp + (noise(p, q, 503) - .5) * 60 * warp, wz = z + (noise(u, v, 505) - .5) * 260 * warp + (noise(p, q, 507) - .5) * 60 * warp;
+      const u = x / 210, v = z / 210, p = x / 67, q = z / 67, bend = typeof warp === 'function' ? warp(x, z) : warp;
+      const wx = x + (noise(u, v, 501) - .5) * 260 * bend + (noise(p, q, 503) - .5) * 60 * bend, wz = z + (noise(u, v, 505) - .5) * 260 * bend + (noise(p, q, 507) - .5) * 60 * bend;
       let best = 1e9, at = 0;
       for (let i = 0; i < RN; i++) { const dx = wx - RX[i], dz = wz - RZ[i], d = _near[i] = Math.sqrt(dx * dx + dz * dz) - RR[i]; if (d < best) { best = d; at = i; } }
       if (shares) {
@@ -676,7 +676,7 @@
     }
   });
   Object.assign(plain, {
-    realm, realms: REALMS, tool, SIZE: 10240, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
+    realm, realms: REALMS, tool, SIZE: 10240, CENTRE: Object.freeze({ x: 0, z: 0 }) /* the altar */, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
     crownDepth: CROWN_RING.depth, crownNormal: CROWN_RING.normal, crownAt: CROWN_RING.at
   });
 
