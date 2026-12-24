@@ -249,6 +249,7 @@
             grave: (x, z) => spot({ t: 'grave', x: L.x + x, z: L.z + z }), pyre: (x, z) => spot({ t: 'pyre', x: L.x + x, z: L.z + z }),
             lamp: (x, y, z, color = 0, size = 1, more) => spot({ t: 'lamp', ...at(x, z), y, color, size, ...more }),
             door: (id, part, x, z, yaw = 0, s = 1, y = 0) => spot({ t: 'door', id, part, ...at(x, z), yaw, s, y }),
+            whileLit: (id, part, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => spot({ t: 'tied', id, part, ...at(x, z), yaw, s, y, tx, tz }),
             roof: (x, z, hx, hz, yaw = 0, top = 3) => paintless(L.x + x, L.z + z, Math.hypot(hx, hz), { t: 'roof', ...at(x, z), hx, hz, yaw, top }),
             loot: (kind, x, z) => spot({ t: 'loot', kind, x: L.x + x, z: L.z + z })
           })));
@@ -288,6 +289,10 @@
           const p = PARTS.get(name); if (!p) throw new Error(realmId + ' has no part named ' + name);
           doors.push({ id, part: name, x: x0 + x, z: z0 + z, yaw, s, y, first: solids.length / SOLID, solids: p.solids.length }); solid(p, x, z, yaw, s, y);
         };
+        const whileLit = (id, name, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => {
+          if (!PARTS.has(name)) throw new Error(realmId + ' has no part named ' + name);
+          tied.push({ id, part: name, at: [x, y, z, s, yaw, tx, tz, hash(Math.round((x0 + x) * 10), Math.round((z0 + z) * 10), 41, 3)] });
+        };
         const roadGap = (x, z) => { let d = 1e9; for (const r of roads) d = Math.min(d, toRoad(r, x0 + x, z0 + z)); return d; };
         // Is a disc free: off the roads (by `verge` metres), the landmarks, the border and whatever was put before?
         const free = (x, z, r, verge = 1.2) => {
@@ -316,7 +321,7 @@
           lamp: (x, y, z, color = 0, size = 1, more) => { lamps.push({ x: x0 + x, y, z: z0 + z, color, size, ...more }); },
           door, roof,
           // a thing that shows only while a lamp burns (its id or its group): a lit window, a flame
-          whileLit: (id, name, x, z, yaw = 0, s = 1, y = 0, tx = 0, tz = 0) => { if (!PARTS.has(name)) throw new Error(realmId + ' has no part named ' + name); tied.push({ id, part: name, at: [x, y, z, s, yaw, tx, tz, hash(Math.round((x0 + x) * 10), Math.round((z0 + z) * 10), 41, 3)] }); },
+          whileLit,
           loot: (kind, x, z) => { loot.push({ kind, x: x0 + x, z: z0 + z }); }
         });
         const L = LANDS.get(id);
@@ -331,7 +336,7 @@
           let l = items.get(it.part); if (!l) items.set(it.part, l = []);
           l.push(lx, it.y, lz, it.s, it.yaw, it.tx, it.tz, it.seed); count++;
         }
-        for (const v of fixedSpots.get(k) || []) { if (v.t === 'grave') graves.push(v.x, v.z); else if (v.t === 'pyre') pyres.push(v.x, v.z); else if (v.t === 'lamp') lamps.push(v); else if (v.t === 'door') door(v.id, v.part, v.x - x0, v.z - z0, v.yaw, v.s, v.y); else if (v.t === 'roof') roof(v.x - x0, v.z - z0, v.hx, v.hz, v.yaw, v.top); else loot.push({ kind: v.kind, x: v.x, z: v.z, landmark: true }); }
+        for (const v of fixedSpots.get(k) || []) { if (v.t === 'grave') graves.push(v.x, v.z); else if (v.t === 'pyre') pyres.push(v.x, v.z); else if (v.t === 'lamp') lamps.push(v); else if (v.t === 'door') door(v.id, v.part, v.x - x0, v.z - z0, v.yaw, v.s, v.y); else if (v.t === 'tied') whileLit(v.id, v.part, v.x - x0, v.z - z0, v.yaw, v.s, v.y, v.tx, v.tz); else if (v.t === 'roof') roof(v.x - x0, v.z - z0, v.hx, v.hz, v.yaw, v.top); else loot.push({ kind: v.kind, x: v.x, z: v.z, landmark: true }); }
         // A heap of burning wood (life.js draws it) is walked round, not through.
         for (let i = 0; i < pyres.length; i += 2) solids.push(pyres[i] - x0, pyres[i + 1] - z0, 1.35, 0, 0, 1, 0, 0, 1.8);
         const open = roomy(graves, solids, x0, z0);

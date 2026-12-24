@@ -50,6 +50,13 @@ test('a lamp lights its room, not the street behind the wall; an open door lets 
   assert.ok(at(w.glow(b, 2), 61, 101, 0) > 25); w.setLamp('street', .25); const low = at(w.glow(b, 2), 61, 101, 0); assert.ok(low > 8 && low < 25, 'a whole group can be turned down: ' + low);
 });
 
+test('a landmark has windows that go dark with their lamp too', () => {
+  const Q = make('marktown'); Q.landmark({ id: 'house', name: 'House', x: -300, z: -300, r: 20, build(b) { b.lamp(0, 2, 0, 0, 1, { id: 'attic' }); b.whileLit('attic', 'pane', 3, 1, .5, 1, 2); } });
+  const w = Q.world(5), b = w.block(Math.floor(-297 / B), Math.floor(-299 / B)), t = b.tied.find(v => v.id === 'attic');
+  assert.deepEqual([t.part, ...t.at.slice(0, 5)], ['pane', -297 - b.x0, 2, -299 - b.z0, 1, .5]);
+  assert.ok(w.strength(t) > 0); const n = b.turned || 0; w.setLamp('attic', false); assert.equal(w.strength(t), 0); assert.ok(b.turned > n, 'and the block is drawn anew');
+});
+
 test('what the story changed can be told to somebody who joins later', () => {
   const w = P.world(5), late = P.world(5); w.setLamp('street', false); w.door('door:0:0', { yaw: 1.2, solid: false }); late.tell(JSON.parse(JSON.stringify(w.story())));
   assert.equal(late.strength({ group: 'street' }), 0); const p = late.resolve({ x: 40, z: 44 }, .3); assert.ok(Math.abs(p.x - 40) + Math.abs(p.z - 44) < 1e-6, 'its door stands open too');
