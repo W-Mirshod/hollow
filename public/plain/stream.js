@@ -170,7 +170,9 @@
     /* ---------- materials ---------- */
     const highp = TSL.highpModelViewMatrix;
     const precise = m => { if (highp) m.setupPositionView = () => highp.mul(positionLocal).xyz; return m; };
-    const fogColor = TSL.reference('color', 'color', scene.fog), fogDensity = TSL.reference('density', 'float', scene.fog);
+    // (a world whose sky has a colour of its own in every direction gives it to them: P.haze(env), sky.js. The plain keeps
+    // the one colour its look was made with, unless env.haze asks for more)
+    const fogColor = P.haze && (env.haze ?? NAME !== 'plain') ? P.haze(env) : TSL.reference('color', 'color', scene.fog), fogDensity = TSL.reference('density', 'float', scene.fog);
     // Towers and the border stand through the fog: it thickens far more slowly for them.
     const THIN = uniform(.34);
     const thinFog = out => { const d = TSL.positionView.length().mul(fogDensity).mul(THIN); return vec4(mix(out.rgb, fogColor, float(1).sub(exp(d.mul(d).negate())).min(.965)), out.a); };

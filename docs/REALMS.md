@@ -79,4 +79,9 @@ seed, a lamp and a picture once got the same name, and the shader broke.)
 - One material per surface set, one draw per material and distance. A new shape costs triangles, not draws.
 - The number of lights never changes while a level is played.
 - No object is allocated in a frame's path.
+- The shapes travel light: `slim.mjs` thins them (tables in `scripts/<id>/slim-tables.mjs`), then `pack.mjs` writes `kit.glb`
+  (12 MB at most, or the server neither compresses nor stamps it) and `kit_lo.glb`, all a phone loads.
+- A sky that has a colour in every direction gives it to the far towers by itself (`P.haze(env)`); for everything else the
+  level sets `scene.fogNode` to its fog node in `show()` and takes it away in `hide()`. Weather and Blood Moon bend
+  `scene.fog`, so that node reads its colour and density by reference.
 - Measure: `PLAIN_REALM=<id> node scripts/plain/measure.mjs`, look: `PLAIN_REALM=<id> node scripts/plain/view.mjs`.

@@ -1,20 +1,20 @@
-// The Hollow Heart: what the builders made, made light enough to be sent. Between build/*.mjs and scripts/plain/pack.mjs:
-//   PLAIN_REALM=abyss node scripts/abyss/slim.mjs [part ...]          abyss-parts/ -> abyss-slim/
-//   PLAIN_REALM=abyss PLAIN_PARTS=/home/user/abyss-slim node scripts/plain/pack.mjs
-// Each part's finest level is thinned to what a thing of its size needs (MOST below; KEEP for those that earn more), a second
-// or third level made by hand is thinned with it, surfaces too rare to be worth a layer in a phone's memory become the one
-// most like them (LIKE: the tint makes up for the difference), and what is rounded to a grain nobody sees packs better.
+// What a world's builders made, made light enough to be sent. Between build/*.mjs and pack.mjs, for a world of many parts:
+//   PLAIN_REALM=<realm> node scripts/plain/slim.mjs [part ...]          <realm>-parts/ -> <realm>-slim/  (PLAIN_SLIM: elsewhere)
+//   PLAIN_REALM=<realm> PLAIN_PARTS=/home/user/<realm>-slim node scripts/plain/pack.mjs
+// Each part's finest level is thinned to what a thing of its size needs (MOST; KEEP for those that earn more), a second or
+// third level made by hand is thinned with it, surfaces too rare to be worth a layer in a phone's memory become the one most
+// like them (LIKE: the tint makes up for the difference), and what is rounded to a grain nobody sees packs better.
+// The three tables are the world's own, in scripts/<realm>/slim-tables.mjs (scripts/abyss/ has one to copy).
 import fs from 'node:fs'; import path from 'node:path'; import { fork } from 'node:child_process';
-import { core, io, sharp, MeshoptSimplifier, PARTS_DIR, REPO, country } from '../plain/tools.mjs';
+import { core, io, sharp, MeshoptSimplifier, PARTS_DIR, REPO, REALM, country } from './tools.mjs';
 import { TILE } from './kit.mjs';
 
-const OUT = process.env.PLAIN_SLIM || path.join(path.dirname(PARTS_DIR), 'abyss-slim'), LIKE = { slate: 'stone', wall: 'stone', brick: 'stone', earth: 'rock' };
-const MOST = m => m > 25 ? 2600 : m > 12 ? 2050 : m > 5.5 ? 1350 : m > 3 ? 920 : m > 1.5 ? 700 : m > .7 ? 400 : 240;
-// What is met face to face, in a story beat or at every step.
-const KEEP = { bone_house: 1.7, bone_tower: 1.4, bone_tomb: 1.4, skull_pillar: 1.6, skull_arch: 1.5, skull_arcade: 1.4, narthex_portal: 1.5, narthex_front: 1.4, narthex_leaf_l: 1.3, narthex_leaf_r: 1.3, altar_ash: 1.4, altar_chains: 1.3, altar_whispers: 1.5, altar_drowned: 1.5, bone_chandelier: 1.3, wax_altar: 1.4, wax_figure_a: 1.3, wax_figure_b: 1.3, wax_figure_c: 1.3,
-  chandelier: 1.5, great_bell: 1.6, eye_socket: 1.5, eye_ball: 1.6, throat_maw: 1.5, mouth_tongue: 1.3, mouth_jaw: 1.4, portal_saints: 1.7, conductor: 2.6, organist: 1.8, narthex_dead_l: 1.9, narthex_dead_r: 1.9, narthex_dead_sit: 1.6, giant_king: 1.6, ash_keep: 1.3, belfry_drowned: 1.3, belfry_whispers: 1.2, chains_tower: 1.4, climb_stair: 1.3, tree_hands: 1.6, wax_hand: 1.6, skull_giant: 1.5, skull_wall: 1.4, skull_wall_low: 1.4, skull: 1.3, skull_heap: 1.4, nave_rib: 1.2, tooth_small: 1.1 };
+const { LIKE = {}, MOST = MANY, KEEP = {} } = await import(new URL(`../${REALM}/slim-tables.mjs`, import.meta.url)).catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
+const OUT = process.env.PLAIN_SLIM || path.join(path.dirname(PARTS_DIR), REALM + '-slim');
+// Triangles for a part so many metres long, where the world does not say.
+function MANY(m) { return m > 25 ? 2600 : m > 12 ? 2050 : m > 5.5 ? 1350 : m > 3 ? 920 : m > 1.5 ? 700 : m > .7 ? 400 : 240; }
 
-const mean = async s => { for (const d of ['abyss', 'plain']) { const f = path.join(REPO, 'public/textures', d, s, 'c-1024.webp'); if (fs.existsSync(f)) return (await sharp(f).stats()).channels.slice(0, 3).map(c => ((c.mean / 255 + .055) / 1.055) ** 2.4); } throw new Error('no surface ' + s); };
+const mean = async s => { for (const d of [REALM, 'plain']) { const f = path.join(REPO, 'public/textures', d, s, 'c-1024.webp'); if (fs.existsSync(f)) return (await sharp(f).stats()).channels.slice(0, 3).map(c => ((c.mean / 255 + .055) / 1.055) ** 2.4); } throw new Error('no surface ' + s); };
 const WIDE = [['p', 3], ['n', 3], ['uv', 2], ['c', 4], ['w', 1]], near = (v, k) => Math.round(v * k) / k;
 
 // One level: its surfaces together, each corner with the number of its own.
