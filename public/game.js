@@ -1019,7 +1019,7 @@ function eclipseHUD(){
     s.boss?'':s.wave===3?'3 / 3':`${s.wave} / 3 · ${s.left}s`));
   put($('escapeStatus'),'text',String(!s.loaded?'…':''));
   const bar=$('bossBar'),show=!!s.boss;if(bar.hidden===show)bar.hidden=!show;
-  const name=bar.querySelector('.boss-name'),title=show?'The Colossus':'The Gravekeeper';if(name.textContent!==title)name.textContent=title;
+  const name=bar.querySelector('.boss-name'),title=show?'The Congregation':'The Gravekeeper';if(name.textContent!==title)name.textContent=title;
   if(show){$('bossFill').style.width=(s.boss.hp/s.boss.max*100).toFixed(1)+'%';bar.classList.remove('enraged');}
 }
 // Co-op: the host sends the level's creatures ten times a second; guests send back the damage they have done.
@@ -5334,9 +5334,9 @@ function nemesisBody(){
     dead:false,dormant:false,hang:0,stagger:0,lungeT:0,lungeBoost:0,watched:false,listenT:0,spawned:true,
     stutAcc:0,stutHold:0,stutHeld:false,stutPos:new THREE.Vector3(),stutQ:new THREE.Quaternion(),glint:undefined,moveYaw:0,speedNow:0};
   faceFor(nem,77);
-  // Its body: a Pale out of the bestiary (creatures.js), bone-pale and taller than its kin, two cold points in the sockets
-  // of its skull. The figure above stands in until it comes, and stays if it never does.
-  if(window.HollowCreatures){const CR=HollowCreatures.create(THREE);CR.load('pale',qualityLevel==='low'?'low':'high').then(rig=>{if(nem&&!nem.skin)nem.skin=CR.wear(nem,rig,{size:2.6,look:{tint:[.96,.94,.9],rough:.55},key:'follower',eyeColor:u.eyeColor,eyeSize:.016,glint:GLINT_AT.stalker});}).catch(e=>console.warn('[The Hollow] the Follower keeps its old body:',e));}
+  // Its body out of the bestiary (creatures.js), taller than any survivor, two cold points where its eyes should be.
+  // The figure above stands in until it comes, and stays if it never does.
+  if(window.HollowCreatures){const CR=HollowCreatures.create(THREE);CR.load('follower',qualityLevel==='low'?'low':'high').then(rig=>{if(nem&&!nem.skin)nem.skin=CR.wear(nem,rig,{size:2.6,look:{tint:[.96,.94,.9],rough:.55},key:'follower',eyeColor:u.eyeColor,eyeSize:.016,glint:GLINT_AT.stalker});}).catch(e=>console.warn('[The Hollow] the Follower keeps its old body:',e));}
   return nem;
 }
 function nemesisInit(){
@@ -6943,12 +6943,12 @@ function dramaHurt(){
   if(!drama||!dramaAuto||state!=='play')return;
   if(drama.hurt(P.health)){playStinger('adrenaline','blow');if(preferences.motion)camFX.addTrauma(.25);}
 }
-// A boss falls (bossDown, the Colossus) or a wave is beaten: slow motion (solo), the boom, the camera settles.
+// A boss falls (bossDown, the Congregation) or a wave is beaten: slow motion (solo), the boom, the camera settles.
 function dramaClimax(kind){
   if(!drama||!dramaAuto)return;
   drama.climax(kind);playStinger(kind==='boss'?'climax':'wave',kind);
 }
-// The Eclipse (eclipseStep): a wave survived, the Colossus down.
+// The Eclipse (eclipseStep): a wave survived, the Congregation down.
 function dramaEclipse(s){
   if(!drama)return;
   const wave=s.phase==='night'?s.wave:0,boss=!!s.boss;
@@ -7050,7 +7050,7 @@ function playStinger(cue,kind){
 }
 /* background score (score.js) */
 // A quiet dark bed under every level (about 20% of the mix) that swells and climbs in pitch for a few seconds when a
-// horror starts: every stinger above, a wave or the Colossus coming, the moon turning, the Follower showing itself.
+// horror starts: every stinger above, a wave or the Congregation coming, the moon turning, the Follower showing itself.
 // Any mode can call scoreSwell(kind); kinds are HollowScore.SWELLS. ?music=0 (or preferences.music=false) keeps it off.
 const SCORE_ON=new URLSearchParams(location.search).get('music')!=='0'&&preferences.music!==false;
 function scoreInit(){

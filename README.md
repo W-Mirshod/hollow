@@ -43,7 +43,7 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 | Floor | Objective | Hunting / asleep | Ammo boxes | Exit opens in | Guns lying there |
 |---|---|---|---|---|---|
 | B1 · Blackwater Ward (10 rooms) | 3 power fuses | 8 / up to 5 | 16 | 10 s | AR-27 carbine (Armory); KV-9 SMG (Supply store) |
-| B2 · The Eclipse (1 km open graveyard) | take the kit, survive 3 waves, kill the Colossus | rise during the fight | respawning | when the Colossus falls | carbine, shotgun, M24, M249, .44 and KV-9 round the altar |
+| B2 · The Eclipse (1 km open graveyard) | take the kit, survive 3 waves, kill the Congregation | rise during the fight | respawning | when the Congregation falls | carbine, shotgun, M24, M249, .44 and KV-9 round the altar |
 | L3 · Blood Eclipse (sun sanctum under a deepening eclipse) | turn 3 sun mirrors, then burn the lens on the Sun Altar before totality | the Mourners (3 to 12), Shades (2 to 14) and the Eclipsed | 8 | 50 s of burning (31 s with two on the altar) | none |
 | S1 · The Overgrown Garden (12 rooms) | 3 gate keys | 9 / up to 11 | 22 | 30 s | M24 (Potting shed); carbine (Orangery); .44 (Rose walk) |
 | S2 · Blackwater Graveyard (13 rooms) | 3 crypt keys, then the Gravekeeper | 8 / up to 9, plus the boss | 24 | once the Gravekeeper is dead | M249 (Gravedigger's hut); shotgun (Vestry); M24 (Columbarium) |
@@ -62,15 +62,15 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 B2 is a plain ten kilometres square under a dying sun (`public/eclipse.js` is the story, `public/plain/` the world; the plan, the numbers it must keep and how to add to it are in [`docs/ECLIPSE_PLAIN.md`](docs/ECLIPSE_PLAIN.md)). It begins bright and empty. Walk north to the thread of light, arm yourself from the gun cases round the altar, and press **E** (touch **USE**) at the kit.
 
 - **A world of our own blocks.** The plain is made of 128 m blocks: eleven kinds of land (a necropolis, war stones, burial pits, a field of bones, burnt country, standing stones, orchards, villages, deadwood, wheat and a mire), blended into each other, and 31 landmarks (the roofless cathedral, the drowned carnival, the dry pumps, the place where the sun came down…), laid out by a seed, so every run has another plain and every player in a room the same one. Blocks ahead are made in a background worker and those behind are let go, so walking, driving and flying never wait.
-- **The Crown.** The plain is closed by a ring of basalt columns up to seventy metres high that nothing passes, on foot, by car or by air. The only way out is the gate in its north side, two kilometres up the avenue; it swings open when the Colossus falls.
+- **The Crown.** The plain is closed by a ring of basalt columns up to seventy metres high that nothing passes, on foot, by car or by air. The only way out is the gate in its north side, two kilometres up the avenue; it swings open when the Congregation falls.
 - **Getting about.** Pickups and two helicopters stand at the start, a pickup at most landmarks, and there is fuel at the two filling stations on the avenue. **M** opens the map: roads, landmarks, fuel (amber) and cars. Caches of ammunition, medicine and laser charges lie out on the plain, a glint over each.
 - **The kit** restores health to 100% and puts on a helmet and protective clothing: a second bar of 100 that takes every blow first. When it is used up it breaks off and cannot be refilled. What is left of it carries on to later floors; it is given once a run.
 - **The eclipse.** A ring of fire races round the altar, the sun is eaten and the camera watches it (about 14 seconds; **Enter** skips it in solo play).
-- **Three waves** follow: the risen, ghouls, crawlers and the Burnt climb out of the graves, while reaper wraiths, winged fiends and skulls, flint maws and gargoyles circle and dive (each shrieks first). The third wave brings the Colossus; when it falls, the north gate opens onto the stair down to B3 · The Ossuary.
+- **Three waves** follow: the Hollowed, Gluttons, Fetches and Cinders climb out of the graves, while Shrouds, Seraphs, Severed heads, Choirs and stone Mourners circle and dive (each shrieks first). The third wave brings the Congregation; when it falls, the north gate opens onto the stair down to B3 · The Ossuary.
 - In co-op the host runs the creatures and anyone can take the kit; everyone gets health and armour.
 - Opening the game with `?eclipse=0` plays level 2 as the underground maze B2 · The Hollow (13 rooms, 3 floodgate keys, all six guns), which several browser specs use.
 
-The models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the menu links to, and [`public/models/plain/CREDITS.html`](public/models/plain/CREDITS.html) for the plain. Keep both files when copying the models.
+The scenery's models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the menu links to, and [`public/models/plain/CREDITS.html`](public/models/plain/CREDITS.html) for the plain. Keep both files when copying the models.
 
 ## L3 · Blood Eclipse
 
@@ -86,11 +86,11 @@ Beyond The Eclipse, up the pilgrims' stair, stands the hill-sanctum of Saint Hel
 - **Back the way you came.** The south stair leads back to The Eclipse with everything you carry, solo or in co-op. Coming back from the next level puts you just inside the open Sun Gate in daylight, and once the sun is free it stays free.
 - The order of play is `ROUTE` in `public/game.js` (level 3 is appended last to `FLOOR_LIST`, so saved runs and co-op keep their level numbers, and played third; game.js still calls its hooks `ossuaryLevel` and friends). `?blood=0` leaves it out.
 - **The look.** The walls, roofs, timber and ground wear photo-scanned surfaces from Poly Haven through the landscape kit (ashlar, rubble masonry, old brick, plaster, roof tiles, planks, rusted iron; cobbles, flagstones, ash and rubble underfoot, blended per spot), aged with soot, damp and streaks. The blocks are dressed by what they are: plinths, string courses, cornices, quoins, merlons, buttresses, doors and shutters, eaves and hipped roofs, broken tops with rubble at their feet. The red sun throws shadows over the whole sanctum (not on the low tier) and the lanterns pool warm light on the stone around them. Off the low tier the sun's shadow map is redrawn every other frame.
-- The creature models (the angel for the Mourners and the avenue statues, the ghoul for the Shades, the lich for the Eclipsed) and the old dead tree are credited in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html). The props (lanterns, barrels, crates, buckets, pots, a table, doors, the bell, broken pillars, rubble and bricks, the chapel's gothic statue, dead trees, stumps and logs) are CC0 models from Poly Haven and CC-BY models from Sketchfab, listed in [`public/models/bloodeclipse/CREDITS.html`](public/models/bloodeclipse/CREDITS.html); the surfaces are in [`public/textures/CREDITS.md`](public/textures/CREDITS.md). Every prop has a plain stand-in until its model loads. The sky, the mirrors and the shapes of the buildings are built in code.
+- The Shades and the Eclipsed are creatures of the bestiary (below). The angel for the Mourners and the avenue statues and the old dead tree are credited in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html). The props (lanterns, barrels, crates, buckets, pots, a table, doors, the bell, broken pillars, rubble and bricks, the chapel's gothic statue, dead trees, stumps and logs) are CC0 models from Poly Haven and CC-BY models from Sketchfab, listed in [`public/models/bloodeclipse/CREDITS.html`](public/models/bloodeclipse/CREDITS.html); the surfaces are in [`public/textures/CREDITS.md`](public/textures/CREDITS.md). Every prop has a plain stand-in until its model loads. The sky, the mirrors and the shapes of the buildings are built in code.
 
 ## The Follower
 
-One creature comes with you from level to level (`public/nemesis.js`), and it learns how you play. It is a tall, bone-pale stalker, unlike anything else on the level.
+One creature comes with you from level to level (`public/nemesis.js`), and it learns how you play. It is very tall, in a rotten black overcoat, with one patient smile, unlike anything else on the level.
 
 - **It arrives after you.** About a minute into the run's first level, half a minute into each one after, it shows itself at a distance, ahead of you and in plain view. Look at it and it slips away. Then it comes round behind you.
 - **It telegraphs everything.** You hear it breathing, then whispering as it gets close. Seen in the dark, it goes still for a moment, then creeps; unseen, it moves fast. Before it strikes it stands and screams for just over a second. A strike takes about a third of your health (34), never more, and it goes away for 40 to 80 seconds after each encounter (longer if it hurt someone).
@@ -111,7 +111,11 @@ One creature comes with you from level to level (`public/nemesis.js`), and it le
 
 ## The Eclipse's last stand
 
-When the Colossus falls the sun comes back, and a hundred of the dead climb out round the altar. They stand and watch for 30 seconds, then run at the survivors. The north gate opens as before.
+When the Congregation falls the sun comes back, and a hundred of the dead climb out round the altar. They stand and watch for 30 seconds, then run at the survivors. The north gate opens as before.
+
+## The bestiary
+
+The creatures of The Eclipse, Blood Eclipse, the Hollow Heart and the night town, and the Follower, are our own designs (`public/creatures.js`, `public/models/creatures/`). Each was painted as a picture, turned into a 3D body by a free model, painted from the picture again, rigged and animated; how, step by step, is in [`scripts/creatures/README.md`](scripts/creatures/README.md), and the tools and motion are credited in [`public/models/creatures/CREDITS.html`](public/models/creatures/CREDITS.html). Each comes as a near mesh and a far one with a single material and some thirty bones, so a crowd of them stays cheap.
 
 ## Atmosphere and case notes
 
@@ -121,7 +125,7 @@ When the Colossus falls the sun comes back, and a hundred of the dead climb out 
 - **Five wall-mounted case notes** are placed in the Infirmary, Records, Generator, Treatment, and Isolation B. Approach a note and press **E** (touch **USE**) to show its readable title and text; notes can be read again.
 - A seeded atmospheric director schedules captioned footsteps, scrapes, pipe knocks, ventilation breaths, and smooth six-second power dips. It holds back ambient events during high threat, in shelters, and after exit power is restored. It never spawns or teleports monsters and never damages the player. Fuse noise and the exit alarm are separate gameplay alerts, not director-spawned threats.
 
-Apart from The Eclipse's models, the creature heads and the creature voices, the models, surface textures, and atmospheric audio are generated procedurally.
+Apart from the bestiary, The Eclipse's models, the creature heads and the creature voices, the models, surface textures, and atmospheric audio are generated procedurally.
 
 No creature uses a woman's or a child's voice: the recorded creature voices keep only breath, growls, snarls, teeth and low voices, and every synthesized scream, howl, laugh and sob is held at or below 170 Hz in a grown man's throat (`VOICE_CEILING` in `public/audio.js`).
 

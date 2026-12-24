@@ -1252,10 +1252,10 @@
 
 
     /* ---------- models (optional: every one has a stand-in) ---------- */
-    // The Shades and the Eclipsed are creatures of the shared bestiary (creatures.js): a Grinner gone black as a hole in
-    // the light, and a Pale grown tall and dark that came down out of the sun.
+    // The Shades and the Eclipsed are creatures of the shared bestiary (creatures.js): the Unlit, a shadow that has grown
+    // flesh, and the high priest who came down out of the sun with its halo of bones.
     const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
-    const LOOK = { shade: { tint: [.15, .12, .12], rough: .22 }, eclipsed: { tint: [.3, .22, .22], rough: .45, ember: 0x2a0303 } };
+    const LOOK = { shade: { tint: [.6, .56, .56], rough: .3 }, eclipsed: { tint: [.6, .54, .54], rough: .6 } };
     // Stand-ins for the props, in each model's own size, until (unless) the models load.
     const STAND = {
       lantern: () => [[new THREE.BoxGeometry(.2, .36, .2).translate(0, .18, 0), 'glass']],
@@ -1305,13 +1305,11 @@
         const dressing = dressProps(from('bloodeclipse')).catch(error => console.warn('[The Hollow] blood eclipse: props unavailable, keeping the stand-ins:', error));
         const q = low() ? 'low' : 'high';
         const creature = name => CR ? CR.load(name, q).catch(error => { console.warn(`[The Hollow] blood eclipse: ${name} unavailable, using a stand-in:`, error); return null; }) : null;
-        const [angel, tree, shade, dark] = await Promise.all([get('angel'), get('tree2'), creature('grinner'), creature('pale')]);
+        const [angel, tree, shade, dark] = await Promise.all([creature('mourner'), get('tree2'), creature('unlit'), creature('eclipsed')]);
         const fit = (scene, height) => { scene.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(scene), h = Math.max(.01, box.max.y - box.min.y); return { s: height / h, y: -box.min.y }; };
         if (shade) rigs.shade = shade;
         if (dark) rigs.eclipsed = dark;
-        // Stone: one material for every statue, keeping each model's own normal map if it has one.
-        const stoneOf = scene => scene.traverse(o => { if (o.isMesh) { o.castShadow = true; const src = o.material; o.material = new THREE.MeshStandardMaterial({ map: src.map || null, normalMap: src.normalMap || null, color: 0xb0a49a, roughness: .88, metalness: 0 }); } });
-        if (angel) { stoneOf(angel.scene); rigs.angel = { scene: angel.scene, fit: fit(angel.scene, 2.15) }; }
+        if (angel) rigs.angel = statue(angel);
         if (tree) { tree.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = new THREE.MeshStandardMaterial({ map: o.material.map || null, color: 0x2a201b, roughness: 1, metalness: 0 }); } }); rigs['tree:tree2'] = { scene: tree.scene, fit: fit(tree.scene, 6.5) }; }
         for (const f of statueFigs) dressStatue(f, f.userData.pose || 0);
         for (const s of mourners) dressStatue(s.g, s.pose, true);
@@ -1388,14 +1386,38 @@
       const img = t && t.image; if (!img || !(img.width > max) || typeof document === 'undefined') return;
       try { const c = makeCanvas(max, Math.max(1, Math.round(max * img.height / img.width))); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); t.image = c; t.needsUpdate = true; } catch (e) { /* keep it as it came */ }
     }
+    // The stone Mourner of the Eclipse (creatures.js), stopped: still casts of it, one a pose, that cost a plain mesh each.
+    const CASTS = [['idle', 0], ['glide', 0], ['attack2', .6], ['idle', .5]];   // [clip, how far through it]
+    function statue(rig) {
+      const casts = [], p = new THREE.Vector3(), q = new THREE.Vector3(), k = MOURNER.height / rig.src;
+      let src = null;
+      for (const [clip, at] of CASTS) {
+        const b = CR.body(rig), a = b.actions[clip] || b.actions.idle, mesh = b.near[0], from = mesh.geometry; src = src || mesh.material;
+        a.play(); a.time = a.getClip().duration * at; b.mixer.update(0); b.model.scale.setScalar(k); b.model.updateMatrixWorld(true); mesh.skeleton.update();
+        const n = from.attributes.position.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+          mesh.applyBoneTransform(i, p.fromBufferAttribute(from.attributes.position, i));
+          mesh.applyBoneTransform(i, q.fromBufferAttribute(from.attributes.position, i).addScaledVector(_nor.fromBufferAttribute(from.attributes.normal, i), .01));
+          p.applyMatrix4(mesh.matrixWorld).toArray(pos, i * 3); q.applyMatrix4(mesh.matrixWorld).sub(p).normalize().toArray(nor, i * 3);
+        }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+        geo.setAttribute('uv', from.attributes.uv); geo.setIndex(from.index); geo.computeBoundingSphere();
+        const eyes = rig.info.eyes || [.03, .08, .1], face = new THREE.Vector3(0, 1.7, .15);
+        if (b.headBone) { b.headBone.getWorldPosition(face); face.y += eyes[1] * k; face.z += eyes[2] * k; }
+        casts.push({ geo, face, half: eyes[0] * k });
+      }
+      return { casts, mat: new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, normalScale: src.normalScale, roughnessMap: src.roughnessMap, color: 0xb0a49a, roughness: 1, metalness: 0 }) };
+    }
+    const _nor = new THREE.Vector3();
     function dressStatue(fig, pose, weeping) {
       const inner = fig.userData.inner || new THREE.Group(); if (!fig.userData.inner) { fig.add(inner); fig.userData.inner = inner; }
       inner.clear(); fig.userData.pose = pose;
-      if (rigs.angel) { const s = rigs.angel.scene.clone(true); s.scale.setScalar(rigs.angel.fit.s); s.position.y = rigs.angel.fit.y * rigs.angel.fit.s; inner.add(s); }
+      const cast = rigs.angel && rigs.angel.casts[pose % rigs.angel.casts.length];
+      if (cast) { const mesh = new THREE.Mesh(cast.geo, rigs.angel.mat); mesh.castShadow = true; inner.add(mesh); }
       else { const mesh = new THREE.Mesh(figGeo || (figGeo = figureGeo()), materials().stone); mesh.castShadow = true; inner.add(mesh); }
       if (weeping) {
         // tears of red light down the face: how to tell a Mourner from the statues it stands among, if you look
-        for (const s of [-1, 1]) { const tear = new THREE.Mesh(new THREE.BoxGeometry(.02, .32, .02), materials().eye); tear.position.set(s * .06, 1.72, .16); inner.add(tear); }
+        for (const s of [-1, 1]) { const tear = new THREE.Mesh(new THREE.BoxGeometry(.02, .32, .02), materials().eye); tear.position.set(s * .06, 1.72, .16); if (cast) tear.position.set(cast.face.x + s * cast.half, cast.face.y - .17, cast.face.z + .01); inner.add(tear); }
       }
       const [lean, turn] = POSE[pose % POSE.length]; inner.rotation.set(lean, turn, 0);
     }
@@ -1642,7 +1664,7 @@
       if (head.parent !== e.g) { e.g.add(head); head.position.set(0, SHADE.head, .15); head.quaternion.identity(); head.scale.setScalar(1); }
       if (e.eyes.parent !== e.g) e.g.add(e.eyes);
       e.eyes.position.set(0, 0, 0);
-      // two coals for eyes, in front of whatever face it has
+      // two coals for eyes, for a face that has them (the Unlit is all mouth)
       const coal = () => new THREE.Mesh(eyeGeo || (eyeGeo = new THREE.SphereGeometry(.035, 6, 5)), materials().eye);
       const R = rigs.shade;
       if (R && CR) {
@@ -1650,14 +1672,13 @@
         CR.paint(b, LOOK.shade, 'blood:shade');
         e.inner.add(b.model); e.inner.scale.setScalar(SHADE.height / R.src);
         Object.assign(e, { cr: b, rig: R, mixer: b.mixer, actions: b.actions, headBone: b.headBone });
-        // The head marker rides on its head bone (its eyeshine and the death camera find the face); the coals sit in
-        // the Grinner's eye pits and move with it.
+        // The head marker rides on its head bone (its eyeshine and the death camera find the face).
         const half = CR.anchor(b, e.g, head, SHADE_EYES.at);
         if (half > 0) { head.add(e.eyes); for (const s of [-1, 1]) { const c = coal(); c.position.set(s * half, SHADE_EYES.at[1], SHADE_EYES.at[2]); c.scale.setScalar(.7); e.eyes.add(c); } }
         play(e, e.state === 'down' ? 'death' : 'idle', e.state === 'down');
         if (e.state !== 'down') e.mixer.update(rand(0, 2));
       } else { e.inner.scale.setScalar(1); e.inner.add(standInShade()); }
-      if (!e.eyes.children.length) for (const s of [-1, 1]) { const c = coal(); c.position.set(s * .07, SHADE.head + .02, .2); e.eyes.add(c); }
+      if (!e.mixer) for (const s of [-1, 1]) { const c = coal(); c.position.set(s * .07, SHADE.head + .02, .2); e.eyes.add(c); }
     }
     function play(e, name, once) {
       const a = e.actions[name]; if (!a || e.current === name) return;
@@ -1769,7 +1790,6 @@
       const R = rigs.eclipsed;
       let headY = ECLIPSED.head;
       if (R && CR) {
-        // A Pale, grown to three and a half metres and gone dark, the embers of the sun still in its skin.
         const b = CR.body(R);
         CR.paint(b, LOOK.eclipsed, 'blood:eclipsed');
         b.model.scale.setScalar(ECLIPSED.height / R.src); e.body.add(b.model);
@@ -1777,7 +1797,7 @@
         if (b.headBone) { b.model.updateMatrixWorld(true); headY = b.model.worldToLocal(b.headBone.getWorldPosition(new THREE.Vector3())).y * b.model.scale.y + .12; }
         play(e, e.state === 'down' ? 'death' : 'idle2', e.state === 'down');
       } else e.body.add(standInEclipsed());
-      // its halo and glow sit behind whichever head it has
+      // the black sun and its glow sit behind whichever head it has (inside its own ring of bones, where it wears one)
       e.halo.position.y = e.disc.position.y = headY + .1; e.glowY = headY;
     }
     function spawnEclipsed(x, z, id) {
@@ -2056,7 +2076,7 @@
         // Stop-motion at a distance: it holds, then is suddenly further on, limbs and all.
         const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > 5;
         const mdt = dread ? dread.hold(e, e.g, dt, creepy() && far && (st === 'roam' || st === 'search' || st === 'hunt')) : dt;
-        if (dread) dread.shine(e, eye, SHADE_EYES, st === 'down' || st === 'rise' ? 0 : st === 'hunt' ? 1 : .6, sees);
+        if (dread && (!e.rig || e.rig.info.eyes)) dread.shine(e, eye, SHADE_EYES, st === 'down' || st === 'rise' ? 0 : st === 'hunt' ? 1 : .6, sees);
         e.inner.position.y = -SHADE.height * (1 - rise) - (st === 'down' ? Math.min(2.4, Math.max(0, e.t - (e.mixer ? 1.8 : 1)) * .9) : 0);
         if (e.eyes.parent === e.g) e.eyes.position.y = e.inner.position.y;
         e.eyes.visible = st !== 'down';

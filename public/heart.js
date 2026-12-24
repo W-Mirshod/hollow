@@ -159,11 +159,13 @@
   // The things that live here. Speeds in m/s.
   const KINDS = Object.freeze({
     // model: the creature it is drawn as (creatures.js); size: metres tall.
-    ringer: Object.freeze({ name: 'Bellringer', model: 'pale', kind: 'stalker', hp: 6.5, walk: 1.3, chase: 4.15, reach: 1.7, damage: 26, cooldown: 1.5, radius: .45, height: 2.25, head: 1.95, size: 2.25, vision: 17, hearing: 1 }),
-    drowned: Object.freeze({ name: 'The Drowned', model: 'hound', kind: 'crawler', hp: 3.6, walk: 1.6, chase: 5.3, reach: 1.45, damage: 16, cooldown: 1.15, radius: .5, height: 1.15, head: .75, size: 1.15, vision: 11, hearing: 1.2 }),
-    ashen: Object.freeze({ name: 'The Ashen', model: 'grinner', kind: 'shrieker', hp: 4.6, walk: 2, chase: 5.9, reach: 1.5, damage: 20, cooldown: 1.25, radius: .42, height: 1.85, head: 1.62, size: 1.85, vision: 15, hearing: 1 }),
-    mother: Object.freeze({ name: 'The Hollow Mother', model: 'sow', kind: 'warden', hp: 170, walk: 2.2, chase: 4.7, reach: 3.2, damage: 58, cooldown: 2.1, radius: 1.15, height: 5.6, head: 4.85, size: 5.6, vision: 60, hearing: 3, boss: true, down: 11 })
+    ringer: Object.freeze({ name: 'Bellringer', model: 'ringer', kind: 'stalker', hp: 6.5, walk: 1.3, chase: 4.15, reach: 1.7, damage: 26, cooldown: 1.5, radius: .45, height: 2.25, head: 1.95, size: 2.25, vision: 17, hearing: 1 }),
+    drowned: Object.freeze({ name: 'The Drowned', model: 'drowned', kind: 'crawler', hp: 3.6, walk: 1.6, chase: 5.3, reach: 1.45, damage: 16, cooldown: 1.15, radius: .5, height: 1.15, head: .75, size: 1.15, vision: 11, hearing: 1.2 }),
+    ashen: Object.freeze({ name: 'The Ashen', model: 'ashen', kind: 'shrieker', hp: 4.6, walk: 2, chase: 5.9, reach: 1.5, damage: 20, cooldown: 1.25, radius: .42, height: 1.85, head: 1.62, size: 1.85, vision: 15, hearing: 1 }),
+    mother: Object.freeze({ name: 'The Hollow Mother', model: 'mother', kind: 'warden', hp: 170, walk: 2.2, chase: 4.7, reach: 3.2, damage: 58, cooldown: 2.1, radius: 1.15, height: 5.6, head: 4.85, size: 5.6, vision: 60, hearing: 3, boss: true, down: 11, blows: Object.freeze([.7, 1.7]) })
   });
+  // A blow's timing, seconds from its start: when the arm lands, and last when it is over (a kind's own `blows` instead).
+  const BLOWS = Object.freeze([.3, .9]);
   const STATES = Object.freeze(['rise', 'roam', 'hunt', 'attack', 'down', 'dead']);
   const NOISE = Object.freeze({ shot: 40, run: 12, walk: 5, crouch: 1.4, water: 2, bell: 90, chime: 26, wrong: 70, winch: 30, laser: 30 });
 
@@ -1813,10 +1815,9 @@
     const KIND_IDS = Object.keys(KINDS);
     const HC = typeof self !== 'undefined' && self.HollowCreatures, CR = HC ? HC.create(THREE) : null;
     const rigs = new Map(); let loading = null;
-    // How each is dressed under the lamps and the heart's glow: tint over its own maps; glow keeps the hound's veins
-    // alight; ember: the Ashen's cracks still burning.
-    const LOOK = { ringer: { tint: [.86, .84, .8], rough: .7 }, drowned: { tint: [.9, 1.02, .98], rough: .45, glow: 1.2 },
-      ashen: { tint: [.5, .42, .38], rough: .8, ember: 0x2a0a02 }, mother: { tint: [.86, .5, .46], rough: .5 } };
+    // How each is dressed under the lamps and the heart's glow: a tint over its own painted skin.
+    const LOOK = { ringer: { tint: [.78, .76, .73], rough: .7 }, drowned: { tint: [.76, .8, .8], rough: .45 },
+      ashen: { tint: [.74, .73, .72], rough: .85 }, mother: { tint: [.76, .72, .7], rough: .55 } };
     function load() {
       if (loading) return loading;
       if (typeof window === 'undefined' || !CR) { loading = Promise.resolve(); return loading; }
@@ -1872,7 +1873,7 @@
       const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, heart: true, boss: !!K.boss, g: gr, inner,
         stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height },
         pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.hp, max: K.hp, state, t: 0, goal: null, wander: null, wanderT: 0, lost: 99,
-        attackN: 0, seenAttack: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, stuck: 0 };
+        attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, stuck: 0 };
       dress(e); bodies.push(e);
       if (state === 'rise' && env.voice) env.voice(K.kind, 'wake', x, K.head, z, type === 'mother' ? 1 : .7);
       return e;
@@ -1923,10 +1924,14 @@
         for (const n of heard) if (Math.hypot(n.x - e.pos.x, n.z - e.pos.z) < n.r * K.hearing) { e.goal = { x: n.x, z: n.z }; e.state = 'hunt'; e.lost = Math.min(e.lost, 2); }
         if (e.state === 'hunt' && (e.lost > 8 || e.goal && Math.hypot(e.goal.x - e.pos.x, e.goal.z - e.pos.z) < 1.2 && e.lost > 1)) { e.state = 'roam'; e.goal = null; }
       }
-      if (e.state === 'attack' && e.t > .7) { e.state = best ? 'hunt' : 'roam'; e.t = 0; }
+      if (e.state === 'attack') {
+        const blows = K.blows || BLOWS;
+        if (e.struck < blows.length - 1 && e.t >= blows[e.struck]) { e.struck++; e.attackN++; }
+        if (e.t > blows[blows.length - 1]) { e.state = best ? 'hunt' : 'roam'; e.t = 0; }
+      }
       if (best && bd < K.reach) {
         e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 10));
-        if (e.cool <= 0) { e.cool = K.cooldown; e.attackN++; e.state = 'attack'; e.t = 0; if (env.voice) env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9); }
+        if (e.cool <= 0) { e.cool = K.cooldown; e.struck = 0; e.state = 'attack'; e.t = 0; if (env.voice) env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9); }
         return;
       }
       if (e.state === 'attack') return;
@@ -2417,7 +2422,7 @@
         // Stop-motion at a distance (for her, further off); eyes that hold the torch.
         const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > (e.type === 'mother' ? 9 : 5);
         const mdt = dread ? dread.hold(e, f, dt, creepy() && far && (s === 'hunt' || s === 'roam' && e.type !== 'drowned')) : dt;
-        if (dread) dread.shine(e, eye, EYES[e.type], s === 'hunt' || s === 'attack' || e.lurkT > 0 ? 1 : s === 'roam' ? .6 : 0, sees);
+        if (dread && (!e.rig || e.rig.info.eyes)) dread.shine(e, eye, EYES[e.type], s === 'hunt' || s === 'attack' || e.lurkT > 0 ? 1 : s === 'roam' ? .6 : 0, sees);
         // How fast it really goes (a guest's bodies move by the host's word).
         const moved = e.px === undefined ? 0 : Math.hypot(e.pos.x - e.px, e.pos.z - e.pz) / Math.max(dt, 1e-3);
         e.px = e.pos.x; e.pz = e.pos.z; e.spd = (e.spd || 0) + (Math.min(moved, 12) - (e.spd || 0)) * (1 - Math.exp(-dt * 6));
@@ -2428,10 +2433,10 @@
           const step = (s === 'roam' || s === 'hunt') && HC ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), 'walk', e.current, e.type === 'mother' ? .25 : .3) : null;
           if (s === 'dead' || s === 'down') play(e, has('death') ? 'death' : 'walk', has('death'));
           else if (s === 'attack') play(e, has('attack') ? (e.id % 2 && has('attack2') ? 'attack2' : 'attack') : 'walk', has('attack'));
-          else if (s === 'rise') play(e, has('rise') && e.type !== 'mother' ? 'rise' : has('scream') ? 'scream' : has('idle') ? 'idle' : 'walk', has('rise'));
+          else if (s === 'rise') play(e, has('rise') ? 'rise' : has('scream') ? 'scream' : has('idle') ? 'idle' : 'walk', has('rise'));
           else play(e, step ? step.clip : 'walk');
           const now = e.actions[e.current];
-          if (now) now.timeScale = e.still ? 0 : step ? step.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : 1;
+          if (now) now.timeScale = e.still ? 0 : step ? step.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / (e.type === 'mother' ? 2.6 : 1.5) : 1;
           e.mixer.update(mdt * (s === 'dead' && !has('death') ? 0 : 1));
           if (e.cr) CR.setFar(e.cr, !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > HC.farAt(quality()));
         } else {
@@ -2444,7 +2449,9 @@
         // (one with a getting-up of its own lies on the floor and gets up instead)
         const sink = s === 'dead' ? Math.max(0, (e.deadT - 4) * .4) : s === 'rise' && e.type !== 'mother' && !(e.actions && e.actions.rise) ? Math.max(0, 1 - e.t / 1.2) * K.size : 0;
         f.position.y = -sink;
-        if (e.type === 'mother' && s === 'rise') f.position.y = -Math.max(0, 1 - e.t / 2.4) * 3;
+        // (she comes up out of the floor the first time; brought down, she gets up from where she lies)
+        if (s === 'down') e.fell = true;
+        if (e.type === 'mother' && s === 'rise' && !e.fell) f.position.y = -Math.max(0, 1 - e.t / 2.4) * 3;
         f.visible = !(s === 'dead' && e.deadT > 6.5);
         if (e.hitAt > vis - .12 && e.inner.children[0]) e.inner.position.x += Math.sin(vis * 80) * .03;
       }

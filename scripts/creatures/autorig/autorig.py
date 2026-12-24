@@ -48,7 +48,7 @@ def refine_d(p, d, r, w=0.015):
     return (p + u * cu + v * cv).tolist()
 
 R = opt.get('r', 0.12)
-for it in range(2):
+for it in range(0 if opt.get('bones') else 2):
     for s in 'lr':
         for k in ('knee', 'ankle'):
             if opt.get('refine_' + k, True): J[k + '_' + s] = refine_h(J[k + '_' + s], R)
@@ -75,14 +75,19 @@ for s in 'lr':
               ('lowerarm_' + s, 'elbow_' + s, 'wrist_' + s, 'upperarm_' + s), ('hand_' + s, 'wrist_' + s, 'handtip_' + s, 'lowerarm_' + s),
               ('thigh_' + s, 'hip_' + s, 'knee_' + s, 'pelvis'), ('calf_' + s, 'knee_' + s, 'ankle_' + s, 'thigh_' + s),
               ('foot_' + s, 'ankle_' + s, 'ball_' + s, 'calf_' + s), ('ball_' + s, 'ball_' + s, 'toe_' + s, 'foot_' + s)]
+# A body that is no biped (wings, four legs, a trailing gown) brings its own list: _opt.bones = [[name, head, tail, parent], ...]
+# over joints of any name; _opt.more adds to the biped's instead.
+if opt.get('bones'): BONES = [tuple(b) for b in opt['bones']]
+BONES += [tuple(b) for b in opt.get('more', [])]
 ad = bpy.data.armatures.new('rig'); arm = bpy.data.objects.new('rig', ad); bpy.context.scene.collection.objects.link(arm)
 bpy.ops.object.select_all(action='DESELECT'); arm.select_set(True); bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='EDIT')
 eb = {}
 for n, h, t, p in BONES:
     b = ad.edit_bones.new(n); b.head = Vector(J[h]); b.tail = Vector(J[t])
+    b.use_deform = n not in opt.get('no_deform', [])
     # roll: bone z axis towards the body's front (-Y) for spine/legs, up for arms
-    b.align_roll(Vector((0, -1, 0)) if not n.startswith(('clavicle', 'upperarm', 'lowerarm', 'hand')) else Vector((0, 0, 1)))
+    b.align_roll(Vector((0, -1, 0)) if not n.startswith(('clavicle', 'upperarm', 'lowerarm', 'hand', 'wing')) else Vector((0, 0, 1)))
     if p: b.parent = eb[p]; b.use_connect = (Vector(J[h]) - eb[p].tail).length < 1e-6
     eb[n] = b
 bpy.ops.object.mode_set(mode='OBJECT')

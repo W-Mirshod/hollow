@@ -1,7 +1,7 @@
 // The Hollow: level 2, B2 · The Eclipse. An open plain ten kilometres across, ringed by the Crown, a wall of standing
 // stones nobody has ever passed. At its heart, on the altar, a glowing kit waits; taking it rings the survivor with
 // fire, the sun is eaten, and the dead climb out of their graves while things dive from the air. Three waves, then the
-// Colossus; when it falls the gate in the Crown opens, two kilometres north, and everything the plain has buried runs
+// Congregation; when it falls the gate in the Crown opens, two kilometres north, and everything the plain has buried runs
 // after whoever makes for it, under a sun that comes back with every hundred metres.
 //
 // What is where, how it is drawn, the ground, the sky and the air are public/plain/*.js (docs/ECLIPSE_PLAIN.md). Here:
@@ -51,7 +51,7 @@
     return [left <= 0 ? 0 : left, damage - taken, left <= 0];
   }
 
-  // When the Colossus falls the horde climbs out round the altar. It stands there until CHARGE seconds into the dawn
+  // When the Congregation falls the horde climbs out round the altar. It stands there until CHARGE seconds into the dawn
   // (30 s once the last of it is up), then runs at the survivors. The gate is far: whoever is left behind goes back into
   // the earth, and others come up out of the graves ahead. chase: seconds between those, how many may be near one
   // survivor at once (and on phones). stand: how many wait before the gate, and how near it wakes them.
@@ -78,15 +78,15 @@
   // voice: the existing creature voice it borrows. Kinds are sent by index between co-op players, so only append.
   const KINDS = Object.freeze({
     zombie: { name: 'The Hollowed', model: 'burial', models: Object.freeze(['burial', 'ribcage']), size: 1.85, r: .4, hp: 4.5, speed: 1.4, dmg: 15, voice: 'stalker', rise: 3.4 },
-    ghoul: { name: 'The Sow', model: 'sow', size: 2.3, r: .5, hp: 7, speed: 2.5, dmg: 22, voice: 'warden', rise: 2.8 },
-    crawler: { name: 'Hell hound', model: 'hound', size: 1.9, r: .65, hp: 3.5, speed: 2.2, dmg: 12, voice: 'crawler', rise: 2.2, climb: 'scream' },
-    burnt: { name: 'The Grinner', model: 'grinner', size: 2, r: .4, hp: 4, speed: 5.1, dmg: 20, voice: 'shrieker', rise: 1.6 },
-    colossus: { name: 'The Colossus', model: 'beast', size: 8.5, r: 1.6, hp: 100, speed: 2.4, dmg: 45, voice: 'warden', rise: 6, boss: true },
-    wraith: { name: 'Pale wraith', model: 'pale', size: 2.5, r: .75, hp: 3.5, speed: 10, dmg: 16, voice: 'shrieker', fly: true, pose: 'idle2' },
-    fiend: { name: 'Carrion wasp', model: 'flier', size: 1.9, r: .95, hp: 4, speed: 11, dmg: 15, voice: 'stalker', fly: true },
-    skull: { name: 'Wasp drone', model: 'flier', size: .9, r: .6, hp: 1.6, speed: 13, dmg: 8, voice: 'crawler', fly: true },
-    maw: { name: 'Carrion queen', model: 'flier', size: 2.8, r: 1.3, hp: 10, speed: 9, dmg: 26, voice: 'warden', fly: true },
-    stonewing: { name: 'Ash wasp', model: 'flier', size: 1.7, r: .7, hp: 6, speed: 8, dmg: 18, voice: 'stalker', fly: true }
+    ghoul: { name: 'The Glutton', model: 'glutton', size: 2.3, r: .5, hp: 7, speed: 2.5, dmg: 22, voice: 'warden', rise: 2.8 },
+    crawler: { name: 'The Fetch', model: 'fetch', size: 1.9, r: .65, hp: 3.5, speed: 2.2, dmg: 12, voice: 'crawler', rise: 2.2, climb: 'scream' },
+    burnt: { name: 'The Cinder', model: 'cinder', size: 2, r: .4, hp: 4, speed: 5.1, dmg: 20, voice: 'shrieker', rise: 1.6 },
+    colossus: { name: 'The Congregation', model: 'congregation', size: 8.5, r: 1.6, hp: 100, speed: 2.4, dmg: 45, voice: 'warden', rise: 6, boss: true },
+    wraith: { name: 'The Shroud', model: 'shroud', size: 2.5, r: .75, hp: 3.5, speed: 10, dmg: 16, voice: 'shrieker', fly: true },
+    fiend: { name: 'The Seraph', model: 'seraph', size: 1.9, r: .95, hp: 4, speed: 11, dmg: 15, voice: 'stalker', fly: true },
+    skull: { name: 'The Severed', model: 'severed', size: .9, r: .6, hp: 1.6, speed: 13, dmg: 8, voice: 'crawler', fly: true },
+    maw: { name: 'The Choir', model: 'choir', size: 2.8, r: 1.3, hp: 10, speed: 9, dmg: 26, voice: 'warden', fly: true },
+    stonewing: { name: 'The Mourner', model: 'mourner', size: 1.7, r: .7, hp: 6, speed: 8, dmg: 18, voice: 'stalker', fly: true }
   });
   const KIND_IDS = Object.freeze(Object.keys(KINDS));
   const modelsOf = kind => KINDS[kind].models || [KINDS[kind].model];
@@ -376,19 +376,19 @@
 
     /* ---------- creatures ---------- */
     // How each kind is dressed over its own textures. tint: multiplies the texture; grey: how much colour is drained;
-    // wet: roughness kept; rim: share of the backlight; glow: embers in the cracks; emit: keeps the model's own glow
-    // (the hound's tendrils); ghost: a cold sheen, a little see-through.
+    // wet: roughness kept; rim: share of the backlight; emit: keeps the model's own glow
+    // (the embers in the cinder's cracks), breathing.
     const LOOK = {
       zombie: { tint: [.36, .37, .38], grey: 0, wet: .75, rim: .3 },
-      ghoul: { tint: [.82, .74, .72], grey: .2, wet: .5, rim: 1 },
-      crawler: { tint: [1.25, 1.18, 1.15], grey: .1, wet: .55, rim: 1.2, emit: 1 },
-      burnt: { tint: [.62, .56, .52], grey: .35, wet: .7, rim: .9, glow: 1 },
-      colossus: { tint: [.8, .74, .72], grey: .2, wet: .5, rim: 1.4 },
-      wraith: { tint: [.7, .72, .76], grey: .75, wet: .8, rim: 1.6, ghost: 1 },
-      fiend: { tint: [.78, .68, .62], grey: .3, wet: .55, rim: 1.2 },
-      skull: { tint: [.56, .5, .46], grey: .45, wet: .6, rim: 1.2 },
-      maw: { tint: [.86, .5, .44], grey: .1, wet: .5, rim: 1.3 },
-      stonewing: { tint: [.5, .5, .52], grey: .85, wet: .9, rim: 1.2 }
+      ghoul: { tint: [.38, .37, .37], grey: 0, wet: .6, rim: .35 },
+      crawler: { tint: [.38, .38, .39], grey: 0, wet: .65, rim: .35 },
+      burnt: { tint: [.46, .42, .4], grey: 0, wet: .8, rim: .4, emit: 1 },
+      colossus: { tint: [.38, .37, .37], grey: 0, wet: .65, rim: .5 },
+      wraith: { tint: [.4, .41, .43], grey: 0, wet: .75, rim: .5 },
+      fiend: { tint: [.4, .39, .39], grey: 0, wet: .65, rim: .5 },
+      skull: { tint: [.42, .41, .41], grey: 0, wet: .7, rim: .5 },
+      maw: { tint: [.4, .38, .38], grey: 0, wet: .6, rim: .5 },
+      stonewing: { tint: [.4, .4, .41], grey: 0, wet: .95, rim: .45 }
     };
     // What stands behind each silhouette once the sun is gone: the corona's cold light over the evening all round. Black by day.
     const RIM = uniform(new THREE.Color(0, 0, 0)), FILL = uniform(new THREE.Color(0, 0, 0));   // FILL: light from nowhere (sky.js `body`)
@@ -400,8 +400,7 @@
       const K = KINDS[kind], L = LOOK[kind] || LOOK.zombie;
       m = new THREE.MeshStandardNodeMaterial({ map: src.map || null, normalMap: src.normalMap || null, roughnessMap: src.roughnessMap || null,
         aoMap: src.aoMap || null, color: src.color, roughness: .7, metalness: 0, side: K.fly ? THREE.DoubleSide : src.side });
-      // Membranes (the wasps' wings) stay see-through.
-      if (src.transparent) { m.transparent = true; m.depthWrite = false; m.opacityNode = src.map ? texture(src.map).a.mul(src.opacity) : float(src.opacity); }
+      if (src.alphaTest) m.alphaTest = src.alphaTest;   // torn cloth and hair, cut out of the texture
       if (src.normalMap) m.normalScale.copy(src.normalScale);
       const raw = src.map ? texture(src.map).rgb.mul(vec3(src.color.r, src.color.g, src.color.b)) : vec3(src.color.r, src.color.g, src.color.b);
       const grey = dot(raw, vec3(.2126, .7152, .0722));
@@ -411,16 +410,9 @@
       else m.roughness = L.wet;
       const facing = clamp(dot(normalView, positionViewDirection), 0, 1), rim = pow(float(1).sub(facing), 3.2).mul(L.rim);
       let glow = RIM.mul(rim).add(own.mul(FILL).mul(Math.min(1, 1.3 / (L.tint[0] + L.tint[1] + L.tint[2]))));   // (the darkest need it most)
-      if (L.glow) {
-        // Cinders still alight in the deepest cracks, breathing.
-        const hot = smoothstep(.32, .7, raw.r.sub(raw.g.mul(.7)));
-        glow = glow.add(vec3(1.6, .38, .06).mul(hot).mul(sin(time.mul(2.7).add(positionLocal.y.mul(9))).mul(.35).add(.65)));
-      }
-      if (L.emit && src.emissiveMap) glow = glow.add(texture(src.emissiveMap).rgb.mul(vec3(src.emissive.r, src.emissive.g, src.emissive.b)).mul(1.4));
-      if (L.ghost) {
-        glow = glow.add(vec3(.16, .2, .22).mul(pow(float(1).sub(facing), 2)));
-        m.transparent = true; m.opacity = .88; m.depthWrite = true;
-      }
+      // Cinders still alight in the deepest cracks, breathing.
+      if (L.emit && src.emissiveMap) glow = glow.add(texture(src.emissiveMap).rgb.mul(vec3(src.emissive.r, src.emissive.g, src.emissive.b))
+        .mul(sin(time.mul(2.7).add(positionLocal.y.mul(9))).mul(.35).add(.75).mul(1.8)));
       m.emissiveNode = glow;
       skins.set(key, m);
       return m;
@@ -479,7 +471,7 @@
         dead: false, attackN: 0, seenAttack: 0, cooldown: rand(.2, 1), struck: false, flinch: 0, voiceT: rand(1, 5), stuckT: 0, side: Math.random() < .5 ? -1 : 1,
         orbit: rand(0, 6.28), orbitR: rand(11, 20), height: rand(5, 10), wait: rand(3, 8), vel: new THREE.Vector3(), tx: x, tz: z, ty: y, tyaw: 0, hitAt: -99, sheeted: false,
         // Presentation only: measured speed, gait variety, hit springs, wings, banking, the fall.
-        spd: 0, px: x, py: y, pz: z, pyaw: 0, gait: rand(.88, 1.12), kp: 0, kv: 0, kr: 0, kvr: 0, wing: rand(0, 6), wingA: 0, bank: 0, tilt: 0,
+        spd: 0, px: x, py: y, pz: z, pyaw: 0, gait: rand(.88, 1.12), kp: 0, kv: 0, kr: 0, kvr: 0, bank: 0, tilt: 0,
         sink: 0, fallA: 0, fallV: 0, fallDir: -1, fallRoll: rand(-.35, .35), lastDir: null, step: 0 };
       e.maxHp = e.hp;
       enemies.set(id, e);
@@ -490,7 +482,7 @@
         if (e.sheeted) { const s = new THREE.Mesh(sheetGeo, sheetMat); s.position.set(x, -1.8, z); group.add(s); body.sheet = s; }
         if (body.actions.rise) play(body, 'rise', 0, true, body.actions.rise.getClip().duration / K.rise);
         else play(body, K.climb || (body.actions.idle ? 'idle' : 'walk'), 0, false, K.boss ? .5 : 1);
-      } else { e.g.position.copy(e.pos); play(body, K.pose || 'walk', 0, false, 1); }
+      } else { e.g.position.copy(e.pos); play(body, body.actions.fly ? 'fly' : 'idle', 0, false, 1); }
       // Variety in the horde: some walk the second gait, and no two in step.
       e.alt = hash(id, 7, 53, seed) < .5;
       if (body.current && body.current !== body.actions.rise) body.current.time = rand(0, body.current.getClip().duration);
@@ -550,42 +542,22 @@
       if (K.fly) {
         if (e.dead) {
           e.vel.y -= 14 * dt; e.pos.addScaledVector(e.vel, dt);
-          if (e.pos.y < .25) { e.pos.y = .25; e.vel.set(0, 0, 0); } else { g.rotation.z += dt * 5; g.rotation.x += dt * 3; }
+          if (e.pos.y < .25) { e.pos.y = .25; e.vel.set(0, 0, 0); } else { g.rotation.z += dt * 1.6; g.rotation.x += dt; }
           g.position.copy(e.pos); g.scale.setScalar(Math.max(.01, 1 - ramp(1.6, 3, e.t)));
           if (b.mixer) b.mixer.update(b.actions.death ? dt : dt * .2);
-          if (b.cr) { CR.flap(b.cr, -.45); CR.curl(b.cr, .9 * ramp(0, .6, e.t)); }
           return e.t < 3;
         }
         g.scale.setScalar(1);
-        // Wings: slow beats and long glides while circling, frantic before the dive, folded back in it, hard strokes
-        // climbing away.
         const glide = e.state === 'circle' && Math.sin(clockAll * .6 + e.id * 1.7) > .35;
-        const hz = (e.type === 'skull' ? 11 : 5.5) * (e.state === 'warn' ? 1.7 : e.state === 'retreat' ? 1.45 : 1);
-        if (e.state === 'dive' || glide) {
-          e.wingA += ((e.state === 'dive' ? .95 : .12) - e.wingA) * (1 - Math.exp(-dt * 7));
-        } else {
-          e.wing += dt * hz * Math.PI * 2;
-          const beat = Math.sin(e.wing);
-          // A beat comes down hard and goes up slower.
-          e.wingA += (.15 + (beat > 0 ? beat : beat * .75) * (e.state === 'warn' ? .9 : .65) - e.wingA) * (1 - Math.exp(-dt * 30));
-        }
         // Bank into turns, nose down when falling on its prey, up when climbing.
         const bankTo = Math.max(-.75, Math.min(.75, -turned * .32)), tiltTo = Math.max(-.6, Math.min(.85, Math.atan2(-climb, Math.max(2, moved))));
         e.bank += (bankTo - e.bank) * (1 - Math.exp(-dt * 3)); e.tilt += (tiltTo - e.tilt) * (1 - Math.exp(-dt * 4));
-        // Each wingbeat lifts the body a little.
-        const winged = b.cr && b.cr.wings.length > 0;
-        const lift = winged && e.state !== 'dive' && !glide ? -Math.sin(e.wing) * .05 * K.size : Math.sin(clockAll * 2.2 + e.id) * .14;
-        g.position.copy(e.pos); g.position.y += lift;
+        g.position.copy(e.pos); g.position.y += Math.sin(clockAll * 2.2 + e.id) * .1;
         g.rotation.set(e.tilt + e.kp, e.yaw, e.bank + e.kr, 'YXZ');
-        // The wraith reaches out of its hover to dive, clawing; a wasp curls its sting under it to strike.
-        if (b.actions.attack) play(b, e.state === 'dive' ? 'attack' : e.state === 'warn' ? 'attack2' : K.pose || 'idle', .3, false, e.state === 'dive' ? 1.3 : 1);
+        // Its own clips: folded in the dive, the threat before it, frantic beats climbing away, long glides, a slow hover.
+        const pose = e.state === 'dive' ? 'dive' : e.state === 'warn' ? 'attack2' : glide ? 'glide' : e.state === 'retreat' || e.spd > K.speed * .35 ? 'fly' : 'idle';
+        play(b, b.actions[pose] ? pose : 'idle', e.state === 'dive' ? .16 : .3, false, pose === 'fly' && e.state === 'retreat' ? 1.35 : 1);
         if (b.mixer) b.mixer.update(dt);
-        if (b.cr) {
-          CR.flap(b.cr, e.state === 'dive' ? .85 : e.wingA * 1.15 - .25);
-          const sting = e.state === 'dive' ? 1 : e.state === 'warn' ? .7 : .12 + Math.sin(clockAll * 1.7 + e.id) * .08;
-          e.sting = (e.sting || 0) + (sting - (e.sting || 0)) * (1 - Math.exp(-dt * 5));
-          CR.curl(b.cr, e.sting);
-        }
         return true;
       }
       let y = 0, pitch = 0, roll = 0, look = 0;
@@ -610,8 +582,8 @@
       if (e.state === 'rise') {
         const k = clamp01(e.t / K.rise);
         if (b.actions.rise) {
-          // It lies half sunk in the grave dirt, sits up out of it and gets to its feet.
-          y = -K.size * .16 * (1 - ramp(0, .55, k));
+          // It lies half sunk in the grave dirt, sits up out of it and gets to its feet (or its clip climbs out by itself).
+          y = b.rig.info.deep ? 0 : -K.size * .16 * (1 - ramp(0, .55, k));
           play(b, 'rise', 0, true, b.actions.rise.getClip().duration / K.rise);
           if (k < .6 && Math.random() < dt * (phase === 'dawn' ? .5 : 7)) env.debris(e.pos.x + rand(-.6, .6), .12, e.pos.z + rand(-.6, .6));
           look = ramp(.8, 1, k) * .8;
@@ -651,8 +623,8 @@
         look = .75;
       }
       if (K.boss && e.state === 'walk') {
-        // The Colossus: every footfall shakes the ground under the survivor (four a stride, from the clip's own time).
-        const a = b.current, stride = a ? Math.sin(a.time / a.getClip().duration * Math.PI * 4) : Math.sin(e.t * 3.1);
+        // The Congregation: every footfall shakes the ground under the survivor (two a stride, from the clip's own time).
+        const a = b.current, stride = a ? Math.sin(a.time / a.getClip().duration * Math.PI * 2) : Math.sin(e.t * 3.1);
         if (Math.sign(stride) !== e.step) {
           e.step = Math.sign(stride);
           const d = watcher ? Math.hypot(watcher.x - e.pos.x, watcher.z - e.pos.z) : 99;
@@ -731,7 +703,7 @@
       if (phase === 'dawn' && dawn < HORDE.charge) { e.yaw = angle(e.yaw, to, Math.min(1, dt * 2)); return; }
       const reach = K.r + (K.boss ? 2.2 : 1.05);
       if (e.state === 'attack') {
-        const strike = K.boss ? 1 : .45, end = K.boss ? 1.9 : 1.05;
+        const strike = K.boss ? 1 : .45, end = K.boss ? 1.9 : 1.05;   // (when the arm lands in its clip, at the rate below)
         if (e.t < strike) e.yaw = angle(e.yaw, to, Math.min(1, dt * 5));
         else if (!e.struck) { e.struck = true; if (best < reach + .55) e.attackN++; if (K.boss) { boom(0, .35); env.shake(Math.max(0, .9 - best / 14)); env.debris(e.pos.x + Math.sin(e.yaw) * 2, .2, e.pos.z + Math.cos(e.yaw) * 2); } }
         if (e.t >= end) { e.state = 'walk'; e.t = 0; e.cooldown = rand(.35, .9); }
@@ -766,7 +738,7 @@
       const made = (e.pos.x - ox) * Math.sin(to) + (e.pos.z - oz) * Math.cos(to);
       e.stuckT = e.stuckT > .5 ? e.stuckT + dt : made < speed * dt * .35 ? e.stuckT + dt : Math.max(0, e.stuckT - dt);
       e.yaw = angle(e.yaw, heading, Math.min(1, dt * 5));
-      // One left far behind sinks away, and others come up nearer (direct, chase). The Colossus does not give up: it goes
+      // One left far behind sinks away, and others come up nearer (direct, chase). The Congregation does not give up: it goes
       // under and breaks out of the ground beside whoever is nearest.
       if (best < LOST || phase === 'dawn' && dawn < HORDE.charge + 6) { e.sink = Math.max(0, e.sink - dt); return; }
       e.sink += dt * (best > 150 ? 1 : .45);
@@ -833,7 +805,7 @@
       if (wave === 3 && !boss && !bossDone) {
         boss = riser('colossus', pick(targets), 17, 24); boss.boss = false;
         boom(0, .6); bell(.4, .12); env.shake(1);
-        env.banner('THE COLOSSUS', { tone: 'danger', kicker: 'Bring it down', duration: 4 });
+        env.banner('THE CONGREGATION', { tone: 'danger', kicker: 'Bring it down', duration: 4 });
       }
     }
 
@@ -899,7 +871,7 @@
     function toNight() {
       phase = 'night'; night = 0; spawnT = 1; airT = 9; announced = 0; ritual = null;
     }
-    const FALLEN = ['THE COLOSSUS FALLS', { tone: 'objective', kicker: 'The gate in the stones is opening · two kilometres north', duration: 5 }];
+    const FALLEN = ['THE CONGREGATION FALLS', { tone: 'objective', kicker: 'The gate in the stones is opening · two kilometres north', duration: 5 }];
     function toDawn(targets) {
       phase = 'dawn'; dawn = 0; hordeUp = 0; stood = false; chaseT = 0;
       const t = targets && targets[0]; hordeAt = t && Math.hypot(t.x - CENTRE.x, t.z - CENTRE.z) > 170 ? { x: t.x, z: t.z } : CENTRE;
@@ -1395,7 +1367,7 @@
           horde: phase === 'dawn' && !settled ? Math.max(0, Math.ceil(HORDE.charge - dawn)) : 0,
           boss: boss && !boss.dead ? { hp: Math.max(0, boss.hp), max: boss.maxHp } : null };
       },
-      // A survivor coming back to a level already survived: the Colossus is down, the horde has gone through, the sun is
+      // A survivor coming back to a level already survived: the Congregation is down, the horde has gone through, the sun is
       // up and the gate stands open. Only strays are about.
       settle() {
         clearEnemies(); stopSound();

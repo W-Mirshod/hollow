@@ -57,14 +57,16 @@
   const NOISE = Object.freeze({ shot: 36, run: 11, walk: 4.5, crouch: 1.2, door: 9, bash: 22, siren: 0, mast: 60, laser: 30, fuse: 8 });
   const KINDS = Object.freeze({
     // model: the creature it is drawn as (creatures.js); size: metres tall.
-    lurker: Object.freeze({ name: 'The Lurker', model: 'skinny', kind: 'stalker', hp: 6.5, walk: 1.35, chase: 4.25, reach: 1.6, damage: 24, cooldown: 1.4, radius: .36, height: 2.2, head: 1.92, size: 2.2, vision: 19, hearing: 1, death: 'The Lurker took you in a house with no light left in it.' }),
-    grinner: Object.freeze({ name: 'The Grinner', model: 'demon', kind: 'shrieker', hp: 4.6, walk: 1.8, chase: 5.2, reach: 1.45, damage: 19, cooldown: 1.2, radius: .34, height: 1.85, head: 1.6, size: 1.85, vision: 16, hearing: 1.1, death: 'The Grinner caught you out in the street, grinning all the way.' }),
-    hound: Object.freeze({ name: 'The Sewer Hound', model: 'crawler', kind: 'crawler', hp: 3.4, walk: 1.7, chase: 5.6, reach: 1.45, damage: 15, cooldown: 1, radius: .38, height: 1.4, head: 1.15, size: 1.4, vision: 12, hearing: 1.3, death: 'Something ran you down in the tunnels under the town.' }),
-    brute: Object.freeze({ name: 'The Butcher', model: 'butcher', kind: 'warden', hp: 60, walk: 1.6, chase: 3.7, reach: 2.2, damage: 42, cooldown: 1.9, radius: .62, height: 2.9, head: 2.5, size: 2.9, vision: 26, hearing: 2, boss: true, down: 9, death: 'The Butcher came for the radio, and you were standing by it.' }),
+    lurker: Object.freeze({ name: 'The Lurker', model: 'lurker', kind: 'stalker', hp: 6.5, walk: 1.35, chase: 4.25, reach: 1.6, damage: 24, cooldown: 1.4, radius: .36, height: 2.2, head: 1.92, size: 2.2, vision: 19, hearing: 1, death: 'The Lurker took you in a house with no light left in it.' }),
+    grinner: Object.freeze({ name: 'The Grinner', model: 'grin', kind: 'shrieker', hp: 4.6, walk: 1.8, chase: 5.2, reach: 1.45, damage: 19, cooldown: 1.2, radius: .34, height: 1.85, head: 1.6, size: 1.85, vision: 16, hearing: 1.1, death: 'The Grinner caught you out in the street, grinning all the way.' }),
+    hound: Object.freeze({ name: 'The Sewer Hound', model: 'sewer', kind: 'crawler', hp: 3.4, walk: 1.7, chase: 5.6, reach: 1.45, damage: 15, cooldown: 1, radius: .38, height: 1.4, head: 1.15, size: 1.4, vision: 12, hearing: 1.3, death: 'Something ran you down in the tunnels under the town.' }),
+    brute: Object.freeze({ name: 'The Butcher', model: 'butcher', kind: 'warden', hp: 60, walk: 1.6, chase: 3.7, reach: 2.2, damage: 42, cooldown: 1.9, radius: .62, height: 2.9, head: 2.5, size: 2.9, vision: 26, hearing: 2, boss: true, down: 9, blows: Object.freeze([.45, 1.1, 1.6]), death: 'The Butcher came for the radio, and you were standing by it.' }),
     // In a survivor's body (the game's own partner rigs); found out, it sheds the body for a Lurker's.
     mimic: Object.freeze({ name: 'The Mimic', model: null, kind: 'stalker', hp: 5, walk: 1.3, chase: 1.3, reach: 1.2, damage: 0, cooldown: 2, radius: .32, height: 1.8, head: 1.62, size: 1.8, vision: 14, hearing: 0, death: '' })
   });
   const KIND_IDS = Object.keys(KINDS);
+  // A blow's timing, seconds from its start: when the arm lands, and last when it is over (a kind's own `blows` instead).
+  const BLOWS = Object.freeze([.3, .9]);
   const STATES = Object.freeze(['rise', 'roam', 'hunt', 'attack', 'bash', 'down', 'dead']);
 
   /* ---------- the town ---------- */
@@ -1025,7 +1027,7 @@
       const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, city: true, boss: !!K.boss, g: gr, inner, name,
         stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height }, deathLine: K.death,
         pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.hp, max: K.hp, state, t: 0, goal: null, wander: null, wanderT: 0, lost: 99,
-        attackN: 0, seenAttack: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, stuck: 0, bashT: 0, stare: 0 };
+        attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, stuck: 0, bashT: 0, stare: 0 };
       dress(e); bodies.push(e);
       if (state === 'rise' && env.voice && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7);
       return e;
@@ -1069,10 +1071,14 @@
         for (const n of heard) if (Math.hypot(n.x - e.pos.x, n.z - e.pos.z) < n.r * K.hearing) { e.goal = { x: n.x, z: n.z }; e.state = 'hunt'; e.lost = Math.min(e.lost, 2); }
         if (e.state === 'hunt' && (e.lost > 9 || e.goal && Math.hypot(e.goal.x - e.pos.x, e.goal.z - e.pos.z) < 1.2 && e.lost > 1)) { e.state = 'roam'; e.goal = null; }
       }
-      if (e.state === 'attack' && e.t > .7) { e.state = best ? 'hunt' : 'roam'; e.t = 0; }
+      if (e.state === 'attack') {
+        const blows = K.blows || BLOWS;
+        if (e.struck < blows.length - 1 && e.t >= blows[e.struck]) { e.struck++; e.attackN++; }
+        if (e.t > blows[blows.length - 1]) { e.state = best ? 'hunt' : 'roam'; e.t = 0; }
+      }
       if (best && bd < K.reach && Math.abs(underground(best.z) - underground(e.pos.z)) < 1) {
         e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 10));
-        if (e.cool <= 0) { e.cool = K.cooldown; e.attackN++; e.state = 'attack'; e.t = 0; if (env.voice) env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9); }
+        if (e.cool <= 0) { e.cool = K.cooldown; e.struck = 0; e.state = 'attack'; e.t = 0; if (env.voice) env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9); }
         return;
       }
       if (e.state === 'attack') return;
@@ -1292,7 +1298,7 @@
         e.seenAttack = e.attackN;
         const K = KINDS[e.type];
         if (e.state === 'bash') { bang(e.pos.x, e.pos.z); continue; }
-        if (me && e.state !== 'dead' && e.state !== 'down' && underground(me.z) === underground(e.pos.z) && Math.hypot(me.x - e.pos.x, me.z - e.pos.z) < K.reach + .55) { if (env.hurt) env.hurt(e, K.damage); }
+        if (me && e.state !== 'dead' && e.state !== 'down' && underground(me.z) === underground(e.pos.z) && Math.hypot(me.x - e.pos.x, me.z - e.pos.z) < K.reach + .55) { if (env.hurt) env.hurt(e, K.damage / ((K.blows || BLOWS).length - 1)); }   // (two chops share it)
         whoosh(e.boss ? 300 : 700, .35, .05, 0, 2, 150);
       }
       ambience(dt);
@@ -1400,7 +1406,7 @@
         }
         const far = !eye || Math.hypot(eye.x - e.pos.x, eye.z - e.pos.z) > 5;
         const mdt = dread ? dread.hold(e, f, dt, creepy() && far && (s === 'hunt' || s === 'roam' && e.type !== 'hound')) : dt;
-        if (dread) dread.shine(e, eye, EYES[e.type], s === 'hunt' || s === 'attack' || s === 'bash' ? 1 : s === 'roam' ? .6 : 0, (ax, az, bx, bz) => clear(L, st.doors, ax, az, bx, bz));
+        if (dread && (!e.rig || e.rig.info.eyes)) dread.shine(e, eye, EYES[e.type], s === 'hunt' || s === 'attack' || s === 'bash' ? 1 : s === 'roam' ? .6 : 0, (ax, az, bx, bz) => clear(L, st.doors, ax, az, bx, bz));
         if (e.mixer) {
           const has = n => !!e.actions[n];
           const stp = (s === 'roam' || s === 'hunt') && HC ? HC.gait(e.rig, K.size, Math.max(e.spd, s === 'hunt' ? 1 : .3), e.id % 2 ? 'walk2' : 'walk', e.current, .3) : null;

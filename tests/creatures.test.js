@@ -28,14 +28,34 @@ test('each creature ships a full file and a lighter phone file, credited', () =>
   assert.throws(() => C.file('zombie', 'high'));
 });
 
-test('a creature is sized by its height in the file, faces +Z, and its clips are named for the game', () => {
+// What is inside a creature's file: its skeleton, its meshes and its clips.
+function inside(file) {
+  const b = fs.readFileSync(file), g = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12)));
+  const names = g.nodes.map(n => n.name || '');
+  return { bones: Math.max(0, ...(g.skins || []).map(s => s.joints.length)), names, clips: g.animations.map(a => a.name),
+    meshes: g.nodes.filter(n => n.mesh !== undefined).map(n => ({ name: n.name, parts: g.meshes[n.mesh].primitives.length,
+      tris: g.meshes[n.mesh].primitives.reduce((sum, p) => sum + g.accessors[p.indices].count / 3, 0) })) };
+}
+
+test('a creature is light enough for a crowd: one mesh near, one far, few bones', () => {
+  for (const name of C.NAMES) for (const quality of ['high', 'low']) {
+    const it = inside(path.join(DIR, C.file(name, quality))), near = it.meshes.filter(m => !/_lod$/.test(m.name)), far = it.meshes.filter(m => /_lod$/.test(m.name));
+    assert.equal(near.length, quality === 'high' ? 1 : 0, `${name} ${quality}`);
+    assert.equal(far.length, 1, `${name} ${quality}`);
+    for (const m of it.meshes) assert.equal(m.parts, 1, `${name} ${m.name}: one material each`);
+    if (near.length) assert.ok(near[0].tris <= 24000, `${name}: ${near[0].tris} triangles`);
+    assert.ok(far[0].tris <= 5500, `${name} far: ${far[0].tris} triangles`);
+    assert.ok(it.bones > 0 && it.bones <= 36, `${name}: ${it.bones} bones`);
+  }
+});
+
+test('a creature is sized by its height in the file, has its head, and its clips are named for the game', () => {
   for (const name of C.NAMES) {
-    const R = C.ROSTER[name];
+    const R = C.ROSTER[name], it = inside(path.join(DIR, C.file(name, 'high')));
     assert.ok(R.height > 0, name);
-    if (R.take) for (const [clip, spec] of Object.entries(R.take)) {
-      assert.match(clip, /^(idle2?|walk2?|run|sprint|attack2?|hit|death2?|rise|scream)$/, `${name}.${clip}`);
-      assert.ok(spec.length === 1 || (spec.length === 3 && spec[2] > spec[1]), `${name}.${clip}`);
-    }
+    assert.ok(it.names.some(n => R.head.test(n.replace(/[.\[\]:/]/g, '').replace(/\s/g, '_'))), name + ' has no bone for its head');
+    for (const clip of it.clips) assert.match(clip, /^(idle2?|walk2?|run|sprint|attack2?|hit|death2?|rise|scream|fly|glide|dive)$/, `${name}.${clip}`);
+    for (const clip of R.fly ? ['idle', 'fly', 'glide', 'dive', 'attack2', 'death'] : ['idle', 'walk', 'attack', 'hit', 'death', 'rise']) assert.ok(it.clips.includes(clip), `${name} has no ${clip}`);
   }
 });
 

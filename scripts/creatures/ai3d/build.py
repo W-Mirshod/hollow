@@ -27,6 +27,16 @@ CREATURES = {
         ('attack', 'skinny:attack', {}, 'plant'), ('attack2', 'skinny:attack2', {}, 'plant'), ('hit', 'skinny:hit', {}, 'plant'),
         ('death', 'skinny:death', {'travel': True}, 'death'), ('rise', 'hollowed:rise', {'speed': 1.1}, 'plant')]),
 }
+# The rest keep their recipe beside this script, one file each: creatures/<name>.json, the same fields as above.
+# {"height": 2.3, "lo": 3500, "clips": [["walk", "s:Zombie_FW", {"loop": true, "face": "travel", "gait": true}, "plant"], ...]}
+# up: degrees to straighten a slumped take by (see up()), written there as "up": 20 inside a clip's options.
+def recipe(key):
+    if key in CREATURES: return CREATURES[key]
+    c = json.load(open(f'{HERE}/creatures/{key}.json'))
+    for _, _, o, _ in c['clips']:
+        if 'up' in o: o['offsets'] = dict(up(o.pop('up')), **o.get('offsets', {}))
+        if 'offsets' in o: o['offsets'] = {k: tuple(v) for k, v in o['offsets'].items()}
+    return c
 def hollowed():
     m = {'pelvis': 'Bone', 'spine_01': 'Bone.002', 'spine_02': 'Bone.001', 'neck_01': 'Bone.003', 'Head': 'Bone.005'}
     for s, S in (('l', 'L'), ('r', 'R')):
@@ -136,7 +146,7 @@ def lay(arm, m, act, part=.62):
         last = q; pb.location = loc; pb.rotation_quaternion = q; pb.keyframe_insert('location', frame=f); pb.keyframe_insert('rotation_quaternion', frame=f)
     R.log('laid flat by', round(end * 57.3, 1), 'degrees, left', round(tilt(b) * 57.3, 1)); ad.action = None
 def main(key, only=None):
-    cfg = CREATURES[key]
+    cfg = recipe(key)
     bpy.ops.wm.open_mainfile(filepath=W + f'work/{key}_rig.blend'); sc = bpy.context.scene; sc.render.fps = R.FPS; sc.render.fps_base = 1
     arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE'); meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     R.flatten(arm, meshes, [])
