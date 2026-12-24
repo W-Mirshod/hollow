@@ -109,7 +109,7 @@
     if (!force) for (const [px, pz] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) { const q = at(px * (H.w / 2 - .4), pz * (H.d / 2 - .4)); if (!b.free(q[0], q[1], .2, .2)) return null; }
     const N = Math.max(1, Math.round(Math.max(H.w, H.d) / Math.min(H.w, H.d))), r = Math.min(H.w, H.d) / 2; for (let i = 0; i < N; i++) { const u = (i - (N - 1) / 2) * 2 * r, q = H.w > H.d ? at(u, 0) : at(0, u); b.reserve(q[0], q[1], r); }
     const key = name || `h${b.bx}:${b.bz}:${Math.round(x * 2)}:${Math.round(z * 2)}`, burns = b.rnd() < lit, a = tiltBy ?? lean(b, x, z) * .07, [tx, tz] = a ? tilt(b, x, z, yaw, a) : [0, 0];
-    b.add(id, x, z, yaw, 1, 0, tx, tz); b.add(`${H.like || id}_in_${v || b.pick(H.variants)}`, x, z, yaw);
+    b.add(id, x, z, yaw, 1, 0, tx, tz); b.add(`${H.like || id}_in_${H.variants.includes(v) ? v : b.pick(H.variants)}`, x, z, yaw);
     H.doors.forEach((d, i) => {
       const q = at(d.x, d.z), open = d.open ?? 1.9, stands = b.rnd();
       // (a door nobody shut stands open from the start: its leaf turned, and no door of the rules)

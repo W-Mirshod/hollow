@@ -31,7 +31,7 @@
   // One shop: a wall to the street with `front`'s holes, a shop, a wall `split` metres off the back with a way through at
   // `arch`, a back room, a door to the yard. Fronts are .3 thick, the other walls .24.
   function shop(id, { w, d, floors = 2, h = 3, eaves = h + .3 + 2.8 * (floors - 1), crown = 2.2, split = 3.3, arch = w / 2 - 1.1, back = -arch, front, up = [], inner = [], side = [], extra, lamps, leaf = 'leaf_shop', doors = [], sets, lits = ['a', 'b'], farIn = 135, out = null, ...more }) {
-    const X = w / 2, zf = d / 2 - .15, zb = -d / 2 + .12, zs = -d / 2 + split, insides = Object.fromEntries(Object.entries(sets).map(([k, l]) => [k, furnished(l)])), way = front.filter(o => o[4] === 'door');
+    const X = w / 2, zf = d / 2 - .15, zb = -d / 2 + .12, zs = -d / 2 + split, insides = Object.fromEntries(Object.entries(sets).slice(0, 1).map(([k, l]) => [k, furnished(l)]))   /* (one a shop: nobody sees two grocers in one night, and every room is a download) */, way = front.filter(o => o[4] === 'door');
     return P.house(id, {
       w, d, h, storeys: floors, eaves, tall: Math.min(eaves, 7), size: [w, eaves + crown + 2, d + .9], far: 420, farIn, lits,
       out: out || [['x', zf, -X, X, .3, front], ['x', zb, -X, X, .24, [[back, .98, 0, 2.1, 'door'], [back > 0 ? back - 1.9 : back + 1.9, .9, 1.1, 2, 'pane']]], ['z', -X + .12, zb, zf, .24, []], ['z', X - .12, zb, zf, .24, side]],

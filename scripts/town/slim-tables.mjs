@@ -9,7 +9,7 @@ export const LIKE = { rock: 'earth', wall: 'render', bone: 'stone', straw: 'pape
 
 // How many metres a finest level may stray from what was built: a room is looked at from its middle, a house from the street,
 // a car from beside it, the Fold from far below. The second level may stray half as far again, the third four times as far.
-const STRAY = (name, m) => /_in(_|$)/.test(name) ? .022 : P.HOUSES.has(name) ? .022 : /^fold_/.test(name) ? (/first/.test(name) ? .025 : .06) : /^(car|van|lorry|bus|milk)/.test(name) ? .009 : /^lamp/.test(name) ? .005 : m > 5.5 ? .018 : m > 3 ? .012 : m > 1.5 ? .007 : .0035;
+const STRAY = (name, m) => /_in(_|$)/.test(name) ? .022 : P.HOUSES.has(name) ? .022 : /^fold_/.test(name) ? (/first/.test(name) ? .045 : .1) : /^(car|van|lorry|bus|milk)/.test(name) ? .009 : /^lamp/.test(name) ? .005 : m > 5.5 ? .018 : m > 3 ? .012 : m > 1.5 ? .007 : .0035;
 export const THIN = async (name, lod, level, finish, surfaces) => {
   const o = await light(name, level, STRAY(name, Math.max(...(P.PARTS.get(name)?.size || [3]))) * [1, 1.4, 4][lod], finish), leaf = lod && !/^(tree|bush)/.test(name) ? surfaces.indexOf('hedge') : -1;
   // (the few big faces a hedge has from afar lie flat on top of it and shine like slate under the moon, most of all on phones,

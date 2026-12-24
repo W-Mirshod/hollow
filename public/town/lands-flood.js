@@ -54,7 +54,7 @@
     const H = P.HOUSES.get(id), c = Math.cos(yaw), n = Math.sin(yaw), at = (px, pz) => [x + px * c + pz * n, z + pz * c - px * n];
     for (const [px, pz] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) { const q = at(px * (H.w / 2 - .4), pz * (H.d / 2 - .4)); if (!b.free(q[0], q[1], .2, .2)) return null; }
     const N = H.w > 9 ? 2 : 1, r = H.d / 2; for (let i = 0; i < N; i++) { const q = at((i - (N - 1) / 2) * 5, 0); b.reserve(q[0], q[1], r); }
-    const down = waterAt(b.x0 + x, b.z0 + z), key = `h${b.bx}:${b.bz}:${Math.round(x * 2)}:${Math.round(z * 2)}`, burns = b.rnd() < lit; b.add(id, x, z, yaw, 1, -down); b.add(`${H.like || id}_in_${v || b.pick(H.variants)}`, x, z, yaw, 1, -down);
+    const down = waterAt(b.x0 + x, b.z0 + z), key = `h${b.bx}:${b.bz}:${Math.round(x * 2)}:${Math.round(z * 2)}`, burns = b.rnd() < lit; b.add(id, x, z, yaw, 1, -down); b.add(`${H.like || id}_in_${H.variants.includes(v) ? v : b.pick(H.variants)}`, x, z, yaw, 1, -down);
     if (down > .1) { b.add('floo_tide_' + TIDE[id], x, z, yaw, 1, -down); for (const [u, w] of SHEETS[id] || (H.w > 9 ? PAIRS : ONE)) { const q = at(u, w); b.add('floo_sheet', q[0], q[1], yaw, 1, .012); } }
     H.doors.forEach((d, i) => { const q = at(d.x, d.z), leaf = d.leaf || 'leaf_house'; if (b.rnd() > shut) b.add(leaf, q[0], q[1], yaw + (d.yaw || 0) - (d.open ?? 1.9) * b.rand(.4, 1), 1, -down); else b.door(`${key}/${i}`, leaf, q[0], q[1], yaw + (d.yaw || 0), 1, -down); });
     if (burns) {
