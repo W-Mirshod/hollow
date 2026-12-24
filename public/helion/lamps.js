@@ -18,6 +18,7 @@
   'use strict';
   const AMBER = Object.freeze([1, .55, .2]), EMBER = Object.freeze([1, .45, .14]);
   const flame = (x, y, z, size, reach, power, color = AMBER) => Object.freeze({ at: Object.freeze([x, y, z]), size, reach, power, color });
+  P.fixed(() => {});   // (nothing of its own: so that the worker, which loads what puts things down, knows this file too)
   P.AMBER = AMBER;
   P.LAMPS = Object.freeze({
     lantern_a: flame(0, -.28, 0, .5, 8, 1), lantern_b: flame(0, -.51, 0, 1, 11, 1.5), lantern_post: flame(0, 2.87, 0, 1, 13, 1.6), lantern_wall: flame(0, -.35, .51, .5, 8, 1),

@@ -16,13 +16,15 @@
   /* ---------------------------------------------------------------- the places of the story */
   const UP = 21 * Math.PI / 180;
   const at = (x, z, r, more) => Object.freeze({ x, z, r, ...more });
-  const PLACES = Object.freeze({
+  const PLACES = {
     altar: at(0, 0, 100, { dais: 7, lens: 22, ring: 7 }),          // dais: its radius; lens: how high it hangs; ring: its radius
     wheel: at(0, 0, 92, { gates: 8, half: 4, h: 9 }),              // the ring wall round the altar; its gateways at the eight winds
     stair: at(0, 436, 40), start: at(0, 418, 6, { yaw: 0 }),
     bell: at(-232, 168, 46), chapel: at(240, 168, 46), observatory: at(-232, -192, 48), hours: at(240, -192, 60),
     gate: at(0, -440, 70, { half: 4.5 })
-  });
+  };
+  // Named here, but the map on the player's wrist walks them as a list.
+  Object.freeze(Object.defineProperty(PLACES, Symbol.iterator, { value: () => Object.values(PLACES)[Symbol.iterator]() }));
   // The three mirrors, in the order the game counts them. Where one stands to turn it: the crank at the tower's foot, `hand`
   // metres toward the lens; `dish`: how high the mirror sits.
   const MIRRORS = Object.freeze(['bell', 'chapel', 'observatory'].map((place, id) => {
