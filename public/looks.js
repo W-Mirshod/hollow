@@ -46,14 +46,16 @@
     // The underground Hollow (no Eclipse): raw meat red, black where the torch is not.
     hollow: look({ lift: [0.01, 0.002, 0.002], gain: [1.05, 0.94, 0.88], shadow: [0.95, 0.86, 0.86], high: [1.1, 0.98, 0.84],
       saturation: 0.8, keepReds: 1, toe: 0.06, contrast: 0.36, bloom: 0.6, vignette: 0.66, grain: 0.42 }),
-    // L3 Blood Eclipse: oxblood and ember. Early on the stone keeps a little of its own colour under the red sun (shadows
-    // brown-black, not crushed); as the moon closes it drains into one hue, crushed to black under the swallowed sun.
-    bloodeclipse: look({ lift: [0.01, 0.002, 0.002], gamma: [1.0, 0.98, 0.98], gain: [1.03, 0.95, 0.88], shadow: [0.94, 0.88, 0.9],
-      high: [1.06, 0.97, 0.84], balance: -0.05, saturation: 0.78, keepReds: 0.6, toe: 0.03, contrast: 0.36, bloom: 0.5, threshold: 1.1,
-      vignette: 0.66, grain: 0.4, chromatic: 0.0035, fog: [1.0, 0.9, 0.88], exposure: 1.06 }),
-    bloodeclipseDeep: look({ lift: [0.008, 0.0, 0.002], gamma: [1.0, 0.94, 0.94], gain: [1.06, 0.86, 0.78], shadow: [1.0, 0.76, 0.8],
-      high: [1.12, 0.94, 0.78], balance: 0, saturation: 0.75, keepReds: 1, toe: 0.07, contrast: 0.48, bloom: 0.7, threshold: 1.0,
-      vignette: 0.82, grain: 0.5, chromatic: 0.004, fog: [1.0, 0.82, 0.82] }),
+    // L3 Blood Eclipse: ivory, black, one red. A white city seen from its shaded side: the film stays out of the way. Shade is
+    // a cool bone grey that is never crushed and never red (what is carved into the marble lies in it), so little contrast,
+    // no toe and hardly a vignette; red is the sun's alone, and only it keeps its full strength.
+    bloodeclipse: look({ lift: [0.004, 0.005, 0.007], gamma: [1.02, 1.02, 1.03], gain: [1.02, 1.0, 0.96], shadow: [0.95, 0.98, 1.02],
+      high: [1.05, 1.0, 0.92], balance: 0.02, saturation: 0.84, keepReds: 1, toe: 0, contrast: 0.14, bloom: 0.45, threshold: 1.25,
+      vignette: 0.28, grain: 0.24, chromatic: 0.002 }),
+    // ...and at totality moon-pale, a breath colder, as readable as before.
+    bloodeclipseDeep: look({ lift: [0.005, 0.007, 0.01], gamma: [1.04, 1.05, 1.06], gain: [1.0, 1.0, 0.99], shadow: [0.92, 0.98, 1.05],
+      high: [1.03, 1.0, 0.95], balance: 0.04, saturation: 0.8, keepReds: 1, toe: 0, contrast: 0.16, bloom: 0.5, threshold: 1.15,
+      vignette: 0.32, grain: 0.28, chromatic: 0.002 }),
     // L5 The Hollow Heart: the cold blue-green of glow-worms over everything, wax-yellow where a candle burns, and one red.
     // Its own light does the work (abyss/vault.js); the film keeps the darks open, so that no place is ever black.
     heart: look({ lift: [0.003, 0.009, 0.011], gamma: [1.02, 1.06, 1.06], gain: [1.03, 1.0, 0.95], shadow: [0.88, 1.0, 1.03],
