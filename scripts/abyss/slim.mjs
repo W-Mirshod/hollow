@@ -9,9 +9,10 @@ import { core, io, sharp, MeshoptSimplifier, PARTS_DIR, REPO, country } from '..
 import { TILE } from './kit.mjs';
 
 const OUT = process.env.PLAIN_SLIM || path.join(path.dirname(PARTS_DIR), 'abyss-slim'), LIKE = { slate: 'stone', wall: 'stone', brick: 'stone', earth: 'rock' };
-const MOST = m => m > 25 ? 3600 : m > 12 ? 2700 : m > 5.5 ? 1700 : m > 3 ? 1150 : m > 1.5 ? 850 : m > .7 ? 460 : 260;
+const MOST = m => m > 25 ? 2600 : m > 12 ? 2050 : m > 5.5 ? 1350 : m > 3 ? 920 : m > 1.5 ? 700 : m > .7 ? 400 : 240;
 // What is met face to face, in a story beat or at every step.
-const KEEP = { chandelier: 1.5, great_bell: 1.6, eye_socket: 1.5, eye_ball: 1.6, throat_maw: 1.5, mouth_tongue: 1.3, mouth_jaw: 1.4, portal_saints: 1.7, conductor: 2.6, organist: 1.8, narthex_dead_l: 1.9, narthex_dead_r: 1.9, narthex_dead_sit: 1.6, giant_king: 1.6, ash_keep: 1.3, belfry_drowned: 1.3, belfry_whispers: 1.2, chains_tower: 1.4, climb_stair: 1.3, tree_hands: 1.6, wax_hand: 1.6, skull_giant: 1.5, skull_wall: 1.4, skull_wall_low: 1.4, skull: 1.3, skull_heap: 1.4, nave_rib: 1.2, tooth_small: 1.1 };
+const KEEP = { bone_house: 1.7, bone_tower: 1.4, bone_tomb: 1.4, skull_pillar: 1.6, skull_arch: 1.5, skull_arcade: 1.4, narthex_portal: 1.5, narthex_front: 1.4, narthex_leaf_l: 1.3, narthex_leaf_r: 1.3, altar_ash: 1.4, altar_chains: 1.3, altar_whispers: 1.5, altar_drowned: 1.5, bone_chandelier: 1.3, wax_altar: 1.4, wax_figure_a: 1.3, wax_figure_b: 1.3, wax_figure_c: 1.3,
+  chandelier: 1.5, great_bell: 1.6, eye_socket: 1.5, eye_ball: 1.6, throat_maw: 1.5, mouth_tongue: 1.3, mouth_jaw: 1.4, portal_saints: 1.7, conductor: 2.6, organist: 1.8, narthex_dead_l: 1.9, narthex_dead_r: 1.9, narthex_dead_sit: 1.6, giant_king: 1.6, ash_keep: 1.3, belfry_drowned: 1.3, belfry_whispers: 1.2, chains_tower: 1.4, climb_stair: 1.3, tree_hands: 1.6, wax_hand: 1.6, skull_giant: 1.5, skull_wall: 1.4, skull_wall_low: 1.4, skull: 1.3, skull_heap: 1.4, nave_rib: 1.2, tooth_small: 1.1 };
 
 const mean = async s => { for (const d of ['abyss', 'plain']) { const f = path.join(REPO, 'public/textures', d, s, 'c-1024.webp'); if (fs.existsSync(f)) return (await sharp(f).stats()).channels.slice(0, 3).map(c => ((c.mean / 255 + .055) / 1.055) ** 2.4); } throw new Error('no surface ' + s); };
 const WIDE = [['p', 3], ['n', 3], ['uv', 2], ['c', 4], ['w', 1]], near = (v, k) => Math.round(v * k) / k;
@@ -71,12 +72,24 @@ function straight(g) {
   return o;
 }
 
+// Corners in one place that look nearly the same way with nearly the same tint become one: a seam nobody sees costs a corner.
+function close(g) {
+  const V = g.l.length, at = new Map(), to = new Int32Array(V), n = g.n.slice(), c = g.c.slice();
+  for (let v = 0; v < V; v++) {
+    const k = [0, 1, 2].map(q => Math.round(g.p[v * 3 + q] * 2e3)).join() + '|' + Math.round(g.uv[v * 2] * 128) + ',' + Math.round(g.uv[v * 2 + 1] * 128) + '|' + g.l[v]; let list = at.get(k); if (!list) at.set(k, list = []);
+    const one = list.find(o => g.n[v * 3] * o.n[0] + g.n[v * 3 + 1] * o.n[1] + g.n[v * 3 + 2] * o.n[2] > .84 * Math.hypot(...o.n) && [0, 1, 2, 3].every(q => Math.abs(g.c[v * 4 + q] - g.c[o.v * 4 + q]) < .07));
+    if (one) { to[v] = one.v; one.m++; for (let q = 0; q < 3; q++) one.n[q] += g.n[v * 3 + q]; for (let q = 0; q < 4; q++) one.c[q] += g.c[v * 4 + q]; } else { to[v] = v; list.push({ v, m: 1, n: [0, 1, 2].map(q => g.n[v * 3 + q]), c: [0, 1, 2, 3].map(q => g.c[v * 4 + q]) }); }
+  }
+  for (const list of at.values()) for (const o of list) { const l = Math.hypot(...o.n) || 1; for (let q = 0; q < 3; q++) n[o.v * 3 + q] = o.n[q] / l; for (let q = 0; q < 4; q++) c[o.v * 4 + q] = o.c[q] / o.m; }
+  return { ...g, n, c, i: g.i.map(v => to[v]) };
+}
+
 async function slim(name, size, swap) {
   const src = await io().read(path.join(PARTS_DIR, name + '.glb')), doc = new core.Document().setLogger(new core.Logger(core.Verbosity.WARN)), buf = doc.createBuffer(), scene = doc.createScene(), mats = new Map(), tris = []; let first = 0;
   const nodes = src.getRoot().listNodes().map(n => [/@(\d)$/.exec(n.getName()), n]).filter(([m, n]) => m && n.getMesh()).sort((a, b) => a[0][1] - b[0][1]);
   for (const [m, node] of nodes) {
     const lod = +m[1], { g, names } = read(node, swap), had = g.i.length / 3;
-    const want = lod === 0 ? MOST(size) * (KEEP[name] || 1) : first * [0, .3, .085][lod], o = thin(g, Math.max(want, 24), lod === 0 ? .006 : lod === 1 ? .02 : .06), n = o.i.length / 3; if (lod === 0) first = n;
+    const want = lod === 0 ? MOST(size) * (KEEP[name] || 1) : first * [0, .3, .085][lod], o = close(thin(g, Math.max(want, 24), lod === 0 ? .006 : lod === 1 ? .02 : .06)), n = o.i.length / 3; if (lod === 0) first = n;
     tris.push(had + '>' + n); const id = name + '@' + lod, mesh = doc.createMesh(id);
     for (let k = 0; k < names.length; k++) {
       const map = new Map(), out = { p: [], n: [], uv: [], c: [], w: [] }, idx = []; for (let t = 0; t < o.i.length; t += 3) if (o.l[o.i[t]] === k) for (let q = 0; q < 3; q++) { const v = o.i[t + q]; let j = map.get(v); if (j === undefined) { j = map.size; map.set(v, j); for (const [f, w] of WIDE) for (let e = 0; e < w; e++) out[f].push(o[f][v * w + e]); } idx.push(j); }
