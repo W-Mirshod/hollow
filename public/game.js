@@ -2301,8 +2301,13 @@ let aiFrozen=false;   // QA only (HollowTest.freezeAI): monsters hold still for 
 const MAG=30;let mag=MAG,reserve=weaponDefs[0].reserve,fireT=0,reloadT=0,mouseDown=false,gunKick=0,flashT=0,gunOut=false,nearestD=99,caughtBy=null,stingerCD=0,mapT=0;
 let visited=new Uint8Array(W*W),ammoBoxes=[];
 
-// An open world left behind gives its memory back (it is made again behind the curtain if a run returns to it).
-function leaveWorlds(){const here=levelWorld();for(const w of [eclipseWorld,ossuaryWorld,heartWorld,cityWorld])if(w&&w!==here&&w.free)w.free();}
+// An open world left behind gives its memory back (it is made again behind the curtain if a run returns to it), and so does
+// the engine (engine.mjs).
+let lastWorld=null;
+function leaveWorlds(){
+  const here=levelWorld();for(const w of [eclipseWorld,ossuaryWorld,heartWorld,cityWorld])if(w&&w!==here&&w.free)w.free();
+  if(lastWorld!==here&&!graphicsDown)renderer.forget?.(scene);lastWorld=here;
+}
 // The level after this one, while this one is played: an open world's files are only fetched (two of them do not fit on a
 // phone at once), any other level is made ready.
 function readyNext(){const next=FLOOR_LIST[nextFloor(floor)],w=!next?null:next.eclipse?eclipseLevel():next.ossuary?ossuaryLevel():next.heart?heartLevel():null;

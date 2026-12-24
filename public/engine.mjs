@@ -1,4 +1,4 @@
-// The Hollow: three things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
+// The Hollow: four things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
 import { LightsNode, Matrix4, Skeleton, SkinnedMesh, Vector3, WebGPURenderer } from 'three/webgpu';
 import { If, length } from 'three/tsl';
 
@@ -57,4 +57,15 @@ const compile = WebGPURenderer.prototype.compileAsync;
 WebGPURenderer.prototype.compileAsync = function (...args) {
   if (this.info) this.info.calls++;
   return compile.apply(this, args);
+};
+
+/* 4. A level that was left is forgotten.
+   For each thing it has drawn, the engine keeps what it built for the lamps, the fog and the pictures of that moment, until
+   the thing itself is thrown away. But cars, boxes, monsters and guns outlive a level: each held the whole country it was
+   last seen in, some 30 to 55 MB a visit. forget(scene) lets go of all that; what is drawn again is made ready again,
+   which it has to be anyway under other lamps. Not to be called in the middle of a picture. */
+WebGPURenderer.prototype.forget = function (scene) {
+  const made = this._objects && this._objects._renderObjects; let n = 0;
+  if (made) for (const one of [...made]) if (one.scene === scene) { one.dispose(); n++; }
+  return n;
 };

@@ -128,8 +128,9 @@
     const MOST = 64, wept = new THREE.Group(), crowd = CASTS.map(() => { const m = new THREE.InstancedMesh(standStone(), greyOf(), MOST); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = m.receiveShadow = false; wept.add(m); return m; }); group.add(wept);
 
     const figures = [];                              // the weeping ones that have a body: never many, made when one comes near them
+    const dry = new THREE.PlaneGeometry(0, 0);       // (no tears yet)
     function figure(s) {
-      const g = new THREE.Group(), stone = new THREE.Mesh(standStone(), greyOf()), tears = new THREE.Mesh(new THREE.BufferGeometry(), blood), inner = new THREE.Group(), head = new THREE.Object3D();
+      const g = new THREE.Group(), stone = new THREE.Mesh(standStone(), greyOf()), tears = new THREE.Mesh(dry, blood), inner = new THREE.Group(), head = new THREE.Object3D();
       stone.castShadow = quality() === 'high'; stone.receiveShadow = true; tears.visible = false; inner.add(stone, tears); head.position.set(0, STONE * .87, .12); g.add(inner, head); g.userData.head = head; g.userData.headHeight = STONE * .87;
       g.rotation.order = 'YXZ'; Object.assign(s, { g, inner, stone, tears, shown: -1 }); group.add(g); figures.push(s);
     }

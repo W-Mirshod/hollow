@@ -1,6 +1,7 @@
 'use strict';
 // public/engine.mjs: bodies with bones keep still far from the middle of the world, and rays still find them there;
-// and materials built ahead of a picture are built for the lamps of that moment.
+// and materials built ahead of a picture are built for the lamps of that moment;
+// and a level that was left is let go of.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), { pathToFileURL } = require('node:url');
 const load = async () => { const T = await import('three/webgpu'); await import(pathToFileURL(path.join(__dirname, '../public/engine.mjs')).href); return T; };
 
@@ -46,4 +47,12 @@ test('building materials ahead of time does not go by the lamps of the last pict
   const T = await load(), at = { _isDeviceLost: true, info: { calls: 7 } };
   await T.WebGPURenderer.prototype.compileAsync.call(at);
   assert.equal(at.info.calls, 8, 'the engine works its key out anew when this number changes');
+});
+
+test('what was drawn in a scene is forgotten when its level is left; other scenes keep theirs', async () => {
+  const T = await load(), scene = {}, hands = {}, gone = [], made = new Set();
+  for (const s of [scene, hands, scene]) { const one = { scene: s, dispose() { gone.push(one); made.delete(one); } }; made.add(one); }
+  assert.equal(T.WebGPURenderer.prototype.forget.call({ _objects: { _renderObjects: made } }, scene), 2);
+  assert.ok(gone.every(one => one.scene === scene)); assert.equal(made.size, 1);
+  assert.equal(T.WebGPURenderer.prototype.forget.call({}, scene), 0, 'nothing drawn yet');
 });
