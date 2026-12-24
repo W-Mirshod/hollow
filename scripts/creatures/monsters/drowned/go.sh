@@ -1,0 +1,2 @@
+# go.sh clips "az,az" frames size [rig.blend] : key clips on a rig and draw them to shots/st.jpg (quick: no far mesh, no game file)
+. ~/env.sh; cd ~/drowned; [ "$5" = skip ] || $BLENDER -b --factory-startup -P build/drowned_clips.py -- ${5:-/tmp/r1.blend} /tmp/clips.blend - $1 2>&1 | grep -E "drowned\]|Error|line"; $BLENDER -b --factory-startup -P tools/strip.py -- /tmp/clips.blend shots/st.jpg $1 $3 $2 $4 2>&1 | grep -E "Error"; true

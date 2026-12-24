@@ -1,0 +1,1 @@
+. ~/env.sh; cd ~/drowned; R="$BLENDER -b --factory-startup -P tools/look.py -- ${1:-full.glb}"; $R shots/v_body.jpg 1000 "0,0,0,0,0,1.02;180,0,0,0,0,1.02" tex 8 2>&1 | grep Error; $R shots/v_head.jpg 900 "0,0,0,0,.30,.2;60,10,0,0,.30,.2;150,25,0,0,.3,.24" tex 10 2>&1 | grep Error
