@@ -5,10 +5,10 @@
 // blur and an aim-down-sights focus, with the viewmodel drawn into its own target (so neither blur ever smears the gun).
 // The grade is the art direction's (looks.js): lift/gamma/gain, split tone, black crush and a saturation that spares reds.
 // All of it is uniforms: changing the look, the level or the moon never compiles a shader.
-import { RenderPipeline, RenderTarget, HalfFloatType, DataTexture, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, LinearFilter, NearestFilter, ClampToEdgeWrapping,
-  RepeatWrapping, Vector2, Vector3, Matrix3, Matrix4, AgXToneMapping, NeutralToneMapping, NodeUpdateType, Color } from 'three/webgpu';
+import { RenderPipeline, RenderTarget, HalfFloatType, DataTexture, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping,
+  Vector2, Vector3, Vector4, Matrix3, Matrix4, AgXToneMapping, NeutralToneMapping, NodeUpdateType, Color } from 'three/webgpu';
 import { Fn, If, Loop, PassNode, float, vec2, vec3, vec4, uvec2, ivec2, uniform, uv, texture, textureLoad, textureSize, screenCoordinate, mix, smoothstep,
-  clamp, max, min, dot, cross, length, normalize, select, sin, acos, sqrt, floor, exp, exp2, step, hash, rand, abs, rtt, interleavedGradientNoise, acesFilmicToneMapping,
+  clamp, max, min, dot, cross, length, normalize, select, sin, acos, sqrt, inverseSqrt, floor, exp, exp2, step, hash, abs, uniformArray, rtt, interleavedGradientNoise, acesFilmicToneMapping,
   agxToneMapping, neutralToneMapping, sRGBTransferOETF, pow } from 'three/tsl';
 
 // The page's stamp for the file, so that it comes from the same download as the preload in index.html.
@@ -107,91 +107,114 @@ function between(node, ctx, options) {
   return oncePerRender(t, ctx);
 }
 
-// Ground-truth ambient occlusion (Jimenez et al. 2016) as three's GTAONode works it out at 8 samples: three slices, three steps
-// each way, turned from pixel to pixel by a 5x5 tile. The same sums, but for a plain perspective lens, where a view position is
-// a ray times a distance and a step along a slice is a straight step on the screen: no matrix per sample, no loop.
-// Gives (how open, how far away in metres), so that the blur after it reads one picture and not the depth a second time.
-const AO_RADIUS = 0.6, AO_THICKNESS = 1.2, AO_POWER = 1.1, AO_STEPS = 3, AO_SLICES = [[1, 0], [0.5, Math.sqrt(0.75)], [-0.5, Math.sqrt(0.75)]];
-let turnTile = null;
-function turns() {
-  if (turnTile) return turnTile;
-  // a magic square of 5 (the siamese way): every row, column and diagonal of the tile holds an even spread of turns
-  const n = 5, sq = new Array(n * n).fill(0), data = new Uint8Array(n * n * 4);
-  for (let num = 1, i = n >> 1, j = n - 1; num <= n * n;) {
-    if (i === -1 && j === n) { j = n - 2; i = 0; } else { if (j === n) j = 0; if (i < 0) i = n - 1; }
-    if (sq[i * n + j]) { j -= 2; i++; continue; }
-    sq[i * n + j] = num++; j++; i--;
-  }
-  sq.forEach((m, k) => { const a = 2 * Math.PI * m / (n * n); data.set([(Math.cos(a) * 0.5 + 0.5) * 255, (Math.sin(a) * 0.5 + 0.5) * 255, 127, 255], k * 4); });
-  turnTile = new DataTexture(data, n, n); turnTile.magFilter = turnTile.minFilter = NearestFilter; turnTile.wrapS = turnTile.wrapT = RepeatWrapping; turnTile.needsUpdate = true;
-  return turnTile;
-}
+// Ground-truth ambient occlusion (Jimenez et al. 2016), grown out of three's GTAONode: two slices at right angles, three steps each
+// way. A 3x3 tile turns them from pixel to pixel, as wide as the blur that follows, so that every blurred pixel has seen all eighteen
+// directions once; that is why two slices do here what took three. For a plain perspective lens a view position is a ray times a
+// distance, a step along a slice is a straight step on the screen, and one over the distance is a straight line in the depth buffer's
+// numbers: no matrix, no division and no filtered read per step.
+// Gives (how open, how far away in metres), not yet cut off at 1: settled() does that, after the slices have evened each other out.
+const AO_RADIUS = 0.6, AO_THICKNESS = 1.2, AO_POWER = 1.1, AO_STEPS = 3, AO_SLICES = 2, AO_TURNS = [0, 5, 7, 4, 6, 2, 8, 1, 3], AO_SHIFTS = [4, 0, 8, 6, 5, 1, 2, 7, 3];
 const occlusion = (depthTex, I) => Fn(() => {
-  const at = uv(), lens = I.tanHalf, away = d => I.near.mul(I.far).div(I.far.sub(I.far.sub(I.near).mul(d)));
+  const at = uv(), lens = I.tanHalf, near1 = float(1).div(I.near).toVar(), fall = near1.sub(float(1).div(I.far)).toVar(), nearness = d => near1.sub(fall.mul(d));
   const ray = q => vec3(q.x.mul(2).sub(1).mul(lens.x), float(1).sub(q.y.mul(2)).mul(lens.y), -1);
-  const g = depthTex.gather().sample(at), d = min(min(g.x, g.y), min(g.z, g.w)).toVar(), out = vec2(1, I.far).toVar();
+  const size = vec2(textureSize(textureLoad(depthTex.value))).toVar(), p = ivec2(at.mul(size)).toVar(), raw = (x, y) => textureLoad(depthTex.value, p.add(ivec2(x, y))).x;
+  const c0 = raw(0, 0).toVar(), l1 = raw(-1, 0).toVar(), t1 = raw(0, -1).toVar(), d = min(min(c0, l1), min(t1, raw(-1, -1))).toVar(), out = vec2(1, I.far).toVar();
   If(d.lessThan(1), () => {
-    const w = away(d).toVar(), P = ray(at).mul(w).toVar(), V = normalize(P.negate()).toVar();
-    // the surface's own direction, from whichever neighbours lie on the same surface
-    const size = vec2(textureSize(textureLoad(depthTex.value))).toVar(), px = vec2(1).div(size).toVar(), p = ivec2(at.mul(size)).toVar(), raw = (x, y) => textureLoad(depthTex.value, p.add(ivec2(x, y))).x;
-    const c0 = raw(0, 0).toVar(), l1 = raw(-1, 0).toVar(), r1 = raw(1, 0).toVar(), b1 = raw(0, 1).toVar(), t1 = raw(0, -1).toVar(), off = (a, b) => abs(a.mul(2).sub(b).sub(c0));
-    const left = off(l1, raw(-2, 0)).lessThan(off(r1, raw(2, 0))).toVar(), below = off(b1, raw(0, 2)).lessThan(off(t1, raw(0, -2))).toVar(), C = ray(at).mul(away(c0)).toVar();
-    const dx = ray(vec2(at.x.add(select(left, px.x.negate(), px.x)), at.y)).mul(away(select(left, l1, r1))).sub(C).mul(select(left, float(-1), float(1)));
-    const dy = ray(vec2(at.x, at.y.add(select(below, px.y, px.y.negate())))).mul(away(select(below, b1, t1))).sub(C).mul(select(below, float(-1), float(1)));
-    const N = normalize(cross(dx, dy)).toVar(), NV = dot(N, V).toVar(), sum = float(0).toVar();
-    const turn = normalize(textureLoad(turns(), ivec2(screenCoordinate.x.toInt().mod(5), I.aoHeight.sub(1).sub(screenCoordinate.y.floor()).toInt().mod(5))).xy.mul(2).sub(1)).toVar();
-    const jitter = interleavedGradientNoise(screenCoordinate.xy.add(1)).add(rand(at.mul(2).sub(1))).toVar(), reach = vec2(AO_RADIUS / 2).div(lens.mul(w)).mul(vec2(1, -1)).toVar(), home = floor(at.mul(size)).toVar();
-    for (const [c, s] of AO_SLICES) {
-      const dir = vec2(turn.x.mul(c).sub(turn.y.mul(s)), turn.y.mul(c).add(turn.x.mul(s))).toVar();
+    const w = float(1).div(nearness(d)).toVar(), R = ray(at).toVar(), P = R.mul(w).toVar(), V = normalize(R.negate()).toVar();
+    // the surface's own direction, from whichever neighbours lie on the same surface: a cross product of rays, each times the other's nearness
+    const r1 = raw(1, 0).toVar(), b1 = raw(0, 1).toVar(), off = (a, b) => abs(a.mul(2).sub(b).sub(c0));
+    const left = off(l1, raw(-2, 0)).lessThan(off(r1, raw(2, 0))).toVar(), below = off(b1, raw(0, 2)).lessThan(off(t1, raw(0, -2))).toVar();
+    const sx = select(left, float(-1), float(1)).toVar(), sy = select(below, float(-1), float(1)).toVar(), pitch = lens.mul(2).div(size).toVar(), n0 = nearness(c0).toVar();
+    const dx = vec3(R.x.add(sx.mul(pitch.x)), R.yz).mul(n0).sub(R.mul(nearness(select(left, l1, r1)))).mul(sx);
+    const dy = vec3(R.x, R.y.add(sy.mul(pitch.y)), -1).mul(n0).sub(R.mul(nearness(select(below, b1, t1)))).mul(sy);
+    const N = normalize(cross(dx, dy)).toVar(), NV = dot(N, V).toVar(), sum = float(0).toVar(), reach = vec2(AO_RADIUS / 2).div(lens.mul(w)).mul(vec2(1, -1)).toVar();
+    const tile = uniformArray(AO_TURNS.map((t, i) => { const a = (t + 0.5) / 18 * Math.PI; return new Vector4(Math.cos(a), Math.sin(a), (AO_SHIFTS[i] + 0.5) / 9, 0); }));
+    const turn = tile.element(screenCoordinate.x.toInt().mod(3).add(screenCoordinate.y.toInt().mod(3).mul(3))).toVar(), jitter = interleavedGradientNoise(screenCoordinate.xy.add(1)).add(turn.z).toVar();
+    for (let k = 0; k < AO_SLICES; k++) {
+      const dir = k ? vec2(turn.y.negate(), turn.x) : turn.xy, along = dir.mul(reach).toVar();
       const B = normalize(vec3(dir.y.mul(V.z), dir.x.mul(V.z).negate(), dir.x.mul(V.y).sub(dir.y.mul(V.x)))).toVar(), NT = dot(N, cross(B, V)).toVar();
       const len = sqrt(NT.mul(NT).add(NV.mul(NV))).max(1e-4).toVar(), nSin = NT.div(len).toVar(), nCos = clamp(NV.div(len), 0, 1).toVar();
-      const high = vec2(nSin, nSin.negate()).toVar(), along = dir.mul(reach).toVar();      // (cosines of the two horizons)
+      const high = vec2(nSin, nSin.negate()).toVar();      // (cosines of the two horizons)
       for (let j = 1; j <= AO_STEPS; j++) {
         const t = jitter.add(j).div(AO_STEPS).toVar(), step = along.mul(t.mul(t)).toVar();
         for (const side of ['x', 'y']) {
-          const q = (side === 'x' ? at.add(step) : at.sub(step)).toVar(), to = ray(q).mul(away(depthTex.sample(q).x)).sub(P).toVar(), far = length(to).max(1e-4).toVar();
-          const near = min(far.div(AO_RADIUS), 1), seen = floor(q.mul(size)).notEqual(home).any().and(abs(q.sub(0.5)).lessThan(vec2(0.5)).all()).and(abs(to.z).lessThan(AO_THICKNESS));
-          high[side].assign(select(seen, mix(max(high[side], dot(V, to).div(far)), high[side], near.mul(near)), high[side]));
+          // everything here is the true length times the sample's nearness; outside the picture and on the pixel itself nothing is seen
+          const q = (side === 'x' ? at.add(step) : at.sub(step)).toVar(), o = ivec2(floor(q.mul(size))).toVar(), n = nearness(textureLoad(depthTex.value, o).x).toVar();
+          const to = ray(q).sub(P.mul(n)).toVar(), far2 = dot(to, to).max(1e-12).toVar(), near2 = min(far2.div(n.mul(n).mul(AO_RADIUS * AO_RADIUS)), 1);
+          const seen = o.notEqual(p).any().and(uvec2(o).lessThan(uvec2(size)).all()).and(abs(to.z).lessThan(n.mul(AO_THICKNESS)));
+          If(seen, () => { high[side].assign(mix(max(high[side], dot(V, to).mul(inverseSqrt(far2))), high[side], near2)); });
         }
       }
       // The inner integral in closed form (their equation 7), the two horizons h and the normal's angle g in the slice:
-      // -cos(2h - g) + cos g + 2h sin g, with cos 2h and sin 2h taken from cos h instead of two more cosines.
-      const cs = clamp(high, -1, 1).toVar(), h = acos(cs).toVar(), sn = sqrt(vec2(1).sub(cs.mul(cs)));
-      const c2 = cs.mul(cs).mul(2).sub(1), s2 = cs.mul(sn).mul(2).toVar();
-      sum.addAssign(len.mul(nCos.mul(float(2).sub(c2.x).sub(c2.y)).add(nSin.mul(h.y.sub(h.x).mul(2).sub(s2.y).add(s2.x)))));
+      // -cos(2h - g) + cos g + 2h sin g, with cos 2h and sin 2h taken from cos h instead of two more cosines; halved.
+      const cs = clamp(high, -1, 1).toVar(), h = acos(cs).toVar(), s2 = cs.mul(sqrt(vec2(1).sub(cs.mul(cs)))).toVar();
+      sum.addAssign(len.mul(nCos.mul(float(2).sub(dot(cs, cs))).add(nSin.mul(h.y.sub(h.x).sub(s2.y).add(s2.x)))));
     }
-    out.assign(vec2(pow(clamp(sum.div(4 * AO_SLICES.length), 0, 1), AO_POWER), w));
+    out.assign(vec2(sum.div(2 * AO_SLICES), w));
   });
   return vec4(out, 0, 1);
 })();
+// The occlusion's 3x3 blur: neighbours count by how close to this pixel's distance they are. The sky needs none.
+const settled = (rough, I) => Fn(() => {
+  const p = ivec2(screenCoordinate.xy).toVar(), here = textureLoad(rough, p).xy.toVar(), open = here.x.toVar();
+  If(here.y.lessThan(I.far.mul(0.999)), () => {
+    const lo = max(p.sub(1), ivec2(0)).toVar(), hi = min(p.add(1), ivec2(textureSize(textureLoad(rough))).sub(1)).toVar(), tol = float(-1).div(here.y.mul(0.04).add(0.04)).toVar(), wsum = float(1).toVar();
+    const at = (x, y) => textureLoad(rough, ivec2(x < 0 ? lo.x : x ? hi.x : p.x, y < 0 ? lo.y : y ? hi.y : p.y)).xy.toVar();
+    for (const four of [[[-1, -1], [0, -1], [1, -1], [-1, 0]], [[1, 0], [-1, 1], [0, 1], [1, 1]]]) {
+      const v = four.map(([x, y]) => at(x, y)), w = exp(abs(vec4(...v.map(q => q.y)).sub(here.y)).mul(tol)).add(1e-3).toVar();
+      open.addAssign(dot(vec4(...v.map(q => q.x)), w)); wsum.addAssign(dot(w, vec4(1)));
+    }
+    open.divAssign(wsum);
+  });
+  return vec4(pow(clamp(open, 0, 1), AO_POWER), 0, 0, 1);
+})();
 
-// FXAA 3.11's search as three's FXAANode has it (same thresholds, same steps), but whole texels are fetched and not filtered, the
-// corners only where there is an edge at all, and each side of the search stops the moment it has found its end.
+// The graded picture on its way to the edge smoothing: brightness in red, what red and blue differ from it by in the other two.
+// All of it straight sums, so that a filtered read is still the filtered colour; and one gather fetches four pixels' brightness.
+const FXAA_LUMA = vec3(0.3, 0.59, 0.11), FXAA_GREY = 512 / 1023;
+const lumaFirst = c => { const y = dot(c, FXAA_LUMA).toVar(); return vec3(y, c.r.sub(y).div(1.4).add(FXAA_GREY), c.b.sub(y).div(1.78).add(FXAA_GREY)); };
+const colourBack = c => { const r = c.y.sub(FXAA_GREY).mul(1.4).add(c.x).toVar(), b = c.z.sub(FXAA_GREY).mul(1.78).add(c.x).toVar(); return vec3(r, c.x.sub(r.mul(0.3)).sub(b.mul(0.11)).div(0.59), b); };
+
+// FXAA 3.11's search as three's FXAANode has it (same thresholds, same steps) on a lumaFirst() picture. Two gathers find out whether
+// there is an edge at all; the first step to either side is summed from pixels already here, and each side stops where it has found
+// its end. gathers = false: WebGL2 has no gather and would read four pixels for each, so there the pixels are fetched one by one.
 const FXAA_STEPS = [1.5, 2, 2, 2, 4], FXAA_GUESS = 8;
-const fxaa = tex => Fn(() => {
-  const p = ivec2(screenCoordinate.xy).toVar(), size = vec2(textureSize(textureLoad(tex.value))).toVar(), last = ivec2(size).sub(1).toVar(), luma = c => dot(c.rgb, vec3(0.3, 0.59, 0.11));
-  const at = (x, y) => luma(textureLoad(tex.value, clamp(p.add(ivec2(x, y)), ivec2(0), last))).toVar(), here = textureLoad(tex.value, p).rgb.toVar(), m = luma(here).toVar();
-  const n = at(0, -1), e = at(1, 0), s = at(0, 1), w = at(-1, 0), high = max(max(max(n, s), max(e, w)), m).toVar(), range = high.sub(min(min(min(n, s), min(e, w)), m)).toVar();
+const fxaa = (tex, gathers) => Fn(() => {
+  const p = ivec2(screenCoordinate.xy).toVar(), size = vec2(textureSize(textureLoad(tex.value))).toVar(), px = vec2(1).div(size).toVar(), half = float(0.5);
+  const lo = max(p.sub(1), ivec2(0)).toVar(), hi = min(p.add(1), ivec2(size).sub(1)).toVar();
+  const at = (x, y) => textureLoad(tex.value, ivec2(x < 0 ? lo.x : x ? hi.x : p.x, y < 0 ? lo.y : y ? hi.y : p.y)).x.toVar(), here = textureLoad(tex.value, p).rgb.toVar(), m = here.x;
+  // (a gather gives the four pixels round a corner: lower left, lower right, upper right, upper left)
+  const upper = gathers && tex.gather().sample(vec2(p).mul(px)).toVar(), lower = gathers && tex.gather().sample(vec2(p.add(1)).mul(px)).toVar();
+  const n = gathers ? upper.z : at(0, -1), w = gathers ? upper.x : at(-1, 0), e = gathers ? lower.z : at(1, 0), s = gathers ? lower.x : at(0, 1);
+  const high = max(max(max(n, s), max(e, w)), m).toVar(), range = high.sub(min(min(min(n, s), min(e, w)), m)).toVar();
   If(range.greaterThanEqual(max(0.0312, high.mul(0.063))), () => {
-    const ne = at(1, -1), nw = at(-1, -1), se = at(1, 1), sw = at(-1, 1);
+    const ne = at(1, -1), sw = at(-1, 1), nw = gathers ? upper.w : at(-1, -1), se = gathers ? lower.y : at(1, 1);
     const f = smoothstep(0, 1, clamp(abs(n.add(e).add(s).add(w).mul(2).add(ne).add(nw).add(se).add(sw).div(12).sub(m)).div(range), 0, 1)).toVar();
     const bend = (a, b, mid) => abs(a.add(b).sub(mid.mul(2)));
     const flat = bend(s, n, m).mul(2).add(bend(se, ne, e)).add(bend(sw, nw, w)).greaterThanEqual(bend(e, w, m).mul(2).add(bend(se, sw, s)).add(bend(ne, nw, n))).toVar();
     const plus = select(flat, s, e).toVar(), minus = select(flat, n, w).toVar(), up = abs(plus.sub(m)).toVar(), down = abs(minus.sub(m)).toVar(), back = up.lessThan(down).toVar();
-    const px = vec2(1).div(size).toVar(), over = select(back, float(-1), float(1)).mul(select(flat, vec2(0, px.y), vec2(px.x, 0))).toVar(), along = select(flat, vec2(px.x, 0), vec2(0, px.y)).toVar();
-    const edge = m.add(select(back, minus, plus)).mul(0.5).toVar(), enough = max(up, down).mul(0.25).toVar(), from = screenCoordinate.xy.mul(px).add(over.mul(0.5)).toVar();
-    // how far (in pixels) the edge runs on one way, and how bright it is where it ends
-    const run = way => {
-      const far = float(1).toVar(), d = luma(tex.sample(from.add(along.mul(way))).level(0)).sub(edge).toVar(), going = abs(d).lessThan(enough).toVar();
-      for (const k of FXAA_STEPS) If(going, () => { far.addAssign(k); d.assign(luma(tex.sample(from.add(along.mul(far.mul(way)))).level(0)).sub(edge)); going.assign(abs(d).lessThan(enough)); });
-      far.addAssign(select(going, float(FXAA_GUESS), float(0)));
-      return { far, d };
-    };
-    const a = run(1), b = run(-1), nearer = a.far.lessThanEqual(b.far), end = select(nearer, a.d, b.d).greaterThanEqual(0);
-    const blend = select(end.equal(m.sub(edge).greaterThanEqual(0)), float(0), float(0.5).sub(min(a.far, b.far).div(a.far.add(b.far))));
-    here.assign(tex.sample(screenCoordinate.xy.mul(px).add(over.mul(max(f.mul(f), blend)))).level(0).rgb);
+    const over = select(back, float(-1), float(1)).mul(select(flat, vec2(0, px.y), vec2(px.x, 0))).toVar(), centre = screenCoordinate.xy.mul(px).toVar(), blend = f.mul(f).toVar();
+    // (a search never asks for more than half a pixel)
+    If(blend.lessThan(half), () => {
+      const along = select(flat, vec2(px.x, 0), vec2(0, px.y)).toVar(), from = centre.add(over.mul(half)).toVar();
+      const edge = m.add(select(back, minus, plus)).mul(half).toVar(), enough = max(up, down).mul(0.25).toVar();
+      // how far (in pixels) the edge runs on one way, and how bright it is where it ends; next and beside: the two pixels of the first step
+      const run = (way, next, beside) => {
+        const far = float(1).toVar(), d = next.add(beside).mul(half).sub(edge).toVar(), on = () => abs(d).lessThan(enough);
+        const go = i => If(on(), () => {
+          if (i === FXAA_STEPS.length) { far.addAssign(FXAA_GUESS); return; }
+          far.addAssign(FXAA_STEPS[i]); d.assign(tex.sample(from.add(along.mul(far.mul(way)))).level(0).x.sub(edge)); go(i + 1);
+        });
+        go(0); return { far, d };
+      };
+      const a = run(1, select(flat, e, s), select(flat, select(back, ne, se), select(back, sw, se)));
+      const b = run(-1, select(flat, w, n), select(flat, select(back, nw, sw), select(back, nw, ne)));
+      const end = select(a.far.lessThanEqual(b.far), a.d, b.d).greaterThanEqual(0);
+      blend.assign(max(blend, select(end.equal(m.sub(edge).greaterThanEqual(0)), float(0), half.sub(min(a.far, b.far).div(a.far.add(b.far))))));
+    });
+    here.assign(tex.sample(centre.add(over.mul(blend))).level(0).rgb);
   });
-  return vec4(here, 1);
+  return vec4(colourBack(here), 1);
 })();
 
 // RCAS, the contrast-adaptive sharpening of AMD's FSR 1 (as three's SharpenNode has it), on the pixel at p.
@@ -249,14 +272,7 @@ function buildChain(ctx, tierName) {
   let aoRaw = null, aoBlur = null;
   if (tier.ao) {
     aoRaw = between(occlusion(scenePass.getTextureNode('depth'), I), ctx, { resolutionScale: tier.aoScale, format: RGFormat, type: HalfFloatType });
-    aoBlur = between(Fn(() => {
-      const c = uv(), here = aoRaw.sample(c).xy.toVar(), tol = float(-1).div(here.y.mul(0.04).add(0.04)).toVar(), acc = here.x.mul(1.001).toVar(), wsum = float(1.001).toVar();
-      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (i || j) {
-        const v = aoRaw.sample(c.add(I.aoTexel.mul(vec2(i, j)))).xy.toVar(), w = exp(abs(v.y.sub(here.y)).mul(tol)).add(1e-3).toVar();
-        acc.addAssign(v.x.mul(w)); wsum.addAssign(w);
-      }
-      return vec4(acc.div(wsum), 0, 0, 1);
-    })(), ctx, { resolutionScale: tier.aoScale, format: RedFormat, type: UnsignedByteType });
+    aoBlur = between(settled(aoRaw, I), ctx, { resolutionScale: tier.aoScale, format: RedFormat, type: UnsignedByteType });
   }
   const fpTex = scenePass.fpTarget ? texture(scenePass.fpTarget.texture) : null;
   // Raw world sample without AO (used inside multi-tap CA / motion / ADS / slowmo blurs), and single-sample AO application.
@@ -370,7 +386,7 @@ function buildChain(ctx, tierName) {
 
   let gradedTex = null, aaTex = null, output;
   if (tier.aa) {
-    gradedTex = between(vec4(graded, 1), ctx); aaTex = between(fxaa(gradedTex), ctx);
+    gradedTex = between(vec4(lumaFirst(graded), 1), ctx); aaTex = between(fxaa(gradedTex, !!(renderer.backend && renderer.backend.isWebGPUBackend)), ctx);
     // RCAS after FXAA gives back the crispness FXAA takes; grain goes on after, so it is never sharpened.
     output = finish(tier.sharpen ? rcas(aaTex, ivec2(screenCoordinate.xy), D.sharp) : aaTex.rgb);
   } else output = finish(graded);
@@ -398,7 +414,7 @@ function create(opts = {}) {
   const I = { baseExposure: uniform(1), effects: uniform(flag(opts.effects)), motion: uniform(flag(opts.motion)),
     grainScale: uniform(1), bloomStrength: uniform(0.55), bloomRadius: uniform(0.35), bloomThreshold: uniform(1), bloomKnee: uniform(0.5),
     lensDirt: uniform(2), contrast: uniform(0.22), chromatic: uniform(0.0025), barrel: uniform(0.03),
-    aoStrength: uniform(0.85), near: uniform(0.1), far: uniform(100), aoTexel: uniform(new Vector2(1, 1)), aoHeight: uniform(1),
+    aoStrength: uniform(0.85), near: uniform(0.1), far: uniform(100),
     shadowTint: uniform(new Vector3(0.92, 0.98, 1.08)), highlightTint: uniform(new Vector3(1.08, 1.0, 0.86)),
     lift: uniform(new Vector3(0, 0, 0)), gamma: uniform(new Vector3(1, 1, 1)), gain: uniform(new Vector3(1, 1, 1)), balance: uniform(0),
     keepReds: uniform(0), toe: uniform(0), sharpness: uniform(0.55), motionBlur: uniform(1),
@@ -512,7 +528,6 @@ function create(opts = {}) {
       I.near.value = camera.near; I.far.value = camera.far;
       if (chain.blurTaps) shutter(dt);
       const tanY = Math.tan((camera.fov || 70) * Math.PI / 360) / (camera.zoom || 1); I.tanHalf.value.set(tanY * (camera.aspect || 1), tanY);
-      if (chain.tier.ao) { I.aoHeight.value = Math.max(1, Math.floor(size.y * chain.tier.aoScale)); I.aoTexel.value.set(1 / Math.max(1, Math.floor(size.x * chain.tier.aoScale)), 1 / I.aoHeight.value); }
       sumUp(D, U, I, size);
       ctx.serial++;
       // Shapes being prepared in the background (compile, compileObject) leave the engine pointed at the pass's own picture
