@@ -350,6 +350,12 @@ test('the chase bed is absent at rest, swells with danger, ticks only in a chase
   settle(setup);
 });
 
+test('drama limits how far the drums may go: low for a small monster, everything for a boss', () => {
+  const top = drama => fixture().run(8, body({ danger: 1, chase: true, drama })).music.intensity;
+  const small = top(.33), average = top(.6), boss = top(1);
+  assert.ok(small <= .33 && average > small && average <= .6 && boss > .9, JSON.stringify([small, average, boss]));
+});
+
 test('effects off keeps the chase bed quieter and drops the harsh string cluster', () => {
   const results = {};
   for (const effects of [true, false]) {

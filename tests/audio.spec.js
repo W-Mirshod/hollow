@@ -220,6 +220,7 @@ test('pausing stops every engine; resuming picks the reload foley back up',async
   expect(busy.playerAudio.activeVoices).toBeGreaterThan(0);
   expect(busy.weaponAudio.activeVoices).toBeGreaterThan(0);expect(busy.weaponAudio.reloading).toBe(true);
   await page.keyboard.press('Escape');await expect(page.locator('#pause')).toBeVisible();
+  await expect.poll(async()=>(await snapshot(page)).soundGate,'Nothing reaches the speakers behind the pause screen').toBe(0);
   const paused=await snapshot(page);
   expect(paused.state).toBe('pause');expect(paused.reloadT).toBeGreaterThan(0);
   expect(paused.audio.activeVoices,'Creature voices stop').toBe(0);
@@ -228,6 +229,7 @@ test('pausing stops every engine; resuming picks the reload foley back up',async
   expect(paused.weaponAudio.activeVoices,'Weapon audio stops').toBe(0);expect(paused.weaponAudio.reloading).toBe(false);
   await page.locator('#resumeBtn').click();
   await expect.poll(async()=>(await snapshot(page)).state).toBe('play');
+  await expect.poll(async()=>(await snapshot(page)).soundGate,'and all of it is back on resume').toBe(1);
   const resumed=await snapshot(page);
   if(resumed.reloadT>.6)expect(resumed.weaponAudio.reloading,'The rest of the reload foley resumes').toBe(true);
   await expect.poll(async()=>(await snapshot(page)).mag).toBe(30);

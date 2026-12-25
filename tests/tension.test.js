@@ -60,8 +60,8 @@ test('dread is what comes unseen, and steps back once the fight is on', () => {
 });
 
 test('a long quiet has something far away in it, never while anything hunts or in safety', () => {
-  const quiet = HollowTension.create(), events = run(quiet, 180, []);
-  assert.ok(events.length >= 3 && events.length <= 8 && events.every(e => e.type === 'omen' && e.distance > 30), JSON.stringify(events));
+  const quiet = HollowTension.create(), events = run(quiet, 300, []);
+  assert.ok(events.length >= 2 && events.length <= 6 && events.every(e => e.type === 'omen' && e.distance > 30), JSON.stringify(events));
   assert.equal(run(HollowTension.create(), 90, [at(12)]).filter(e => e.type === 'omen').length, 0);
   assert.deepEqual(run(HollowTension.create(), 90, [at(5, { seen: false })], { safe: true }), []);
 });
@@ -73,4 +73,39 @@ test('not playing: everything lets go; reset forgets', () => {
   assert.ok(tension.threat < .01 && !tension.chase);
   run(tension, 3, [at(5)]); tension.reset();
   assert.deepEqual([tension.threat, tension.chase, tension.dread, tension.snapshot().tracked], [0, false, 0, 0]);
+});
+
+const { SMALL, AVERAGE, HUNTER, BOSS, LEVEL_OF } = HollowTension;
+
+test('every monster has a level, and only bosses are at the top', () => {
+  const { THROATS } = require('../public/samples');
+  for (const species of Object.keys(THROATS)) assert.ok(LEVEL_OF[species] >= SMALL && LEVEL_OF[species] <= BOSS, species);
+  assert.deepEqual(Object.keys(LEVEL_OF).filter(k => LEVEL_OF[k] === BOSS).sort(), ['brute', 'butcher', 'colossus', 'eclipsed', 'mother']);
+});
+
+test('small ones keep the music low however many they are, a boss may have all of it', () => {
+  const of = (level, count) => { const t = HollowTension.create(); run(t, 4, Array.from({ length: count }, (_, i) => at(3, { id: i, level, weight: level === BOSS ? 1.6 : 1 }))); return t.threat; };
+  assert.ok(of(SMALL, 1) <= .33 && of(SMALL, 40) <= .56);
+  assert.ok(of(AVERAGE, 3) <= .61 && of(AVERAGE, 3) > .55);
+  assert.ok(of(HUNTER, 1) <= .81 && of(BOSS, 1) > .81);
+});
+
+test('voices: small ones quiet and rare, one for the whole pack; a boss loud and every time', () => {
+  const heard = (species, cue, d) => { const t = HollowTension.create(); let n = 0, loud = 0; for (let i = 0; i < 300; i++) { t.update(.1, { threats: [] }); const v = t.voice(species, cue, d); if (v) { n++; loud = v; } } return [n, loud]; };
+  const [small, smallLoud] = heard('hound', 'attack', 2), [average, averageLoud] = heard('lurker', 'attack', 2), [boss, bossLoud] = heard('mother', 'attack', 2);
+  assert.ok(small <= 11 && small < average && average < boss && boss === 300, JSON.stringify([small, average, boss]));
+  assert.ok(smallLoud < averageLoud && averageLoud < bossLoud && bossLoud === 1);
+  assert.equal(heard('zombie', 'idle', 16)[0], 0, 'a small one murmurs only close by');
+  assert.equal(heard('zombie', 'pain', 2)[0], 0);
+  const t = HollowTension.create(); t.voice('hound', 'attack', 2);
+  assert.equal(t.voice('crawler', 'attack', 2), 0);
+  assert.ok(t.voice('crawler', 'attack', 2, true) > 0, 'a chosen moment is always spoken');
+});
+
+test('a boss makes one entrance, and the rest step back in front of it', () => {
+  const t = HollowTension.create(), boss = at(30, { id: 'm', level: BOSS }), pack = [boss, at(5, { id: 'z', level: SMALL })];
+  assert.deepEqual(run(t, 20, pack).map(e => e.type), ['boss']);
+  assert.equal(t.voice('zombie', 'moan', 5), 0);
+  const alone = HollowTension.create(); alone.update(.1, { threats: [] });
+  assert.ok(t.voice('lurker', 'spot', 5) < alone.voice('lurker', 'spot', 5));
 });

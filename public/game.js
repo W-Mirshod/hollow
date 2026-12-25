@@ -2675,11 +2675,11 @@ function updateContinue(){
 }
 
 /* ---------- audio ---------- */
-let AC=null,master,worldBus=null,samples=null,hurtLP=null,hurtOut=null,noiseBuf,creatureAudio=null,playerAudio=null,weaponAudio=null,score=null,droneFilter,droneGain=null;
+let AC=null,playGate=null,gateOpen=false,master,worldBus=null,samples=null,hurtLP=null,hurtOut=null,noiseBuf,creatureAudio=null,playerAudio=null,weaponAudio=null,score=null,droneFilter,droneGain=null;
 function initAudio(){
   if(AC){if(AC.state==='suspended')AC.resume();return;}
   try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){AC=null;return;}
-  master=AC.createGain();master.gain.value=preferences.volume;hurtOut=masterOut();hurtLP=AC.createBiquadFilter();hurtLP.type='lowpass';hurtLP.frequency.value=22000;hurtLP.Q.value=.5;master.connect(hurtLP);hurtLP.connect(hurtOut);
+  master=AC.createGain();master.gain.value=preferences.volume;hurtOut=playGate=AC.createGain();playGate.gain.value=0;playGate.connect(masterOut());hurtLP=AC.createBiquadFilter();hurtLP.type='lowpass';hurtLP.frequency.value=22000;hurtLP.Q.value=.5;master.connect(hurtLP);hurtLP.connect(hurtOut);
   noiseBuf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   // horror drone
   droneFilter=AC.createBiquadFilter();droneFilter.type='lowpass';droneFilter.frequency.value=110;
@@ -2854,7 +2854,7 @@ function showScreen(id){renderRequested=true;['name','menu','pause','dead','win'
   // A button that closed its own screen keeps focus until the browser's next focus fix-up (a whole frame on slow GPUs),
   // and the key handler ignores buttons: release it now so the next key reaches the game.
   const f=document.activeElement;if(f&&f!==document.body&&f.closest('[hidden]')&&f.blur)f.blur();}
-function resume(){initAudio();state=prevState;showScreen(null);lock();resumeAudio();}
+function resume(){initAudio();state=prevState;gateSound();showScreen(null);lock();resumeAudio();}
 
 $('startDarkBtn')?.addEventListener('click',()=>{initAudio();newGameAt(pickedFloor('startFloor'));showScreen(null);lock();});
 $('changeName').addEventListener('click',()=>openNameScreen());
@@ -2888,7 +2888,7 @@ document.addEventListener('pointerlockchange',()=>{if(!(controls?controls.touch:
 function releaseInput(){useHeld=false;for(const k in keys)keys[k]=false;mouseDown=false;fireQueued=false;aiming=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;P.jumpBuffer=0;P.running=false;}
 addEventListener('blur',()=>{if(state==='play')pause();releaseInput();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(state==='play')pause();releaseInput();}});
-function pause(){if(state==='pause')return;if(!NET.inGame)settleQuality();audioPause();prevState=state;state='pause';releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,rl=NET.g&&NET.g.relayed?NET.g.relayed():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?(rl?'Relay link (UDP)':'Direct link'):'Through the server';el.classList.toggle('slow',!!n&&d<n);}showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
+function pause(){if(state==='pause')return;if(!NET.inGame)settleQuality();audioPause();prevState=state;state='pause';gateSound();releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,rl=NET.g&&NET.g.relayed?NET.g.relayed():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?(rl?'Relay link (UDP)':'Direct link'):'Through the server';el.classList.toggle('slow',!!n&&d<n);}showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
 addEventListener('resize',()=>{renderRequested=true;renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
 // A lost GPU device (WebGPU) or WebGL context pauses play; the renderer is rebuilt on the same canvas once the
 // device is back, because WebGPURenderer cannot restore a lost backend itself.
@@ -6932,8 +6932,10 @@ function dramaScan(dt){
   drama.setDread(dramaHold>=0?dramaHold:Math.max(dread*dread*(3-2*dread),tension?tension.dread*(isEclipse()?.55:1):0));
 }
 function dramaReveal(kind){
-  hush(.4,.2);strikeFree=t+3;
-  audioAfter(.16,()=>{if(preferences.effects)playStinger('reveal',kind);});
+  // Small ones are not worth the orchestra; an average one gets a short, low version, and not often.
+  const level=levelOf(kind);if(level===1||level===2&&t<revealFree)return;
+  const strength=level===2?.4:1;revealFree=t+50;hush(level===2?.25:.4,level===2?.5:.2);strikeFree=t+3;
+  audioAfter(.16,()=>{if(preferences.effects)playStinger('reveal',kind,strength);});
   if(preferences.motion)camFX.addTrauma(.12);
 }
 // Which side of the view (x, z) is on: -1 left .. 1 right.
@@ -7062,9 +7064,10 @@ function duckBody(cue,d){
   duckDepth=now<duckEnd?Math.min(duckDepth,k[1]):k[1];duckEnd=Math.max(duckEnd,now+k[2]);
   bodyGain(duckDepth,.03);bodyBus.gain.setTargetAtTime(1,duckEnd,.25);
 }
-function playStinger(cue,kind){
-  scoreSwell(cue);
-  if(!playerAudio||playerAudio.stinger(cue)==null)return false;
+// The music only swells for a horror (SWELLS): a kill or a thing picked up is a small sound of its own.
+function playStinger(cue,kind,strength=1){
+  if(window.HollowScore?.SWELLS.includes(cue)&&strength>.3)scoreSwell(cue,strength);
+  if(!playerAudio||playerAudio.stinger(cue,strength)==null)return false;
   logCue('player',cue,kind);duckFree=AC.currentTime+1.5;duckEnd=0;if(bodyBus)bodyGain(1,.02);
   return true;
 }
@@ -7079,7 +7082,7 @@ function scoreInit(){
 }
 function scoreSwell(kind,k){if(score&&score.swell(kind,k)!=null)logCue('score',kind);}
 function scoreFrame(dt,active,chase){
-  if(score)score.update(dt,{active,paused:state==='pause',danger:tension?Math.max(danger*.8,tension.threat):danger,dread:bodyIn.dread||0,chase,effects:preferences.effects});
+  if(score)score.update(dt,{active,paused:state==='pause',danger:Math.min(tension?Math.max(danger*.8,tension.threat):danger,bodyIn.drama??1),dread:bodyIn.dread||0,chase,effects:preferences.effects});
 }
 // A short ring buffer of played cues for QA (HollowGame.snapshot().audioLog).
 function logCue(src,cue,kind){audioLog.push({n:++audioSeq,t:Math.round(t*1000)/1000,src,cue,kind:kind||null});if(audioLog.length>96)audioLog.shift();}
@@ -7089,7 +7092,15 @@ function audioAfter(delay,fn){if(AC)audioLater.push({at:AC.currentTime+delay,fn}
 // Phones decode at 24 kHz, do without the shared echo and play fewer things at once. ?samples=0 keeps every sound synthesized.
 const SAMPLES_ON=!!window.HollowSamples&&new URLSearchParams(location.search).get('samples')!=='0';
 const tension=window.HollowTension?HollowTension.create():null;
-let musicBus=null,murmurFree=0,strikeFree=0,tensionT=0,oldVoices=false,feetAt=new Map();
+let musicBus=null,strikeFree=0,revealFree=0,swingFree=0,tensionT=0,oldVoices=false,feetAt=new Map();
+const levelOf=species=>window.HollowTension&&HollowTension.LEVEL_OF[species]||(species==='follower'?3:2);
+// Nothing sounds behind a menu, a pause screen or an end screen: one gate in front of the speakers, closed at once and
+// opened softly. What was playing goes on behind it, so a co-op world is simply there again.
+const SILENT=new Set(['menu','pause']),ENDED=new Set(['win','dead','coopEnd']);
+function gateSound(){
+  if(!playGate)return;const open=!SILENT.has(state)&&!ENDED.has(state);if(open===gateOpen)return;gateOpen=open;
+  const g=playGate.gain,now=AC.currentTime;g.cancelScheduledValues(now);g.setValueAtTime(g.value,now);g.linearRampToValueAtTime(open?1:0,now+(open?.35:ENDED.has(state)?3:.12));
+}
 const soundUrl=url=>window.HollowStamp?HollowStamp(url,ASSET_QUERY):url+ASSET_QUERY;
 function samplesInit(){
   if(!SAMPLES_ON||samples)return;
@@ -7139,13 +7150,13 @@ function monsterFeet(){
   _near.length=0;
   for(const o of threatList)if(o.d<26&&FEET[o.e.type]&&o.e.pos.y<1.5)_near.push(o);
   _near.sort((a,b)=>a.d-b.d);
-  for(let i=0,most=qualityLevel==='low'?3:5;i<_near.length&&i<most;i++){
+  for(let i=0,most=qualityLevel==='low'?2:3;i<_near.length&&i<most;i++){
     const e=_near[i].e,[sound,stride,rate]=FEET[e.type];let f=feetAt.get(e);
     if(!f){feetAt.set(e,{x:e.pos.x,z:e.pos.z,walked:Math.random()*stride});continue;}
     const moved=Math.hypot(e.pos.x-f.x,e.pos.z-f.z);f.x=e.pos.x;f.z=e.pos.z;if(moved>3)continue;
     if((f.walked+=moved)<stride)continue;f.walked%=stride;
-    const heavy=sound==='tread',behind=!_near[i].seen;
-    samples.at('steps',sound,e.pos.x,.1,e.pos.z,{gain:(heavy?1.4:1.5)*(behind?1.25:1)*rnd(.8,1),rate:rate*rnd(.93,1.07),ref:heavy?5:2.4,rolloff:heavy?1:1.25,hrtf:behind&&qualityLevel!=='low',priority:heavy?2:0,wet:samples.wetness(_near[i].d)*.4});
+    const heavy=sound==='tread',behind=!_near[i].seen,level=levelOf(e.type);
+    samples.at('steps',sound,e.pos.x,.1,e.pos.z,{gain:[0,.6,1,1.3,2][level]*(behind?1.25:1)*rnd(.8,1),rate:rate*rnd(.93,1.07),ref:heavy?5:2.4,rolloff:heavy?1:1.25,hrtf:behind&&qualityLevel!=='low',priority:heavy?2:0,wet:samples.wetness(_near[i].d)*.4});
     if(e.boss&&_near[i].d<22&&preferences.motion)camFX.addTrauma(.1*(1-_near[i].d/22));
   }
   if(feetAt.size>40)feetAt.clear();
@@ -7153,10 +7164,10 @@ function monsterFeet(){
 /* Ten times a second: who is near, who hunts, who is behind. The answer drives the drums, the music and the dread, and
    now and then a moment worth a sound of its own. Only true things are told: a sting always has a monster in it. */
 const threatList=[],FLY_HUNT=new Set(['warn','dive']),ROAMS=new Set(['roam','search','rise','circle','retreat']);
-function threatOf(e,id,x,y,z,hunting,weight){
+function threatOf(e,id,x,y,z,hunting,weight,level){
   const cp=Math.cos(P.pitch),dx=x-P.pos.x,dz=z-P.pos.z,d=Math.hypot(dx,dz);if(d>45)return;
   const ahead=d<.6||(-dx*Math.sin(P.yaw)-dz*Math.cos(P.yaw))*cp/d>.62;
-  threatList.push({e,id,d,x,y,z,hunting,seen:ahead,weight});
+  threatList.push({e,id,d,x,y,z,hunting,seen:ahead,weight,level});
 }
 function tensionFrame(dt,active){
   if(!tension||(tensionT+=dt)<.1)return;
@@ -7166,9 +7177,9 @@ function tensionFrame(dt,active){
     if(lw.enemies)for(const e of lw.enemies()){
       if(e.dead||e.state==='down'||e.state==='gone'||under&&under(e.pos.z)!==mine)continue;
       const fly=!!e.K?.fly;
-      threatOf(e,e,e.pos.x,(e.pos.y||0)+(e.stats?.head||1.6)*.8,e.pos.z,fly?FLY_HUNT.has(e.state):!ROAMS.has(e.state),e.boss?1.6:1);
+      threatOf(e,e,e.pos.x,(e.pos.y||0)+(e.stats?.head||1.6)*.8,e.pos.z,fly?FLY_HUNT.has(e.state):!ROAMS.has(e.state),[0,.6,1,1.2,1.6][levelOf(e.type)],levelOf(e.type));
     }
-    if(nem?.g?.visible&&!nem.dead)threatOf(nem,nem,nem.pos.x,1.4,nem.pos.z,nem.state==='chase'||nemLastPhase==='windup',1.2);
+    if(nem?.g?.visible&&!nem.dead)threatOf(nem,nem,nem.pos.x,1.4,nem.pos.z,nem.state==='chase'||nemLastPhase==='windup',1.2,3);
     // Is it truly in sight? Only worth a look for the nearest few.
     threatList.sort((a,b)=>a.d-b.d);
     for(let i=0;i<threatList.length&&i<6;i++){const o=threatList[i];if(o.seen)o.seen=sightLine(P.pos.x,P.pos.y+P.eye,P.pos.z,o.x,o.y,o.z);}
@@ -7181,19 +7192,28 @@ function tensionMoment(e){
   if(e.type==='omen'){
     const a=e.bearing;samples?.at('dread','omen',P.pos.x+Math.cos(a)*e.distance,6,P.pos.z+Math.sin(a)*e.distance,{gain:1.5,ref:22,rolloff:.9,priority:2,wet:.35});return;
   }
-  if(e.type==='release'){samples?.play('danger','low',{gain:.2,rate:.8,priority:1});return;}
+  if(e.type==='release')return;
+  // A boss: the world stops, then everything at once. (The Congregation makes its own entrance, dramaEclipse.)
+  if(e.type==='boss'){
+    if(!isEclipse()&&preferences.effects){strikeFree=t+8;hush(1.1,.06);
+      audioAfter(.15,()=>samples?.play('danger','riser',{nth:1,gain:.5,priority:4}));
+      audioAfter(.95,()=>{playStinger('chase','boss');scoreSwell('boss');samples?.play('danger','low',{gain:1,priority:4});const m=e.id;if(m&&!m.dead)sVoice(m.voiceKind||'warden','scream',m.pos.x,m.stats?.head||2.4,m.pos.z,1,m.type,true);});}
+    return;
+  }
   if(!preferences.effects||t<strikeFree)return;
-  strikeFree=t+4;
-  if(e.type==='contact'){hush(.5,.12);audioAfter(.42,()=>playStinger('chase','contact'));return;}
+  // A small one only gives itself away with its own voice; the strings and the drums are for more than that.
+  if(e.level===1&&e.type==='contact')return;
+  strikeFree=t+6;
+  if(e.type==='contact'){const strong=e.level>2;hush(strong?.5:.3,strong?.12:.45);audioAfter(strong?.42:.25,()=>playStinger('chase','contact',strong?1:.42));return;}
   // Something close and unseen: the world drops away, and its own voice comes from where it is.
-  hush(.7,.2);audioAfter(.12,()=>playStinger('behind',e.id?.type));
-  audioAfter(.3,()=>{const m=e.id;if(m&&!m.dead)sVoice(m.voiceKind||'stalker','growl',m.pos.x,1.4,m.pos.z,1,m.nemesis?'follower':m.type);});
+  if(e.level===1)hush(.5,.5);else{hush(.7,.2);audioAfter(.12,()=>playStinger('behind',e.id?.type,e.level===2?.6:1));}
+  audioAfter(.3,()=>{const m=e.id;if(m&&!m.dead)sVoice(m.voiceKind||'stalker','growl',m.pos.x,1.4,m.pos.z,1,m.nemesis?'follower':m.type,true);});
 }
 
 /* creature voices */
 // One creature cue at a world position, gated by distance, the effects setting and the voice budget; walls muffle it.
 // species: which monster it is, for the recorded throats (samples.js THROATS).
-function sVoice(kind,cue,x,y,z,volume=1,species=null){
+function sVoice(kind,cue,x,y,z,volume=1,species=null,must=false){
   if(!creatureAudio)return null;
   const spectating=state==='spect'||state==='pause'&&prevState==='spect',viewer=spectating?watched().pos:P.pos,d=Math.hypot(viewer.x-x,viewer.z-z);
   if(d>(cue==='breath'?16:cue==='whisper'?10:cue==='chatter'?14:cue==='scream'||cue==='howl'?60:cue==='wake'||cue==='cry'?48:38))return null;
@@ -7201,8 +7221,12 @@ function sVoice(kind,cue,x,y,z,volume=1,species=null){
     if(cue==='notice'||cue==='spot'||cue==='attack'||cue==='scream'||cue==='laugh'||cue==='howl'||cue==='wake'||cue==='cry'){if(d>38)return null;cue='breath';volume*=.65;}
     else if(cue==='whisper'||cue==='moan'||cue==='idle'||cue==='growl'||cue==='chase'||cue==='snarl'||cue==='chatter')volume*=.5;
   }
-  // A horde murmurs one at a time: a voice you can place frightens more than thirty at once.
-  if(species&&VOICE_PRIORITY[cue]<=2&&cue!=='step'&&cue!=='pain'){if(AC.currentTime<murmurFree)return null;murmurFree=AC.currentTime+(d<9?.3:rnd(.6,1.3));}
+  // One voice at a time that you can place frightens more than thirty at once (tension.js: who may speak, how loud).
+  if(species&&cue!=='step'&&tension){
+    // The blow itself is always heard, whoever strikes: the voice is for the ones who may speak.
+    if(cue==='attack'&&d<9&&(AC.currentTime>=swingFree||levelOf(species)>2)){swingFree=AC.currentTime+.25;samples?.at('foley','swing',x,y,z,{gain:[0,.8,1.1,1.3,2][levelOf(species)],rate:levelOf(species)===4?.68:rnd(.9,1.08),ref:3,priority:3});}
+    const loud=tension.voice(species,cue,d,must);if(!loud)return null;volume*=loud;
+  }
   if(cue==='step'&&species==='follower'&&samples?.at('steps','bare',x,y,z,{gain:1.5*volume,rate:.84*rnd(.95,1.05),ref:2.6,hrtf:qualityLevel!=='low',priority:1})){logCue('creature',cue,kind);return null;}
   if(!voiceRoom(cue))return null;
   const eye=spectating?(watched().raw.y||0)+(watched().raw.crouch?1:EYE):P.pos.y+P.eye;
@@ -7278,7 +7302,8 @@ function audioOnHit(info){
 }
 function audioOnKill(info){
   const m=info&&info.m;if(!m)return;const v=vox(m);if(v.killed)return;v.killed=true;
-  if(m.pos)samples?.at('foley','gore',m.pos.x,1.1,m.pos.z,{gain:info.headshot?1.5:.9,rate:rnd(.88,1.08),ref:4,priority:2});
+  const level=levelOf(m.nemesis?'follower':m.type);
+  if(m.pos&&(info.headshot||level>2))samples?.at('foley','gore',m.pos.x,1.1,m.pos.z,{gain:level>2?1.5:level===2?1.1:.7,rate:rnd(.88,1.08),ref:4,priority:2});
   const r=info.result;playStinger(info.headshot?'headshot':'kill',m.kind);
   if(r&&(r.count>=2||r.label==='WARDEN DOWN'))playStinger('streak',r.label);
 }
@@ -7379,7 +7404,8 @@ function audioFrame(dt){
     const active=state==='play';
     let chase=false;
     if(active)for(const m of monsters)if(!m.dead&&m.state==='chase'&&Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z)<32){chase=true;break;}
-    tensionFrame(dt,active);if(ownWorld())chase=!!tension?.chase;
+    gateSound();tensionFrame(dt,active);if(ownWorld())chase=!!tension?.chase&&tension.level!==1;
+    bodyIn.drama=tension&&ownWorld()?tension.drama:1;
     if(!playerAudio)return;
     bodyIn.active=active;bodyIn.stamina=P.stamina;bodyIn.exhausted=P.exhausted;bodyIn.running=P.running;bodyIn.moving=P.moving;
     bodyIn.danger=tension?Math.max(danger,tension.threat):danger;bodyIn.chase=chase;bodyIn.health=P.health;bodyIn.effects=preferences.effects;bodyIn.hidden=P.hidden;
@@ -7499,7 +7525,7 @@ function snapshot(){return {
   camera:{...camFX.snapshot(),y:camFX.pose.pos.y,x:camFX.pose.pos.x,roll:camFX.pose.rot.roll,pitch:camFX.pose.rot.pitch,fovAdd:camFX.pose.fov,fov:camera.fov,weaponZ:camFX.pose.weapon.z},
   kill:killSnapshot(),
   injury:RULES.injuryLevel(P.health),audio:creatureAudio?creatureAudio.snapshot():null,
-  playerAudio:playerAudio?playerAudio.snapshot():null,score:score?score.snapshot():null,weaponAudio:weaponAudio?weaponAudio.snapshot():null,audioLog:audioLog.slice(),samples:samples?samples.snapshot():null,tension:tension?tension.snapshot():null,bodyDuck:bodyBus&&AC.currentTime<duckEnd?duckDepth:1,
+  playerAudio:playerAudio?playerAudio.snapshot():null,score:score?score.snapshot():null,weaponAudio:weaponAudio?weaponAudio.snapshot():null,audioLog:audioLog.slice(),soundGate:playGate?playGate.gain.value:null,samples:samples?samples.snapshot():null,tension:tension?tension.snapshot():null,bodyDuck:bodyBus&&AC.currentTime<duckEnd?duckDepth:1,
     horror:{...horror.snapshot(),effects:preferences.effects,notesRead:readNotes.size},
       flashes:{muzzle:!!muzzleFlash?.visible,world:muzzleLight.userData.level,weapon:fpFlash.userData.level,partner:Math.max(0,...RIGS.map(o=>o.flash.userData.level))},
     records:caseNotes.map(n=>({id:n.id,x:n.x,z:n.z,title:n.title})),
