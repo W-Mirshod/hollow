@@ -4897,6 +4897,8 @@ function healthPlaces(){
       if(Math.hypot(p.x-x,p.z-z)>HEALTH_GRID*.3||blocksRay(p.x,.3,p.z)||healthSpots.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<3))continue;
       healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
     }
+    // Those the level promises, however hard it is: its `tins`, [{x,z}].
+    (openLevel()?.tins||[]).forEach((q,i)=>{if(Math.hypot(q.x-P.pos.x,q.z-P.pos.z)<HEALTH_GRID*4)healthSpots.push({id:'own'+i,x:q.x,z:q.z});});
     return;
   }
   const key=`m:${floor}:${worldSeed}`;
@@ -7743,9 +7745,9 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // "Who is alive?": the town world (status(), cheat('fuses'|'call'|'evac'|'roll'|'calm'), qaSpawn, layout()).
     city:()=>cityWorld,
     cityIndex:()=>CITY_INDEX,
-    // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
     // How hard this level is (difficulty.js).
     tier:()=>({...tier()}),
+    // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
     route:()=>({route:ROUTE.slice(),ossuary:OSSUARY_INDEX,next:nextFloor(floor),prev:prevFloor(floor)}),
     // Things carried between levels: carry('eclipse-shard') gives one; carried() lists them.
     carry:id=>{carry(id);return carried.slice();},carried:()=>carried.slice(),
