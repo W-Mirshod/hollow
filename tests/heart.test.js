@@ -272,14 +272,14 @@ test('each place in the run sends more, and never more than there may be, nor to
   });
   const high = D.TIERS.map(t => come(t, false)), low = D.TIERS.map(t => come(t, true));
   assert.deepEqual(high.map(r => r.cap), [8, 10, 13, 16]); assert.deepEqual(low.map(r => r.cap), [6, 6, 6, 6]);
-  for (let i = 1; i < 4; i++) { assert.ok(high[i].came > high[i - 1].came * 1.2, high.map(r => r.came).join(' ')); assert.ok(low[i].came > low[i - 1].came, low.map(r => r.came).join(' ')); }
-  assert.ok(high[3].most > 10, high[3].most);
+  for (const list of [high, low]) { const n = list.map(r => r.came), all = n.join(' '); assert.ok(n[1] > n[0] * 1.2 && n[2] > n[1] * 1.2 && n[3] >= n[2] * .9, all); }
 });
 
-test('a group comes from as many sides as the level has', () => {
-  const quarters = tier => steady(4, () => { const me = survivor(0, 170), l = level([me], { born: e => { if (l.it.st.door && e.home === null) seen.add(Math.floor((Math.atan2(e.pos.x - me.x, e.pos.z - me.z) + Math.PI) / (Math.PI / 2)) % 4); } }), seen = new Set(); l.it.st.towers.fill(true, 0, 3);
-    let waves = 0, n = 0; for (let i = 0; i < 12; i++) { seen.clear(); for (const e of l.it.bodies) l.it.wound(e, 99); l.go(20, { tier }); if (seen.size) { waves++; n += seen.size; } } return n / waves; });
-  assert.ok(quarters(T4) > quarters(T1) + .7, `${quarters(T4)} ${quarters(T1)}`);
+test('a wave of the ritual comes from one side on an easy level, from opposite sides on the others', () => {
+  // How much of a wave comes from the same way: 1 all of it.
+  const alike = tier => steady(4, () => { const me = survivor(0, 0), out = []; let t = 0; const l = ritual(tier, me, { born: e => { if (e.state !== 'rise') return; const a = Math.atan2(e.pos.x, e.pos.z), g = out[out.length - 1], w = g && t - g.t < 1.6 ? g : (out.push({ t, x: 0, z: 0, n: 0 }), out[out.length - 1]); w.x += Math.sin(a); w.z += Math.cos(a); w.n++; } });
+    l.at(240, () => { t += .05; for (const e of l.it.bodies) if (e.t > 2) l.it.wound(e, 99); }); const many = out.filter(w => w.n > 1); assert.ok(many.length > 3); return many.reduce((n, w) => n + Math.hypot(w.x, w.z) / w.n, 0) / many.length; });
+  assert.ok(alike(T1) > .8, alike(T1)); assert.ok(alike(T2) < .5, alike(T2));
 });
 
 test('the bell carries: a Bellringer that sees somebody calls those within sixty metres; hit first, it does not', () => {
@@ -327,9 +327,15 @@ test('the ritual and the race are tighter at the end of the run, by 15 % at most
   assert.ok(walk.out && walk.least > 5, `a walker is caught (${walk.least.toFixed(0)} m)`); assert.ok(spent.out && spent.least > 15, `no breath to be had (${spent.least.toFixed(0)} m)`); assert.ok(!stands.out);
 });
 
-test('one box and one tin by the Heart are always there', () => {
-  const world = country(), [tin] = H.TINS, boxes = D.TIERS.map(t => D.share(H.SUPPLIES.ammo, t.ammo).filter(b => H.areaOf(b[0], b[1]) === 'heart').length); assert.ok(boxes.every(n => n > 0), String(boxes));
-  assert.equal(H.SUPPLIES.ammo.length, 17, 'the game lays out no more'); assert.equal(H.SUPPLIES.ammo.filter(b => b[2]).length, 1); assert.equal(H.areaOf(tin.x, tin.z), 'heart'); assert.ok(world.clear(tin.x, tin.z, .6), 'the tin lies inside something');
+test('the ritual waits for somebody to be there, holds its next wave back while enough still stand, and the flames hold while the Mother is out', () => {
+  const me = survivor(0, 200), l = ritual(T4, me); let came = 0; l.at(60, () => { came = Math.max(came, upright(l.it).filter(e => dist(e.pos, { x: 0, z: 0 }) < 50).length); }); assert.equal(came, 0);
+  me.z = 0; l.at(90); const n = upright(l.it).length; assert.ok(n >= 3 && n <= 9, `${n} round one who kills none`);
+  const st = opened(3); st.towers.fill(true); H.step(st, { dt: .1 }); st.altars[0] = 9; run(st, 1, []); assert.ok(st.altars[0] < 8.1); H.step(st, { dt: 5, targets: [], held: true }); assert.ok(st.altars[0] > 7.9);
+});
+
+test('two boxes and two tins by the Heart are always there', () => {
+  const world = country(), boxes = D.TIERS.map(t => D.share(H.SUPPLIES.ammo, t.ammo).filter(b => H.areaOf(b[0], b[1]) === 'heart').length); assert.ok(boxes.every(n => n === 2), String(boxes));
+  assert.equal(H.SUPPLIES.ammo.length, 17, 'the game lays out no more'); assert.equal(H.SUPPLIES.ammo.filter(b => b[2]).length, 2); assert.equal(H.TINS.length, 2); for (const tin of H.TINS) { assert.equal(H.areaOf(tin.x, tin.z), 'heart'); assert.ok(world.clear(tin.x, tin.z, .6), 'a tin lies inside something'); }
 });
 
 test('with the most there may be about, a frame still goes through the wire, the living first', () => {

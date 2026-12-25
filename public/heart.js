@@ -43,11 +43,11 @@
   // round the Heart and along the run. [x, z] in metres; the game sets each clear of what stands there. One marked `true` lies there however hard the level is (difficulty.js).
   const beside = (b, side) => { const d = Math.hypot(b.x, b.z), out = b.r + 9; return [b.x - b.x / d * out - b.z / d * side, b.z - b.z / d * out + b.x / d * side]; };
   const SUPPLIES = Object.freeze({
-    ammo: Object.freeze([[-3.4, 336], [4, 306], ...BELFRIES.flatMap(b => [beside(b, 5), beside(b, -9)]), [-20, 5, true], [20, -5], [-9, -96], [7, -240], [-6, -400], [6, -560], [-3, -676]]),
+    ammo: Object.freeze([[-3.4, 336], [4, 306], ...BELFRIES.flatMap(b => [beside(b, 5), beside(b, -9)]), [-20, 5, true], [20, -5, true], [-9, -96], [7, -240], [-6, -400], [6, -560], [-3, -676]]),
     lasers: Object.freeze([[5, 312], beside(CHAINS, 12), beside(WHISPERS, 12), [16, -88], [5, -480]])
   });
-  // Before the ritual, by the Heart: a tin of medicine that is always there, however few the level leaves elsewhere.
-  const TINS = Object.freeze([Object.freeze({ x: -21.5, z: 3 })]);
+  // Before the ritual, by the Heart: medicine that is always there, however little the level leaves elsewhere.
+  const TINS = Object.freeze([Object.freeze({ x: -21.5, z: 3 }), Object.freeze({ x: 21.5, z: -3 })]);
   // Where a point is, by the story's names: 'narthex', a belfry's id, 'heart', 'stair', or '' in the open country.
   function areaOf(x, z) {
     if (Math.abs(x) < 17 && z > DOOR.z && z < DOOR.z + 46) return 'narthex';
@@ -161,7 +161,7 @@
     return { stage: 'towers', clock: 0, seed: seed | 0, key: false, door: false, towers: [false, false, false, false], winches: [0, 0, 0], winding: [null, null, null], lowered: 0,
       water: 1, drain: 0, chimes: [], order: chimeOrder(seed), wrongs: 0, altars: [0, 0, 0, 0], kindle: [0, 0, 0, 0], since: 0, front: 0 };
   }
-  // One step of the rules. ctx: { dt, players, targets: the living survivors, tier }. Returns what happened, as a list of { type, ... }.
+  // One step of the rules. ctx: { dt, players, targets: the living survivors, tier, held: the flames do not burn down }. Returns what happened, as a list of { type, ... }.
   function step(st, ctx) {
     const dt = ctx.dt, ev = [], list = ctx.targets || [], tier = ctx.tier || D.PLAIN, burn = burnFor(ctx.players || 1, tier), s = sites();
     st.clock += dt;
@@ -178,7 +178,7 @@
     } else if (st.stage === 'ritual') {
       for (const a of ALTARS) {
         const i = a.id, on = list.some(t => dist(t, a) < RITUAL.reach);
-        if (st.altars[i] > 0) { st.altars[i] = on ? burn : Math.max(0, st.altars[i] - dt); if (st.altars[i] <= 0) ev.push({ type: 'gutter', id: i }); }
+        if (st.altars[i] > 0) { st.altars[i] = on ? burn : ctx.held ? st.altars[i] : Math.max(0, st.altars[i] - dt); if (st.altars[i] <= 0) ev.push({ type: 'gutter', id: i }); }
         else if (!on) st.kindle[i] = Math.max(0, st.kindle[i] - dt * 2);
         else if ((st.kindle[i] += dt) >= RITUAL.kindle) { st.kindle[i] = 0; st.altars[i] = burn; ev.push({ type: 'kindle', id: i }); }
       }
@@ -311,6 +311,9 @@
     // Who lives where: the marsh gives up its drowned, burnt ground its burnt; ringers anywhere.
     const NATIVE = { marsh: 'drowned', wax: 'ashen', teeth: 'ashen', organ: 'ashen' };
     const native = p => { const k = NATIVE[P.landAt(p.x, p.z)]; return k && Math.random() < .6 ? k : Math.random() < .7 ? 'ringer' : 'ashen'; };
+    // By the tricks awake: how many at most are about one on the way through the country, how much longer it is until the next,
+    // and at how many still standing the ritual holds its next wave back (two more for each survivor).
+    const WAY = [[5, 1, 5], [5, 1, 5], [4, 1.3, 2], [3, 1.5, 1]];
     function direct(dt) {
       for (let i = queue.length - 1; i >= 0; i--) if ((queue[i].t -= dt) <= 0) { const e = riser(...queue.splice(i, 1)[0].who); if (e) e.sent = tier.group > 1 && st.stage !== 'towers'; }
       if (!st.door || !targets.length) return;
@@ -321,7 +324,7 @@
       }
       // As many as there may be are for the ritual and the race. On the way through the country come fewer, in small groups who
       // have to find whom they hunt, with real rests: whoever gets to the Heart has come a long way with little.
-      const up = alive(), rung = st.towers.filter(Boolean).length, way = st.stage === 'towers' ? 2 + rung : cap(), flow = tide.step(dt, up.length / way); spawnT -= dt;
+      const up = alive(), rung = st.towers.filter(Boolean).length, way = st.stage === 'towers' ? Math.min(2 + rung, WAY[tier.tricks][0]) : cap(), flow = tide.step(dt, up.length / way); spawnT -= dt;
       if (st.stage === 'towers') {
         const guards = 1;
         // Every belfry whose bell still hangs has a Bellringer walking round it.
@@ -331,17 +334,17 @@
         });
         // And round every survivor a few come up, more with each bell.
         if (spawnT > 0 || !flow) return;
-        spawnT = rand(13, 22) / (1 + rung * .25) / Math.sqrt(players);
+        spawnT = rand(13, 22) * WAY[tier.tricks][1] / (1 + rung * .25) / Math.sqrt(players);
         const apart = targets.reduce((n, t, i) => n + (targets.slice(0, i).every(q => dist(q, t) > 90) ? 1 : 0), 0), want = Math.min(way, Math.floor(cap() / apart));
         const around = t => up.filter(e => dist(e.pos, t) < LOST).length, t = targets.slice().sort((a, b) => around(a) - around(b))[0];
         if (areaOf(t.x, t.z) === 'narthex' || around(t) >= want) return;
         if (tier.group > 1) group(Math.min(1 + (Math.random() < .35), want - around(t)), native, t, 30, 62); else riser(native(t), t, 30, 62);
       } else if (st.stage === 'ritual') {
         // They come wave on wave, each from another side: on a harder level not before somebody is there, or they would stand waiting.
-        if (tier.place && nearestTo(HEART) > 60) return;
+        if (tier.place && (mother || nearestTo(HEART) > 60 || up.length > WAY[tier.tricks][2] + 2 * players)) return;
         if ((waveT -= dt) > 0 || !flow) return;
         waveT = (rand(14, 19) - (players - 1) * 2) / Math.sqrt(tier.tempo); waveA += TAU * .38;
-        const n = (tier.group + 1 >> 1) + (players > 1) + (Math.random() < .5), some = () => Math.random() < .55 ? 'ringer' : 'ashen';
+        const n = (tier.tricks === 1 ? 2 : Math.min(2, tier.group)) + (players > 1) + (Math.random() < .5), some = () => Math.random() < .55 ? 'ringer' : 'ashen';
         if (tier.group < 2) { for (let i = 0; i < n; i++) riser(some(), HEART, 25, 46, waveA); return; }
         // Every other wave of a harder level is a feint: all from one side, and then others behind whoever turned to them.
         if (!(feint = !feint && tier.tricks > 1)) group(n, some, HEART, 25, 46, waveA);
@@ -349,7 +352,7 @@
       } else if (st.stage === 'escape') {
         // The burnt ones come out of the ground beside whoever runs. (She who is never long out of it: matron.)
         if (spawnT <= 0) {
-          spawnT = rand(8, 13) / tier.tempo; const t = targets[Math.random() * targets.length | 0], n = tier.group < 2 ? 1 : 1 + Math.floor(Math.random() * Math.min(3, tier.group)), way = () => Math.atan2(EXIT.x - t.x, EXIT.z - t.z) + rand(-.9, .9);
+          spawnT = rand(8, 13) / Math.sqrt(tier.tempo); const t = targets[Math.random() * targets.length | 0], n = tier.tricks === 1 && Math.random() < .5 ? 2 : 1, way = () => Math.atan2(EXIT.x - t.x, EXIT.z - t.z) + rand(-.9, .9);
           if (n < 2) riser('ashen', t, 24, 44, way()); else group(n, () => 'ashen', t, 24, 44, 0, 0, Array.from({ length: n }, way));
         }
       }
@@ -460,7 +463,7 @@
         else later(1.4, ev.id === 3 ? 'ashen' : 'ringer', b, b.r - 4, b.r + 16, undefined, true);
         if (tier.group > 1) { if (tier.tricks > 1) group(1, native, b, b.r, b.r + 22, rand(0, TAU), 3); tide.wake(); }
       } else if (t === 'winch') { later(2, 'ringer', CHAINS, CHAINS.r, CHAINS.r + 26, undefined, true); if (!winched) later(5, 'ringer', CHAINS, CHAINS.r, CHAINS.r + 26, undefined, true); winched = true; }
-      else if (t === 'sluice') for (let i = 0; i < 2 + Math.min(2, players) + (tier.tricks > 1); i++) later(3 + i * 3, 'drowned', s.lake, 5, s.lake.r - 3, undefined, true);
+      else if (t === 'sluice') for (let i = 0; i < 2 + Math.min(2, players); i++) later(3 + i * 3, 'drowned', s.lake, 5, s.lake.r - 3, undefined, true);
       else if (t === 'wrong' && ++wrongs < 3) later(1.5, 'ringer', WHISPERS, 22, 40, undefined, true);
       else if (t === 'door') spawnT = 9;
       else if (t === 'ritual') { waveT = 7; waveA = rand(0, TAU); feint = false; tide.wake(); }
@@ -557,7 +560,7 @@
           if (noiseT <= 0) { const r = noiseOf(t, st.water); if (r > 0) noise(t.x, t.z, r); }
         }
         if (noiseT <= 0) noiseT = .25;
-        happen(step(st, { dt, targets, players, tier }));
+        happen(step(st, { dt, targets, players, tier, held: !!mother }));
         direct(dt);
         matron(dt);
         // One far from everybody thinks every third frame.
