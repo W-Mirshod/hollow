@@ -133,7 +133,7 @@
     }
     // The lens burns while somebody is within the Wheel.
     if (st.lit) {
-      const on = near(list, ALTAR.x, ALTAR.z, ALTAR.r + 2), was = st.burn; st.burn = Math.min(1, was + burnRate(on, st.stage === 3) * dt);
+      const on = near(list, ALTAR.x, ALTAR.z, ALTAR.r + 2), was = st.burn; st.burn = Math.min(1, was + burnRate(on, st.stage === 3) * (st.shadow || 1) * dt);
       if (on > 0 !== st.held) { st.held = on > 0; out.push({ type: st.held ? 'hold' : 'lose' }); }
       if (st.burn >= 1) { freed(st, out); return out; }
       if (Math.floor(st.burn * 10) !== Math.floor(was * 10)) out.push({ type: 'flare' });
@@ -150,9 +150,16 @@
   /* ---------- who walks here ---------- */
   // Speeds in m/s, times in seconds. blow: when the arm lands, and when it is over.
   const SHADE = Object.freeze({ name: 'A Shade', hp: 4.5, walk: 1.5, hunt: 5.1, circle: 2.3, reach: 1.45, stand: 1.3, damage: 22, cooldown: 1.25, radius: .4, height: 2.3, head: 2.05, vision: 26, hearing: 1, burn: 2.5, scorch: 1.1, dawn: .5, rise: 1.8, blow: Object.freeze([.5, 1.1]), line: 'A Shade pulled you down into the long shadows.' });
-  const ECLIPSED = Object.freeze({ name: 'The Eclipsed', hp: 70, speed: 3.3, rage: 4.4, reach: 2.6, stand: 2.35, damage: 52, cooldown: 1.8, radius: .75, height: 3.4, head: 2.95, down: 22, laser: 25, falls: 5, rise: 2.5, blow: Object.freeze([.7, 1.6]), line: 'The Eclipsed put out your light.' });
+  const ECLIPSED = Object.freeze({ name: 'The Eclipsed', hp: 70, speed: 3.3, rage: 4.4, reach: 2.6, stand: 2.35, damage: 52, cooldown: 1.8, radius: .75, height: 3.4, head: 2.95, down: 22, laser: 25, falls: 5, rise: 2.5, blow: Object.freeze([.7, 1.6]), line: 'The Eclipsed put out your light.',
+    // In a rage, from tier 3: it raises its arms from `reach` metres away and comes gliding under them, for `glide` seconds, and a
+    // second blow follows from the other side, `from` seconds into the first, with a glide of its own. Whoever runs gets away.
+    // (sooner than game.js lets another blow land: no one is ever hit by both, it is for whoever stepped back from the first)
+    again: Object.freeze({ reach: 4.4, from: .8, glide: .4, speed: 5.6, blow: Object.freeze([.62, 1.42]) }),
+    // It calls Shades: how long it stands there, when the first comes up and the seconds between them, how far from its prey; tier 4 calls again after `every`.
+    call: Object.freeze({ time: 2.2, first: .9, next: .25, near: 16, far: 32, every: 32 }),
+    shadow: .5 });                                   // from tier 3 its shadow lies on the lens while it stands within the Wheel: the lens burns at this part of its speed
   const KINDS = Object.freeze({ shade: SHADE, eclipsed: ECLIPSED }), KIND_IDS = Object.keys(KINDS);
-  const STATES = Object.freeze(['rise', 'roam', 'hunt', 'search', 'attack', 'burn', 'down', 'descend', 'gone']);
+  const STATES = Object.freeze(['rise', 'roam', 'hunt', 'search', 'attack', 'burn', 'down', 'descend', 'gone', 'again', 'call']);
   // How many at once. want: Shades round one survivor in town by the stage (and `more` while the lens burns); far out in the
   // country; the run at dawn.
   const MANY = Object.freeze({ solo: 12, coop: 18, few: 8, fewCoop: 12, want: Object.freeze([4, 6, 8, 9]), more: 4, out: Object.freeze([0, 1, 1, 2]), run: 5 });
@@ -161,7 +168,7 @@
   /* ================================================================ a run of it, without a picture */
   // Everything here is said to whoever shows it through o, all of it optional:
   //   moment(ev, quiet)   something happened (step, take, light and ring say what; and of the creatures: 'rise' 'hiss' 'ash',
-  //                       and 'boss' with what: come, lands, roar, down, up, gone)
+  //                       and 'boss' with what: come, lands, roar, call, down, up, gone)
   //   born(e), gone(e)    a Shade or the Eclipsed came or went
   //   voice(kind, cue, x, y, z, volume), low() (a weak machine)
   //   point(x, z)         what a creature keeps its place in         kill(e)  one that this machine had shot is dead on the host
@@ -228,14 +235,15 @@
         pos: o.point ? o.point(x, z) : { x, y: 0, z }, yaw: rand(0, TAU), hp: K.hp, max: K.hp, state: '', t: 0, dead: false, attackN: 0, seenAttack: 0, struck: false, cool: 1, voiceT: rand(2, 6), hitAt: -9, owed: 0, still: false,
         prey: null, eyeT: 0, lost: 99, heard: false, hx: 0, hz: 0, goal: false, gx: x, gz: z, wanderT: 0, home: null, lure: 0, light: 0, beam: false, lightT: 0, edgeT: 0, held: false, holdT: 0, ex: 0, ez: 0, awayT: 0,
         led: false, side: id & 1, feelT: 0, feelX: x, feelZ: z, stuck: 0, tx: x, tz: z, tyaw: 0, vx: 0, vz: 0, age: 0 };
+      if (e.boss) { const b = D.boss(tier, K, players); e.hp = e.max = b.hp; e.stats.damage = b.damage; e.raged = false; e.sinceCall = 0; e.toCome = 0; e.ways = NOBODY; }
       bodies.push(e); if (e.boss) boss = e; if (o.born) o.born(e); enter(e, state); return e;
     }
     // Every change of what one of them does goes through here, on the host and on whoever is shown it.
     function enter(e, state) {
       if (e.state === state) return; const was = e.state, x = e.pos.x, z = e.pos.z; e.state = state; e.t = 0; e.struck = false; e.dead = state === 'down' || state === 'gone';
       if (e.boss) {
-        if (state === 'descend') { say(e, 'howl', 1); tell({ type: 'boss', what: 'come', x, z, again: !!was }); } else if (state === 'down') { say(e, 'death', 1); tell({ type: 'boss', what: 'down', x, z }); }
-        else if (state === 'rise') { say(e, 'wake', 1); tell({ type: 'boss', what: 'up', x, z }); } else if (state === 'gone') { say(e, 'death', 1); tell({ type: 'boss', what: 'gone', x, z }); } else if (was === 'descend') tell({ type: 'boss', what: 'lands', x, z }); else if (state === 'attack') say(e, 'attack', 1);
+        if (state === 'descend') { say(e, 'howl', 1); tell({ type: 'boss', what: 'come', x, z, again: !!was }); } else if (state === 'down') { say(e, 'death', 1); tell({ type: 'boss', what: 'down', x, z, lies: Math.round(lies()) }); }
+        else if (state === 'rise') { e.raged = false; say(e, 'wake', 1); tell({ type: 'boss', what: 'up', x, z, calls: tier.tricks >= 1 }); } else if (state === 'call') { if (!host) e.raged = true; say(e, 'howl', 1); tell({ type: 'boss', what: 'call', x, z }); } else if (state === 'gone') { say(e, 'death', 1); tell({ type: 'boss', what: 'gone', x, z }); } else if (was === 'descend') tell({ type: 'boss', what: 'lands', x, z, shades: tier.tricks >= 2 }); else if (state === 'attack' || state === 'again') say(e, 'attack', 1);
       } else if (state === 'rise') { say(e, 'wake', .6); tell({ type: 'rise', x, z }); } else if (state === 'burn') { say(e, 'scream', .7); tell({ type: 'hiss', x, z }); }
       else if (state === 'down') { say(e, 'death', .9); if (was === 'burn' || st.free) tell({ type: 'ash', x, z }); } else if (state === 'attack') say(e, 'attack', 1); else if (state === 'hunt' && (was === 'roam' || was === 'search')) say(e, 'scream', .85);
     }
@@ -366,17 +374,37 @@
     }
 
     /* ---------- the Eclipsed ---------- */
-    // It floats, it does not stop, light is nothing to it, and it only falls for a while.
+    // It floats, it does not stop, light is nothing to it, and it only falls for a while. What more it does goes by the level's
+    // place in the run: from tier 2 Shades come up with it when it rises; from tier 3 its shadow slows the lens, and at half its
+    // health it calls Shades once more and strikes twice from there on; at tier 4 it comes sooner, calls again and again, and only the full day takes it.
+    const lies = () => ECLIPSED.down * tier.rests, comesAt = () => tier.tricks >= 3 ? .25 : .5, raging = e => tier.tricks >= 2 && e.hp < e.max / 2;
+    // One after the other, each from its own side of whoever is nearest, no nearer than any other Shade would come up.
+    function gather(e, K) {
+      if (!e.struck) { e.struck = true; e.sinceCall = 0; const t = closest(e); if (!t) return; e.toCome = tier.group; e.ways = D.sides(tier, tier.group, Math.atan2(e.pos.x - t.x, e.pos.z - t.z)); }
+      const i = e.ways.length - e.toCome; if (e.toCome <= 0 || e.t < K.first + i * K.next) return; e.toCome--;
+      const t = closest(e), s = t && riser(t.x, t.z, K.near, K.far, e.ways[i]); if (s) { s.heard = true; s.hx = t.x; s.hz = t.z; }
+    }
+    function closest(e) { let t = null, d = Infinity; for (let i = 0; i < targets.length; i++) { const q = targets[i], n = dist(q, e.pos); if (!q.hidden && n < d) { d = n; t = q; } } return t; }
+    function glide(e, dt) {
+      const A = ECLIPSED.again, t = e.t < A.glide ? closest(e) : null; if (!t) return;
+      if (dist(t, e.pos) > ECLIPSED.stand) walk(e, t.x, t.z, A.speed * rush, dt, ECLIPSED, true, false); face(e, t.x, t.z, dt * 9);
+    }
     function eclipsed(e, dt) {
-      const K = ECLIPSED; e.t += dt; e.cool -= dt; e.voiceT -= dt; if (e.state === 'gone') return; if (st.free) { enter(e, 'gone'); return; }
+      const K = ECLIPSED; e.t += dt; e.cool -= dt; e.voiceT -= dt; e.sinceCall += dt; if (e.state === 'gone') return;
+      if (st.free && (tier.tricks < 3 || st.dawn >= 1 || e.state === 'down' || e.state === 'descend')) { enter(e, 'gone'); return; }
       if (e.state === 'descend') { if (e.t > K.falls) enter(e, 'hunt'); return; }
-      if (e.state === 'down') { if (e.t > K.down) { e.hp = e.max; enter(e, 'rise'); } return; }
-      if (e.state === 'rise') { if (e.t > K.rise) enter(e, 'hunt'); return; }
-      let t = null, d = Infinity; for (let i = 0; i < targets.length; i++) { const q = targets[i], n = dist(q, e.pos); if (!q.hidden && n < d) { d = n; t = q; } } if (!t) return;
-      if (e.state === 'attack') { if (strike(e, K)) { enter(e, 'hunt'); e.cool = K.cooldown; } return; }
-      if (d < K.reach && e.cool <= 0) { face(e, t.x, t.z, 1); enter(e, 'attack'); return; }
+      if (e.state === 'down') { if (e.t > lies()) { e.hp = e.max; enter(e, 'rise'); } return; }
+      if (e.state === 'rise') { if (tier.tricks >= 1) gather(e, K.call); if (e.t > K.rise) enter(e, 'hunt'); return; }
+      if (e.state === 'call') { gather(e, K.call); const t = closest(e); if (t) face(e, t.x, t.z, dt * 3); if (e.t > K.call.time) enter(e, 'hunt'); return; }
+      if (e.state === 'again') {
+        glide(e, dt); if (strike(e, K.again)) { enter(e, 'hunt'); e.cool = K.cooldown * tier.react; } return;
+      }
+      const t = closest(e); if (!t) return; const d = dist(t, e.pos);
+      if (e.state === 'attack') { if (raging(e)) glide(e, dt); if (strike(e, K)) { enter(e, 'hunt'); e.cool = K.cooldown * tier.react; } else if (e.t > K.again.from && raging(e)) enter(e, 'again'); return; }
+      if (!st.free && (raging(e) && !e.raged || tier.tricks >= 3 && e.sinceCall > K.call.every)) { e.raged = e.raged || raging(e); enter(e, 'call'); return; }
+      if (d < (raging(e) && sees(e.pos.x, e.pos.z, t.x, t.z) ? K.again.reach : K.reach) && e.cool <= 0) { face(e, t.x, t.z, 1); enter(e, 'attack'); return; }
       // Whoever leaves it far behind finds that it has gone back into the sun, and comes down again nearer.
-      e.awayT = d > 58 ? e.awayT + dt : 0;
+      e.awayT = d > 58 && !st.free ? e.awayT + dt : 0;
       if (e.awayT > 9) { e.awayT = 4; const p = comeUp(t.x, t.z, 24, 42, K.radius, undefined, false); if (p) { e.pos.x = e.tx = p.x; e.pos.z = e.tz = p.z; e.awayT = 0; e.led = false; e.state = 'gone'; enter(e, 'descend'); return; } }
       // (it stops at arm's length: any nearer and one would see nothing but its robe)
       if (d > K.stand || !sees(e.pos.x, e.pos.z, t.x, t.z)) walk(e, t.x, t.z, (e.hp < e.max / 2 ? K.rage : K.speed) * rush, dt, K, true, false); face(e, t.x, t.z, dt * 4);
@@ -396,11 +424,12 @@
       else if (t === 'freed') { for (const e of bodies) if (!e.boss && upright(e)) { enter(e, 'burn'); if (dist(e.pos, ALTAR) < 110) e.hp = Math.min(e.hp, 1.2); } spawnT = 6; }
     }
     function happen(list) { for (let i = 0; i < list.length; i++) { if (host) answer(list[i]); tell(list[i]); } const any = list.length > 0; list.length = 0; return any; }
-    // It comes down at the altar at totality, or once the lens has burnt half through the moon.
+    // It comes down at the altar at totality, or once the lens has burnt half through the moon (a quarter, at tier 4).
     function descent() {
-      if (boss || st.free || !targets.length || !(st.stage === 3 || st.lit && st.burn >= .5)) return;
+      st.shadow = tier.tricks >= 2 && boss && upright(boss) && boss.state !== 'descend' && inWheel(boss.pos) ? ECLIPSED.shadow : 1;
+      if (boss || st.free || !targets.length || !(st.stage === 3 || st.lit && st.burn >= comesAt())) return;
       let t = targets[0]; for (const q of targets) if (dist(q, ALTAR) < dist(t, ALTAR)) t = q; const a = Math.atan2(t.x - ALTAR.x, t.z - ALTAR.z), p = world.resolve({ x: ALTAR.x + Math.sin(a + 2.4) * 15, z: ALTAR.z + Math.cos(a + 2.4) * 15 }, ECLIPSED.radius);
-      const e = spawn('eclipsed', p.x, p.z, 'descend'); e.max = e.hp = Math.round(ECLIPSED.hp * (1 + .4 * (players - 1))); e.yaw = a;
+      spawn('eclipsed', p.x, p.z, 'descend').yaw = a;
     }
 
     /* ---------- a frame ---------- */
@@ -556,8 +585,8 @@
       rise(ev) { hear('shade-rise', ev.x, .4, ev.z); burst(ev.x, ev.z, 1, 'salt'); }, hiss(ev) { hear('shade-hiss', ev.x, 1.6, ev.z); }, ash(ev) { burst(ev.x, ev.z, .9, 'stone'); },
       boss(ev) {
         const { what, x, z } = ev;
-        if (what === 'come') { hear('boss-come', x, 3, z, 4.5); if (!ev.again) banner('THE ECLIPSED', 'It came down out of the black sun', 'danger', 3); } else if (what === 'lands') { shake(.6 * nearby(x, z, 70)); burst(x, z, 2.4, 'salt'); }
-        else if (what === 'roar') hear('boss-roar', x, 3, z); else if (what === 'down') { hear('boss-down', x, 2, z); banner('THE ECLIPSED FALLS', `It will rise again in ${ECLIPSED.down} seconds`, 'objective', 2.6); }
+        if (what === 'come') { hear('boss-come', x, 3, z, 4.5); if (!ev.again) banner('THE ECLIPSED', 'It came down out of the black sun', 'danger', 3); } else if (what === 'lands') { shake(.6 * nearby(x, z, 70)); burst(x, z, 2.4, 'salt'); if (ev.shades) msg('While it stands, its shadow is on the lens'); }
+        else if (what === 'roar' || what === 'up' && ev.calls) hear('boss-roar', x, 3, z); else if (what === 'call') { hear('boss-roar', x, 3, z); shake(.35 * nearby(x, z, 60)); msg('It is calling the Shades'); } else if (what === 'down') { hear('boss-down', x, 2, z); banner('THE ECLIPSED FALLS', `It will rise again in ${ev.lies} seconds`, 'objective', 2.6); }
       }
     };
     // quiet: a guest who joined late is told of everything at once; the picture is set to it without a word.
