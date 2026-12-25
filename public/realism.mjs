@@ -95,7 +95,7 @@ export function mistFromFog(density) {
 function create(o = {}) {
   const { THREE, TSL, scene, camera, spot } = o;
   if (!THREE || !TSL || !scene || !camera) throw new Error('HollowRealism.create needs { THREE, TSL, scene, camera }');
-  const { Fn, output, vec2, vec4, float, uniform, texture, positionWorld, positionView, cameraPosition, mix, smoothstep, dot, min } = TSL;
+  const { Fn, output, vec2, vec3, vec4, float, uniform, texture, positionWorld, positionView, cameraPosition, mix, smoothstep, dot, min, varying } = TSL;
   let quality = tierOf(o.quality), effects = o.effects !== false, disposed = false, time = 0, mistOverride = null;
 
   // 1. flashlight cookie
@@ -133,8 +133,14 @@ function create(o = {}) {
     // The open worlds' own surfaces (material.clearAir) fill the whole picture: the same mist, even and without the torch's beam, for
     // two powers of e a pixel instead of six and two reads.
     if (m && m.clearAir) {
-      const low = positionWorld.y.sub(U.floor).max(0).div(U.height).negate().exp().toVar(), lies = U.eyeMist.add(low).add(U.eyeMist.mul(low).sqrt().mul(4)).div(6), far = U.density.mul(viewZ).toVar();
-      return vec4(mix(output.rgb, U.color, far.mul(far).add(U.mist.mul(lies).mul(positionView.length())).negate().exp().oneMinus()), output.a);
+      // (material.airAtCorners: the same, for phones. How far off a thing is, is settled at its corners, and only how the mist
+      // thins with height is worked out for the pixel, as x + y h + z h h: h, the root of how thick it lies there.)
+      if (m.airAtCorners) {
+        const far = U.density.mul(viewZ), k = U.mist.mul(positionView.length()).div(6), air = varying(vec3(far.mul(far).add(k.mul(U.eyeMist)), k.mul(U.eyeMist.sqrt()).mul(4), k), 'vAir'), h = positionWorld.y.sub(U.floor).max(0).div(U.height).mul(-.5).exp().toVar();
+        return vec4(mix(output.rgb, U.color, air.z.mul(h).add(air.y).mul(h).add(air.x).negate().exp().oneMinus()), output.a);
+      }
+      const own = m.clearAir, low = (own.y || positionWorld.y).sub(U.floor).max(0).div(U.height).negate().exp().toVar(), lies = U.eyeMist.add(low).add(U.eyeMist.mul(low).sqrt().mul(4)).div(6), far = U.density.mul(own.z || viewZ).toVar();       // (a surface that knows its height and its way from the eye already says so)
+      return vec4(mix(output.rgb, U.color, far.mul(far).add(U.mist.mul(lies).mul(own.far || positionView.length())).negate().exp().oneMinus()), output.a);
     }
     const toFrag = positionWorld.sub(cameraPosition), dist = toFrag.length().max(1e-3);
     const y0 = cameraPosition.y.sub(U.floor), y1 = positionWorld.y.sub(U.floor);
