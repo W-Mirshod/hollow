@@ -27,7 +27,7 @@
   // Every voiced fundamental is held at or below this (Hz): screams, howls, sobs and laughs scale their whole contour
   // down to fit, so no creature ever sounds like a woman or a child.
   const VOICE_CEILING = 170;
-  const SAMPLE_LEVEL = 1.7, RECORDED_LEVEL = 1.45, LOUDNESS_HZ = 50, BANK_RATE = 32000;
+  const SAMPLE_LEVEL = 1.7, RECORDED_LEVEL = 1.8, LOUDNESS_HZ = 50, BANK_RATE = 32000;
   // Priority tiers: breath < steps < ambient voices < engagement < violence. Ties retire the oldest.
   // `ref`/`rolloff` shape distance: whispers stay intimate, moans and screams carry down corridors.
   const CUES = {
