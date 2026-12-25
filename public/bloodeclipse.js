@@ -63,9 +63,10 @@
   const BURN = 50;                                   // seconds the lens needs, with one survivor within the Wheel
   const DAWN = Object.freeze({ time: 26, bolts: 2.5, opens: 7 });      // seconds until it is full day; until the gate's bolts go, and it stands open
   const BLINK = 2.2;                                 // seconds every lamp falters after a hiccup
-  // The light fails sooner and for longer the later the level comes in the run (tier.place; first: as it was without one). from:
-  // the stage from which time slips by itself; every: seconds from one time to the next (half that once the lens burns).
-  const FALTER = Object.freeze([[2, 18, 30, BLINK], [2, 26, 40, 1.8], [2, 18, 30, 2.2], [1, 15, 25, 2.6], [1, 11, 19, 3]].map(([from, a, b, last]) => Object.freeze({ from, every: Object.freeze([a, b]), last }))), falter = tier => FALTER[tier ? tier.place : 0] || FALTER[0];
+  // The later the level comes in the run (tier.place; first: as it was without one), the longer a crank has to be held, and the
+  // sooner and longer the light fails. turn: a mirror's seconds; from: the stage from which time slips by itself; every: seconds
+  // from one time to the next (half that once the lens burns); last: how long the lamps falter then.
+  const TASK = Object.freeze([[TURN, 2, 18, 30, BLINK], [8, 2, 26, 40, 1.8], [11, 2, 18, 30, 2.2], [14, 1, 15, 25, 2.6], [17, 1, 11, 19, 3]].map(([turn, from, a, b, last]) => Object.freeze({ turn, from, every: Object.freeze([a, b]), last }))), task = tier => TASK[tier ? tier.place : 0] || TASK[0];
   const OMEN = .5;                                   // seconds before it that those who wait together hiss
   const FEAR = .2;                                   // lamplight (P.lightAt) a Shade will not set foot in: some 5 m round a street lantern
   const SCORCH = FEAR * 1.15;                        // and what burns it: between the two it stands at the edge and waits
@@ -77,7 +78,7 @@
   const eclipseRate = (home, burning, dawn) => dawn ? -ECLIPSE.dawn : 1 / ECLIPSE.time * (1 - home * ECLIPSE.mirror) * (burning ? ECLIPSE.burning : 1);
   // Two hold the light better than one; against a whole moon it is harder.
   const burnRate = (on, totality) => on > 0 ? (on >= 2 ? 1.6 : 1) / BURN * (totality ? .7 : 1) : 0;
-  const turnRate = near => near >= 2 ? 1.7 / TURN : near > 0 ? 1 / TURN : -1 / UNWIND;
+  const turnRate = (near, turn = TURN) => near >= 2 ? 1.7 / turn : near > 0 ? 1 / turn : -1 / UNWIND;
   function near(list, x, z, r) { let n = 0; for (let i = 0; i < list.length; i++) if (!list[i].hidden && gap(list[i].x, list[i].z, x, z) < r) n++; return n; }
   const homeOf = st => { let n = 0; for (let i = 0; i < 3; i++) if (st.mirrors[i] >= 1) n++; return n; };
   // At a mirror's crank, and at the altar. slack: how much further a partner may seem (their place reaches the host late).
@@ -127,10 +128,11 @@
       st.gate = Math.max(was, clamp01((st.since - DAWN.bolts) / DAWN.opens)); if (was < 1 && st.gate >= 1) out.push({ type: 'open' }); return out;
     }
     st.k = clamp01(st.k + (st.lit && st.stage < 2 ? ECLIPSE.rush : eclipseRate(homeOf(st), st.lit, false)) * dt);
+    const how = task(ctx.tier);
     // A crank that was set going turns while somebody stays with it, and winds back when they go.
     for (let i = 0; i < 3; i++) {
       if (st.mirrors[i] >= 1 || !st.engaged[i]) continue;
-      const by = near(list, MIRRORS[i].crank.x, MIRRORS[i].crank.z, TURN_REACH), was = st.mirrors[i], now = st.mirrors[i] = clamp01(was + turnRate(by) * dt);
+      const by = near(list, MIRRORS[i].crank.x, MIRRORS[i].crank.z, TURN_REACH), was = st.mirrors[i], now = st.mirrors[i] = clamp01(was + turnRate(by, how.turn) * dt);
       if (!by) { if (!st.alone[i]) { st.alone[i] = true; out.push({ type: 'slip', id: i }); } if (now <= 0) st.engaged[i] = st.alone[i] = false; continue; }
       st.alone[i] = false; if (now < 1) { if (Math.floor(now * 6) !== Math.floor(was * 6)) out.push({ type: 'tick', id: i }); continue; }
       st.engaged[i] = false; refit(st); out.push({ type: 'catch', id: i, n: homeOf(st) }); slip(st, out, true);
@@ -143,7 +145,7 @@
       if (Math.floor(st.burn * 10) !== Math.floor(was * 10)) out.push({ type: 'flare' });
     }
     const s = stageOf(st.k, false); if (s > st.stage) toStage(st, s, out);
-    const how = falter(ctx.tier); if (st.stage >= how.from && (st.next -= dt * (st.lit ? 2 : 1)) <= 0) { st.next = rand(how.every[0], how.every[1]); slip(st, out, false, how.last); }
+    if (st.stage >= how.from && (st.next -= dt * (st.lit ? 2 : 1)) <= 0) { st.next = rand(how.every[0], how.every[1]); slip(st, out, false, how.last); }
     return out;
   }
   // Somebody (whom canTake let) puts a crank in motion; somebody at the altar lights the lens; a shot rings the great bell.
@@ -247,7 +249,7 @@
         pos: o.point ? o.point(x, z) : { x, y: 0, z }, yaw: rand(0, TAU), hp: K.hp, max: K.hp, state: '', t: 0, dead: false, attackN: 0, seenAttack: 0, struck: false, cool: 1, voiceT: rand(2, 6), hitAt: -9, owed: 0, still: false,
         prey: null, eyeT: 0, lost: 99, heard: false, hx: 0, hz: 0, goal: false, gx: x, gz: z, wanderT: 0, home: null, lure: 0, light: 0, beam: false, lightT: 0, edgeT: 0, held: false, holdT: 0, ex: 0, ez: 0, awayT: 0,
         led: false, side: id & 1, feelT: 0, feelX: x, feelZ: z, stuck: 0, tx: x, tz: z, tyaw: 0, vx: 0, vz: 0, age: 0,
-        post: null, behind: false, pa: 0, pr: 0, px: 0, pz: 0, postT: 0, loose: 0, dash: 0, off: 0, back: 0, waits: false, waited: 0, go: 0 };
+        post: null, behind: false, pa: 0, pr: 0, postX: 0, postZ: 0, postT: 0, loose: 0, dash: 0, offs: 0, back: 0, waits: false, waited: 0, go: 0 };
       if (!e.boss) e.hp = e.max = K.hp * tier.health; else { const b = D.boss(tier, K, players); e.hp = e.max = b.hp; e.stats.damage = b.damage; e.raged = false; e.sinceCall = 0; e.toCome = 0; e.ways = NOBODY; }
       bodies.push(e); if (e.boss) boss = e; if (o.born) o.born(e); enter(e, state); return e;
     }
@@ -293,7 +295,7 @@
         const d = nearestTo(e.pos), far = e.home ? CAMP_LOST : LOST; if (d > far && (d > far + 60 || !observed(e.pos, 200))) drop(i);
       }
       if (!targets.length || st.clock < FIRST && entered === 'start' && !st.free) return;
-      const graded = tier.place > 0, flows = !graded || tide.step(dt, count('shade') / Math.min(cap(), wants)) > 0 || st.free;
+      const graded = tier.place > 0, flows = !graded || tide.step(dt, count('shade') / Math.min(cap(), wants)) > 0 || st.free || st.lit;
       if ((spawnT -= dt) <= 0) {
         // the survivor with the fewest about them
         let t = null, about = 1e9; for (const q of targets) { let n = 0; for (const e of bodies) if (!e.boss && upright(e) && dist(e.pos, q) < LOST) n++; if (n < about) { about = n; t = q; } }
@@ -357,8 +359,8 @@
     // Round somebody who stands in the light (tier.tricks): from the first trick on some hold them from the front while the others
     // go round the lit ground and close the way behind; from the second on those in front stand still at its edge as well, each at
     // a place of their own, and all come at once when the lamps falter. post: whom one of them stands round; pa, pr: where,
-    // seen from there; px, pz: that place on the ground.
-    const pack = [], fronts = new Map(), wrapped = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI, bySide = (a, b) => a.back - b.back || a.off - b.off, byFront = (a, b) => Math.abs(a.off) - Math.abs(b.off);
+    // seen from there; postX, postZ: that place on the ground.
+    const pack = [], fronts = new Map(), wrapped = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI, bySide = (a, b) => a.back - b.back || a.offs - b.offs, byFront = (a, b) => Math.abs(a.offs) - Math.abs(b.offs);
     function surround(dt) {
       if (tier.tricks < 1 || (postT -= dt) > 0 || st.blink > 0) return; postT = .4;
       for (let i = 0; i < targets.length; i++) {
@@ -370,8 +372,8 @@
         if (!lit && tier.tricks > 1 && !st.free) muster(t, k); if (pack.length < 2) { if (pack.length) pack[0].post = null; continue; }
         // Where the nearest stood is the front, for a while.
         let f = fronts.get(k); if (!f) fronts.set(k, f = { a: 0, till: -1 }); if (clock > f.till) { f.a = Math.atan2(near.pos.x - t.x, near.pos.z - t.z); f.till = clock + POST.turns; }
-        for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.off = wrapped(Math.atan2(e.pos.x - t.x, e.pos.z - t.z) - f.a); } pack.sort(byFront);
-        const front = Math.ceil(pack.length / 2); for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.back = j < front ? 0 : 1; if (e.back) e.off = wrapped(e.off - Math.PI); } pack.sort(bySide);
+        for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.offs = wrapped(Math.atan2(e.pos.x - t.x, e.pos.z - t.z) - f.a); } pack.sort(byFront);
+        const front = Math.ceil(pack.length / 2); for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.back = j < front ? 0 : 1; if (e.back) e.offs = wrapped(e.offs - Math.PI); } pack.sort(bySide);
         part(t, k, f.a, 0, front, false); part(t, k, f.a + Math.PI, front, pack.length, true);
       }
     }
@@ -388,20 +390,20 @@
         const e = pack[j]; if (!behind && tier.tricks < 2) { e.post = null; continue; }
         const at = a + (j - (i0 + i1 - 1) / 2) * POST.apart, sx = Math.sin(at), sz = Math.cos(at); let r = POST.near; for (; r < POST.reach - 4; r += 1.5) if (!bright(t.x + sx * r, t.z + sz * r) && nav.open(t.x + sx * (r + POST.off), t.z + sz * (r + POST.off), SHADE.radius) && !bright(t.x + sx * (r + POST.off), t.z + sz * (r + POST.off))) break;
         if (r >= POST.reach - 4) { e.post = null; continue; }
-        if (e.post !== k || e.behind !== behind) { e.postT = 0; if (behind) say(e, 'growl', .8); } e.post = k; e.behind = behind; e.pa = at; e.pr = r + POST.off; e.px = t.x + sx * e.pr; e.pz = t.z + sz * e.pr;
+        if (e.post !== k || e.behind !== behind) { e.postT = 0; if (behind) say(e, 'growl', .8); } e.post = k; e.behind = behind; e.pa = at; e.pr = r + POST.off; e.postX = t.x + sx * e.pr; e.postZ = t.z + sz * e.pr;
       }
     }
     // To its place, round the survivor and never through the light; there it stands and waits.
     function stand(e, prey, pd, dt) {
-      const K = SHADE; if (gap(e.px, e.pz, e.pos.x, e.pos.z) < 1.2) { e.still = true; e.postT = 0; face(e, prey.x, prey.z, dt * 6); return; }
+      const K = SHADE; if (gap(e.postX, e.postZ, e.pos.x, e.pos.z) < 1.2) { e.still = true; e.postT = 0; face(e, prey.x, prey.z, dt * 6); return; }
       if ((e.postT += dt) > POST.tries) { e.post = null; e.loose = clock + 4; return; }          // (no way there: it does as it would alone)
-      const now = Math.atan2(e.pos.x - prey.x, e.pos.z - prey.z), off = wrapped(e.pa - now); let x = e.px, z = e.pz;
+      const now = Math.atan2(e.pos.x - prey.x, e.pos.z - prey.z), off = wrapped(e.pa - now); let x = e.postX, z = e.postZ;
       if (Math.abs(off) > .6) { const a = now + Math.sign(off) * .6, r = Math.max(pd, e.pr) + .5; x = prey.x + Math.sin(a) * r; z = prey.z + Math.cos(a) * r; e.side = off > 0 ? 1 : 0; }
       walk(e, x, z, K.round * rush, dt, K, false, true);
     }
     // Half a breath before the lamps falter those who wait hiss, all of them; when they do, they run.
     function omen() {
-      if (tier.tricks < 2 || st.free || st.blink > 0 || st.stage < falter(tier).from || st.next > OMEN * (st.lit ? 2 : 1)) { omened = false; return; } if (omened) return; omened = true;
+      if (tier.tricks < 2 || st.free || st.blink > 0 || st.stage < task(tier).from || st.next > OMEN * (st.lit ? 2 : 1)) { omened = false; return; } if (omened) return; omened = true;
       let n = 0; for (let i = 0; i < bodies.length; i++) if (bodies[i].post !== null) n++; if (n > 1) { omens++; hiss(); }
     }
     function hiss() { let n = 0; for (let i = 0; i < bodies.length && n < 4; i++) { const e = bodies[i]; if (e.boss || !upright(e) || e.state === 'roam' || nearestTo(e.pos) > POST.reach) continue; tell({ type: 'omen', x: e.pos.x, z: e.pos.z, n: n++ }); } }
@@ -496,7 +498,7 @@
     // The host's (or theirs who play alone): the noise a thing makes, who comes for it, and what light does to them.
     function answer(ev) {
       const t = ev.type, m = ev.id !== undefined && t !== 'bell' ? MIRRORS[ev.id] : null;
-      if (t === 'turn' || t === 'tick') { noise(m.crank.x, m.crank.z, NOISE.mirror); if (t === 'turn' && tier.place) { tide.wake(); group(m.x, m.z, tier.group, 22, 42); } else if (t === 'turn' || Math.random() < (.4 + .12 * st.stage) * tier.tempo) riser(m.x, m.z, 22, 42); }
+      if (t === 'turn' || t === 'tick') { noise(m.crank.x, m.crank.z, NOISE.mirror); if (t === 'turn' && tier.place) { tide.wake(); group(m.x, m.z, tier.group, 22, 42); } else if (t === 'turn' || Math.random() < (.4 + .12 * st.stage) * tier.tempo) { if (tier.group > 1) group(m.x, m.z, Math.ceil(tier.group / 2), 22, 42); else riser(m.x, m.z, 22, 42); } }
       else if (t === 'catch') { spawnT = Math.max(spawnT, 5); for (const e of bodies) if (!e.boss && upright(e)) { const d = dist(e.pos, m); if (d < BEAM.flare) { enter(e, 'burn'); e.hp = 0; enter(e, 'down'); } else if (d < BEAM.blind) enter(e, 'burn'); } }
       else if (t === 'lit') { noise(ALTAR.x, ALTAR.z, NOISE.lens); spawnT = 3; waveA = rand(0, TAU); tide.wake(); }
       else if (t === 'flare') noise(ALTAR.x, ALTAR.z, 80);
@@ -587,7 +589,7 @@
         const old = st.mirrors[i], now = clamp01(d[2][i] / 100), going = on(1 << i); st.mirrors[i] = now; if (now >= 1 && old < 1) { fit = true; put('catch', { id: i, n: 0 }); } else if (going && !st.engaged[i]) put('turn', { id: i }); else if (going && now < 1 && Math.floor(now * 6) > Math.floor(old * 6)) put('tick', { id: i }); st.engaged[i] = going;
       }
       let n = was; for (const e of ev) if (e.type === 'catch') e.n = ++n;
-      const slips = Math.abs(d[8]) | 0; if (slips > st.slips) { put('hiccup', { n: slips, by: d[8] < 0 }); if (d[8] > 0) st.blink = falter(tier).last; } st.slips = slips; st.byMirror = d[8] < 0;
+      const slips = Math.abs(d[8]) | 0; if (slips > st.slips) { put('hiccup', { n: slips, by: d[8] < 0 }); if (d[8] > 0) st.blink = task(tier).last; } st.slips = slips; st.byMirror = d[8] < 0;
       if (on(8) && !st.lit) put('lit'); st.lit = on(8); const stage = Math.max(0, Math.min(4, d[1] | 0)); if (stage !== st.stage) { fit = true; if (stage < 4) put('stage', { n: stage }); st.stage = stage; } if (on(16) && !st.free) { st.since = 0; put('freed'); } st.free = on(16);
       const gate = clamp01(d[6] / 100); if (gate >= 1 && st.gate < 1) put('open'); st.gate = gate; const bell = d[7] / 10; if (bell < st.bell - 1) put('bell'); st.bell = bell >= 99 ? Math.max(99, st.bell) : bell; if (fit) refit(st);
       for (const e of ev) tell(e, quiet);
@@ -770,7 +772,7 @@
 
   return Object.freeze({
     START, BACK_ENTRY, EXIT, GATE, ALTAR, MIRRORS, RELICS: MIRRORS, get SUPPLIES() { return P.SUPPLIES || OWN.supplies; }, get PADS() { return P.PADS || OWN.pads; },
-    TURN, TURN_REACH, UNWIND, BURN, ECLIPSE, DAWN, BLINK, FALTER, OMEN, FEAR, SCORCH, BEAM, RING, NOISE, STAGES, STAGE_AT, MANY, SHADE, ECLIPSED, STATES, LOST,
+    TURN, TURN_REACH, UNWIND, BURN, ECLIPSE, DAWN, BLINK, TASK, OMEN, FEAR, SCORCH, BEAM, RING, NOISE, STAGES, STAGE_AT, MANY, SHADE, ECLIPSED, STATES, LOST,
     stageOf, eclipseRate, burnRate, turnRate, canTake, atGate, inWheel, noiseOf, leaving, inBeam, areaAt, inTown, floorAt, initialState, step, take, light, ring, girth, guide, play, create
   });
 });
