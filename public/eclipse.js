@@ -541,7 +541,7 @@
     function spawn(type, x, z, y, id) {
       const K = KINDS[type];
       const body = acquire(type, modelFor(type, id, seed));
-      const made = K.boss ? D.boss(level, { hp: K.hp, damage: K.dmg }, players, .55) : { hp: K.hp, damage: K.dmg };
+      const made = K.boss ? D.boss(level, { hp: K.hp, damage: K.dmg }, players, .55) : { hp: K.hp * level.health, damage: K.dmg };
       const e = { id, type, K, body, g: body.g, eclipse: true, boss: false, kind: K.voice, voiceKind: K.voice,
         stats: { name: K.name, damage: made.damage, head: K.fly ? 0 : K.size * .88, radius: K.r, height: K.size },
         pos: new THREE.Vector3(x, y, z), yaw: 0, hp: made.hp, maxHp: 0, state: K.fly ? 'circle' : 'rise', t: 0,
@@ -550,7 +550,7 @@
         // Presentation only: measured speed, gait variety, hit springs, wings, banking, the fall.
         spd: 0, px: x, py: y, pz: z, pyaw: 0, gait: rand(.88, 1.12), kp: 0, kv: 0, kr: 0, kvr: 0, bank: 0, tilt: 0,
         sink: 0, fallA: 0, fallV: 0, fallDir: -1, fallRoll: rand(-.35, .35), lastDir: null, step: 0 };
-      if (!K.boss) e.hp *= level.health; e.maxHp = e.hp;
+      e.maxHp = e.hp;
       enemies.set(id, e);
       if (!K.fly) {
         e.g.position.set(x, -K.size, z);
@@ -1466,7 +1466,7 @@
           e = spawn(type, x / 10, z / 10, y / 10, id); e.yaw = yaw / 100; e.seenAttack = attacks;
           if (state !== 'rise') { e.state = state; e.t = 0; }
           if (type === 'colossus') { boss = e; if (level.boss && state === 'rise') heraldBoss(); }
-          else if (level.tricks && QUICK.includes(type) && phase === 'night') env.voice(e.kind, 'scream', e.pos.x, .4, e.pos.z, 1, type);   // (the pincer is heard here too)
+          else if (state === 'rise' && level.tricks && QUICK.includes(type) && phase === 'night') env.voice(e.kind, 'scream', e.pos.x, .4, e.pos.z, 1, type);   // (the pincer is heard here too)
         }
         reckonFrame(e, x / 10, z / 10, ts);
         e.tx = x / 10; e.tz = z / 10; e.ty = y / 10; e.tyaw = yaw / 100; e.attackN = attacks; e.hp = hp / 10;
