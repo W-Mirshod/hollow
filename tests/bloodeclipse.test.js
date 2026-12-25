@@ -62,11 +62,11 @@ function player(id, x, z, plan) {
   };
   return b;
 }
-function whole(plans, seed) {
+function whole(plans, seed, tier) {
   const world = city(), bots = plans.map((p, i) => player(i ? 'p' + i : 'me', i * 1.5, 418, p)), seen = { most: 0, spawns: [], bright: 0, worst: 0 }, inLight = new Map(), events = [];
   const it = B.play({ moment: ev => events.push(ev), born: e => { if (!e.boss) seen.spawns.push(Math.min(...bots.map(b => dist(b, e.pos)))); } }); it.build(seed, 'start', world);
   let t = 0; for (; t < 1500 && !bots.every(b => b.out); t += DT) {
-    for (const b of bots) b.play(it, world, DT, t); it.update(DT, { targets: bots, players: bots.length });
+    for (const b of bots) b.play(it, world, DT, t); it.update(DT, { targets: bots, players: bots.length, tier });
     seen.most = Math.max(seen.most, upright(it).length);
     if (!it.st.free) for (const e of upright(it)) { const on = it.st.blink <= 0 && ['roam', 'hunt', 'search'].includes(e.state) && scorched(it, e.pos) ? (inLight.get(e) || 0) + DT : 0; inLight.set(e, on); seen.worst = Math.max(seen.worst, on); }
   }
@@ -246,6 +246,76 @@ test('far out in the country there are few, and something keeps every landmark',
   me.x = l.x + l.r + 60; me.z = l.z; go(1); const kept = upright(it).filter(e => e.home); assert.ok(kept.length >= 1 && kept.length <= 3); assert.ok(kept.every(e => dist(e.pos, l) < l.r + 8));
 });
 
+/* ---------- how hard, by the level's place in the run ---------- */
+const T = n => D.at(n), bearing = (e, p) => Math.atan2(e.pos.x - p.x, e.pos.z - p.z), apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+// Somebody under one lamp, and Shades who have seen them, all on one side.
+function besieged(n, tier, players = 1) {
+  const me = survivor(0, 300), l = level([me], { world: field({ lamps: [lamp(0, 300, { group: 'lamps-9' })] }), stage: 2 }); l.it.st.clock = 21; const all = Array.from({ length: n }, (_, i) => l.it.spawn('shade', -8 + i * 16 / (n - 1), 318, 'roam'));
+  return { me, all, ...l, go: (s, each) => l.go(s, { tier, players }, t => { for (const e of l.it.bodies.filter(e => !all.includes(e))) e.hp = -1; if (each) each(t); }) };
+}
+
+test('told no tier, or the plain one, it is the game as it was', () => {
+  const a = B.initialState(3), b = B.initialState(3); run(a, 1); assert.equal(B.TASK[0].turn, B.TURN); assert.equal(B.TASK[0].last, B.BLINK); assert.equal(B.turnRate(1), B.turnRate(1, B.TASK[0].turn)); assert.equal(B.TASK[0].lunge, 0); assert.equal(B.TASK[0].haste, 1);
+  for (let t = 0; t < 1 - 1e-6; t += .05) B.step(b, { dt: .05, targets: [], tier: D.PLAIN }); assert.deepEqual(a, b);
+  for (const [low, players, most] of [[false, 1, 12], [false, 2, 18], [true, 1, 8], [true, 2, 12]]) { const { it, go } = level([survivor(0, 300)], { stage: 1, low: () => low }); go(.1, { players }); assert.equal(it.cap(), most); assert.equal(it.spawn('shade', 30, 300).hp, B.SHADE.hp); }
+  const { all, go, it } = besieged(6, D.PLAIN); go(8); assert.ok(all.every(e => e.post === null && !e.waits && e.go === 0)); assert.equal(it.frame()[11], 0);
+});
+
+test('the later the level, the more of them come together, from more sides; a phone never shows more than it did', () => {
+  const most = [], together = [], sides = [];
+  for (const n of [1, 2, 3, 4]) {
+    const born = [], me = survivor(0, 0), { it, go } = level([me], { stage: 2, born: e => { if (!e.boss) born.push([it.clock, bearing(e, me), dist(e.pos, me)]); } }); let top = 0;
+    go(150, { tier: T(n) }, t => { it.st.next = ALONE; it.st.k = .7; top = Math.max(top, upright(it).length); if (Math.floor(t) % 25 === 24) for (const e of it.bodies) if (!e.boss) e.hp = -1, it.hit(e, 9); });
+    const groups = new Map(); for (const [t, a] of born) groups.set(t, [...groups.get(t) || [], a]); const size = Math.max(...[...groups.values()].map(g => g.length)); together.push(size); most.push(top);
+    sides.push(Math.max(...[...groups.values()].map(g => Math.max(0, ...g.flatMap(a => g.map(b => apart(a, b))))))); assert.ok(born.every(b => b[2] >= 13.9), 'none comes up beside somebody'); assert.ok(top <= T(n).most, `${top} at once at ${n}`);
+    const phone = level([me], { stage: 2, low: () => true }); phone.go(.1, { tier: T(n) }); assert.ok(phone.it.cap() <= 8); phone.go(.1, { tier: T(n), players: 2 }); assert.ok(phone.it.cap() <= 12);
+  }
+  assert.deepEqual(together.map((n, i) => n <= T(i + 1).group), [true, true, true, true]); assert.equal(together[0], 1); assert.ok(together[1] === 2 && together[2] === 3 && together[3] >= 4, String(together)); assert.ok(most[0] < most[2] && most[2] < most[3], String(most)); assert.ok(sides[1] > 1.2 && sides[2] > 1.2, 'front and back at once');
+});
+
+test('a crank has to be held longer, and time begins to slip sooner, the later the level', () => {
+  const held = n => { const st = B.initialState(5), me = survivor(crank(1).x, crank(1).z), out = []; B.take(st, 1); let t = 0; for (; st.mirrors[1] < 1; t += .05) B.step(st, { dt: .05, targets: [me], tier: T(n) }, out); return t; }, t = [1, 2, 3, 4].map(held);
+  assert.ok(t[0] < B.TURN && t[2] > B.TURN + 2 && t.every(v => v < 16), t.map(v => v.toFixed(1)).join(' '));
+  const slips = n => { const st = B.initialState(5), out = []; st.k = .4; st.stage = 1; for (let i = 0; i < 1200; i++) B.step(st, { dt: .05, targets: [], tier: n ? T(n) : undefined }, out); return out.filter(e => e.type === 'hiccup').length; };
+  assert.equal(slips(0), 0); assert.equal(slips(2), 0); assert.ok(slips(3) >= 2 && slips(4) > slips(3) - 1); assert.ok(B.TASK[4].last > B.TASK[3].last && B.TASK[3].last > B.TASK[2].last && B.TASK[2].last >= B.TASK[1].last);
+});
+
+test('from level 2 on some hold somebody in the light from the front while others close the way behind', () => {
+  for (const n of [1, 2, 3]) {
+    const { me, all, it, go } = besieged(6, T(n)); let struck = 0, inside = 0; const on = new Map(); go(11, () => { it.st.next = ALONE; for (const e of all) { struck += e.attackN; const lit = e.state === 'hunt' && scorched(it, e.pos) ? (on.get(e) || 0) + DT : 0; on.set(e, lit); inside = Math.max(inside, lit); } });
+    const behind = all.filter(e => e.behind && e.post !== null); assert.equal(struck, 0); assert.ok(inside < .4, 'nobody crosses the light');
+    if (n === 1) { assert.equal(behind.length, 0); continue; } const front = all.filter(e => !behind.includes(e)); assert.equal(behind.length, 3); for (const e of behind) { assert.ok(e.still, 'it stands there'); assert.ok(Math.min(...front.map(q => apart(bearing(q, me), bearing(e, me)))) > 1, 'on the far side'); }
+    // Out of the light there is nothing to go round: all of them come.
+    me.x = 60; go(.6); assert.ok(all.every(e => e.post === null));
+  }
+});
+
+test('from level 3 on they wait at the edge, hiss half a second before the lamps falter, and come as one', () => {
+  for (const n of [2, 3, 4]) {
+    const { me, all, it, events, go } = besieged(6, T(n)); go(10, () => { it.st.next = ALONE; }); const waiting = all.filter(e => e.post !== null && e.still).length; events.length = 0; let hissed = 0, blinked = 0, near = 99, fast = 0; it.st.next = 2; const was = new Map();
+    go(2 + B.TASK[n].last, t => { if (!hissed && events.some(e => e.type === 'omen')) hissed = t; if (!blinked && it.st.blink > 0) blinked = t; if (it.st.blink > 0) for (const e of all) { near = Math.min(near, dist(e.pos, me)); const o = was.get(e); if (o && t - o.t > .4) { if (e.state === 'hunt' && o.hunt) fast = Math.max(fast, Math.hypot(e.pos.x - o.x, e.pos.z - o.z) / (t - o.t)); was.delete(e); } if (!was.has(e)) was.set(e, { x: e.pos.x, z: e.pos.z, t, hunt: e.state === 'hunt' }); } });
+    assert.ok(near < 1.6, 'they get there'); assert.ok(fast < 6.8, `whoever runs is faster (${fast.toFixed(1)})`); if (n === 2) { assert.equal(hissed, 0); continue; }
+    assert.equal(waiting, 6); assert.ok(blinked - hissed > .35 && blinked - hissed < .65, `${(blinked - hissed).toFixed(2)} s before`); assert.equal(it.frame()[11], 1);
+  }
+});
+
+test('in the dark whoever is there first waits out of reach for the others, but not for ever', () => {
+  const me = survivor(0, 200), { it, go, events } = level([me], { stage: 1 }); it.st.clock = -ALONE; const a = it.spawn('shade', 0, 226, 'roam'); go(4, { tier: T(3) }); assert.ok(a.waits && dist(a.pos, me) > 16, `it waits ${dist(a.pos, me).toFixed(1)} m off`); assert.ok(!events.some(e => e.type === 'omen'));
+  const more = [-6, -2, 2, 6].map(x => it.spawn('shade', x, 224, 'roam')); go(1.4, { tier: T(3) }); assert.ok(events.some(e => e.type === 'omen')); assert.ok([a, ...more].filter(e => e.go > it.clock).length >= 4); go(4, { tier: T(3) }); assert.ok(a.attackN + more.reduce((n, e) => n + e.attackN, 0) > 0);
+  const alone = level([me], { stage: 1 }); alone.it.st.clock = -ALONE; const b = alone.it.spawn('shade', 0, 226, 'roam'); alone.go(14, { tier: T(4) }); assert.ok(b.attackN > 0, 'nobody else came: it comes alone');
+});
+
+test('a step back does not save one from an arm on the hard levels, running does', () => {
+  const blows = (tier, speed) => { const me = survivor(0, 200), { it, go } = level([me], { stage: 1 }); it.st.clock = -ALONE; const e = it.spawn('shade', 0, 201.4, 'hunt'); let hits = 0, n = 0; e.cool = 0; go(3, { tier, pace: tier.speed }, () => { if (e.state === 'attack' || n) me.z -= speed * DT; if (e.attackN > n) { n = e.attackN; if (dist(e.pos, me) < B.SHADE.reach + .55) hits++; } }); return hits; };
+  assert.equal(blows(D.PLAIN, 2.2), 0); assert.ok(blows(T(3), 2.2) > 0); assert.ok(blows(T(4), 0) > 0); for (const n of [1, 2, 3, 4]) assert.equal(blows(T(n), 6.8), 0, 'level ' + n);
+});
+
+test('the story can be played to its end at every place in the run, alone and by two', () => {
+  for (const [n, plans] of [[1, [[0, 2, 1]]], [3, [[0, 2, 1]]], [4, [[0, 2], [1]]]]) {
+    const { bots, events, seen } = whole(plans, 4, T(n)); assert.ok(bots.every(b => b.out > 100 && b.out < 1100), `${n}: out after ${bots.map(b => b.out)}`); assert.equal(events.filter(e => e.type === 'catch').length, 3); assert.ok(seen.most <= D.crowd(T(n), 12, false, bots.length), String(seen.most)); assert.ok(Math.min(...seen.spawns) >= 13.9); assert.ok(seen.worst < .4, `one stood in the light for ${seen.worst.toFixed(2)} s`);
+  }
+});
+
 /* ---------- partners ---------- */
 const wire = d => JSON.parse(JSON.stringify(d));
 test('a guest who is shown the frames sees the same', () => {
@@ -258,6 +328,11 @@ test('a guest who is shown the frames sees the same', () => {
   }
   assert.ok(a.out && b.out, 'both are out'); assert.ok(worst < 2.5, `a body was ${worst.toFixed(2)} m off`); assert.ok(big < 1500, `${big} letters a frame`);
   const heard = types(told); for (const type of ['turn', 'catch', 'lit', 'stage', 'hiccup', 'freed', 'open', 'rise', 'boss']) assert.ok(heard.includes(type), 'the guest was told of ' + type); assert.equal(heard.filter(x => x === 'catch').length, 3); assert.equal(heard.filter(x => x === 'freed').length, 1); assert.equal(ghost.gateOpen, 'sun');
+});
+
+test('a guest hears them hiss, and its lamps falter as long as the host\'s', () => {
+  const { it, go } = besieged(6, D.at(3)), told = [], g = B.play({ moment: (ev, quiet) => { if (!quiet) told.push(ev.type); }, tier: () => D.at(3) }); g.build(5, 'start', field()); g.guest(true); go(10, () => { it.st.next = ALONE; }); g.apply(wire(it.frame()), 1); told.length = 0; it.st.next = 1.2; let k = 0;
+  go(1.4, () => { if (++k % 3 === 0) { g.update(DT * 3, { targets: [survivor(0, 300)], players: 2, authoritative: false, tier: D.at(3) }); g.apply(wire(it.frame()), 1 + k * DT); } }); assert.ok(told.indexOf('omen') >= 0 && told.indexOf('omen') < told.indexOf('hiccup'), String(told)); assert.ok(Math.abs(g.st.blink - it.st.blink) < .2 && g.st.blink > 2);
 });
 
 test('one who joins late finds everything as it is, without a word', () => {

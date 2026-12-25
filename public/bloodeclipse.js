@@ -174,7 +174,7 @@
     part: Object.freeze([.5, .65, .8, .9]), full: .25 });      // (told its tier: which part of all it may be round one survivor in town, by the stage; and more while the lens burns)
   // Together (tier.tricks): how far from somebody in the light they still count to those round them, how close to the light's
   // edge they stand, how far apart (radians, seen from the survivor), and for how long the front stays the front.
-  const POST = Object.freeze({ reach: 34, near: 4.5, off: .7, apart: .5, turns: 9, tries: 7 });
+  const POST = Object.freeze({ reach: 34, near: 4.5, off: .7, apart: .5, turns: 9, tries: 12 });
   // And in the dark: nobody goes alone. From how far to how near they gather, how long the first waits for the others at most, and
   // for how long a pack that has set out is a pack.
   const GATHER = Object.freeze({ from: 27, to: 17, stand: 21, wait: 7, go: 9 });
@@ -309,7 +309,7 @@
           // machine shows fewer, the next come sooner). Whoever is on the move mostly
           // meets the first of a group ahead; in the Wheel each group turns its sides a little further.
           const want = Math.max(1, Math.round(tier.most * (st.free ? .4 : town ? MANY.part[s] + (burning && inWheel(t) ? MANY.full : 0) : MANY.out[s] / MANY.solo)));
-          const n = Math.min(want - about, (tier.group > 1 && Math.random() < .35 ? tier.group - 1 : tier.group) + mates()), size = Math.max(1, n); wants = want * players; spawnT *= (size + 1) / 2 / tier.tempo * Math.min(1, cap() / (tier.most + 2 * (players - 1)));
+          const n = Math.min(want - about, (tier.group > 1 && Math.random() < .35 ? tier.group - 1 : tier.group) + mates()), size = Math.max(1, n); wants = want * players; spawnT *= (size + 1) / 2 / tier.tempo * Math.min(1, cap() / (tier.most + 5 * (players - 1)));
           if (st.free) { if (n > 0 && st.since > 4 && entered === 'start' && town && t.z < 90) for (let k = 0; k < n; k++) riser(t.x, t.z, 17, 34, Math.atan2(GATE.x - t.x, GATE.z - t.z) + rand(-.5, .5)); }
           else if (!flows) spawnT = Math.min(spawnT, 1); else if (n > 0 && (town || MANY.out[s])) { if (burning) waveA += 2.1; group(t.x, t.z, n, 24, burning ? 48 : 52, burning ? waveA : t.moving && Math.random() < .65 ? (t.yaw || 0) + Math.PI : undefined); }
         } else if (st.free) {
@@ -361,8 +361,8 @@
 
     /* ---------- together ---------- */
     // Round somebody who stands in the light (tier.tricks): from the first trick on some hold them from the front while the others
-    // go round the lit ground and close the way behind; from the second on those in front stand still at its edge as well, each at
-    // a place of their own, and all come at once when the lamps falter. post: whom one of them stands round; pa, pr: where,
+    // go round the lit ground and close the way behind, each at a place of their own at its edge; from the second on they hiss
+    // together just before the lamps falter, and run together when they do. post: whom one of them stands round; pa, pr: where,
     // seen from there; postX, postZ: that place on the ground.
     const pack = [], fronts = new Map(), wrapped = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI, bySide = (a, b) => a.back - b.back || a.offs - b.offs, byFront = (a, b) => Math.abs(a.offs) - Math.abs(b.offs);
     function surround(dt) {
@@ -391,8 +391,7 @@
     // Places for those of the pack from i0 to i1, side by side round the bearing a.
     function part(t, k, a, i0, i1, behind) {
       for (let j = i0; j < i1; j++) {
-        const e = pack[j]; if (!behind && tier.tricks < 2) { e.post = null; continue; }
-        const at = a + (j - (i0 + i1 - 1) / 2) * POST.apart, sx = Math.sin(at), sz = Math.cos(at); let r = POST.near; for (; r < POST.reach - 4; r += 1.5) if (!bright(t.x + sx * r, t.z + sz * r) && nav.open(t.x + sx * (r + POST.off), t.z + sz * (r + POST.off), SHADE.radius) && !bright(t.x + sx * (r + POST.off), t.z + sz * (r + POST.off))) break;
+        const e = pack[j], at = a + (j - (i0 + i1 - 1) / 2) * POST.apart, sx = Math.sin(at), sz = Math.cos(at); let r = POST.near; for (; r < POST.reach - 4; r += 1.5) if (!bright(t.x + sx * r, t.z + sz * r) && nav.open(t.x + sx * (r + POST.off), t.z + sz * (r + POST.off), SHADE.radius) && !bright(t.x + sx * (r + POST.off), t.z + sz * (r + POST.off))) break;
         if (r >= POST.reach - 4) { e.post = null; continue; }
         if (e.post !== k || e.behind !== behind) { e.postT = 0; if (behind) say(e, 'growl', .8); } e.post = k; e.behind = behind; e.pa = at; e.pr = r + POST.off; e.postX = t.x + sx * e.pr; e.postZ = t.z + sz * e.pr;
       }
@@ -402,7 +401,7 @@
       const K = SHADE; if (gap(e.postX, e.postZ, e.pos.x, e.pos.z) < 1.2) { e.still = true; e.postT = 0; face(e, prey.x, prey.z, dt * 6); return; }
       if ((e.postT += dt) > POST.tries) { e.post = null; e.loose = clock + 4; return; }          // (no way there: it does as it would alone)
       const now = Math.atan2(e.pos.x - prey.x, e.pos.z - prey.z), off = wrapped(e.pa - now); let x = e.postX, z = e.postZ;
-      if (Math.abs(off) > .6) { const a = now + Math.sign(off) * .6, r = Math.max(pd, e.pr) + .5; x = prey.x + Math.sin(a) * r; z = prey.z + Math.cos(a) * r; e.side = off > 0 ? 1 : 0; }
+      if (Math.abs(off) > .6) { const a = now + Math.sign(off) * .6, r = Math.max(pd - 2.5, e.pr) + .5; x = prey.x + Math.sin(a) * r; z = prey.z + Math.cos(a) * r; e.side = off > 0 ? 1 : 0; }
       walk(e, x, z, K.round * rush, dt, K, false, true);
     }
     // Half a breath before the lamps falter those who wait hiss, all of them; when they do, they run.
@@ -433,7 +432,7 @@
       }
       if ((e.eyeT -= dt) <= 0) { e.eyeT = .2; look(e, K.vision * tier.senses); }
       const prey = preyOf(e), pd = prey ? dist(prey, e.pos) : Infinity;
-      if (e.state === 'attack') { if (prey) { face(e, prey.x, prey.z, dt * 5); const on = task(tier).lunge * (st.free ? .5 : 1); if (on && !e.struck && pd > K.stand) walk(e, prey.x, prey.z, on * rush, dt, K, true, true); } if (strike(e, K)) { enter(e, prey ? 'hunt' : 'search'); e.cool = K.cooldown * tier.react; } return; }
+      if (e.state === 'attack') { if (prey) { face(e, prey.x, prey.z, dt * 5); const on = task(tier).lunge * (1 + .4 * mates()) * (st.free ? .5 : 1); if (on && !e.struck && pd > K.stand) walk(e, prey.x, prey.z, on * rush, dt, K, true, true); } if (strike(e, K)) { enter(e, prey ? 'hunt' : 'search'); e.cool = K.cooldown * tier.react; } return; }
       // The great bell: nothing else matters to it, unless one stands in its very way.
       if (e.lure > 0) {
         e.lure -= dt; const b = bellAt(), a = e.id * 2.4, x = b.x + Math.sin(a) * 4, z = b.z + Math.cos(a) * 4;
