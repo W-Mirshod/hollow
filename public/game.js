@@ -2793,8 +2793,8 @@ addEventListener('keydown',e=>{
       // Alt is crouch, and Alt with a number changes the browser's tab: in play the key is the game's.
       if(!e.ctrlKey&&!e.metaKey)e.preventDefault();
       // The guns from the twelfth on share the = key: each press draws the next of them carried.
-      let i=slotKey-1;if(slotKey===12){const late=weaponDefs.map((w,k)=>k).filter(k=>k>=11&&owned[k]);i=late.find(k=>k>weaponIndex)??late[0]??11;}
-      if(owned[i])selectWeapon(i);
+      let i=slotKey-1;if(slotKey===12){const late=weaponDefs.map((w,k)=>k).filter(k=>k>=11&&canHold(k));i=late.find(k=>k>weaponIndex)??late[0]??11;}
+      if(canHold(i))selectWeapon(i);
     }
     if(['KeyC','AltLeft','AltRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
@@ -2846,7 +2846,7 @@ function inputAction(action,pressed){
   if(action==='map'){mapExpanded=!mapExpanded;$('map').classList.toggle('expanded',mapExpanded);mapT=0;}
 }
 const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;},
-  onSelectWeapon:i=>{if(state==='play'&&owned[i])selectWeapon(i);},haptics:preferences.vibration,fullscreen:preferences.fullscreen}):null;
+  onSelectWeapon:i=>{if(state==='play'&&canHold(i))selectWeapon(i);},haptics:preferences.vibration,fullscreen:preferences.fullscreen}):null;
 // On a phone, the tap that starts or resumes play also asks for the full screen (and, on Android, landscape).
 function lock(){if(controls?controls.touch:IS_TOUCH){controls?.immersive();return;}try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}
 function showScreen(id){renderRequested=true;['name','menu','pause','dead','win','coop','coopEnd','descend'].forEach(s=>$(s).hidden=s!==id);$('hud').hidden=!(id===null&&state==='play');
