@@ -37,7 +37,7 @@ Metres; x east, z south, **north is -z, and the sun is north**. The Sun Altar is
 | Place | Where | What |
 |---|---|---|
 | The Pilgrims' Stair | (0, 436) | Arrival. A broken gate tower and a stair up into the dark. START is (0, 418), yaw 0 |
-| The Weeping Avenue | x 0, z 110 to 400 | Weeping statues on plinths every 16 m on both hands, columns behind them, the kneeling multitude beyond |
+| The Avenue of Kings | x 0, z 110 to 400 | Small seated kings of stone on plinths every 16 m on both hands, columns behind them, the kneeling multitude beyond |
 | Bell Square, mirror 0 | (-232, 168) | In the Shadow Market. A white heliostat tower 24 m tall; the great bell on its frame |
 | The Ash Chapel, mirror 1 | (240, 168) | In the Ash Orchard. A heliostat tower grown out of a roofless round chapel |
 | The Observatory, mirror 2 | (-232, -192) | A heliostat tower among bronze instruments; a split dome |
@@ -144,7 +144,7 @@ state = {
 
 **Lamps**: always `P.lantern(b, part, x, z, yaw, y, { ... })` (`lamps.js`), which gives each its group: `street-i` (dark until mirror i burns, then for ever), `street-3` (from the altar to the gate, dark until dawn), `lamps-1`, `-2`, `-3` (go out at stage 1, 2, 3). The story's own ids: `altar` (the eight braziers), `stair`, `gate`, `hours`. Landmarks far out keep their own.
 
-**What the core exports** beside `P.PLACES`, `P.MIRRORS`: `P.STATUES` = [{ x, z, yaw, y }] (the plinths where weeping statues stand; the statues are creatures, drawn by the story), `P.SLABS`, `P.PADS` = [{ x, z, yaw }] (where pickups stand), `P.SUPPLIES` = { ammo: [[x, z]], lasers: [[x, z]] }, `P.stairHeight(x, z)` (metres underfoot on the stair behind the gate, 0 elsewhere).
+**What the core exports** beside `P.PLACES`, `P.MIRRORS`: `P.STATUES` = [{ x, z, yaw, y }] (the plinths of the avenue, where the seated kings sit; plain stone, set down with the plinths), `P.SLABS`, `P.PADS` = [{ x, z, yaw }] (where pickups stand), `P.SUPPLIES` = { ammo: [[x, z]], lasers: [[x, z]] }, `P.stairHeight(x, z)` (metres underfoot on the stair behind the gate, 0 elsewhere).
 
 **`machines.js`** (pure, runs in node): `P.machines(world) -> { set(state, dt) }` moves doors, solids and lamp groups to what `state` says; `P.slabsUp`. **`stage.js`**: `P.stage(env)` is the whole picture (stream, sky, ground, life, sea, horizon, beams, dust, dawn) and draws `state`; it knows no rules. **`sound.js`**: `P.sound(...)`. **`public/bloodeclipse.js`**: the rules, `play()` in node, the creatures, `create(env)` for the game.
 
