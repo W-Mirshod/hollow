@@ -333,6 +333,11 @@ test('the ritual waits for somebody to be there, holds its next wave back while 
   const st = opened(3); st.towers.fill(true); H.step(st, { dt: .1 }); st.altars[0] = 9; run(st, 1, []); assert.ok(st.altars[0] < 8.1); H.step(st, { dt: 5, targets: [], held: true }); assert.ok(st.altars[0] > 7.9);
 });
 
+test('three or four, with an altar each, need longer to light them on the harder levels; one or two do not', () => {
+  for (const tier of [D.PLAIN, ...D.TIERS]) for (const n of [1, 2]) assert.equal(H.kindleFor(n, tier), H.RITUAL.kindle); for (const n of [3, 4]) { assert.equal(H.kindleFor(n), H.RITUAL.kindle); assert.equal(H.kindleFor(n, T1), H.RITUAL.kindle); assert.ok(H.kindleFor(n, T4) > H.kindleFor(n, T3)); }
+  const st = opened(3), all = H.ALTARS.map(a => ({ x: a.x, z: a.z })); st.towers.fill(true); let t = 0; for (; st.stage !== 'rupture' && t < 60; t += .05) H.step(st, { dt: .05, targets: all, players: 4, tier: T4 }); assert.ok(t > 8 && t < 13, `${t.toFixed(1)} s`);
+});
+
 test('two boxes and two tins by the Heart are always there', () => {
   const world = country(), boxes = D.TIERS.map(t => D.share(H.SUPPLIES.ammo, t.ammo).filter(b => H.areaOf(b[0], b[1]) === 'heart').length); assert.ok(boxes.every(n => n === 2), String(boxes));
   assert.equal(H.SUPPLIES.ammo.length, 17, 'the game lays out no more'); assert.equal(H.SUPPLIES.ammo.filter(b => b[2]).length, 2); assert.equal(H.TINS.length, 2); for (const tin of H.TINS) { assert.equal(H.areaOf(tin.x, tin.z), 'heart'); assert.ok(world.clear(tin.x, tin.z, .6), 'a tin lies inside something'); }
