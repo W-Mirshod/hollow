@@ -19,18 +19,6 @@ export async function town({ tier, seed, low = false, at, hurt }) {
   c.build(seed); c.show(); await c.load(); console.warn = warn; console.info = info; c.said = said; return c;
 }
 
-// Nobody stands and trades blows with him: once he is `near` metres off they run, to the most open spot about that is far from
-// everything that hunts, and turn round there. Returns where to, or null while there is no need.
-export function giveWay(b, boss, foes, c, home, near = 4, clear = 10) {
-  if (!boss || boss.dead || !b.stands || b.spentOut || gap(b, boss.pos) > (b.flees ? clear : near) || b.flees && gap(b, b.flees) < 1.2) { b.flees = null; return null; }
-  if (b.flees) return b.flees; let best = null, most = -1e9;
-  for (let k = 0; k < 16; k++) for (const r of [9, 14]) {
-    const p = { x: b.x + Math.cos(k * .3927) * r, z: b.z + Math.sin(k * .3927) * r }; if (!c.nav.open(p.x, p.z) || !c.nav.sees(b, p)) continue;
-    let free = 20; for (const f of foes) { const u = Math.max(0, Math.min(1, ((f.x - b.x) * (p.x - b.x) + (f.z - b.z) * (p.z - b.z)) / (r * r))); free = Math.min(free, gap(f, p), 3 * Math.hypot(b.x + (p.x - b.x) * u - f.x, b.z + (p.z - b.z) * u - f.z)); } const v = free - Math.max(0, gap(p, home) - 16) * .7; if (v > most) { most = v; best = p; }
-  }
-  return b.flees = best;
-}
-
 export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill } = {}) {
   const at = { x: 0, y: 0, z: 0, yaw: 0 }, blows = [], clock = storyClock();
   try {
@@ -46,7 +34,6 @@ export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, 
       if (boss) { if (boss.state === 'call' && was !== 'call') called++; if (boss.state === 'down' && was !== 'down') { falls++; fell ||= us.t; } was = boss.state; } most = Math.max(most, up);
       for (const b of us.bots) { const f = us.fallen(b); if (f) us.lift(b, f, DT); 
         const flare = st.stage === 'evac' ? S.flares.filter(q => !st.flares[q.id]).sort((p, q) => gap(p, b) - gap(q, b))[0] : null, goal = f || (st.stage === 'call' ? M : flare || S.pad); o.hold = st.stage === 'call' && !f ? stand : null;
-        const away = giveWay(b, boss, foes, c, st.stage === 'call' ? M : goal, b.skill === SKILLS.expert ? 6 : 4); if (away) { o.race = true; o.hold = null; b.act(DT, away, .8, foes, o); o.race = false; continue; }
         b.act(DT, goal, f ? 1.4 : st.stage === 'call' ? 5 : flare ? 1.2 : 2.4, foes, o); if (flare && b.stands && gap(flare, b) < 1.8) c.use('flare:' + flare.id); }
       step(); if (st.stage === 'gone') { for (const b of us.bots) if (b.stands && gap(b, S.pad) < C.PAD_R) b.out = us.t; break; }
       // Blows land as update() has them land: on whoever is in reach when the arm falls.
