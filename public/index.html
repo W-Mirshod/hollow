@@ -89,6 +89,7 @@
   <link rel="preload" href="gunwheel.js" as="script">
   <link rel="preload" href="chaos.js" as="script">
   <link rel="preload" href="hudfx.js" as="script">
+  <link rel="preload" href="gunpicker.js" as="script">
   <link rel="preload" href="killcam.js" as="script">
   <link rel="preload" href="killfx.js" as="script">
   <link rel="preload" href="kill-audio.js" as="script">
@@ -161,8 +162,9 @@
   </div>
   <div class="weapon-panel">
     <div class="weapon-top"><span id="weaponName"></span><span id="ammoLbl"></span></div>
+    <div id="gunDial" role="img" aria-label="Guns carried"></div>
+    <div id="gunTicks" aria-hidden="true"></div>
     <div class="ammoRow"><b id="magTxt">30</b><span id="resTxt">/ 0</span></div>
-    <div id="weaponSlots" aria-label="Available weapons"><span class="selected">1</span><span>2</span><span>3</span></div>
     <div id="laserTxt" class="laser-count" title="Laser burst charges">G ×1</div>
     <div id="grenadeTxt" class="laser-count grenade-count" title="Grenades: X throws, Z changes kind">X Frag ×2</div>
     <div id="rideTxt" class="ride-count" hidden></div>

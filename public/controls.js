@@ -3,7 +3,7 @@
    - floating move stick: it centres wherever the left thumb lands in the lower left, and goes home on release;
    - auto sprint: pushing the stick past its ring, forwards, sprints until the thumb comes back in;
    - drag to look from FIRE and AIM: the right thumb can keep firing while it turns the view;
-   - weapon wheel: a long press on WEAPON shows every gun carried; slide onto one and let go (a tap still cycles);
+   - guns: a swipe over the gun picker (gunpicker.js) at the bottom centre turns it, a tap on a side gun takes that one;
    - vibration on supporting phones (haptic()), fullscreen and a landscape lock on Play (immersive()),
      a dismissible "turn sideways" hint in portrait, and no pinch, double-tap zoom or page scroll while playing. */
 (function (global) {
@@ -17,7 +17,6 @@
     reload: '<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/>',
     sprint: '<circle cx="15" cy="4" r="2"/><path d="m12 8 4 4h5m-9-4-4 5-5 1m9-2 1 5 5 4m-7-8-3 6-5 2"/>',
     torch: '<path d="m8 9 3-3 7 7-3 3-7-7Zm1 1-5 5a2 2 0 0 0 3 3l5-5m2-11 2 3m5 1-3 2m4 4-3 1"/>',
-    weapon: '<path d="M3 9h14l4 3h-5l-2 3H8l-2 5H3l2-7H3V9Zm9 6v4h3l1-5M1 9h2m14 0V7"/>',
     aim: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="4"/>',
     pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
     decoy: '<path d="m9 9 2-4h4l1 5 4 8c1 2-1 3-3 3H9c-2 0-4-1-3-3l3-9Zm2-4V2h4v3M9 13h9"/>',
@@ -32,9 +31,8 @@
   const LOOK_DRAG = new Set(['fire', 'aim']);
   // A pointer id no real pointer uses: auto sprint holds sprint under it.
   const AUTO_SPRINT_ID = -50;
-  const WHEEL_DELAY = 320;
   // Vibration patterns (ms). A shot is a tick; a blow is a thump; a kill a firm knock.
-  const HAPTICS = { fire: 9, heavy: 22, hit: 12, kill: [18, 30, 26], hurt: [55, 35, 70], pickup: 14, warn: [30, 60, 30] };
+  const HAPTICS = { fire: 9, heavy: 22, hit: 12, kill: [18, 30, 26], hurt: [55, 35, 70], pickup: 14, tick: 6, warn: [30, 60, 30] };
 
   function create(options) {
     options = options || {};
@@ -42,7 +40,8 @@
     const onAction = typeof options.onAction === 'function' ? options.onAction : function () {};
     const onLook = typeof options.onLook === 'function' ? options.onLook : function () {};
     const onMove = typeof options.onMove === 'function' ? options.onMove : function () {};
-    const onSelectWeapon = typeof options.onSelectWeapon === 'function' ? options.onSelectWeapon : function () {};
+    // onGuns('grab' | 'move' | 'drop' | 'cancel', x px, time ms, px from the picker's middle)
+    const onGuns = typeof options.onGuns === 'function' ? options.onGuns : function () {};
     const settings = { floatingStick: true, autoSprint: true, dragLook: true, haptics: true, fullscreen: true };
     applySettings(options);
     const coarseMedia = global.matchMedia ? global.matchMedia('(pointer: coarse)') : null;
@@ -62,9 +61,7 @@
     let rotateDismissed = false;
     let rotateTimer = 0;
     let lastBuzz = 0;
-    let arsenalKey = '';
-    let arsenal = { names: [], owned: [], current: 0 };
-    const wheel = { pointer: null, timer: 0, open: false, picked: -1 };
+    let gunPointer = null, gunShown = '';
     const pressed = new Map();
     const actionPointers = new Map();
     const dragFrom = new Map();
@@ -77,21 +74,21 @@
     overlay.setAttribute('aria-label', 'Touch game controls');
     overlay.innerHTML = '<div id="touchLook" aria-label="Drag to look around"><span class="touch-look-caption">Drag to look</span></div>' +
       '<div id="touchMove" role="group" aria-label="Movement joystick"><div class="joystick-base"><div class="joystick-ring"><div class="joystick-thumb"></div></div><span class="joystick-label">MOVE</span></div></div>' +
-      '<div id="touchWheel" role="listbox" aria-label="Choose a weapon" hidden></div>' +
+      '<button type="button" id="touchGuns" aria-label="Change gun"></button>' +
       '<button type="button" id="touchRotate" hidden>Turn your phone sideways for more room <span aria-hidden="true">×</span></button>';
     const lookZone = overlay.querySelector('#touchLook');
     const moveZone = overlay.querySelector('#touchMove');
     const base = overlay.querySelector('.joystick-base');
     const ring = overlay.querySelector('.joystick-ring');
     const thumb = overlay.querySelector('.joystick-thumb');
-    const wheelEl = overlay.querySelector('#touchWheel');
+    const gunZone = overlay.querySelector('#touchGuns');
     const rotateEl = overlay.querySelector('#touchRotate');
 
     const specs = [
       ['fire', 'Fire', 'Hold to fire, drag to aim'], ['jump', 'Jump', 'Jump'], ['crouch', 'Crouch', 'Hold to crouch'],
       ['interact', 'Use', 'Interact, close or lock a shelter'], ['reload', 'Reload', 'Reload weapon'],
       ['sprint', 'Sprint', 'Hold while moving to sprint'], ['torch', 'Torch', 'Toggle torch'],
-      ['weapon', 'Weapon', 'Change weapon. Hold for every gun carried'], ['aim', 'Aim', 'Hold to aim'], ['pause', 'Pause', 'Pause and settings'],
+      ['aim', 'Aim', 'Hold to aim'], ['pause', 'Pause', 'Pause and settings'],
       ['decoy', 'Decoy', 'Throw a noise decoy'], ['map', 'Map', 'Expand map'], ['laser', 'Laser', 'Fire a laser burst'],
       ['melee', 'Bash', 'Gun-butt bash'], ['grenade', 'Frag 2', 'Throw a grenade. Hold to change kind'],
       ['seat', 'Seat', 'Move to the next free seat']
@@ -203,20 +200,12 @@
       if (id !== null) release(moveZone, id);
     }
 
-    function closeWheel() {
-      clearTimeout(wheel.timer);
-      wheel.timer = 0; wheel.open = false; wheel.picked = -1;
-      wheelEl.hidden = true;
-      buttons.weapon.classList.remove('wheel-open');
-    }
-
     function releaseAll() {
       stopMove();
       const id = lookPointer;
       lookPointer = null;
       if (id !== null) release(lookZone, id);
-      if (wheel.pointer !== null) { const w = wheel.pointer; wheel.pointer = null; release(buttons.weapon, w); buttons.weapon.classList.remove('pressed'); }
-      closeWheel();
+      if (gunPointer !== null) { const g = gunPointer; gunPointer = null; onGuns('cancel', 0, 0, 0); release(gunZone, g); }
       dragFrom.clear();
       // Empty before releasing capture: lostpointercapture may fire synchronously.
       const items = Array.from(pressed.entries());
@@ -285,101 +274,65 @@
     listen(lookZone, 'pointercancel', endLook);
     listen(lookZone, 'lostpointercapture', endLook);
 
-    /* ---- weapon wheel ---- */
-    function renderWheel() {
-      const items = [];
-      arsenal.names.forEach(function (name, i) { if (arsenal.owned[i]) items.push(i); });
-      wheelEl.innerHTML = '';
-      items.forEach(function (i, n) {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'wheel-item' + (i === arsenal.current ? ' is-current' : '');
-        item.dataset.weapon = String(i);
-        item.setAttribute('role', 'option');
-        item.setAttribute('aria-selected', String(i === arsenal.current));
-        item.innerHTML = '<b>' + (i + 1) + '</b><span></span>';
-        item.querySelector('span').textContent = arsenal.names[i];
-        item.style.setProperty('--n', String(n));
-        wheelEl.appendChild(item);
-      });
-      wheelEl.style.setProperty('--count', String(items.length));
-      return items.length;
-    }
-    function openWheel() {
-      wheel.timer = 0;
-      if (!active || renderWheel() < 2) return;
-      wheel.open = true; wheel.picked = -1;
-      wheelEl.hidden = false;
-      buttons.weapon.classList.add('wheel-open');
-      haptic('pickup');
-    }
-    function wheelPick(event) {
-      const el = document.elementFromPoint(event.clientX, event.clientY);
-      const item = el && el.closest ? el.closest('.wheel-item') : null;
-      const index = item ? Number(item.dataset.weapon) : -1;
-      if (index !== wheel.picked) {
-        wheel.picked = index;
-        for (const node of wheelEl.children) node.classList.toggle('is-picked', Number(node.dataset.weapon) === index);
-      }
-    }
-    listen(buttons.weapon, 'pointerdown', function (event) {
-      if (!accept(event) || wheel.pointer !== null) return;
-      wheel.pointer = event.pointerId;
-      capture(buttons.weapon, event.pointerId);
-      buttons.weapon.classList.add('pressed');
-      wheel.timer = setTimeout(openWheel, WHEEL_DELAY);
+    /* ---- the gun picker ----
+       The picker itself is drawn in the HUD, under these controls; this is the place for the thumb over it. It has its
+       own pointer, so a gun can be changed while the other thumb runs and a third finger fires. */
+    function gunSide(event) { const r = gunZone.getBoundingClientRect(); return event.clientX - r.left - r.width / 2; }
+    listen(gunZone, 'pointerdown', function (event) {
+      if (!accept(event) || gunPointer !== null) return;
+      gunPointer = event.pointerId;
+      capture(gunZone, gunPointer);
+      onGuns('grab', event.clientX, event.timeStamp, gunSide(event));
     });
-    listen(buttons.weapon, 'pointermove', function (event) {
-      if (event.pointerId !== wheel.pointer || !wheel.open) return;
-      event.preventDefault(); wheelPick(event);
+    listen(gunZone, 'pointermove', function (event) {
+      if (event.pointerId !== gunPointer || !active) return;
+      event.preventDefault(); onGuns('move', event.clientX, event.timeStamp, 0);
     });
-    function endWeapon(event) {
-      if (event.pointerId !== wheel.pointer) return;
-      wheel.pointer = null;
-      buttons.weapon.classList.remove('pressed');
-      release(buttons.weapon, event.pointerId);
-      if (event.type !== 'pointerup') { closeWheel(); return; }
-      if (wheel.open) { wheelPick(event); const picked = wheel.picked; closeWheel(); if (picked >= 0 && picked !== arsenal.current) onSelectWeapon(picked); return; }
-      closeWheel();
-      // A tap: the next gun carried.
-      onAction('weapon', true); onAction('weapon', false);
+    function endGuns(event) {
+      if (event.pointerId !== gunPointer) return;
+      gunPointer = null;
+      onGuns(event.type === 'pointerup' ? 'drop' : 'cancel', event.clientX, event.timeStamp, event.type === 'pointerup' ? gunSide(event) : 0);
+      release(gunZone, event.pointerId);
     }
-    listen(buttons.weapon, 'pointerup', endWeapon);
-    listen(buttons.weapon, 'pointercancel', endWeapon);
-    listen(buttons.weapon, 'lostpointercapture', endWeapon);
+    listen(gunZone, 'pointerup', endGuns);
+    listen(gunZone, 'pointercancel', endGuns);
+    listen(gunZone, 'lostpointercapture', endGuns);
+    // A screen reader's activation: the next gun.
+    listen(gunZone, 'click', function (event) {
+      event.preventDefault(); event.stopPropagation();
+      if (active && event.detail === 0) { onAction('weapon', true); onAction('weapon', false); }
+    });
 
     /* ---- buttons ---- */
     for (const [index, [action, button]] of Object.entries(buttons).entries()) {
       const assistivePointer = -100 - index;
-      if (action !== 'weapon') {
-        listen(button, 'pointerdown', function (event) {
-          if (!accept(event)) return;
-          pressed.set(event.pointerId, action);
-          if (LOOK_DRAG.has(action)) dragFrom.set(event.pointerId, { x: event.clientX, y: event.clientY, moving: false });
-          capture(button, event.pointerId);
-          setAction(action, true, event.pointerId);
-        });
-        if (LOOK_DRAG.has(action)) listen(button, 'pointermove', function (event) {
-          const from = dragFrom.get(event.pointerId);
-          if (!from || pressed.get(event.pointerId) !== action || !active || !settings.dragLook) return;
-          event.preventDefault();
-          const dx = event.clientX - from.x, dy = event.clientY - from.y;
-          // A few pixels of slack so a thumb resting on FIRE does not shake the view.
-          if (!from.moving && Math.abs(dx) + Math.abs(dy) < 5) return;
-          from.moving = true; from.x = event.clientX; from.y = event.clientY;
-          onLook(dx, dy);
-        });
-        const endButton = function (event) {
-          if (pressed.get(event.pointerId) !== action) return;
-          pressed.delete(event.pointerId);
-          dragFrom.delete(event.pointerId);
-          setAction(action, false, event.pointerId);
-          release(button, event.pointerId);
-        };
-        listen(button, 'pointerup', endButton);
-        listen(button, 'pointercancel', endButton);
-        listen(button, 'lostpointercapture', endButton);
-      }
+      listen(button, 'pointerdown', function (event) {
+        if (!accept(event)) return;
+        pressed.set(event.pointerId, action);
+        if (LOOK_DRAG.has(action)) dragFrom.set(event.pointerId, { x: event.clientX, y: event.clientY, moving: false });
+        capture(button, event.pointerId);
+        setAction(action, true, event.pointerId);
+      });
+      if (LOOK_DRAG.has(action)) listen(button, 'pointermove', function (event) {
+        const from = dragFrom.get(event.pointerId);
+        if (!from || pressed.get(event.pointerId) !== action || !active || !settings.dragLook) return;
+        event.preventDefault();
+        const dx = event.clientX - from.x, dy = event.clientY - from.y;
+        // A few pixels of slack so a thumb resting on FIRE does not shake the view.
+        if (!from.moving && Math.abs(dx) + Math.abs(dy) < 5) return;
+        from.moving = true; from.x = event.clientX; from.y = event.clientY;
+        onLook(dx, dy);
+      });
+      const endButton = function (event) {
+        if (pressed.get(event.pointerId) !== action) return;
+        pressed.delete(event.pointerId);
+        dragFrom.delete(event.pointerId);
+        setAction(action, false, event.pointerId);
+        release(button, event.pointerId);
+      };
+      listen(button, 'pointerup', endButton);
+      listen(button, 'pointercancel', endButton);
+      listen(button, 'lostpointercapture', endButton);
       // Screen readers activate via click, without a preceding pointer event.
       listen(button, 'click', function (event) {
         event.preventDefault(); event.stopPropagation();
@@ -397,16 +350,6 @@
         if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
       });
     }
-    // A second finger can also simply tap a gun on the open wheel.
-    listen(wheelEl, 'pointerdown', function (event) {
-      const item = event.target.closest('.wheel-item');
-      if (!item || !active) return;
-      event.preventDefault(); event.stopPropagation();
-      const index = Number(item.dataset.weapon);
-      closeWheel();
-      if (index !== arsenal.current) onSelectWeapon(index);
-    });
-
     /* ---- turn sideways hint ---- */
     function showRotateHint() {
       const want = touch && active && !rotateDismissed && !!(portraitMedia && portraitMedia.matches);
@@ -475,7 +418,6 @@
       immersive: immersive,
       setOptions: function (values) { applySettings(values); if (!settings.autoSprint) setAutoSprint(false); },
       get options() { return Object.assign({}, settings); },
-      get wheelOpen() { return wheel.open; },
       update: function (data) {
         if (destroyed) return;
         data = data || {};
@@ -517,15 +459,8 @@
           }
           if (g) buttons.grenade.classList.toggle('is-empty', !g.count);
         }
-        // weapons: { names: [short name per slot], owned: [bool per slot], current: index }
-        if (data.weapons && Array.isArray(data.weapons.names)) {
-          const w = data.weapons, key = w.current + '|' + w.names.length + '|' + (w.owned || []).map(Number).join('');
-          if (key !== arsenalKey) {
-            arsenalKey = key;
-            arsenal = { names: w.names.slice(), owned: (w.owned || []).slice(), current: w.current | 0 };
-            if (wheel.open) renderWheel();
-          }
-        }
+        // gun: the name of the gun in hand, for a screen reader.
+        if (data.gun && data.gun !== gunShown) { gunShown = data.gun; gunZone.setAttribute('aria-label', 'Change gun. In hand: ' + data.gun); }
         if (data.state && overlay.dataset.state !== data.state) {
           releaseAll();
           overlay.dataset.state = data.state;
