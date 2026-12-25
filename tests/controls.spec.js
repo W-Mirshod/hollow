@@ -71,12 +71,21 @@ test('desktop and hybrid devices keep mouse input available, then detect real to
 test.describe('touch controls',()=>{
   test.use({hasTouch:true,isMobile:true,viewport:{width:844,height:390},deviceScaleFactor:1});
 
-  test('phone detection shows every play action',async({page})=>{
+  test('phone detection shows the play actions; Use, laser, frag and decoy only while they can be used',async({page})=>{
     await setup(page);
     expect(await page.evaluate(()=>testControls.touch)).toBe(true);
-    await expect(page.locator('.touch-button:visible')).toHaveCount(14);
-    await page.evaluate(()=>testControls.update({state:'play'}));
-    await expect(page.locator('.touch-button:visible')).toHaveCount(14);
+    const shown=()=>page.locator('.touch-button:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.action).sort());
+    const always=['aim','crouch','fire','jump','map','melee','pause','reload','torch'];
+    // The stick sprints by itself, so Sprint is offered only with that turned off.
+    await page.evaluate(()=>testControls.update({state:'play',canInteract:false,lasers:0,decoys:0,grenade:{label:'Frag 0',count:0}}));
+    expect(await shown()).toEqual(always);
+    await page.evaluate(()=>{testControls.update({canInteract:true,lasers:1,decoys:2,grenade:{label:'Frag 2',count:2}});testControls.setOptions({autoSprint:false});});
+    expect(await shown()).toEqual([...always,'decoy','grenade','interact','laser','sprint'].sort());
+    // A button never goes from under the finger that holds it.
+    await page.locator('.touch-interact').dispatchEvent('pointerdown',{pointerType:'touch',pointerId:71,bubbles:true});
+    await page.evaluate(()=>testControls.update({canInteract:false}));await expect(page.locator('.touch-interact')).toBeVisible();
+    await page.locator('.touch-interact').dispatchEvent('pointerup',{pointerType:'touch',pointerId:71,bubbles:true});
+    await page.evaluate(()=>testControls.update({canInteract:false}));await expect(page.locator('.touch-interact')).toBeHidden();
     await expect(page.locator('.touch-jump')).toHaveAccessibleName('Jump');
   });
 
@@ -171,6 +180,7 @@ test.describe('touch controls',()=>{
 
   test('all phone and tablet control targets are on-screen, at least 44px and non-overlapping',async({page})=>{
     await setup(page);
+    await page.evaluate(()=>{testControls.setOptions({autoSprint:false});testControls.update({seat:'Seat 1/4'});});   // every button there is
     for(const [width,height] of [[320,568],[390,844],[568,320],[844,390],[768,1024]]){
       await page.setViewportSize({width,height});
       const bounds=await page.locator('.touch-button,#touchGuns,#touchMove .joystick-ring').evaluateAll(nodes=>nodes.filter(n=>!n.hidden).map(n=>({name:n.id||n.dataset.action||'move stick',...n.getBoundingClientRect().toJSON()})));
@@ -206,6 +216,9 @@ test.describe('touch controls',()=>{
     await touch(cdp,'touchMove',[{id:1,x:start.x,y:start.y-20}]);
     log=await page.evaluate(()=>inputLog);
     expect(log.actions).toEqual([['sprint',true],['sprint',false]]);
+    // Straight back sprints too.
+    await touch(cdp,'touchMove',[{id:1,x:start.x,y:start.y+80}]);await touch(cdp,'touchMove',[{id:1,x:start.x+80,y:start.y+10}]);
+    expect(await page.evaluate(()=>inputLog.actions.slice(2))).toEqual([['sprint',true],['sprint',false]]);
     await touch(cdp,'touchEnd');
     const back=await center(page,'#touchMove .joystick-ring');
     await expect.poll(async()=>Math.hypot(...Object.values(await center(page,'#touchMove .joystick-ring')).map((v,i)=>v-[home.x,home.y][i]))).toBeLessThan(2);
