@@ -71,10 +71,10 @@ test('on the fourth level she breaks out when the third altar burns, for half a 
   for (const tier of TIERS) {
     const s = me(0, 20), l = level(tier, 'ritual', [s]), light = n => { for (let i = 0; i < 4; i++) l.it.st.altars[i] = i < n ? 30 : 0; }; light(2); l.go(4, () => light(2)); assert.equal(l.it.mother, null);
     let first = null; l.go(8, () => { light(3); if (l.it.mother && !first) first = { d: dist(l.it.mother.pos, s), state: l.it.mother.state }; }); if (tier.tricks < 3) { assert.equal(l.it.mother, null); continue; }
-    assert.equal(first.state, 'rise'); assert.ok(first.d > 12, `${first.d} m`); assert.equal(l.count('early'), 1); const m = l.it.mother; l.it.wound(m, 100); assert.equal(m.hp, 150);
+    assert.equal(first.state, 'rise'); assert.ok(first.d > 12, `${first.d} m`); assert.equal(l.count('early'), 1); const m = l.it.mother; l.it.wound(m, 100); assert.equal(m.hp, m.max - 100);
     s.x = 300; l.go(H.MOTHER.out + 6, () => light(3)); assert.equal(l.it.mother, null, 'she has gone under'); assert.equal(l.count('sinks'), 1); l.go(20, () => light(3)); assert.equal(l.count('early'), 1);
     // What she lost then she has lost.
-    light(4); l.go(H.RUN.rupture + .3); assert.equal(l.it.st.stage, 'escape'); assert.ok(l.it.mother.hp === 150 && l.it.mother.max === 250);
+    light(4); l.go(H.RUN.rupture + .3); assert.equal(l.it.st.stage, 'escape'); assert.ok(l.it.mother.hp === m.max - 100 && l.it.mother.max === m.max);
   }
 });
 test('out before her time and brought down, or when the Heart tears, she goes under at once; there is never a second one', () => {
@@ -96,7 +96,7 @@ test('no corner is safe from her: held up, she strikes from further off or goes 
 test('a partner is shown it: her calling, her going under, her health', () => {
   const s = me(10.6, 10.6), l = level(D.at(4), 'ritual', [s]), heard = [], guest = H.play({ tier: () => D.at(4), moment: ev => heard.push(ev.type) }); guest.build(5, field()); guest.guest(true); let t = 0;
   const wire = () => { guest.apply(JSON.parse(JSON.stringify(l.it.frame())), t += .1); guest.update(.05, { targets: [s], authoritative: false, players: 2, tier: D.at(4) }); };
-  const go = n => { for (let i = 0; i < n * 10; i++) { l.go(.1); wire(); } }; l.it.st.altars.fill(60, 0, 3); go(5); assert.ok(heard.includes('early')); assert.equal(guest.mother.hp, l.it.mother.hp); assert.ok(guest.mother.max >= guest.mother.hp); assert.ok(Math.abs(guest.mother.stats.damage * 1.5 - 80) < 1e-9);
+  const go = n => { for (let i = 0; i < n * 10; i++) { l.go(.1); wire(); } }; l.it.st.altars.fill(60, 0, 3); go(5); assert.ok(heard.includes('early')); assert.equal(guest.mother.hp, l.it.mother.hp); assert.ok(guest.mother.max >= guest.mother.hp); assert.ok(Math.abs(guest.mother.stats.damage * D.at(4).hurt - D.at(4).boss.blow) < 1e-9);
   l.it.wound(l.it.mother, 160); go(4); assert.ok(heard.includes('calls')); s.x = 400; go(34); assert.ok(heard.includes('sinks')); assert.equal(guest.mother, null);
   // The guest takes the level over in the ritual: she does not break out a second time.
   guest.adopt(); guest.st.altars.fill(60, 0, 3); for (let i = 0; i < 60; i++) guest.update(.05, { targets: [me(10.6, 10.6)], players: 1, tier: D.at(4) }); assert.equal(guest.mother, null);
