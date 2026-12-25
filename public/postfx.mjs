@@ -409,7 +409,7 @@ function create(opts = {}) {
   // Tone curve follows the renderer's (so low and pipeline tiers match) unless overridden; ACES is the default look.
   const rendererCurve = () => renderer.toneMapping === AgXToneMapping ? 'agx' : renderer.toneMapping === NeutralToneMapping ? 'neutral' : 'aces';
   const D = makeSums(), ctx = { renderer, scene, fpScene, camera, U, I, D, tiers, serial: 0, toneMapping: TONEMAPS[opts.toneMapping] ? opts.toneMapping : rendererCurve(), dirt: () => dirtTex || (dirtTex = makeDirtTexture()) };
-  const size = new Vector2();
+  const size = new Vector2(), plain = renderer.contextNode;
   // Camera motion blur: I.turn takes a view ray of this frame to where it pointed SHUTTER seconds earlier (a slerp of
   // the last frame's turn). blurOn is 0 when motion is off, on a cut, and while the game says so (I.motionBlur).
   const rotNow = new Matrix4(), rotPrev = new Matrix4(), delta = new Matrix4();
@@ -515,8 +515,13 @@ function create(opts = {}) {
       if (chain.tier.ao) { I.aoHeight.value = Math.max(1, Math.floor(size.y * chain.tier.aoScale)); I.aoTexel.value.set(1 / Math.max(1, Math.floor(size.x * chain.tier.aoScale)), 1 / I.aoHeight.value); }
       sumUp(D, U, I, size);
       ctx.serial++;
+      // Shapes being prepared in the background (compile, compileObject) leave the engine pointed at the pass's own picture
+      // between two frames: this one goes to the screen all the same, and they go on where they were.
+      const rt = renderer.getRenderTarget(), taken = rt !== null && (rt === chain.scenePass.renderTarget || rt === chain.scenePass.fpTarget), mrt = renderer.getMRT(), context = renderer.contextNode;
+      if (taken) { renderer.setRenderTarget(null); renderer.setMRT(null); renderer.contextNode = plain; }
       try { chain.pipeline.render(); }
       catch (e) { failure = String(e && e.message || e); console.warn('HollowPostFX: pipeline failed, falling back to direct rendering.', e); teardown(); direct(); }
+      if (taken) { renderer.setRenderTarget(rt); renderer.setMRT(mrt); renderer.contextNode = context; }
     },
     setQuality(level) {
       const next = normalize(level);
