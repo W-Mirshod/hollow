@@ -7196,7 +7196,8 @@ function monsterVoice(m,dt){
   }
   if(m.state==='stalk'){
     if(!v.laughed&&(m.watchT>.5||P.hidden&&d<8)){v.laughed=true;sCreature(m,'laugh');m.voiceT=Math.max(m.voiceT,2.5);return;}
-    if(d<=6&&v.whisperT<=0&&!playerSees(m)){v.whisperT=rnd(8,14);sCreature(m,'whisper');m.voiceT=Math.max(m.voiceT,3);return;}
+    // (It holds its distance at about six metres, a hair over as often as under.)
+    if(d<=6.6&&v.whisperT<=0&&!playerSees(m)){v.whisperT=rnd(8,14);sCreature(m,'whisper');m.voiceT=Math.max(m.voiceT,3);return;}
   }else if(m.state!=='chase'&&P.hidden&&d<8&&v.laughT<=0){v.laughT=rnd(20,30);sCreature(m,'laugh');m.voiceT=Math.max(m.voiceT,2.5);return;}
   if(m.voiceT>0)return;
   if(m.state==='chase'){
