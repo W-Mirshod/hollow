@@ -182,3 +182,26 @@ test.describe('on a 2x screen',()=>{
     await page.screenshot({path:'artifacts/guns-minimap-2x.png',clip:p.clip});
   });
 });
+
+test('guns switch on the run: a wheel turned sideways by Shift, a quick flick, and the shared = key',async({page})=>{
+  await ready(page);await start(page);
+  await page.evaluate(()=>HollowTest.arm(['rifle','pistol','shotgun','smg','magnum','auto','rpg'],'rifle'));
+  const gun=async()=>(await snapshot(page)).weapon;
+  // A Mac sends Shift+wheel as a sideways scroll; the events are made here so that every system tests it.
+  const spin=(n,gap,o)=>page.evaluate(async([n,gap,o])=>{for(let i=0;i<n;i++){document.body.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,...o}));
+    const until=performance.now()+gap;while(performance.now()<until);}},[n,gap,o]);
+  await page.keyboard.down('Shift');await page.keyboard.down('w');
+  await spin(1,40,{deltaX:120,wheelDeltaX:-120,shiftKey:true});expect(await gun()).toBe('pistol');
+  await page.keyboard.press('3');expect(await gun()).toBe('shotgun');
+  await page.keyboard.press('q');expect(await gun()).toBe('smg');
+  await page.keyboard.up('w');await page.keyboard.up('Shift');
+  await spin(3,40,{deltaY:-3,deltaMode:1});expect(await gun(),'three notches back').toBe('rifle');
+  await page.keyboard.press('=');expect(await gun()).toBe('auto');
+  await page.keyboard.press('=');expect(await gun()).toBe('rpg');
+  await page.keyboard.press('=');expect(await gun()).toBe('auto');
+  // A new press that a busy browser marks as a repeat counts; a key held down switches once.
+  const press=(type,repeat)=>page.evaluate(([type,repeat])=>document.body.dispatchEvent(new KeyboardEvent(type,{code:'KeyQ',key:'q',repeat,bubbles:true,cancelable:true})),[type,repeat]);
+  await press('keydown',true);expect(await gun()).toBe('rpg');
+  await press('keydown',true);expect(await gun()).toBe('rpg');
+  await press('keyup',false);await press('keydown',true);expect(await gun()).toBe('rifle');await press('keyup',false);
+});
