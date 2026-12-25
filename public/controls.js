@@ -106,6 +106,7 @@
       buttons[action] = button;
     }
     buttons.seat.hidden = true;
+    buttons.sprint.hidden = settings.autoSprint;   // the stick sprints
     document.body.appendChild(overlay);
 
     function applySettings(values) {
@@ -137,6 +138,12 @@
       toggled.set(action, !!value);
       buttons[action].classList.toggle('is-on', !!value);
       reflectAction(action);
+    }
+
+    // A button that has nothing to do leaves the view free. Never from under a finger: it goes once that lifts.
+    function offer(action, usable) {
+      const ids = actionPointers.get(action), hide = !usable && !(ids && ids.size);
+      if (buttons[action].hidden !== hide) buttons[action].hidden = hide;
     }
 
     function setAction(action, isDown, pointerId) {
@@ -174,10 +181,10 @@
       let x = (event.clientX - moveCenter.x) / moveCenter.radius;
       let y = (moveCenter.y - event.clientY) / moveCenter.radius;
       const length = Math.hypot(x, y);
-      // Auto sprint: the thumb pushed out past the ring, within about 45 degrees of straight ahead. It lets go a little
-      // further in, so the edge does not flicker.
+      // Auto sprint: the thumb pushed out past the ring, within about 45 degrees of straight ahead or straight back. It
+      // lets go a little further in, so the edge does not flicker.
       if (settings.autoSprint) {
-        const ahead = length > 0 ? y / length : 0;
+        const ahead = length > 0 ? Math.abs(y) / length : 0;
         if (!autoSprinting && length > 1.12 && ahead > .72) setAutoSprint(true);
         else if (autoSprinting && (length < .92 || ahead < .55)) setAutoSprint(false);
       }
@@ -416,7 +423,7 @@
       touch: touch,
       haptic: haptic,
       immersive: immersive,
-      setOptions: function (values) { applySettings(values); if (!settings.autoSprint) setAutoSprint(false); },
+      setOptions: function (values) { applySettings(values); buttons.sprint.hidden = settings.autoSprint; if (!settings.autoSprint) setAutoSprint(false); },
       get options() { return Object.assign({}, settings); },
       update: function (data) {
         if (destroyed) return;
@@ -432,14 +439,13 @@
         if ('torch' in data) reflectToggle('torch', data.torch);
         if ('torchOn' in data) reflectToggle('torch', data.torchOn);
         if ('mapExpanded' in data) reflectToggle('map', data.mapExpanded);
-        if ('interact' in data) buttons.interact.classList.toggle('is-on', !!data.interact);
-        if ('canInteract' in data) buttons.interact.classList.toggle('is-on', !!data.canInteract);
-        if ('decoys' in data) buttons.decoy.setAttribute('aria-label', 'Throw a noise decoy, ' + data.decoys + ' remaining');
+        if ('canInteract' in data) offer('interact', !!data.canInteract);
+        if ('decoys' in data) { offer('decoy', data.decoys > 0); buttons.decoy.setAttribute('aria-label', 'Throw a noise decoy, ' + data.decoys + ' remaining'); }
+        if ('lasers' in data) offer('laser', data.lasers > 0);
         if ('lasers' in data && data.lasers !== lasersShown) {
           lasersShown = data.lasers;
           buttons.laser.setAttribute('aria-label', 'Fire a laser burst, ' + data.lasers + ' remaining');
-          buttons.laser.querySelector('span').textContent = 'Laser ' + data.lasers;
-          buttons.laser.classList.toggle('is-empty', !data.lasers);
+          buttons.laser.querySelector('span').innerHTML = '<b>Laser </b>' + (data.lasers | 0);
         }
         // seat: the seat held in a vehicle ('Seat 2/4'), or null when on foot (the button shows only in a vehicle).
         if ('seat' in data) {
@@ -450,14 +456,12 @@
         if ('melee' in data && buttons.melee.hidden !== !data.melee) buttons.melee.hidden = !data.melee;
         // grenade: { label: the kind in hand and how many, count: all carried } (null: no grenades in this build).
         if ('grenade' in data) {
-          const g = data.grenade, hide = !g;
-          if (buttons.grenade.hidden !== hide) buttons.grenade.hidden = hide;
+          const g = data.grenade; offer('grenade', !!g && g.count > 0);
           if (g && g.label !== grenadeShown) {
             grenadeShown = g.label;
             buttons.grenade.querySelector('span').textContent = g.label;
             buttons.grenade.setAttribute('aria-label', 'Throw a grenade, ' + g.label + '. Hold to change kind');
           }
-          if (g) buttons.grenade.classList.toggle('is-empty', !g.count);
         }
         // gun: the name of the gun in hand, for a screen reader.
         if (data.gun && data.gun !== gunShown) { gunShown = data.gun; gunZone.setAttribute('aria-label', 'Change gun. In hand: ' + data.gun); }
