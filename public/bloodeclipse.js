@@ -15,9 +15,9 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     require('./helion/all.js'); require('./plain/light.js'); require('./plain/nav.js');
-    module.exports = factory(require('./helion/map.js'), require('./creature-ai.js'));
-  } else root.HollowBloodEclipse = factory(root.HollowHelion, root.HollowCreatureAI);
-})(typeof self !== 'undefined' ? self : this, function (P, AI) {
+    module.exports = factory(require('./helion/map.js'), require('./creature-ai.js'), require('./difficulty.js'));
+  } else root.HollowBloodEclipse = factory(root.HollowHelion, root.HollowCreatureAI, root.HollowDifficulty);
+})(typeof self !== 'undefined' ? self : this, function (P, AI, D) {
   'use strict';
   const TAU = Math.PI * 2, rand = (a, b) => a + Math.random() * (b - a), clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
   const gap = (ax, az, bx, bz) => { const x = ax - bx, z = az - bz; return Math.sqrt(x * x + z * z); }, dist = (a, b) => gap(a.x, a.z, b.x, b.z);
@@ -197,6 +197,7 @@
     const bodies = [], foes = [], EV = [], camps = FAR.map(l => ({ x: l.x, z: l.z, r: l.r, met: false })), shots = new Map(), dealt = new Map(), applied = new Map(), RULE = { dt: 0, targets: NOBODY };
     const say = (e, cue, volume) => { if (o.voice) o.voice(e.voiceKind, cue, e.pos.x, e.stats.head, e.pos.z, volume, e.type); }, tell = (ev, quiet = false) => { if (o.moment) o.moment(ev, quiet); };
     let world = null, way = null, nav = null, machines = null, st = initialState(1), host = true, players = 1, rush = 1, targets = NOBODY, boss = null, baseline = false, fresh = true, entered = 'start';
+    let tier = D.PLAIN;            // how hard, by the level's place in the run (difficulty.js)
     let frameN = 0, nextId = 1, clock = 0, noiseT = 0, spawnT = 0, campT = 0, waveA = 0;
     const keyOf = t => t.id || (t.local ? 'me' : 'x');
     // The great bell as a shot meets it: it bleeds nothing and never dies.
@@ -407,6 +408,7 @@
     // ctx: { targets: the living survivors [{ x, z, yaw, moving, running, crouching, hidden, local, id, shots }], authoritative, players, pace }
     function update(dt, ctx = {}) {
       frameN++; clock += dt; targets = ctx.targets || NOBODY; host = ctx.authoritative !== false; players = Math.max(1, ctx.players || 1);
+      tier = ctx.tier || (o.tier ? o.tier() : D.PLAIN);
       rush = 1; if (Number.isFinite(ctx.pace) && ctx.pace > 0) rush *= ctx.pace;            // (a Blood Moon's: game.js)
       if (host) {
         noiseT -= dt;
@@ -502,6 +504,7 @@
     function build(seed, from = 'start', onto) {
       clear(); world = onto || P.world(seed | 0 || 1); way = guide(world); nav = way.nav; machines = P.machines ? P.machines(world) : null; entered = from === 'back' ? 'back' : 'start'; st = initialState(seed, entered); world.gateOpen = st.free ? 'sun' : false;
       for (const m of [dealt, applied, shots]) m.clear(); for (const c of camps) c.met = false; baseline = false; fresh = true; nextId = 1; clock = 0; spawnT = 6; campT = 0; EV.length = 0;
+      tier = o.tier ? o.tier() : D.PLAIN;
       const b = bellAt(); GREAT.pos.x = b.x; GREAT.pos.z = b.z; if (machines) machines.set(st); return world;
     }
     return {
@@ -523,7 +526,7 @@
     // and sea-fall as they are seen; from here come bell, shade-rise, shade-hiss, boss-come, boss-roar, boss-down, step.
     const hear = (what, x, y, z, more) => { if (sound && sound.on) sound.on(what, x, y, z, more); };
     if (stage) { stage.hear = hear; stage.group.add(figures.group); }
-    const it = play({ moment, born: figures.born, gone: figures.gone, voice: env.voice, low: () => quality() === 'low', point: (x, z) => new THREE.Vector3(x, 0, z), kill: e => env.onKill && env.onKill(e, false) });
+    const it = play({ moment, born: figures.born, gone: figures.gone, voice: env.voice, low: () => quality() === 'low', tier: () => env.tier ? env.tier() : D.PLAIN, point: (x, z) => new THREE.Vector3(x, 0, z), kill: e => env.onKill && env.onKill(e, false) });
     let shown = false, loading = null, loaded = false, frameN = 0, torch = 1, slipped = 0, warned = false;
     function load() {
       return loading || (loading = Promise.all([stage && stage.load(it.entered === 'back' ? BACK_ENTRY : START), figures.load(), sound && sound.load && sound.load()]).then(() => { loaded = true; })

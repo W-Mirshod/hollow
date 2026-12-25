@@ -62,5 +62,6 @@ tier.tempo tier.group tier.health tier.senses tier.react tier.rests tier.tricks
 - Everything is decided by the host. A guest is told by what the frames already carry; a new field goes at the end of a frame.
 - Players' share stays as it is today, on top of the tier.
 - Phones: no more bodies than today, no new light, material or shader, nothing allocated in a frame's path. A creature that must be ready is made behind the curtain (`prewarm`).
+- What must always be there: an ammunition box marked `[x, z, true]` is never left out, and a level's own `tins: [{ x, z }]` always lie there.
 - Nobody is ever trapped: nothing appears nearer than today's least distance, and whoever runs can still outrun them.
 - `?tier=1` to `?tier=4` plays any level as that one. `HollowTest.tier()` says which.
