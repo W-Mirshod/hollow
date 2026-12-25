@@ -26,6 +26,9 @@
   const ROLL = Object.freeze({ first: 5, every: 120, window: 32, marked: 24 }); // first: after the first fuse is in hand
   // By the level's place in the run (difficulty.js), first without one: seconds at the mast alone, and seconds to reach a lit house.
   const PLACE = Object.freeze({ hold: Object.freeze([HOLD.solo, 45, 60, 75, 90]), window: Object.freeze([ROLL.window, 40, 32, 26, 20]) });
+  // How they come there. On the way: how many are about at most (never more than half of a big fight), how many come together, and
+  // the seconds between them, times this. At the mast: how many come together, and the seconds between those, times this.
+  const PACE = Object.freeze({ road: Object.freeze([0, 4, 4, 4, 3]), troop: Object.freeze([0, 1, 2, 2, 2]), lull: Object.freeze([1, 1, 1.7, 2.1, 2.5]), pack: Object.freeze([0, 1, 2, 2, 3]), beat: Object.freeze([1, 1, 1.6, 1.8, 2.2]) });
   // The tricks of the harder places. AMBUSH: a Grinner drives a survivor down the street while a Lurker has gone round and stands at
   // its far end (`far` metres off, in sight), until they are `near` it or `wait` seconds are over. SIEGE: whoever stays `stay` seconds
   // in one lit house has a Lurker at its wall, heard for `beat` seconds; then that lamp is out.
@@ -246,7 +249,7 @@
       if (rc.open > 0) {
         rc.open -= dt;
         if (rc.open <= 0) {
-          rc.open = 0; rc.next = ROLL.every / st.tier.tempo; rc.n++;
+          rc.open = 0; rc.next = ROLL.every; rc.n++;
           const out = targets.filter(t => !t.hidden && !isUnder(t.z) && !inLight(world, t)).map(t => String(t.id));
           st.marked = out.map(id => ({ id, t: ROLL.marked })); ev.push({ type: 'rollEnd', out });
         }
@@ -329,7 +332,7 @@
     const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [];
     let spawnT = 30, waveT = 12, mimicT = 0, butcher = null, cameBack = false;
     // How hard it is here (difficulty.js): T is the level's tier, D.PLAIN for the night played by itself; tide: how a fight builds and rests.
-    let T = D.PLAIN, tide = D.tide(T), drives = 0;
+    let T = D.PLAIN, tide = D.tide(T), drives = 0, limit = 99;
     const setTier = t => { if (t === T) return; T = t; tide = D.tide(T); if (st) st.tier = T; };
 
     /* ---------- the town ---------- */
@@ -750,7 +753,7 @@
       if (e.state === 'attack') return;
       // Caught in a survivor's eyes across the street: it stops dead and stares, then comes on in a lurch.
       if (CAI && e.state === 'hunt' && e.type !== 'hound' && best) {
-        if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? his().stare : T.tricks > 2 ? .45 : CAI.CAUGHT.budget * T.react);
+        if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? his().stare : T.tricks > 2 ? .8 : CAI.CAUGHT.budget * T.react);
         if (e.caught.still) { e.still = true; e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 8)); return; }
       }
       if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (!e.creep) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6, e.type); }
@@ -877,7 +880,7 @@
     const queue = [], later = (t, fn) => { queue.push({ t, fn }); };
     const say = text => { if (!quiet) env.msg(text, 3.2); }, announce = (title, kicker, tone, duration = 3) => { if (!quiet) env.banner(title, { tone, kicker, duration }); };
     // From one step to the next there is more of them, and it is worse.
-    const wave = (n, type, from, to) => { if (T.place) { band(Math.max(1, Math.round(n * T.most / 10)), typeof type === 'function' ? type : () => type, lastTargets, from, to); return; } for (let i = 0; i < n; i++) { const e = emerge(typeof type === 'function' ? type(i) : type, lastTargets, from, to); if (e) { const t = lastTargets[i % Math.max(1, lastTargets.length)]; e.state = 'rise'; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; } } } };
+    const wave = (n, type, from, to) => { if (T.place) { band(st.stage === 'search' ? Math.max(1, Math.min(n, limit - aliveN())) : n, typeof type === 'function' ? type : () => type, lastTargets, from, to); return; } for (let i = 0; i < n; i++) { const e = emerge(typeof type === 'function' ? type(i) : type, lastTargets, from, to); if (e) { const t = lastTargets[i % Math.max(1, lastTargets.length)]; e.state = 'rise'; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; } } } };
     // The town's own small tricks (life.js), where the story wants one: near a place, or wherever it fits.
     const trick = (after, ...kinds) => later(after, () => { const l = scenery.life; if (l && l.scare) for (const [kind, x, z] of kinds) if (l.scare(kind, x, z)) break; });
     function present(ev, host) {
@@ -973,11 +976,11 @@
     // fight. A machine that shows fewer of them is sent the next ones sooner.
     function press(dt, targets, below) {
       let near = 0; for (const e of bodies) if (e.state === 'hunt' || e.state === 'attack' || e.state === 'bash') for (const t of targets) if (gap(t, e.pos) < 45) { near++; break; }
-      // As many as there may be only in the big fights: at the mast, and from the siren until the marked are forgotten. On the way, half.
-      const most = cap(), all = D.crowd(T, 8, false, players), call = st.stage !== 'search' && !st.settled, full = call || st.roll.open > 0 || st.marked.length > 0 ? most : Math.min(most, Math.ceil(all / 2)), go = tide.step(dt, near / full), haste = T.tempo * Math.sqrt(all / most) * go, want = Math.min(full, Math.round((2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker) * T.most / 8));
-      const n = Math.max(1, Math.round(T.group * rand(.6, 1))), kind = () => below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker';
-      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; const room = want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= full && !below && !call && drives++ % 2 === 0 && drive(targets))) band(Math.min(n, room), kind, targets, 30, 48); }
-      if (call) { waveT -= dt * haste; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; band(n + (players > 1 ? 1 : 0) + (st.stage === 'evac' ? 1 : 0), kind, targets, 26, 44); } }
+      // As many as there may be only in the big fights: at the mast, and from the siren until the marked are forgotten. On the way, PACE.road.
+      const most = cap(), all = D.crowd(T, 8, false, players), call = st.stage !== 'search' && !st.settled, full = call || st.roll.open > 0 || st.marked.length > 0 ? most : Math.min(most, PACE.road[T.place] + (players - 1) * 2), go = tide.step(dt, near / full), haste = T.tempo * Math.sqrt(all / most) * go, want = limit = Math.min(full, Math.round((2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker) * T.most / 8));
+      const n = PACE.pack[T.place], kind = () => below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker';
+      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = (rand(16, 28) - (players - 1) * 2) * PACE.lull[T.place]; const room = call ? 0 : want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= full && !below && drives++ % 2 === 0 && drive(targets))) band(Math.min(PACE.troop[T.place], room), kind, targets, 30, 48); }
+      if (call) { waveT -= dt * haste; if (waveT <= 0) { waveT = (rand(9, 14) - (players - 1) * 1.5) * PACE.beat[T.place]; band(n + (players > 1 ? 1 : 0), kind, targets, 26, 44); } }
     }
     // While it is dark in the tunnels: as the light comes back, something stands before whoever pulled the fuse, and looks at them.
     function intrude() {
@@ -1364,5 +1367,5 @@
     };
   }
 
-  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, PLACE, AMBUSH, SIEGE, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, BUTCHER, butcherOf, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, holdFor, windowFor, linger, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, atBack, create });
+  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, PLACE, PACE, AMBUSH, SIEGE, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, BUTCHER, butcherOf, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, holdFor, windowFor, linger, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, atBack, create });
 });
