@@ -68,7 +68,7 @@
   // from one time to the next (half that once the lens burns); last: how long the lamps falter then; haste: how much
   // faster a Shade runs that has seen somebody; lunge: how fast (m/s) it comes on while its arm is raised, so that a step back is
   // not enough: one has to run, or to go round it. (By day half of that, and no haste.)
-  const TASK = Object.freeze([[TURN, 2, 18, 30, BLINK, 1, 0], [8, 2, 26, 40, 1.8, 1, 0], [15, 2, 18, 30, 2.2, 1.12, 4.6], [13, 1, 15, 25, 2.6, 1.08, 2.6], [9, 1, 11, 19, 3, 1, 0.9]].map(([turn, from, a, b, last, haste, lunge]) => Object.freeze({ haste, lunge, turn, from, every: Object.freeze([a, b]), last }))), task = tier => TASK[tier ? tier.place : 0] || TASK[0];
+  const TASK = Object.freeze([[TURN, 2, 18, 30, BLINK, 1, 0], [8, 2, 26, 40, 1.8, 1, 0], [16, 2, 18, 30, 2.2, 1.16, 5.4], [13, 1, 15, 25, 2.6, 1.08, 2.6], [10, 1, 11, 19, 3, 1.02, 1.1]].map(([turn, from, a, b, last, haste, lunge]) => Object.freeze({ haste, lunge, turn, from, every: Object.freeze([a, b]), last }))), task = tier => TASK[tier ? tier.place : 0] || TASK[0];
   const OMEN = .5;                                   // seconds before it that those who wait together hiss
   const FEAR = .2;                                   // lamplight (P.lightAt) a Shade will not set foot in: some 5 m round a street lantern
   const SCORCH = FEAR * 1.15;                        // and what burns it: between the two it stands at the edge and waits
