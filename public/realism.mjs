@@ -117,7 +117,7 @@ function create(o = {}) {
     color: uniform(new THREE.Color(0, 0, 0)), density: uniform(0), mist: uniform(0), height: uniform(0.85), floor: uniform(0),
     detail: uniform(TIERS[quality].detail), time: uniform(0), torchDir: uniform(new THREE.Vector3(0, 0, -1)),
     torch: uniform(new THREE.Color(0, 0, 0)), coneIn: uniform(Math.cos(CORE_ANGLE * 0.55)), coneOut: uniform(Math.cos(CORE_ANGLE * 1.25)),
-    reach: uniform(18)
+    reach: uniform(18), eyeMist: uniform(0)
   };
   const torchTint = spot ? spot.color.clone() : new THREE.Color(1, 0.94, 0.84);
   const mistAt = y => y.max(0).div(U.height).negate().exp();
@@ -130,6 +130,12 @@ function create(o = {}) {
     // Blended effects (sprites, beams, sparks) keep the plain fog they were authored for: mist and haze on their
     // quads would show the quads themselves.
     if (m && (m.transparent === true || (m.blending !== undefined && m.blending !== THREE.NormalBlending))) return vec4(mix(output.rgb, U.color, base), output.a);
+    // The open worlds' own surfaces (material.clearAir) fill the whole picture: the same mist, even and without the torch's beam, for
+    // two powers of e a pixel instead of six and two reads.
+    if (m && m.clearAir) {
+      const low = positionWorld.y.sub(U.floor).max(0).div(U.height).negate().exp().toVar(), lies = U.eyeMist.add(low).add(U.eyeMist.mul(low).sqrt().mul(4)).div(6), far = U.density.mul(viewZ).toVar();
+      return vec4(mix(output.rgb, U.color, far.mul(far).add(U.mist.mul(lies).mul(positionView.length())).negate().exp().oneMinus()), output.a);
+    }
     const toFrag = positionWorld.sub(cameraPosition), dist = toFrag.length().max(1e-3);
     const y0 = cameraPosition.y.sub(U.floor), y1 = positionWorld.y.sub(U.floor);
     const shape = mistAt(y0).add(mistAt(y0.add(y1).mul(0.5)).mul(4)).add(mistAt(y1)).div(6);
@@ -194,6 +200,7 @@ function create(o = {}) {
       if (f) { U.color.value.copy(f.color); U.density.value = f.isFogExp2 ? f.density : 0.012; }
       else { U.density.value = 0; }
       U.mist.value = (mistOverride == null ? mistFromFog(f && f.density) : mistOverride) * rl.tuning.mistScale;
+      if (camera) U.eyeMist.value = Math.exp(-Math.max(0, camera.matrixWorld.elements[13] - U.floor.value) / U.height.value);
       // a lamp that is dark or hidden renders no shadow map (castShadow itself never flips mid-play)
       for (let i = 0; i < lamps.length; i++) {
         const l = lamps[i]; if (!l.castShadow) continue;
