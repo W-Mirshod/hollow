@@ -54,10 +54,11 @@ test('menu keeps actions in view, the scoreboard off the main screen across view
   await expect(board.locator('h2')).toHaveText('Scoreboard');
   await expect(board.locator('.empty')).toContainText('No scores yet');
   // The level picker has no label text: its options are the floor codes alone.
-  // B1 is off the route, so the picker starts at B2 · The Eclipse.
+  // B1 is off the route, so the picker starts at The Eclipse: four levels, then the town as a night of its own.
   await expect(page.locator('#startFloor')).toHaveAccessibleName('Level');
   await expect(page.locator('#startFloor option').first()).toHaveText('Level 1');
-  await expect(page.locator('#startFloor option').last()).toHaveAttribute('title', 'Who is alive?');
+  expect(await page.locator('#startFloor option').allTextContents()).toEqual(['Level 1','Level 2','Level 3','Level 4','Who is alive?']);
+  expect(await page.locator('#startFloor option').evaluateAll(o=>o.map(x=>x.title))).toEqual(['The Eclipse','Who is alive?','Blood Eclipse','The Hollow Heart','Who is alive?']);
   await expect(page.locator('#aliveBtn')).toHaveCount(0);
   for(const viewport of viewports){
     await expectMenuLayout(page,viewport);

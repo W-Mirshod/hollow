@@ -179,3 +179,26 @@ test('the whole cast costs next to nothing a frame', async t => {
   const m = await machine('me', { x: 0, y: 0, z: 60, yaw: 0 }), { c } = m, time = []; for (const [i, k] of ['grinner', 'lurker', 'hound', 'grinner', 'lurker', 'hound', 'grinner', 'brute'].entries()) c.qaSpawn(k, -14 + i * 4, 20 + i % 3 * 4, 'hunt');
   m.go(4); for (let k = 0; k < 600; k++) { m.at.z = 60 + Math.sin(k / 60) * 9; const t0 = performance.now(); m.go(1 / 30); time.push(performance.now() - t0); } time.sort((a, b) => a - b); const mid = time[300], most = time[570]; t.diagnostic(`eight of them: ${mid.toFixed(2)} ms a frame, 19 in 20 under ${most.toFixed(2)} ms`); assert.ok(mid < 1.5, `${mid.toFixed(2)} ms`);
 });
+
+/* ---------- the town as a level of a run ---------- */
+test('coming back to the town: every errand is done and the helicopter waits on its pad, with the lamps burning and no siren', () => {
+  for (const seed of SEEDS) {
+    const { world, S } = night(seed), st = C.initialState(S, 1, true), n = { world, S, st }; C.power(st, world);
+    const at = { id: 'me', x: S.back.x, z: S.back.z };
+    assert.ok(world.clear(at.x, at.z, .5), `seed ${seed}: one comes back inside something`); assert.ok(gap(at, S.pad) > C.PAD_R && gap(at, S.pad) < 25, 'near the pad, but not on it');
+    assert.equal(C.fusesTaken(st), C.FUSES); assert.equal(C.objective(S, st).text, 'Get on the helicopter');
+    assert.ok(C.litNear(world, at.x, at.z, 120).length > 0);
+    assert.deepEqual(types(run(n, 600, [at])).filter(t => t !== 'lamp'), [], 'nothing drives one out'); assert.equal(st.stage, 'evac');
+    const on = { id: 'me', x: S.pad.x, z: S.pad.z }, ev = run(n, C.RIDE + 3, [on]); assert.deepEqual(of(ev, 'gone')[0].aboard, ['me']); assert.equal(C.leaving(st, 'me'), 'forward');
+  }
+});
+test('back where it waits, the helicopter returns for whoever it left behind', () => {
+  const n = night(7, 2); n.st = C.initialState(n.S, 2, true); const me = { id: 'me', x: n.S.pad.x, z: n.S.pad.z }, far = { id: 'p2', x: n.S.back.x, z: n.S.back.z };
+  assert.deepEqual(types(run(n, 30, [me, far])).filter(t => t !== 'lamp'), [], 'it waits for everybody'); run(n, C.RIDE + 2, [me]); assert.equal(n.st.stage, 'gone');
+  run(n, 5, [far]); assert.equal(n.st.stage, 'evac'); assert.equal(n.st.settled, 1); assert.deepEqual(n.st.aboard, []);
+});
+test('the town remembers that the helicopter was reached, and the road behind the bus leads back', () => {
+  const n = night(7); assert.equal(n.st.flown, 0); all(n, 'map', 'key', 'fuse:0', 'fuse:1', 'breaker', 'fuse:2', 'fuse:3', 'mast'); run(n, C.HOLD.solo + 1); all(n, 'flare:0', 'flare:1', 'flare:2');
+  run(n, C.LAND + 1); assert.equal(n.st.flown, 0); run(n, 3, [{ id: 'me', x: n.S.pad.x, z: n.S.pad.z }]); assert.equal(n.st.stage, 'gone'); assert.equal(n.st.flown, 1);
+  for (const seed of SEEDS) { const { S, st, world } = night(seed); assert.ok(world.clear(S.stern.x, S.stern.z, .4), 'behind the bus one can stand'); assert.ok(C.atBack(S, st, S.stern)); assert.ok(!C.atBack(S, st, P.START)); assert.equal(C.usable(S, st, world, S.stern), null, 'nothing else to press there'); }
+});

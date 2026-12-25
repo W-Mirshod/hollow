@@ -108,11 +108,11 @@ const shoot=(page,me,where='head')=>page.evaluate(([me,where])=>{
 for(const nth of [1,2,3,4,5])test(`ten shots to the head kill it, map ${nth} of 5; its body stays there, and it is gone for the rest of the run`,async({page})=>{
   test.setTimeout(600000);
   await ready(page);
-  const floors=await page.evaluate(()=>[...HollowTest.route().route,HollowTest.cityIndex()].filter((f,i,all)=>f>=0&&all.indexOf(f)===i));
+  const floors=await page.evaluate(()=>HollowTest.route().route);
   expect(floors).toHaveLength(5);
   const floor=floors[nth-1];
   await page.evaluate(floor=>{HollowTest.follower('reset');HollowTest.floor(floor);},floor);
-  await page.waitForFunction(()=>{const T=HollowTest,id=T.follower().level,w=id==='b1'?{loaded:true}:T.route().ossuary===HollowGame.snapshot().floor?T.ossuary():T.cityIndex()===HollowGame.snapshot().floor?T.city():/heart/.test(id)?T.heart():T.eclipse();
+  await page.waitForFunction(()=>{const T=HollowTest,id=T.follower().level,w=id==='b1'?{loaded:true}:T.route().ossuary===HollowGame.snapshot().floor?T.ossuary():T.route().town===HollowGame.snapshot().floor?T.city():/heart/.test(id)?T.heart():T.eclipse();
     return HollowGame.snapshot().state==='play'&&w&&w.loaded!==false&&T.follower().head;},null,{timeout:300000});
   const level=(await follower(page)).level;
   await page.evaluate(()=>{HollowTest.silence();HollowTest.torch(false);HollowTest.advance(3);});
