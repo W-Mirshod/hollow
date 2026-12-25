@@ -12,6 +12,8 @@ const { WebSocketServer, WebSocket } = require('ws');
 
 const ROOM_RE = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
 const EVENT_RE = /^[a-z][a-z0-9_-]{0,15}$/;
+// Bytes of a passing event: a frame of The Eclipse's whole horde is a little over 4 KB, and what is too long is dropped unsaid.
+const MAX_EVENT = 7500;
 const UID_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const THREE_BUILD = new Set(['three.webgpu.js', 'three.tsl.js', 'three.core.js']);
 const THREE_ADDON_RE = /^\/vendor\/three\/addons\/((?:[A-Za-z0-9_-]+\/){0,8}[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.js)$/;
@@ -691,7 +693,7 @@ function createGameServer(options = {}) {
       } else if (message.t === 'emit') {
         // A passing event (the 30-a-second pose frames): relayed to the others in the room, never kept.
         const room = rooms.get(message.room);
-        if (!room || !room.has(ws.peerId) || typeof message.e !== 'string' || !EVENT_RE.test(message.e) || message.d === undefined || raw.length > 4096) return;
+        if (!room || !room.has(ws.peerId) || typeof message.e !== 'string' || !EVENT_RE.test(message.e) || message.d === undefined || raw.length > MAX_EVENT) return;
         relay(room, ws.peerId, { t: 'event', room: message.room, peer: ws.peerId, e: message.e, d: message.d }, true);
       } else if (message.t === 'leave') leave(ws, message.room);
     });

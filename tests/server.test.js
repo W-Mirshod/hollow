@@ -577,12 +577,15 @@ test('passing events reach the others in the room in order, are never kept, and 
   for (const listener of [bob, carol]) {
     for (let n = 1; n <= 5; n++) assert.deepEqual(await listener.take(message => message.t === 'event'), { t: 'event', room: 'hollow-pose', peer: joined.peer, e: 's', d: [n, 1.5, [0, [2, 3]]] });
   }
-  // Refused: not a member, a bad event name, no data, more than 4096 bytes.
+  // Refused: not a member, a bad event name, no data, more than 7500 bytes.
   eve.send({ t: 'emit', room: 'hollow-pose', e: 's', d: [99] });
   alice.send({ t: 'emit', room: 'hollow-pose', e: 'Not Valid', d: [99] });
   alice.send({ t: 'emit', room: 'hollow-pose', e: 's' });
-  alice.send({ t: 'emit', room: 'hollow-pose', e: 's', d: 'x'.repeat(4200) });
+  alice.send({ t: 'emit', room: 'hollow-pose', e: 's', d: 'x'.repeat(7600) });
+  // (a frame of the whole horde is a little over 4 KB: it passes)
+  alice.send({ t: 'emit', room: 'hollow-pose', e: 's', d: 'y'.repeat(4400) });
   alice.send({ t: 'emit', room: 'hollow-pose', e: 's', d: 'last' });
+  assert.equal((await bob.take(message => message.t === 'event')).d.length, 4400);
   assert.equal((await bob.take(message => message.t === 'event')).d, 'last');
   // The sender hears nothing back, and a late joiner is given the kept presence only.
   const dave = await client(t, f.wsURL), snapshot = await dave.join('hollow-pose');
