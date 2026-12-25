@@ -28,7 +28,7 @@
   const PLACE = Object.freeze({ hold: Object.freeze([HOLD.solo, 45, 60, 75, 90]), window: Object.freeze([ROLL.window, 40, 32, 26, 20]) });
   // How they come there. On the way: how many are about at most (never more than half of a big fight), how many come together, and
   // the seconds between them, times this. At the mast: how many come together, and the seconds between those, times this.
-  const PACE = Object.freeze({ road: Object.freeze([0, 4, 4, 4, 3]), troop: Object.freeze([0, 1, 2, 2, 2]), lull: Object.freeze([1, 1, 1.7, 2.1, 2.5]), pack: Object.freeze([0, 1, 2, 2, 3]), beat: Object.freeze([1, 1, 1.6, 1.8, 2.2]) });
+  const PACE = Object.freeze({ road: Object.freeze([0, 4, 4, 4, 3]), troop: Object.freeze([0, 1, 2, 2, 2]), lull: Object.freeze([1, 1, 1.7, 3, 4]), pack: Object.freeze([0, 1, 2, 2, 2]), beat: Object.freeze([1, 1, 1.6, 3, 4.5]) });
   // The tricks of the harder places. AMBUSH: a Grinner drives a survivor down the street while a Lurker has gone round and stands at
   // its far end (`far` metres off, in sight), until they are `near` it or `wait` seconds are over. SIEGE: whoever stays `stay` seconds
   // in one lit house has a Lurker at its wall, heard for `beat` seconds; then that lamp is out.
