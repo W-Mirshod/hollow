@@ -293,8 +293,8 @@ test('the later the level, the more of them come together, from more sides; a ph
 test('from level 2 on a crank has to be held longer, and the later the level, the sooner time begins to slip', () => {
   const held = n => { const st = B.initialState(5), me = survivor(crank(1).x, crank(1).z), out = []; B.take(st, 1); let t = 0; for (; st.mirrors[1] < 1; t += .05) B.step(st, { dt: .05, targets: [me], tier: T(n) }, out); return t; }, t = [1, 2, 3, 4].map(held);
   assert.ok(t[0] < B.TURN && t.slice(1).every(v => v > B.TURN && v < 17), t.map(v => v.toFixed(1)).join(' '));
-  const slips = n => { const st = B.initialState(5), out = []; st.k = .4; st.stage = 1; for (let i = 0; i < 1200; i++) B.step(st, { dt: .05, targets: [], tier: n ? T(n) : undefined }, out); return out.filter(e => e.type === 'hiccup').length; };
-  assert.equal(slips(0), 0); assert.equal(slips(2), 0); assert.ok(slips(3) >= 2 && slips(4) > slips(3) - 1); assert.ok(B.TASK[4].last > B.TASK[3].last && B.TASK[3].last > B.TASK[2].last && B.TASK[2].last >= B.TASK[1].last);
+  const slips = n => { const out = []; for (let k = 0; k < 20; k++) { const st = B.initialState(5); st.k = .4; st.stage = 1; for (let i = 0; i < 1200; i++) B.step(st, { dt: .05, targets: [], tier: n ? T(n) : undefined }, out); } return out.filter(e => e.type === 'hiccup').length / 20; };   // (when it slips is chance: a mean of twenty)
+  assert.equal(slips(0), 0); assert.equal(slips(2), 0); assert.ok(slips(3) > 1.5 && slips(4) > slips(3) - .5, `${slips(3)} ${slips(4)}`); assert.ok(B.TASK[4].last > B.TASK[3].last && B.TASK[3].last > B.TASK[2].last && B.TASK[2].last >= B.TASK[1].last);
 });
 
 test('from level 2 on some hold somebody in the light from the front while others close the way behind', () => {
