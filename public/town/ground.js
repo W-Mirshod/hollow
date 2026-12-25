@@ -245,49 +245,58 @@
   // the lamp and fast across it: that is what draws a lamp out into a streak.
   function smear(env, wet) {
     const { TSL, THREE, scene, plain } = env, { Fn, If, Loop, select, vec2, vec3, vec4, float, int, mix, max, abs, dot, sqrt, normalize, smoothstep, inverseSqrt, uniform } = TSL, one = float(1);
-    let quality = env.quality || 'high', tier = SMEARS[quality] || SMEARS.high, world = null; const live = P.live && P.live(TSL), N = SMEARS.high.lamps, POOL = SMEARS.high.pool, GAIN = 15.5;
-    // three rows of four numbers a lamp: the way from it to the eye, the middle of its streak along that way and half its length, all
-    // counted in half the streak's width; x, height, z, soft (and before the point how much of it is `live`, in eighths); its
-    // colour and how bright it is (what the air leaves of it, all counted in)
-    const data = Array.from({ length: N * 3 }, () => new THREE.Vector4()), rows = TSL.uniformArray(data), U = { eye: uniform(new THREE.Vector3()), many: uniform(0, 'int') }, gain = { value: GAIN };
+    let quality = env.quality || 'high', tier = SMEARS[quality] || SMEARS.high, world = null; const ROWS = 3, N = SMEARS.high.lamps, POOL = SMEARS.high.pool, GAIN = 15.5;
+    // three rows of four numbers a lamp: the way from it to the eye (east, south); x, height, z, soft; its colour and how bright it is
+    // (what the air leaves of it, all counted in)
+    const data = Array.from({ length: N * ROWS }, () => new THREE.Vector4()), rows = TSL.uniformArray(data), U = { eye: uniform(new THREE.Vector3()), many: uniform(0, 'int') }, gain = { value: GAIN };
+    // And where its streak lies, four lamps to a row, six rows for them: that way again (two rows), half its width under the eye,
+    // how much wider with every metre towards the lamp, its middle along the way, half its length.
+    const FOURS = Math.ceil(N / 4), lies = Array.from({ length: FOURS * 6 }, () => new THREE.Vector4()), sieve = TSL.uniformArray(lies);
+    // (those that falter do so by the clock the lamps themselves go by, once a picture and not for every pixel)
+    rows.onRenderUpdate(({ time }) => { for (let i = 0; i < U.many.value; i++) data[i * ROWS + 2].w = power[i] * (beats[i] > 0 ? 1 + (falter(best[i].x, best[i].z, time) - 1) * beats[i] : 1); });
+
+    // Which streaks a pixel lies in at all, a bit for each lamp: seven in ten of them lie elsewhere, and what is dear is only
+    // worked out for the rest, the dimmest first. v: from the pixel to the eye; fours: how many rows of four lamps there can be.
+    const lying = (v, fours) => {
+      const sum = float(0).toVar();
+      for (let g = 0; g < fours; g++) {
+        const look = () => { const [cx, cz, A, B, M, H] = [0, 1, 2, 3, 4, 5].map(k => sieve.element(int(g * 6 + k))), t = cx.mul(v.x).add(cz.mul(v.z)).toVar(), s = cx.mul(v.z).sub(cz.mul(v.x)); sum.addAssign(dot(TSL.step(abs(s), t.mul(B).add(A)).mul(TSL.step(abs(t.sub(M)), H)), vec4(1, 2, 4, 8).mul(16 ** g))); };
+        if (g) If(U.many.greaterThan(g * 4), look); else look();
+      }
+      return int(sum);
+    };
+    const first = mine => int(TSL.log2(float(mine.bitAnd(mine.negate()))).add(.5)).mul(ROWS);
 
     // Laid over the finished ground, one lamp after the other: a streak covers what is under it the more the brighter it is, up
     // to its lamp's own colour. So ten lamps down one street lie over each other without burning out to white; only still
     // water shows them as bright as they are.
     const over = () => Fn(() => {
-      const c = TSL.output.toVar(), p = wet.at, v = vec3(U.eye.x.sub(p.x), U.eye.y, U.eye.z.sub(p.y)).toVar(), eye = v.mul(inverseSqrt(dot(v, v))).toVar(), nv = eye.y, cap = mix(float(2.4), float(.8), smoothstep(.022, .05, wet.lean)).toVar();
-      // First which streaks a pixel lies in at all (one row and two products each), a bit for each lamp; then only those, the
-      // dimmest first. (A slow machine walks through the whole inside of a loop whether its Ifs hold or not: what is dear must
-      // not stand in the long one.)
-      const mine = int(0).toVar();
-      Loop({ start: int(0), end: U.many, type: 'int', condition: '<' }, ({ i }) => {
-        const C = rows.element(i.mul(3)); mine.addAssign(select(max(abs(v.x.mul(C.y).sub(v.z.mul(C.x))), abs(v.x.mul(C.x).add(v.z.mul(C.y)).sub(C.z)).div(C.w)).lessThan(1), int(1).shiftLeft(TSL.uint(i)), int(0)));
-      });
-      Loop({ start: int(0), end: int(N), type: 'int', condition: '<' }, () => {
-        const i = int(TSL.log2(max(float(mine.bitAnd(mine.negate())), 1)).add(.5)).mul(3).toVar(), here = TSL.step(1, float(mine)), C = normalize(rows.element(i).xy).toVar(), A = rows.element(i.add(1)).toVar(), B = rows.element(i.add(2)).toVar(), softly = TSL.fract(A.w).toVar();
-        const l = vec3(A.x.sub(p.x), A.y, A.z.sub(p.y)).toVar(), near = dot(l, l).toVar(), toLamp = l.mul(inverseSqrt(near)).toVar(), h = eye.add(toLamp).toVar(), r = h.xz.div(h.y).toVar(), side = vec2(C.y.negate(), C.x);
-        const edge = one.sub(smoothstep(.45, 1, abs(dot(r, C)).div(LONG))).mul(one.sub(smoothstep(.4, 1, abs(dot(r, side)).div(softly.add(WIDE)))));
-        const q = r.sub(wet.tilt).toVar(), along = dot(q, C), across = dot(q, side), sl = wet.lean.mul(1.55).add(softly.mul(.4)).toVar(), sc = wet.lean.mul(.8).add(softly).toVar(), f = along.mul(along).div(sl.mul(sl)).add(across.mul(across).div(sc.mul(sc))).add(1).toVar();
-        const nl = toLamp.y, k = one.sub(sqrt(dot(h, h)).mul(.5)).max(0).toVar(), k2 = k.mul(k), fres = k2.mul(k2).mul(k).mul(.96).add(.04), a2 = sl.mul(sl).toVar(), dull = one.sub(a2), shade = nl.mul(sqrt(nv.mul(nv).mul(dull).add(a2))).add(nv.mul(sqrt(nl.mul(nl).mul(dull).add(a2))));
-        let lit = fres.mul(nl).mul(wet.carry).mul(B.w).div(near.add(2).mul(f.mul(f)).mul(sl.mul(sc)).mul(shade).mul(Math.PI)); if (live) lit = lit.mul(mix(one, live(TSL.modelWorldMatrix.mul(vec4(A.xyz, 1)).xyz), TSL.floor(A.w).div(8)));
-        const x = lit.div(cap).toVar();
-        c.rgb.assign(mix(c.rgb, B.rgb.mul(cap), x.div(x.add(1)).mul(edge).mul(here))); mine.assign(mine.bitAnd(mine.sub(1))); If(mine.lessThan(1), () => { TSL.Break(); });
+      const c = TSL.output.toVar(), p = wet.at, v = vec3(U.eye.x.sub(p.x), U.eye.y, U.eye.z.sub(p.y)).toVar(), d1 = inverseSqrt(dot(v, v)).toVar(), nv = v.y.mul(d1).toVar(), nv2 = nv.mul(nv).toVar(), cap = mix(float(2.4), float(.8), smoothstep(.022, .05, wet.lean)).toVar(), sl0 = wet.lean.mul(1.55).toVar(), sc0 = wet.lean.mul(.8).toVar();
+      const mine = lying(v, FOURS).toVar(), along = C => v.x.mul(C.x).add(v.z.mul(C.y)), aside = C => v.z.mul(C.x).sub(v.x.mul(C.y));
+      Loop(mine.notEqual(0), () => {
+        const i = first(mine).toVar(), C = rows.element(i).toVar(), A = rows.element(i.add(1)).toVar(), B = rows.element(i.add(2)).toVar();
+        // (the eye, the lamp and C lie in one upright plane, so both ways lie equally far beside it; ra, rs: how far a facet must lean, along and across)
+        const l = vec3(A.x.sub(p.x), A.y, A.z.sub(p.y)).toVar(), near = dot(l, l).toVar(), d2 = inverseSqrt(near).toVar(), nl = A.y.mul(d2).toVar(), hy = nv.add(nl).toVar(), one_hy = one.div(hy).toVar();
+        const rs = aside(C).mul(d1.add(d2)).mul(one_hy).toVar(), ra = along(C).mul(d1).add(l.x.mul(C.x).add(l.z.mul(C.y)).mul(d2)).mul(one_hy).toVar();
+        const edge = one.sub(smoothstep(.45 * LONG, LONG, abs(ra))).mul(one.sub(smoothstep(.4, 1, abs(rs).div(A.w.add(WIDE)))));
+        const sl = sl0.add(A.w.mul(.4)).toVar(), sc = sc0.add(A.w).toVar(), qa = ra.sub(dot(wet.tilt, C.xy)).div(sl).toVar(), qs = rs.sub(wet.tilt.y.mul(C.x).sub(wet.tilt.x.mul(C.y))).div(sc).toVar(), f = qa.mul(qa).add(qs.mul(qs)).add(1).toVar();
+        const k = one.sub(hy.mul(sqrt(ra.mul(ra).add(rs.mul(rs)).add(1))).mul(.5)).max(0).toVar(), k2 = k.mul(k).toVar(), fres = k2.mul(k2).mul(k).mul(.96).add(.04), a2 = sl.mul(sl).toVar(), dull = one.sub(a2).toVar(), shade = nl.mul(sqrt(nv2.mul(dull).add(a2))).add(nv.mul(sqrt(nl.mul(nl).mul(dull).add(a2))));
+        const lit = fres.mul(nl).mul(wet.carry).mul(B.w).toVar();      // (over what follows it is how bright the lamp lies here, against the most the ground shows of it: x / (x + 1))
+        c.rgb.assign(mix(c.rgb, B.rgb.mul(cap), lit.div(lit.add(near.add(2).mul(f).mul(f).mul(sl).mul(sc).mul(shade).mul(cap).mul(Math.PI))).mul(edge))); mine.assign(mine.bitAnd(mine.sub(1)));
       });
       return c;
     })();
 
-    // The same for the slowest machines: a few lamps, one after the other without a loop, each with a third of the sums (two of
-    // the lengths are the same for all, both ways lie in one upright plane).
+    // The same for the slowest machines: fewer lamps, each with a third of the sums (two of the lengths are the same for all).
     const few = () => Fn(() => {
-      const c = TSL.output.toVar(), p = wet.at, v = vec3(U.eye.x.sub(p.x), U.eye.y, U.eye.z.sub(p.y)).toVar(), d1 = inverseSqrt(dot(v, v)).toVar(), nv = v.y.mul(d1).toVar(), cap = mix(float(2.4), float(.8), smoothstep(.022, .05, wet.lean)).toVar(), sl0 = wet.lean.mul(1.55).toVar(), sc0 = wet.lean.mul(.8).toVar();
-      for (let i = 0; i < SMEARS.low.lamps; i++) {
-        const [C, A, B] = [0, 1, 2].map(k => rows.element(int(i * 3 + k))), l = vec3(A.x.sub(p.x), A.y, A.z.sub(p.y)).toVar(), near = dot(l, l).toVar(), d2 = inverseSqrt(near).toVar(), nl = A.y.mul(d2).toVar(), hy = nv.add(nl).toVar();
+      const c = TSL.output.toVar(), p = wet.at, v = vec3(U.eye.x.sub(p.x), U.eye.y, U.eye.z.sub(p.y)).toVar(), d1 = inverseSqrt(dot(v, v)).toVar(), nv = v.y.mul(d1).toVar(), cap = mix(float(2.4), float(.8), smoothstep(.022, .05, wet.lean)).toVar(), sl0 = wet.lean.mul(1.55).toVar(), sc0 = wet.lean.mul(.8).toVar(), mine = lying(v, Math.ceil(SMEARS.low.lamps / 4)).toVar();
+      Loop(mine.notEqual(0), () => {
+        const i = first(mine).toVar(), C = rows.element(i).toVar(), A = rows.element(i.add(1)).toVar(), B = rows.element(i.add(2)).toVar(), l = vec3(A.x.sub(p.x), A.y, A.z.sub(p.y)).toVar(), near = dot(l, l).toVar(), d2 = inverseSqrt(near).toVar(), nl = A.y.mul(d2).toVar(), hy = nv.add(nl).toVar();
         const rs = v.z.mul(C.x).sub(v.x.mul(C.y)).mul(d1.add(d2)).div(hy).toVar(), ra = v.x.mul(C.x).add(v.z.mul(C.y)).mul(d1).add(l.x.mul(C.x).add(l.z.mul(C.y)).mul(d2)).div(hy).toVar();
-        const sl = sl0.add(C.z.mul(.4)).toVar(), sc = sc0.add(C.z).toVar(), qa = ra.sub(dot(wet.tilt, C.xy)).div(sl).toVar(), qs = rs.sub(wet.tilt.y.mul(C.x).sub(wet.tilt.x.mul(C.y))).div(sc).toVar(), f = qa.mul(qa).add(qs.mul(qs)).add(1).toVar();
-        const edge = one.sub(ra.mul(ra).mul(1 / (LONG * LONG))).max(0).mul(one.sub(rs.mul(rs).mul(1 / (WIDE * WIDE))).max(0)), k = one.sub(hy.mul(.5)).toVar(), k2 = k.mul(k), fres = k2.mul(k2).mul(k).mul(.96).add(.04), shade = mix(nl.mul(nv).mul(2), hy, sl);
-        const x = fres.mul(nl).mul(wet.carry).mul(B.w).div(near.add(2).mul(f.mul(f)).mul(sl.mul(sc)).mul(shade).mul(cap.mul(Math.PI))).toVar();
-        c.rgb.assign(mix(c.rgb, B.rgb.mul(cap), x.div(x.add(1)).mul(edge)));
-      }
+        const sl = sl0.add(A.w.mul(.4)).toVar(), sc = sc0.add(A.w).toVar(), qa = ra.sub(dot(wet.tilt, C.xy)).div(sl).toVar(), qs = rs.sub(wet.tilt.y.mul(C.x).sub(wet.tilt.x.mul(C.y))).div(sc).toVar(), f = qa.mul(qa).add(qs.mul(qs)).add(1).toVar();
+        const edge = one.sub(ra.mul(ra).mul(1 / (LONG * LONG))).max(0).mul(one.sub(rs.mul(rs).mul(1 / (WIDE * WIDE))).max(0)), k = one.sub(hy.mul(.5)).toVar(), k2 = k.mul(k), fres = k2.mul(k2).mul(k).mul(.96).add(.04), shade = mix(nl.mul(nv).mul(2), hy, sl), lit = fres.mul(nl).mul(wet.carry).mul(B.w).toVar();
+        c.rgb.assign(mix(c.rgb, B.rgb.mul(cap), lit.div(lit.add(near.add(2).mul(f).mul(f).mul(sl).mul(sc).mul(shade).mul(cap).mul(Math.PI))).mul(edge))); mine.assign(mine.bitAnd(mine.sub(1)));
+      });
       return c;
     })();
 
@@ -336,12 +345,26 @@
       stats.lamps = U.many.value = n; const thick = (scene.fog ? scene.fog.density : 0) * .8;
       for (let i = 0; i < n; i++) {
         const s = best[i], k = much[i], y = Math.max(.1, s.y), dx = eye.x - s.x, dz = eye.z - s.z, d = Math.sqrt(dx * dx + dz * dz) || 1, m = Math.sqrt(d * d + (y + eye.y) * (y + eye.y)) * thick, top = Math.max(s.r, s.g, s.b, 1e-4);
-        // (the streak ends where the ground would have to lean by more than LONG: found by halving, along the line from the eye to the lamp)
-        const w = ((s.soft || .01) + WIDE) * Math.max(y, eye.y), lo = ends(-LONG * 1.2, eye.y, y, d), hi = ends(LONG * 1.2, eye.y, y, d);
-        data[i * 3].set(dx / d / w, dz / d / w, (lo + hi) / 2 / w, (hi - lo) / 2 / w); if (tier === SMEARS.low) data[i * 3].set(dx / d, dz / d, Math.min(.9, s.soft || .01), 0); data[i * 3 + 1].set(s.x - x, y, s.z - z, Math.min(.9, s.soft || .01) + Math.round(beats[i] * 8)); data[i * 3 + 2].set(s.r / top, s.g / top, s.b / top, top * k * gain.value * .5 * Math.exp(-m * m));
+        const soft = Math.min(.9, s.soft || .01), C = data[i * ROWS], lo = ends(-LONG * 1.04, eye.y, y, d), hi = ends(LONG * 1.04, eye.y, y, d);
+        C.set(dx / d, dz / d, 0, 0); streak(C, tier === SMEARS.low ? WIDE : soft + WIDE, lo, hi, eye.y, y, d);
+        for (let k = 0, o = (i >> 2) * 6; k < 6; k++) lies[o + k].setComponent(i & 3, k === 0 ? C.x : k === 1 ? C.y : k === 2 ? C.z : k === 3 ? C.w : k === 4 ? (lo + hi) / 2 : (hi - lo) / 2);
+        data[i * ROWS + 1].set(s.x - x, y, s.z - z, soft); data[i * ROWS + 2].set(s.r / top, s.g / top, s.b / top, power[i] = top * k * gain.value * .5 * Math.exp(-m * m));
       }
-      if (tier === SMEARS.low) for (let i = n; i < tier.lamps; i++) data[i * 3 + 2].set(0, 0, 0, 0);
+      for (let i = n; i < FOURS * 4; i++) lies[(i >> 2) * 6 + 5].setComponent(i & 3, -1);      // (nobody's)
       U.eye.value.set(eye.x - x, eye.y, eye.z - z);
+    }
+    // How wide a streak is, as a straight line from under the eye to its lamp (C.z + C.w a metre): the facets there may lean by `most`
+    // across the way. Nearly straight it is in truth; laid along its ends and lifted until none of it stands out.
+    function streak(C, most, lo, hi, e, y, d) {
+      const wide = t => { let w = 0; for (let k = 0; k < 2; k++) { const u = Math.sqrt(t * t + e * e + w * w), v = Math.sqrt((d - t) * (d - t) + y * y + w * w); w = most * (e * v + y * u) / (u + v); } return w; };
+      const a = wide(lo), b = (wide(hi) - a) / (hi - lo); let up = 0; for (let i = 1; i < 8; i++) { const t = lo + (hi - lo) * i / 8; up = Math.max(up, wide(t) - a - b * (t - lo)); }
+      C.z = a - b * lo + up * 1.1 + .02; C.w = b;
+    }
+    // A lamp that falters, as life.js has it for the lamps themselves (P.live), in numbers.
+    const ramp = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
+    function falter(x, z, clock) {
+      const t = clock + x * .013 + z * .019, buzz = Math.sin(t * 41) + Math.sin(t * 27.3), bad = ramp(1.15, 1.45, Math.sin(t * .41) + Math.sin(t * .93 + 1.3) + Math.sin(t * .17) * .6);
+      return (1 - Math.abs(buzz) * .045) * (1 - bad) + (buzz >= .15 ? .9 : .1) * bad;
     }
     // How far from the eye (e high) towards a lamp (y high, d off) the ground must lean by r to throw it here.
     function ends(r, e, y, d) {
@@ -358,7 +381,7 @@
       const m = c.matrixWorld.elements, x = -m[8], z = -m[10], flat = Math.hypot(x, z), half = Math.atan(1 / c.projectionMatrix.elements[0]) + .22; if (flat < .8 || half > 1.5) return;
       cone.x = x / flat; cone.z = z / flat; cone.cos = Math.cos(half);
     }
-    const best = new Array(N).fill(null), much = new Float32Array(N), rank = new Float32Array(N), beats = new Float32Array(N);
+    const best = new Array(N).fill(null), much = new Float32Array(N), rank = new Float32Array(N), beats = new Float32Array(N), power = new Float32Array(N);
     function offer(n, eye, s, k, beat) {
       const H = Math.max(.1, s.y), e = Math.max(.2, eye.y), dx = s.x - eye.x, dz = s.z - eye.z, D2 = dx * dx + dz * dz, way = Math.sqrt(D2 + (H + e) * (H + e)), up = (H + e) / way, far = way * H / (H + e), m = way * (scene.fog ? scene.fog.density : 0) * .8, w = 1 - up, w2 = w * w; if (D2 > 16 && dx * cone.x + dz * cone.z < Math.sqrt(D2) * cone.cos) return n;
       const v = (w2 * w2 * w * .96 + .04) * GAIN * 5 / ((far * far + 2) * Math.sqrt(up * up * .97 + .03)) * Math.exp(-m * m) * Math.max(s.r, s.g, s.b) * k; if (v < .006) return n;

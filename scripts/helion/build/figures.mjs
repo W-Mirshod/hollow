@@ -613,7 +613,7 @@ const STATUES = {
     const field = (x, y, z) => { const d = Math.max(at(x, y, z), crack(x, y, z)), g = ground(x, y, z), k = clamp(.5 + .5 * (g - d) / .9); return lerp(g, d, k) - .9 * k * (1 - k); };
     return carved({ field, cage: [[-5.4, 0, -4.8], [6, 15.4, 6.2], .16], k: .185, counts: [1500, 380, 84], tint: scaled(marbled(231, 2, 1, .7), 4), seed: 232, rough: .035, saltTo: ground });
   },
-  // Under the weeping ones: what they weep has run down it for a very long time
+  // Under the kings of the avenue: something dark has run down it for a very long time
   plinth_weep() {
     const R2 = Math.SQRT2, turn = { rot: [0, PI / 4, 0] }, ivory = marbled(241, 4, .04, .35), INK = [.1, .095, .105], full = [[.8, 0], [.8, .19], [.765, .215], [.75, .26], [.69, .3], [.672, .33], [.672, .84], [.7, .87], [.75, .9], [.765, .925], [.8, .94], [.8, 1.08], [.785, 1.1], [0, 1.1]], small = [[.8, 0], [.8, .19], [.672, .32], [.672, .84], [.8, .94], [.8, 1.1], [0, 1.1]], least = [[.8, 0], [.68, .3], [.68, .84], [.8, .94], [.8, 1.1], [0, 1.1]];
     const worn = m => warp(m, (x, y, z) => { const c = Math.min(Math.abs(x), Math.abs(z)), e = Math.max(Math.abs(x), Math.abs(z)), hit = smooth(.52, .8, c) * smooth(.62, .8, e) * Math.max(0, noise(x * 2.3 + 4, y * 5, z * 2.3, 12) + .15) * .16, w = 1 - hit; return [x * w + noise(x * 4, y * 5, z * 4, 2) * .008, y < .01 ? 0 : y - (y > 1.05 ? hit * .5 + smooth(.5, 0, e) * .015 : 0) + noise(x * 5, y * 5, z * 5, 3) * .005, z * w + noise(x * 4, y * 5, z * 4, 4) * .008]; }, 34);

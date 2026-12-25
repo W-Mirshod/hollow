@@ -21,6 +21,7 @@
   const FREE = 5;           // guns/s: below this a swipe moves one gun, above it the row rolls on
   const FAR = 16;           // guns, the longest flick
   const THUMB = 104;        // px: a flick is measured against guns at least this far apart, so it goes as far on a small phone
+  const REACH = 88;         // px: the least a finger travels for one gun, however small the picker is drawn
   const POOL = 7;           // elements drawn with; at most five are ever in sight
   const REST = 1.5;         // s after the last movement until the side guns dim
 
@@ -190,12 +191,12 @@
       },
       // A finger on the dial (controls.js): x in px, t in ms; `side`: px from the dial's middle.
       hand(phase, x, t, side) {
-        if (phase === 'grab') { if (dial.guns.length) { swipe = new Swipe(x, t, pitch()); dial.grab(); } return; }
+        if (phase === 'grab') { if (dial.guns.length) { swipe = new Swipe(x, t, Math.max(REACH, pitch())); dial.grab(); } return; }
         if (!swipe) return;
         if (phase === 'move') { dial.drag(swipe.move(x, t)); return; }
         const s = swipe; swipe = null;
         if (phase !== 'drop') { dial.cancel(); return; }
-        const off = (side || 0) / s.pitch;
+        const off = (side || 0) / pitch();
         pick(s.still ? dial.tap(Math.abs(off) > .5 ? Math.sign(off) : 0) : dial.drop(s.speed(t)));
       },
       snapshot: () => ({ guns: dial.guns.slice(), pos: dial.pos, goal: dial.goal, mode: dial.mode, middle: dial.middle, current: dial.current, live })
