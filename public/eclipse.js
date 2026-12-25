@@ -1,4 +1,4 @@
-// The Hollow: level 2, B2 · The Eclipse. An open plain ten kilometres across, ringed by the Crown, a wall of standing
+// The Hollow: level 1, The Eclipse. An open plain ten kilometres across, ringed by the Crown, a wall of standing
 // stones nobody has ever passed. At its heart, on the altar, a glowing kit waits; taking it rings the survivor with
 // fire, the sun is eaten, and the dead climb out of their graves while things dive from the air. Three waves, then the
 // Congregation; when it falls the gate in the Crown opens, two kilometres north, and everything the plain has buried runs

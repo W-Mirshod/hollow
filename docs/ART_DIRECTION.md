@@ -22,7 +22,7 @@ Each level has one look, and two of them slide into a deeper variant as the leve
 | B2 The Eclipse | `eclipse` → `eclipseDeep` (follows the eclipse) | A sick, jaundiced afternoon that turns into a drained night with crushed blacks and a hard amber rim. Exposure is pulled down to 0.86. |
 | B1 ward / maze floors | `hell` (`manor` for the manor) | Sodium tubes over wet green-black tile, or candle amber in a brown-black house |
 | L3 Blood Eclipse | `bloodeclipse` → `bloodeclipseDeep` (follows totality) | Ivory, black and one red: a white city under an ember sun early on, moon-pale under the swallowed one, with a ring of dull red evening round the horizon and lanterns for warmth. Shade stays a cool bone grey, never black |
-| L5 The Hollow Heart | `heart` | A drowned teal cave under false stars, candle amber in it, and one red that nothing else has: the Heart's |
+| L4 The Hollow Heart | `heart` | A drowned teal cave under false stars, candle amber in it, and one red that nothing else has: the Heart's |
 | S1 / S2 | `garden`, `graveyard` | Silver moonlight on a verdigris churchyard |
 
 Each look sets: lift, gamma and gain per channel (ASC CDL style), split-tone shadow and highlight tints with a balance, saturation, `keepReds`, black crush (`toe`), contrast, bloom gain and threshold, vignette, grain, chromatic fringing, a fog tint and an exposure multiplier.

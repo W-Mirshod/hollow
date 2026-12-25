@@ -58,6 +58,13 @@ Cars: two to four pickups stand on the High Street and by the waterworks. The st
 of it within 450 m of the market; a car is for looking at the other nine kilometres, and for getting away from a Butcher.
 Streets must stay passable for one: at least 3.2 m clear between parked cars.
 
+## Its place in a run
+
+The second level: The Eclipse's gate leads to the bus, and the helicopter sets the survivors down on L3 · Blood Eclipse. Whoever
+comes back finds the night over (`initialState(S, players, true)`: `settled`): they stand at `layout().back` on the market, the
+lamps burn, and the helicopter waits on its pad for as long as it takes. The road behind the bus (`layout().stern`) leads back to
+The Eclipse. The same town is also in the level list as a night of its own, which ends with the ride.
+
 ## The story, ten steps (public/city.js)
 
 Map (in the bus) → key (one of four houses or shops) → fuse 1 in a boarded house → fuse 2 in a school, clinic, cinema or

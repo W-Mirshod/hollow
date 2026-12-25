@@ -252,6 +252,6 @@ test('in the country itself every place of the story is reached, by the living a
 test('nothing here reads the old grid, and the game plays it as the last level', () => {
   const heart = read('public/heart.js'), game = read('public/game.js'), boot = read('public/boot.mjs');
   assert.doesNotMatch(heart, /\bCELL\b|cellOf|\bgrid\b|gridChanged|solidCell|downhill/); assert.match(heart, /ctx\.pace/);
-  assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR:f/); assert.match(game, /code:'L5',name:'The Hollow Heart'/); assert.match(game, /FLOOR_LIST\[i\]\.id==='garden'&&OSSUARY_INDEX>=0\?OSSUARY_INDEX:i/);
-  assert.ok(!fs.existsSync(path.join(__dirname, '../public/train.js'))); assert.doesNotMatch(game, /HollowTrain|isTrain|code:'L4'|CONDUCTOR_KEY|giveKey/);
+  assert.match(game, /f\.id==='graveyard'&&HEART_ON\?HEART_FLOOR:f/); assert.match(game, /code:TOWN_ON\?'L4':'L5',name:'The Hollow Heart'/); assert.match(game, /ORDER=\[B1_ON\?\['b1'\]:\[\],\['hollow'\],TOWN_ON\?\['city'\]:\[\],\['bloodeclipse','garden'\],\['heart','graveyard'\]\]/);
+  assert.ok(!fs.existsSync(path.join(__dirname, '../public/train.js'))); assert.doesNotMatch(game, /HollowTrain|isTrain|CONDUCTOR_KEY|giveKey/);
 });
