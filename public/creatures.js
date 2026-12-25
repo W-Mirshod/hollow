@@ -171,10 +171,11 @@
     // How far along a shot (o, unit d) it meets the creature's head where the head really is, or -1. A level's own test
     // takes a body for an upright post over its feet: a crawler's face hangs out in front of that and rears up over it.
     const _c = new THREE.Vector3();
-    function headAt(b, rig, o, d, max) {
+    // grow: how much larger than the skull itself the target is.
+    function headAt(b, rig, o, d, max, grow = 1) {
       if (!b || !b.headBone || !rig || !rig.skull) return -1;
       b.headBone.updateWorldMatrix(true, false);
-      const r = rig.skull.r * b.headBone.getWorldScale(_c).x; _c.copy(rig.skull.at).applyMatrix4(b.headBone.matrixWorld).sub(o);
+      const r = rig.skull.r * grow * b.headBone.getWorldScale(_c).x; _c.copy(rig.skull.at).applyMatrix4(b.headBone.matrixWorld).sub(o);
       const t = _c.dot(d); if (t < 0) return -1;
       const gap = _c.lengthSq() - t * t; if (gap > r * r) return -1;
       const at = Math.max(0, t - Math.sqrt(r * r - gap)); return at < max ? at : -1;

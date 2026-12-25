@@ -164,7 +164,7 @@ test.describe('touch viewmodel',()=>{
     await expect(page.locator('#touchControls')).toBeVisible();
     expectViewmodel(await advance(page,.35),'rifle');
     for(const id of ['pistol','shotgun','rifle']){
-      await page.locator('.touch-weapon').tap();expectViewmodel(await advance(page,.3),id);
+      await page.locator('#touchGuns').tap({position:{x:168,y:26}});expectViewmodel(await advance(page,.3),id);
       for(const on of [false,true]){
         await page.locator('.touch-torch').tap();const s=await advance(page,.05);
         expect(s.torchOn).toBe(on);expectViewmodel(s,id);

@@ -149,7 +149,7 @@ test('game.js dresses partners lazily, lighter on the low tier, compiled before 
   assert.match(g, /function claimRig\(r\)\{[^\n]*dressRig\(o\);return o;\}/, 'a partner is dressed when they first show up');
   assert.doesNotMatch(g.match(/function makeRig\(\)\{[\s\S]*?\n\}/)[0], /dressRig/, 'the boot avatar is not dressed (no download in solo)');
   // The partner's state reaches the body.
-  assert.match(g, /down:!!R\.dn&&!dying,carried:!!R\.cb,seat,revive:!!R\.rg,carrying:!!R\.cr&&!R\.cv,dead:dying/);
+  assert.match(g, /down:!!R\.dn&&!dying,carried:!!R\.cb,seat,shoot:t-\(R\.shotAt\?\?-9\)<1\.4,revive:!!R\.rg,carrying:!!R\.cr&&!R\.cv,dead:dying/);
   assert.match(g, /seatPose\(rv,R\.rd\[1\]\)/);
   assert.match(g, /function seatPose\(v,i\)\{if\(i===0\)return 'drive';/);
   // A rigged body lies in its own pose: no tipping of the avatar root.

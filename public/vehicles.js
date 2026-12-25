@@ -12,7 +12,7 @@
    HollowVehicles.create({ THREE, scene, quality }) returns
      spawn(list) list() get(id) nearest(p, range) drive(id, input, dt, world) apply(id, pose) pose(id) seat(id, i)
      (seat 0 drives; the rest carry teammates: pickSeat and nextSeat choose one, given the seats others hold)
-     damage(id, amount) bumper(id) clear() snapshot() dispose().
+     damage(id, amount) touches(id, x, z, r) clear() snapshot() dispose().
    A vehicle's state: { id, kind, x, y, z, yaw, speed, vx, vy, vz, steer, rotor, hp, fuel, wreck, driver, pitch, roll }.
    yaw: the direction it faces, the camera's convention: forward is (-sin yaw, -cos yaw). */
 (function (root, factory) {
@@ -80,6 +80,8 @@
   const ENTER = 3.4;   // how close a survivor must stand to get in (from the vehicle's middle, plus half its length)
   const MAX_ALT = 75;
   const SIGHT = 380;   // m from the eye at which one is no longer drawn (update's eye)
+  const GLASS = /glass|vitre|cabine/i;   // see-through: drawn from afar too
+  const FAR = Object.freeze({ low: 28, medium: 40, high: 48 });   // m from which one standing still is one small shape, one draw instead of a dozen
 
   function make(spec) {
     const K = KINDS[spec.kind];
@@ -215,13 +217,25 @@
     for (let k = 1; k < n; k++) { const i = (f + k) % n; if (!holds(taken, i)) return i; }
     return n ? f : -1;
   }
-  // The front bumper (cars) or the skids (helicopters): what a moving vehicle runs into. { x, z, r }.
-  function bumperAt(v) {
-    const K = KINDS[v.kind];
-    if (!K) return null;
-    if (K.type === 'heli') return { x: v.x, z: v.z, r: K.width };
-    const fx = -Math.sin(v.yaw) * Math.sign(v.speed || 1), fz = -Math.cos(v.yaw) * Math.sign(v.speed || 1);
-    return { x: v.x + fx * (K.length / 2 - .3), z: v.z + fz * (K.length / 2 - .3), r: K.width * .75 };
+  // Does a moving vehicle run into (or over) a body of radius r at (x, z)? 0: no. Otherwise which side of its middle
+  // the body is on, 1 right or -1 left. A car hits with its whole footprint, save what it is already pulling away from.
+  function touches(v, x, z, r) {
+    const K = KINDS[v && v.kind]; if (!K) return 0;
+    const dx = x - v.x, dz = z - v.z, c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+    const right = dx * c - dz * sn, ahead = -(dx * sn + dz * c) * Math.sign(v.speed || 1), side = right < 0 ? -1 : 1;
+    if (K.type === 'heli') return Math.hypot(dx, dz) <= K.width + r ? side : 0;
+    return Math.abs(right) <= K.width / 2 + r * .7 && ahead <= K.length / 2 + r * .7 && ahead >= -K.length * .3 ? side : 0;
+  }
+  // What a knock at `speed` (m/s) does. foe: { hp (at full health), r, boss }. Returns null when it is too slow to hurt,
+  // else { kills, damage (to the body), hull (to the vehicle), speed (what is left of the vehicle's) }. The dead go under
+  // the wheels; a boss, or one as big, takes a heavy blow, stays up and throws the car back.
+  const RAM = Object.freeze({ slow: 3, tough: 20, kill: 30, blow: .8, dent: 2.5, bounce: -.25 });
+  function ram(speed, foe) {
+    const s = Math.abs(finite(speed, 0)), f = foe || {};
+    if (s < RAM.slow) return null;
+    if (f.boss || f.hp >= RAM.tough) return { kills: false, damage: s * RAM.blow, hull: s * RAM.dent, speed: speed * RAM.bounce };
+    const heavy = f.hp >= 6;
+    return { kills: true, damage: RAM.kill, hull: heavy ? 3.5 : 1.5, speed: speed * (heavy ? .92 : .97) };
   }
 
   // A point in the vehicle's own frame ([x right, y up, z back]) in the world: { x, y, z }.
@@ -367,7 +381,7 @@
     }
 
     /* ---------- the real models ---------- */
-    const models = new Map(), wantModels = o.models !== false && typeof document !== 'undefined' && typeof URL === 'function';
+    const models = new Map(), smalls = new Map(), wantModels = o.models !== false && typeof document !== 'undefined' && typeof URL === 'function';
     let modelsLoading = null;
     // Starts (once) the download of every kind's model; resolves when all have arrived or failed. Each vehicle is
     // dressed the moment its kind's model is in.
@@ -384,6 +398,7 @@
             const gltf = await loader.loadAsync(stamped(new URL(kind + '.glb', base).href));
             if (disposed) return;
             gltf.scene.updateMatrixWorld(true);
+            const small = gltf.scene.getObjectByName('far'); if (small) { small.removeFromParent(); small.traverse(m => { if (m.isMesh) { m.material = afar(m.material); m.receiveShadow = true; } }); smalls.set(kind, small); }
             gltf.scene.traverse(m => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; if (m.material && m.material.map) m.material.map.anisotropy = 4; age(m); } });
             models.set(kind, gltf.scene);
             for (const v of vehicles.values()) if (v.kind === kind) dress(v);
@@ -407,6 +422,13 @@
       const paint = mix(mix(mix(vec3(.058, .083, .068).mul(n.mul(.16).add(1)), vec3(.115, .046, .02), rust), vec3(.13, .095, .057), mud.mul(.8)), vec3(.17, .152, .118), ash);
       const old = own(new THREE.MeshStandardNodeMaterial({ roughness: .62, metalness: 0, side: m.side })); old.userData.aged = true;
       old.colorNode = paint; old.emissiveNode = paint.mul(fill); mesh.material = old;
+    }
+    // The small shapes: one picture, tinted in their corners. They take the light as the big ones do.
+    function afar(old) {
+      const map = own(old.map); old.dispose(); if (map) map.anisotropy = 4;
+      if (!fill || !THREE.MeshStandardNodeMaterial) { const m = own(new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .74, metalness: .08 })); m.color.setScalar(.6); return m; }
+      const m = own(new THREE.MeshStandardNodeMaterial({ roughness: .74, metalness: .08 })), c = T.attribute('color', 'vec3').mul(.6);
+      m.colorNode = map ? T.texture(map).rgb.mul(c) : c; m.emissiveNode = m.colorNode.mul(fill); return m;
     }
     // Light from nowhere on their own colours, for a level where they stand against the sun. null: none.
     function light(color) {
@@ -448,6 +470,8 @@
         const tail = part('tail'); if (tail) v.tail3d = tail;
       }
       for (const c of v.body.children.slice()) if (!c.visible) v.body.remove(c);   // the stand-in is not needed again
+      const small = smalls.get(v.kind);   // (both are there until the first update, so that a level's warm-up meets both)
+      if (small) { v.small = small.clone(true); v.small.traverse(m => { if (m.isMesh) m.castShadow = shadow; }); v.body.add(v.small); v.whole = undefined; v.shell = []; shape.traverse(m => { if (m.isMesh && !(m.material.transparent && GLASS.test(m.material.name))) v.shell.push(m); }); }
       v.burnt = false;   // a wreck dressed late burns again on its next update
       place(v);
     }
@@ -555,6 +579,12 @@
           if (v.g && v.g.visible === far) { v.g.visible = !far; if (far && v.smoke) for (const p of v.smoke) p.s.visible = false; }
           if (far) continue;
         }
+        // From afar one that stands still is its small shape.
+        if (v.small) {
+          const still = c.eye && v.id !== c.driven && !(v.net && v.driver != null) && !(v.rotor > .01) && Math.abs(v.speed || 0) < .1, from = (FAR[quality] || FAR.high) * (v.whole ? 1 : .92);
+          const small = !!still && (v.x - c.eye.x) ** 2 + (v.y - c.eye.y) ** 2 + (v.z - c.eye.z) ** 2 > from * from;
+          if (v.whole !== !small) { v.small.visible = small; v.whole = !small; for (const m of v.shell) m.visible = !small; }
+        }
         // Wheels, rotors, lamps.
         if (v.wheels) for (const wh of v.wheels) { wh.spin.rotation.x = -v.wheel; wh.pivot.rotation.y = wh.front ? -v.steer * .55 : 0; }
         if (v.rotor3d) { v.rotor3d.rotation.y = v.rotorAngle; v.tail3d.rotation.x = v.rotorAngle * 2.3; v.disc.material.opacity = Math.max(0, v.rotor - .4) * .35; }
@@ -618,11 +648,11 @@
       spawn, clear, drive, apply, pose, update, nearest, damage, snapshot, dispose,
       list: () => [...vehicles.values()], get: id => vehicles.get(id) || null,
       seat: (id, i) => { const v = vehicles.get(id); return v ? seatAt(v, i) : null; },
-      bumper: id => { const v = vehicles.get(id); return v ? bumperAt(v) : null; },
+      touches: (id, x, z, r) => { const v = vehicles.get(id); return v ? touches(v, x, z, r) : 0; },
       setQuality: q => { if (q) quality = q; }, root, load, light,
       dressed: () => [...vehicles.values()].filter(v => v.shape).map(v => v.kind)
     });
   }
 
-  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, bumperAt, pointAt, pumpFor, refuel, fuelStops, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
+  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, touches, ram, RAM, pointAt, pumpFor, refuel, fuelStops, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
 });

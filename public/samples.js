@@ -19,7 +19,7 @@
     crawler: ['hound', 1.06], hound: ['hound', .96],
     colossus: ['giant', .9], eclipsed: ['giant', .86], mother: ['giant', .96], brute: ['giant', 1.08], butcher: ['giant', 1.02],
     shade: ['shade', .96], grinner: ['shade', .88], lurker: ['shade', 1.06], wraith: ['shade', .82],
-    fiend: ['wing', .94], skull: ['wing', 1.1], stonewing: ['wing', .86], mourner: ['wing', .9],
+    fiend: ['wing', .94], skull: ['wing', 1.1], stonewing: ['wing', .86],
     follower: ['stalk', 1]
   });
   // The game's cues, in the five things a throat was recorded doing.

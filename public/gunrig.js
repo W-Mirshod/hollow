@@ -437,14 +437,19 @@
 
     // ---------- the public calls ----------
     function ready(kind) { const r = rigs.get(kind); return !!(r && r.root && !r.loading); }
+    // Guns passed over on the way to another are not fetched: a rig still missing loads once its gun has stayed in the
+    // hands for SETTLE seconds (the built gun shows meanwhile), so a quick spin through them does not stall the game.
+    const SETTLE = .12;
+    let settleT = 0;
     function select(kind, drawTime) {
       if (active && active.kind !== kind) { active.root.visible = false; }
       activeKind = kind; active = null;
       const r = rigs.get(kind);
-      if (!r || !r.root) { load(kind); return false; }
+      if (!r || !r.root) { settleT = SETTLE; return false; }
+      settleT = 0;
       active = r; r.lastUse = ++useT;
       const len = r.durations.draw || 0;
-      if (len) play(r, [{ clip: 'draw', reps: 1 }], fitRate(len, drawTime || .55, .9, 2.4), 0);
+      if (len) play(r, [{ clip: 'draw', reps: 1 }], fitRate(len, drawTime || .55, .9, 5), 0);
       else toIdle(r);
       return true;
     }
@@ -502,6 +507,7 @@
     // spin (0-1), worldFov, scopeHide }. Returns true while a rig is in the hands (the built gun then hides).
     const hipQ = new THREE.Quaternion(), poseQ = new THREE.Quaternion(), posePos = new THREE.Vector3(), pivotNow = new THREE.Vector3();
     function update(dt, pose) {
+      if (settleT > 0 && (settleT -= dt) <= 0) load(activeKind);
       const r = active;
       if (!r || !r.root || !pose.visible) { if (r && r.root) r.root.visible = false; redDot.visible = false; return false; }
       r.lastUse = useT;
