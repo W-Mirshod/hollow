@@ -75,7 +75,7 @@ test('co-op: two go from The Eclipse to the night town and fly on to Blood Eclip
   test.setTimeout(900000);
   // (in a browser of its own: a page behind another gets no animation frames)
   const other=await browser.browserType().launch(test.info().project.use.launchOptions);
-  const contexts=await Promise.all([browser,other].map(b=>b.newContext({viewport:{width:960,height:600},deviceScaleFactor:SHOTS?2:1})));
+  const contexts=await Promise.all([browser,other].map(b=>b.newContext({viewport:{width:720,height:450}})));
   const both=await Promise.all(contexts.map(c=>c.newPage())),[host,mara]=both,each=f=>Promise.all(both.map(f));
   try{
     await ready(host,'Host');await ready(mara,'Mara');
@@ -91,6 +91,10 @@ test('co-op: two go from The Eclipse to the night town and fly on to Blood Eclip
     await expect.poll(()=>mara.evaluate(()=>HollowTest.city().status().landed),slow).toBe(true);
     await shot(mara,'9-coop-partner-in-the-town');
     await each(toPad);
+    // Both aboard: it leaves by itself. (The ride is thirteen seconds of game time, minutes on a software renderer.)
+    await expect.poll(()=>host.evaluate(()=>HollowTest.city().status().aboard.length),slow).toBe(2);
+    await expect.poll(()=>mara.evaluate(()=>HollowTest.city().status().away),slow).toBe(true);
+    await host.evaluate(()=>HollowTest.city().skip());
     await each(p=>on(p,'L3'));
     const down=await each(state);expect(down[0].seed).toBe(down[1].seed);expect(down[0].network.inGame&&down[1].network.inGame).toBe(true);
     await expect.poll(async()=>(await state(mara)).network.avatars,slow).toBe(1);await shot(mara,'10-coop-both-on-level-3');
