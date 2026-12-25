@@ -345,6 +345,8 @@
       st.kick *= Math.exp(-dt * 16); st.flinch *= Math.exp(-dt * 7);
       if (st.flash > 0) { st.flash -= dt; if (st.flash <= 0) ud.weapons[st.weapon].userData.muzzleFlash.visible = false; }
       ctl.hit *= Math.exp(-dt * 6);
+      // A driver who shoots has the gun up in one hand; the other stays on the wheel.
+      ctl.shoot = (ctl.shoot || 0) + ((pose === 'drive' && input.shoot ? 1 : 0) - (ctl.shoot || 0)) * k(12);
 
       // Pose changes, with their one-shot moves.
       if (pose !== ctl.pose) {
@@ -427,7 +429,7 @@
 
       // Upper-body layers stand down while lying or carried; seated bodies keep the aim.
       const lying = clamp(w.down + w.dead + w.carried + mw, 0, 1), upright = 1 - lying;
-      const handsBusy = clamp(lying + w.drive + w.revive + (input.carrying ? 1 : 0), 0, 1);
+      const handsBusy = clamp(lying + w.drive * (1 - ctl.shoot) + w.revive + (input.carrying ? 1 : 0), 0, 1);
       ctl.avatar.getWorldQuaternion(_wq);
       const right = _right.set(1, 0, 0).applyQuaternion(_wq);
       // Legs toward the motion, chest back toward the aim.
@@ -503,8 +505,9 @@
         }
         _grip.sub(_c.copy(hl.centre).applyQuaternion(_hq2));
         _pole.copy(POLE.Left).applyQuaternion(_wq);
-        reach(B.LeftArm, B.LeftForeArm, B.LeftHand, hl, _grip, _pole, _hq2, ctl.grip);
-        curl(hl, 1.0, 0.4, ctl.grip);
+        const both = ctl.grip * (1 - w.drive);
+        reach(B.LeftArm, B.LeftForeArm, B.LeftHand, hl, _grip, _pole, _hq2, both);
+        curl(hl, 1.0, 0.4, both);
       } else if (input.carrying && upright > 0.5) {
         // Carrying a partner: the right hand up on the body across the shoulders.
         B.RightArm.getWorldPosition(_grip);

@@ -1,0 +1,40 @@
+<!DOCTYPE html><!-- The photo studio of scripts/hud/guns.mjs: one real gun (models/guns/fp/) side on, muzzle to the right, on nothing. -->
+<script src="/public/visuals.js"></script><script src="/public/gunrig.js"></script>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const RIG = HollowGunRig, W = 720;
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0, 0); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15; renderer.setPixelRatio(1);
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const env = HollowVisuals.viewEnvironment(THREE);
+window.kinds = RIG.KINDS;
+// -> { url: a PNG, len: the gun's length in metres }
+window.shoot = async kind => {
+  const R = RIG.RIGS[kind], gltf = await loader.loadAsync('/public/models/guns/fp/' + kind + '.glb'), root = gltf.scene, scene = new THREE.Scene();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false; if (o.isSkinnedMesh) { o.visible = false; return; }   // the gloved arms
+    o.material = o.material.clone(); o.material.envMap = env; o.material.envMapIntensity = 3.2;
+    if ((R.hide || []).some(n => new RegExp('^' + n, 'i').test(o.name))) o.visible = false;
+  });
+  const idle = gltf.animations.find(a => a.name === 'idle'), mixer = new THREE.AnimationMixer(root);
+  if (idle) { mixer.clipAction(idle).play(); mixer.setTime(Math.min(Math.max(R.ref - R.clips.idle[0], 0), idle.duration)); }
+  // The bore along -Z: level, whatever the hold.
+  const dir = (R.ads && R.ads.dir) || [0, 0, 1], at = k => new THREE.Vector3(...RIG.toView(kind, k)), holder = new THREE.Group();
+  holder.quaternion.setFromUnitVectors(at(R.muzzle.map((x, i) => x + dir[i] * 10)).sub(at(R.muzzle)).normalize(), new THREE.Vector3(0, 0, -1));
+  holder.add(root); scene.add(holder); scene.updateMatrixWorld(true);
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  root.traverse(o => { if (!o.isMesh || !o.visible) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) box.expandByPoint(v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld)); });
+  for (const [color, power, x, y, z] of [[0xfff1da, 4.2, 2, 3, -1], [0xbfd2e0, 2.6, .6, 3, 2.5], [0xffd9a6, 1.1, 2, -1.5, -1]]) { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); scene.add(l); }
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x554f48, 1.5));
+  const len = box.max.z - box.min.z, w = len * 1.03, H = Math.round(W * (box.max.y - box.min.y) * 1.03 / w), h = w * H / W, y = (box.max.y + box.min.y) / 2, z = (box.max.z + box.min.z) / 2;
+  const cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, .01, 20); cam.position.set(5, y, z); cam.lookAt(0, y, z);
+  renderer.setSize(W * 2, H * 2); renderer.render(scene, cam);
+  const c = Object.assign(document.createElement('canvas'), { width: W, height: H }); c.getContext('2d').drawImage(renderer.domElement, 0, 0, W, H);
+  return { url: c.toDataURL('image/png'), len };
+};
+window.ready = true;
+</script>

@@ -22,3 +22,8 @@ roughness. Add one line per set: `<folder>: <Poly Haven id>, <author>, CC0, <lin
 - sky/helion-outlines: made for this game (`scripts/plain/sky.mjs outlines`)
 
 The Eclipse's own surfaces: `plain/CREDITS.md`. Blood Eclipse's: `helion/CREDITS.md`. The Hollow Heart's: `abyss/CREDITS.md`.
+
+## Gun picker (`hud/guns.webp`)
+
+Pictures of the game's own first-person gun models, rendered by `scripts/hud/guns.mjs`. The models are CC BY 4.0;
+their makers are named in `public/models/eclipse/CREDITS.html`.

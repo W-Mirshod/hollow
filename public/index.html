@@ -33,13 +33,13 @@
   <link rel="modulepreload" href="vendor/three/build/three.webgpu.js">
   <!-- Everything boot.mjs loads downloads now, in parallel; boot.mjs runs it in order. -->
   <link rel="modulepreload" href="postfx.mjs">
+  <link rel="modulepreload" href="bloom.mjs">
   <link rel="modulepreload" href="atmosphere.mjs">
   <link rel="modulepreload" href="realism.mjs">
   <link rel="modulepreload" href="weather.mjs">
   <link rel="modulepreload" href="landscape.mjs">
   <link rel="modulepreload" href="engine.mjs">
   <link rel="modulepreload" href="vendor/three/addons/tsl/display/GTAONode.js">
-  <link rel="modulepreload" href="vendor/three/addons/tsl/display/BloomNode.js">
   <link rel="modulepreload" href="vendor/three/addons/tsl/display/FXAANode.js">
   <link rel="preload" href="systems.js" as="script">
   <link rel="preload" href="creatures.js" as="script">
@@ -86,8 +86,10 @@
   <link rel="preload" href="heads.js" as="script">
   <link rel="preload" href="controls.js" as="script">
   <link rel="preload" href="aimassist.js" as="script">
+  <link rel="preload" href="gunwheel.js" as="script">
   <link rel="preload" href="chaos.js" as="script">
   <link rel="preload" href="hudfx.js" as="script">
+  <link rel="preload" href="gunpicker.js" as="script">
   <link rel="preload" href="killcam.js" as="script">
   <link rel="preload" href="killfx.js" as="script">
   <link rel="preload" href="kill-audio.js" as="script">
@@ -138,7 +140,7 @@
     <div class="vital vital-health" id="healthRow"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><div class="vital-body"><div class="vital-top"><span>Health</span><b id="healthText">100</b></div><div class="bar"><i id="healthBar"></i></div></div></div>
     <div class="vital vital-stam" id="stamRow"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v4M7 11l3-3.5 4 1.5 2 3 3 1M11 15l-1-5"/></svg><div class="vital-body"><div class="vital-top"><span>Stamina</span></div><div class="bar"><i id="stamBar"></i></div></div></div>
     <div class="vital vital-torch" id="batRow"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h9l5-3v12l-5-3H5z"/><path d="M8 9v6"/></svg><div class="vital-body"><div class="vital-top"><span>Torch</span></div><div class="bar"><i id="batBar"></i></div></div></div>
-    <div class="vital vital-noise" id="noiseRow"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg><div class="vital-body"><div class="vital-top"><span>Noise</span><em id="stanceText">Standing</em></div><div class="bar"><i id="noiseBar"></i></div></div></div>
+    <div class="vital vital-car idle" id="carRow"><svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16v-4l3-1 2-5h7l3 5 3 1v4z"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/></svg><div class="vital-body"><div class="vital-top"><span id="carName">Car</span><b id="carText">100%</b></div><div class="bar"><i id="carBar"></i></div></div></div>
   </div>
   </div>
   <div id="bossBar" class="boss-bar" hidden><span class="boss-name">The Gravekeeper</span><div class="boss-track"><i id="bossFill"></i></div></div>
@@ -160,8 +162,9 @@
   </div>
   <div class="weapon-panel">
     <div class="weapon-top"><span id="weaponName"></span><span id="ammoLbl"></span></div>
+    <div id="gunDial" role="img" aria-label="Guns carried"></div>
+    <div id="gunTicks" aria-hidden="true"></div>
     <div class="ammoRow"><b id="magTxt">30</b><span id="resTxt">/ 0</span></div>
-    <div id="weaponSlots" aria-label="Available weapons"><span class="selected">1</span><span>2</span><span>3</span></div>
     <div id="laserTxt" class="laser-count" title="Laser burst charges">G ×1</div>
     <div id="grenadeTxt" class="laser-count grenade-count" title="Grenades: X throws, Z changes kind">X Frag ×2</div>
     <div id="rideTxt" class="ride-count" hidden></div>
