@@ -1010,7 +1010,7 @@ function drawOpenMap(){
   const dot=(x,z,r,color)=>{const [px,pz]=at(x,z);c.fillStyle=color;c.beginPath();c.arc(px,pz,r,0,7);c.fill();},inside=(x,z)=>Math.abs(x-P.pos.x)<range*1.05&&Math.abs(z-P.pos.z)<range*1.05;
   if(!openChart||openChart.land!==land)openChart={land,chart:level.open.chart(land)};
   c.clearRect(0,0,150,150);c.fillStyle='rgba(20,16,12,.55)';c.fillRect(0,0,150,150);
-  openChart.chart.draw(c,{x:P.pos.x,z:P.pos.z,range,size:150,wide:mapExpanded});
+  c.lineCap='butt';openChart.chart.draw(c,{x:P.pos.x,z:P.pos.z,range,size:150,wide:mapExpanded});
   // The goal stays on the rim while it is out of range.
   const mark=(x,z,color,r)=>{let [px,pz]=at(x,z);const dx=px-75,dz=pz-75,d=Math.hypot(dx,dz);if(d>68){px=75+dx/d*68;pz=75+dz/d*68;}c.fillStyle=color;c.beginPath();c.moveTo(px,pz-r);c.lineTo(px+r,pz);c.lineTo(px,pz+r);c.lineTo(px-r,pz);c.fill();};
   if(!mapExpanded){
@@ -1061,7 +1061,7 @@ function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='hos
 function weatherArrive(){
   if(!weather)return;
   if(!ENV_MODS.includes(weather.modifier))ENV_MODS.push(weather.modifier);   // after Blood Moon's: a strike flashes white over it
-  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0,profile:openLevel()?.weather});_wxRoof=0;
+  weather.setLevel(FLOOR().id,worldSeed,{dry:[],ground:0,profile:openLevel()?.weather});if(openLevel()?.weather?.still)weather.freeze(true);_wxRoof=0;
   weatherSentAt=0;
 }
 function updateWeather(dt){
@@ -1297,7 +1297,7 @@ function cityLevel(){
     names:()=>{const list=NET.inGame?partners().map(r=>r.nm).filter(Boolean):[];list.push(playerName||'Guest');return list;},
     mimicBody:name=>{
       const o=RIGS.find(r=>!r.owner)||makeRig();o.owner='mimic';mimicRigs.add(o);dressRig(o);setAvatarName(o,name||'Guest');setAvatarWeapon(o,0);
-      return {rig:o,pose(q,dt){o.avatar.visible=!!q.visible;if(!q.visible)return;o.avatar.position.set(q.x,0,q.z);o.avatar.rotation.set(0,q.yaw,0);o.avatar.userData.animate({vx:q.vx,vz:q.vz,yaw:q.yaw,aim:false},dt);}};
+      return {rig:o,pose(q,dt){o.avatar.visible=!!q.visible;if(!q.visible)return;o.avatar.position.set(q.x,q.y||0,q.z);o.avatar.rotation.set(0,q.yaw,0);o.avatar.userData.animate({vx:q.vx,vz:q.vz,yaw:q.yaw,aim:false},dt);}};
     },
     releaseMimic:b=>{const o=b&&b.rig;if(!o)return;o.owner=null;o.avatar.visible=false;mimicRigs.delete(o);},
     hurt:cityHurt}))));
@@ -1368,7 +1368,8 @@ function cityHUD(){
   if($('legendObj').textContent!=='fuse')$('legendObj').textContent='fuse';
   // The night's errands, one at a time: what to do now, and how far along the night is.
   const o=s.objective,what=s.stage==='call'?`HOLD OUT · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'?`${o.text.toUpperCase()} · ${s.evacLeft}s`:s.stage==='gone'&&!s.away?'IT LEFT':o.text.toUpperCase();
-  put($('objectiveText'),'text',String(`${o.n}/${o.of} · ${what}`));
+  const line=$('objectiveText');if(line.style.textWrap!=='balance')line.style.textWrap='balance';   // (too long for one line, it breaks in the middle, not before its last word)
+  put(line,'text',String(`${o.n}/${o.of} · ${what}${s.to>9?`\u00a0· ${s.to}\u00a0m`:''}`));
   put($('escapeStatus'),'text',String(s.roll>0?`WHO IS ALIVE? ${s.roll}s · ${lit?'YOU ARE IN THE LIGHT':'GET TO A LIT HOUSE'}`:s.marked.includes(NET.inGame&&NET.role==='guest'?NET.myPeer:'me')?'THEY KNOW WHERE YOU ARE':''));
   const bar=$('bossBar');if(!bar.hidden)bar.hidden=true;
 }
@@ -1879,12 +1880,9 @@ function sLaser(x,y,z,own){
   const s=noiseSrc(),hf=AC.createBiquadFilter(),ng=AC.createGain();hf.type='highpass';hf.frequency.value=3200;s.connect(hf);hf.connect(ng);ng.connect(p);env(ng,n,.002,.4,.45);s.start(n,Math.random());s.stop(n+.55);
   sThud(x,.3,z,.9,140);
 }
-// The floor plan's mark for a laser charge still lying there: a small red star.
+// The floor plan's mark for a laser charge still lying there: a red ring with a hot middle (no rays: a star that small is a cross).
 function laserGlyph(c,x,z){
-  c.lineCap='round';
-  for(const [color,width] of [['rgba(0,0,0,.7)',2.4],['#ff4a36',1.1]]){c.strokeStyle=color;c.lineWidth=width;c.beginPath();
-    for(let i=0;i<8;i++){const a=i*Math.PI/4,r1=i%2?3:4.2;c.moveTo(x+Math.cos(a)*1.3,z+Math.sin(a)*1.3);c.lineTo(x+Math.cos(a)*r1,z+Math.sin(a)*r1);}c.stroke();}
-  c.fillStyle='#ffd8cf';c.beginPath();c.arc(x,z,1.15,0,7);c.fill();
+  for(const [r,color] of [[3.6,'rgba(0,0,0,.7)'],[2.9,'#ff4a36'],[1.9,'#3a0f0a'],[1.1,'#ffd8cf']]){c.fillStyle=color;c.beginPath();c.arc(x,z,r,0,7);c.fill();}
 }
 function updateRooms(dt){
   damageT=Math.max(0,damageT-dt);hitMarkerT=Math.max(0,hitMarkerT-dt);noticeT=Math.max(0,noticeT-dt);
@@ -2986,7 +2984,7 @@ function updatePlayer(dt){
         const vault=roomProps.some(p=>p.h>.8&&p.h<=1.1&&Math.abs(P.pos.x-p.x)<p.w/2+PR+.18&&Math.abs(P.pos.z-p.z)<p.d/2+PR+.18);
         P.velY=vault?5.65:5.15;P.onGround=false;P.coyote=0;P.jumpBuffer=0;P.stamina=mv.stamina;sStep(.1,stepKind());
   }
-  const speed=mv.speed*(laden?DWN.RULES.carrySpeed:weaponDefs[weaponIndex].move||1)*hurtSlow(dt)*(isOssuary()&&ossuaryWorld?ossuaryWorld.wade(P.pos):1)*(isHeart()&&heartWorld?heartWorld.wade(P.pos):1);
+  const speed=mv.speed*(laden?DWN.RULES.carrySpeed:weaponDefs[weaponIndex].move||1)*hurtSlow(dt)*(isOssuary()&&ossuaryWorld?ossuaryWorld.wade(P.pos):1)*(isHeart()&&heartWorld?heartWorld.wade(P.pos):1)*(isCity()&&cityWorld?cityWorld.wade(P.pos):1);
   const fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw),rx=Math.cos(P.yaw),rz=-Math.sin(P.yaw);
   if(slideT>0&&inputLength<.1)iz=1;
   const tx=(fx*iz+rx*ix)*speed,tz=(fz*iz+rz*ix)*speed;

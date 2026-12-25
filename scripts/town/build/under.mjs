@@ -145,12 +145,12 @@ function subway(q, frames, { seed = 1, skip = null, sec = SECTION.sub(q), gone =
     if (q < 2) { s.add(pipe(frames, e * 1.42, .98, .026, q ? 4 : 7), 'paint', { tint: [.16, .24, .2] }); }
     if (!q) { s.add(flip2(loft([[e * 1.5, 1.73], [e * 1.47, 1.73]], frames), e), 'stone', { tint: STONE }); const U = frames[frames.length - 1].u; for (let u = 1; u < U; u += 2) { const f = place(frames, u); s.add(put(box(.09, .035, .035), { at: at(f, e * 1.46, .95), rot: [0, f.yaw, 0] }), 'iron', { tint: IRON }); } }
   }
-  // Tiles that came away: the bed of mortar under them, dark, with a ragged edge.
+  // Tiles that came away: the bed of mortar under them, dark, with a ragged edge. Three by three at least: of a smaller patch only the middle and its four sides came away, and that is a cross.
   if (!q) {
     const U = frames[frames.length - 1].u, t = .12, rows = [3, 4, 5, 6, 9, 10, 11];
     for (let j = 0; j < gone; j++) {
-      const e = r() < .5 ? -1 : 1, u0 = Math.round(r.range(1, U - 1) / t), mid = r() < .7 ? 4 : 10, m = mesh(), reach = r.range(1.2, 3.4);
-      for (const v of rows) for (let u = u0 - 4; u <= u0 + 4; u++) { if (Math.hypot((u - u0) * .8, v - mid) + noise(u * .9, v * .9, j, seed + 2) * 1.4 > reach || (u + 1) * t > U || u < 0) continue; const a = place(frames, u * t + .004), b = place(frames, (u + 1) * t - .004), x = e * 1.4965, q4 = [at(a, x, v * t + .004), at(b, x, v * t + .004), at(b, x, (v + 1) * t - .004), at(a, x, (v + 1) * t - .004)]; face(m, e > 0 ? q4 : q4.reverse()); }
+      const e = r() < .5 ? -1 : 1, u0 = Math.round(r.range(1, U - 1) / t), mid = r() < .7 ? 4 : 10, m = mesh(), reach = r.range(2.1, 3.5);
+      for (const v of rows) for (let u = u0 - 4; u <= u0 + 4; u++) { if (Math.hypot((u - u0) * .8, v - mid) + noise(u * .9, v * .9, j, seed + 2) * .7 > reach || (u + 1) * t > U || u < 0) continue; const a = place(frames, u * t + .004), b = place(frames, (u + 1) * t - .004), x = e * 1.4965, q4 = [at(a, x, v * t + .004), at(b, x, v * t + .004), at(b, x, (v + 1) * t - .004), at(a, x, (v + 1) * t - .004)]; face(m, e > 0 ? q4 : q4.reverse()); }
       if (m.i.length) s.add(m, 'concrete', { tint: (x, y, z) => mul([.36, .33, .27], 1 + .4 * noise(x * 9, y * 9, z * 9, 4)) });
     }
     runs(s, sec, frames, r, 7, { from: .25, to: .6, wide: .035, tint: [.5, .47, .36] });
@@ -348,7 +348,7 @@ function halls(parts) {
   skinned('tun_cel_a', 71, (s, q) => { if (!q) { s.add(pipe(along(4, 6).map(f => ({ ...f, x: f.z, z: 0, yaw: PI / 2 })), -.36, 2.28, .07, 8), 'iron', { tint: IRON }); for (const x of [-1.2, 1]) s.add(box(.05, .2, .16), 'iron', { at: [x, 2.18, .32], tint: IRON }); s.add(box(4, .12, .03), 'paint', { at: [0, 0, .272], tint: [.12, .12, .12] }); } return s; });
   // Shelves of what a town puts by: jars, tins, ledgers.
   skinned('tun_cel_b', 73, (s, q) => {
-    const r = rng(12), wood = [.5, .42, .34]; for (const y of [.12, .62, 1.12, 1.62]) s.add(box(2.6, .035, .4), 'planks', { at: [0, y, .46], tint: wood }); for (const x of [-1.28, -.43, .43, 1.28]) s.add(box(.05, 1.88, .4), 'planks', { at: [x, 0, .46], tint: mul(wood, .8) }); if (q === 2) return s;
+    const r = rng(12), wood = [.5, .42, .34]; for (const y of [.12, .62, 1.12, 1.62]) s.add(box(2.6, .035, .4), 'planks', { at: [0, y, .46], tint: wood }); for (const x of [-1.28, -.43, .43, 1.28]) s.add(box(.05, 1.655, .4), 'planks', { at: [x, 0, .46], tint: mul(wood, .8) }); if (q === 2) return s;
     for (const y of [.155, .655, 1.155]) for (let x = -1.2; x < 1.2;) { const w = r.range(.07, .2), h = r.range(.14, .36), kind = r(); if (kind < .3) { x += w; continue; } if (kind < .62) s.add(cylinder(w / 2, h, q ? 5 : 8), 'glass', { at: [x + w / 2, y, .44 + r() * .08], tint: r.pick([[2.4, 2.2, 1], [1.2, 2.2, 1.2], [3, 1.5, .6]]) }); else if (kind < .82) s.add(box(w * 1.5, h * .7, .26), 'cloth', { at: [x + w * .8, y, .45], rot: [0, r.range(-.1, .1), 0], tint: mul([.6, .5, .36], .6 + r() * .5) }); else for (let k = 0; k < 4; k++) s.add(box(.035, h, .22), 'paper', { at: [x + k * .042, y, .45], rot: [0, 0, r.range(-.06, .06)], tint: r.pick([[.35, .1, .07], [.14, .2, .16], [.4, .33, .2]]) }); x += w * 1.6 + .02; }
     return s;
   });
@@ -419,9 +419,9 @@ function things(parts) {
   for (const [c, t] of [['green', [.5, 1.5, .8]], ['rust', [2, .72, .16]], ['blue', [.6, 1.1, 2.2]]]) parts['tun_glow_' + c] = () => [0, 1, 2].map(q => { const s = new Shape(); s.add(put(dome(.129, .116, [14, 10, 8][q]), { at: [0, .21, .05] }), 'bone', { tint: t, glow: 1 }); return s; });
   parts.tun_moon = () => [0, 1, 2].map(q => { const s = new Shape(), r = rng(3); for (let i = 0; i < 8; i++) s.add(flat(-.46, .46, -.4 + i * .105 + .02, -.4 + i * .105 + .085, 4.19, false), 'bone', { tint: [.5, .75, 1.15], glow: .55 }); if (!q) for (let i = 0; i < 34; i++) { const x = r.range(-.44, .44), z = r.range(-.4, .4), y = r.range(.1, 3.6), l = r.range(.03, .13), m = mesh(), a = r() * 3, c = Math.cos(a) * .0022, d = Math.sin(a) * .0022; face(m, [[x - c, y, z - d], [x + c, y, z + d], [x + c, y + l, z + d], [x - c, y + l, z - d]]); face(m, [[x + c, y, z + d], [x - c, y, z - d], [x - c, y + l, z - d], [x + c, y + l, z + d]]); s.add(m, 'bone', { tint: [.3, .42, .6], glow: .1 }); } return s; });
   // A lit window lying in the water, upside down, long as reflections are. Overhead there is only brick.
-  parts.tun_window = () => [0, 1, 2].map(q => { const s = new Shape(), r = rng(77); for (let i = 0; i < 3; i++) { const z0 = -1.1 + i * .74, z1 = z0 + .69; let a = z0; for (let k = 0; a < z1 - .02 && k < (q ? 3 : 9); k++) {
-    // (broken by the water into bands, no two of a height, their ends rounded off by it)
-    const b = Math.min(z1, a + (q ? .24 : r.range(.045, .13))), w = .56 + r.range(-.05, .04), o = r.range(-.03, .03), m = mesh(), c = (a + b) / 2, h = (b - a) / 2 - .004; face(m, [[-w + o, .02, c], [-w + .05 + o, .02, c + h], [w - .05 + o, .02, c + h], [w + o, .02, c], [w - .05 + o, .02, c - h], [-w + .05 + o, .02, c - h]]); s.add(m, 'bone', { tint: mul([1.05, .5, .15], r.range(.7, 1.1)), glow: .05 + .035 * i, sway: .1 }); a = b + r.range(.004, .016);
+  parts.tun_window = () => [0, 1, 2].map(q => { const s = new Shape(), r = rng(77), side = (z, e) => e * (.55 + .022 * Math.sin(z * 11 + e) + .014 * Math.sin(z * 29 + e * 2)); for (let i = 0; i < 3; i++) { const z0 = -1.1 + i * .74, z1 = z0 + .68, N = q ? 4 : 12; for (let k = 0; k < N; k++) {
+    // (three whole panes, only their edges and their light broken by the water: bands with gaps between them read as the slats of a blind)
+    const a = lerp(z0, z1, k / N), b = lerp(z0, z1, (k + 1) / N), m = mesh(); face(m, [[side(b, -1), .02, b], [side(b, 1), .02, b], [side(a, 1), .02, a], [side(a, -1), .02, a]]); s.add(m, 'bone', { tint: mul([1.1, .56, .18], .86 + .12 * Math.sin((a + i) * 17) + r.range(-.05, .05)), glow: .13 + .05 * i, sway: .1 });
   } } const body = [[-.24, -.2], [.24, -.2], [.27, .34], [.13, .47], [.13, .7], [.07, .8], [-.07, .8], [-.13, .7], [-.13, .47], [-.27, .34]]; const m = mesh(); face(m, body.map(([x, z]) => [x + .12, .03, -.75 + z * 1.35]).reverse()); s.add(m, 'glass', { tint: [.1, .1, .1], sway: .1 }); return s; });
 
   parts.tun_fuse = soft(q => {

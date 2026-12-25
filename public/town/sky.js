@@ -34,20 +34,24 @@
   const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v, ease = v => { v = clamp01(v); return v * v * (3 - 2 * v); }, lerp = (a, b, k) => a + (b - a) * k;
 
-  // The moon stands high in the north-north-west: whoever looks up the High Street from the bus has it over the market.
-  const UP = 56 * Math.PI / 180, AZ = 24 * Math.PI / 180;
+  // The moon stands in the north-north-west: whoever looks up the High Street from the bus has it over the market. Low
+  // enough that walls catch it, high enough that a street of houses does not lie in their shadow.
+  const UP = 50 * Math.PI / 180, AZ = 24 * Math.PI / 180;
   const MOON = Object.freeze([-Math.sin(AZ) * Math.cos(UP), Math.sin(UP), -Math.cos(AZ) * Math.cos(UP)]);
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], ACROSS = cross(MOON, [0, 1, 0]).map(v => v / Math.cos(UP)), UPWARD = cross(ACROSS, MOON);   // right and up on its face, as one sees it
   const SEAS = [[-.55, .10, .27, .8], [-.44, -.14, .17, .55], [-.27, .47, .25, 1], [.22, .43, .17, .95], [.38, .13, .21, 1], [.72, .28, .08, .9], [.58, -.13, .15, .8], [-.12, -.38, .20, .75], [-.48, -.42, .11, .85]];   // the moon's dark plains: where on its face, how wide, how dark
   const HIGH = 700, WIDE = 5040, TILE = 2048, HOLE = 118, GAP = 150, LAND = 8192, CLOUD = [2300, 610], WIND = 1900;   // the vault's height and half its width; the picture's size; the hole's radius, and how much it can grow
 
   /* ---------------------------------------------------------------- the light */
-  // Linear colours. Nobody carries a torch here, so nothing near may sink into black: the haze gives a blue-green light from
-  // everywhere, the moon models what the lamps do not reach.
-  const TOWN = { sky: [.28, .43, .49], ground: [.24, .27, .22], hemi: 3.0, sun: [.52, .75, 1], sunI: 2.1, fog: [.029, .040, .040], thin: .25, exposure: 1.4, body: [.30, .38, .40] };
-  const OUT_ = { sky: [.27, .42, .50], ground: [.20, .26, .27], hemi: 2.3, sun: [.52, .75, 1], sunI: 2.5, fog: [.018, .031, .036], thin: .25, exposure: 1.4, body: [.26, .36, .42] };   // when every street lamp is out
-  const DEEP = { sky: [.28, .38, .29], ground: [.27, .32, .23], hemi: 5.4, sun: [.60, .80, 1], sunI: 0, fog: [.017, .027, .020], thin: 1, exposure: 1.4, body: [.30, .38, .30] };       // in the tunnels
+  // Linear colours. Nobody carries a torch here, so nothing near may sink into black. The town overhead is a light of its own,
+  // thousands of lamps wide: dim and nearly without colour by the time it is down here (sky). From the horizon, where the haze
+  // is thick, comes a colder one, and that is what walls and ceilings have of it (ground). The moon models what the lamps do
+  // not reach. (That the eye gets used to a dark place besides is the doing of city.js: PUPIL.)
+  const TOWN = { sky: [.31, .46, .49], ground: [.21, .34, .38], hemi: 4.7, sun: [.49, .76, .99], sunI: 3.8, fog: [.027, .041, .044], thin: .25, exposure: 1.4, body: [.30, .38, .40] };
+  const OUT_ = { sky: [.26, .43, .52], ground: [.18, .31, .38], hemi: 3.4, sun: [.49, .76, .99], sunI: 3.7, fog: [.019, .034, .041], thin: .25, exposure: 1.4, body: [.26, .36, .42] };   // when every street lamp is out
+  const DEEP = { sky: [.27, .38, .30], ground: [.25, .34, .27], hemi: 4.7, sun: [.60, .80, 1], sunI: 0, fog: [.021, .034, .026], thin: 1, exposure: 1.4, body: [.30, .38, .30] };       // in the tunnels
   const FADE = { high: .0056, medium: .0068, low: .0092 }, SHORT = .033;                      // how thick the fog is: things are gone in it a little before they are no longer drawn
+  const BARE = .62;                                                                           // how strong the moon is where nothing throws a shadow (low): it would reach behind every wall there
   const now = { under: 0, dark: 0, gap: 0, quality: 'high' };
   const out = { hemi: { sky: [0, 0, 0], ground: [0, 0, 0], intensity: 0 }, sun: { color: [0, 0, 0], intensity: 0, dir: MOON }, fog: { color: [0, 0, 0], density: 0, thin: 0 }, exposure: 1, body: [0, 0, 0] };   // (body: light the living and the dead are given besides)
   const three = (o, k) => { for (let i = 0; i < 3; i++) o[i] = 0; return k; };
@@ -60,7 +64,7 @@
     const u = now.under, d = ease(now.dark) * (1 - u);
     three(out.hemi.sky); three(out.hemi.ground); three(out.sun.color); three(out.fog.color); three(out.body); out.hemi.intensity = out.sun.intensity = out.fog.thin = out.exposure = 0;
     add(TOWN, 1 - u - d); add(OUT_, d); add(DEEP, u);
-    out.sun.intensity *= 1 + .35 * now.gap * (1 - u); out.fog.density = lerp(FADE[now.quality] || FADE.high, SHORT, u);
+    out.sun.intensity *= (1 + .35 * now.gap * (1 - u)) * (now.quality === 'low' ? BARE : 1); out.fog.density = lerp(FADE[now.quality] || FADE.high, SHORT, u);
     return out;
   }
 

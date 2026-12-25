@@ -161,7 +161,7 @@ function ringOfScreens(s, q, on) {
   }
 }
 function clinicBack(s, q) {
-  ringOfScreens(s, q, false); for (const [x, z] of [[-7, -2.6], [2.8, -2.6]]) globe(s, q, x, z); globe(s, q, 6.3, -2, 2.45); globe(s, q, 12, -1.6);
+  ringOfScreens(s, q, false); for (const [x, z] of [[-7, -2.6], [2.8, -2.6]]) globe(s, q, x, z); globe(s, q, 6.3, -2, 2.45); if (!q) rod(s, [12, 3, -1.6], [12, 2.6, -1.6], .012, 'paint', [.3, .3, .28], 3);
   if (q < 2) {
     for (const [z, x0, x1] of [[-7.75, -9.8, 5], [-9.5, -9.8, 5], [-10.35, -.6, 5]]) rod(s, [x0, 2.22, z], [x1, 2.2, z], .006, 'paint', [.7, .7, .62], 3);
     // the copper, and pipes that run from it to the plant room, wrapped in what was at hand
@@ -177,7 +177,7 @@ function burning(s, x, y, z, r, tint, glow = 1, seg = 9) { turn(s, [[0, -.95 * r
 function glowWard() { return [0, 1, 2].map(q => { const s = new Shape(); for (const x of [-13.6, -9.2]) { burning(s, x, 2.42, 7.7, .19, [1.3, .9, .46], .95, q ? 6 : 14); if (!q) rod(s, [x, 3, 7.7], [x, 2.6, 7.7], .012, 'paint', DARK, 3); } return s; }); }
 function glowCold() {
   return [0, 1, 2].map(q => {
-    const s = new Shape(), n = q ? 6 : 14; for (const [x, z] of [[-1, 2.3], [13, 2.3], [-.6, 8.4], [-14.2, -7.6], [2.6, -9.3], [7.8, 7.4]]) if (q === 2) cr(s, .3, .3, .3, x, 2.3, z, 'paint', [1.2, 1, .7], { no: '', glow: .9 }); else burning(s, x, 2.45, z, .18, x < -10 ? [.8, 1.1, 1.2] : x > 7 && z > 4 ? [.7, 1.1, .7] : [1.45, 1.1, .62], .9, n);
+    const s = new Shape(), n = q ? 6 : 14; for (const [x, z] of [[-1, 2.3], [13, 2.3], [-.6, 8.4], [-14.2, -7.6], [2.6, -9.3], [7.8, 7.4], [12, -1.6]]) if (q === 2) cr(s, .3, .3, .3, x, 2.3, z, 'paint', [1.2, 1, .7], { no: '', glow: .9 }); else burning(s, x, 2.45, z, .18, x < -10 ? [.8, 1.1, 1.2] : x > 7 && z > 4 ? [.7, 1.1, .7] : [1.45, 1.1, .62], .9, n);
     // five lamps in the dish, one of them out; its rim
     const X = -13.5, Z = 2.05; s.add(put(ringOf(.5, .03, q ? 8 : 18), { rot: [E, 0, 0] }), 'paint', { at: [X, 1.703, Z], tint: [.6, .85, 1], glow: .12 }); for (let i = 0; i < 6; i++) if (i !== 4) { const a = i * 1.2566, r = i === 5 ? 0 : .3; s.add(put(oval(.13, .13, q ? 5 : 10), { rot: [E, 0, 0] }), 'paint', { at: [X + Math.cos(a) * r, 1.698, Z + Math.sin(a) * r], tint: [1, 1.35, 1.6], glow: 1 }); }
     s.add(lathe([[.505, .0], [.44, .1]], q ? 8 : 18), 'paint', { at: [X, 1.72, Z], tint: [.4, .6, .7], glow: .10 });
@@ -325,13 +325,13 @@ function schoolFront(s, q) {
   if (q < 2) { s.add(put(ringOf(.85, .022, q ? 10 : 26, .25, 6.2), FLOOR), 'paint', { at: [-16.4, .038, 10.8], tint: [.5, .5, .46] }); if (!q) for (const e of [-1, 1]) s.add(put(ribbon([[e * .07, -.1, .03], [e * .075, .02, .026], [e * .08, .1, .036]]), FLOOR), 'paint', { at: [-16.4, .039, 10.8], tint: [.42, .42, .4] }); }
   // The headmaster's: what lies on the desk, and its brothers on the wall, all of a length; a child's chair before it.
   if (!q) { s.add(tube([[-8.62, .815, 11.35, .011], [-7.62, .815, 11.6, .009]], 5), 'planks', { tint: [1.5, 1, .55] }); s.add(tube([[-8.62, .815, 11.35, .011], [-8.72, .815, 11.36, .011], [-8.76, .815, 11.44, .011], [-8.7, .815, 11.49, .01]], 5), 'planks', { tint: [1.5, 1, .55] }); }
-  if (q < 2) { cr(s, .04, .06, 1.1, -5.13, 1.75, 10.4, 'planks', [.7, .45, .28], { no: 'r' }); cr(s, .04, .06, 1.1, -5.13, 1.05, 10.4, 'planks', [.7, .45, .28], { no: 'r' }); for (let i = 0; i < 6; i++) if (i !== 2) rod(s, [-5.17, .95, 9.98 + i * .17], [-5.17, 1.92, 9.98 + i * .17], .01, 'planks', [1.4, .95, .5], q ? 3 : 4); } bench(s, q, -8, 10.2, 0);
+  if (q < 2) { /* (the laths end them above and below: nothing may stand out past a lath, it would make a row of crosses) */ cr(s, .06, .07, 1.1, -5.13, 1.88, 10.4, 'planks', [.7, .45, .28], { no: 'r' }); cr(s, .06, .07, 1.1, -5.13, .92, 10.4, 'planks', [.7, .45, .28], { no: 'r' }); for (let i = 0; i < 6; i++) if (i !== 2) rod(s, [-5.17, .95, 9.98 + i * .17], [-5.17, 1.92, 9.98 + i * .17], .01, 'planks', [1.4, .95, .5], q ? 3 : 4); } bench(s, q, -8, 10.2, 0);
   // pictures of the years, one after another, faces rubbed out, fewer each year
   if (q < 2) for (let k = 0; k < 4; k++) { cr(s, .5, .36, .02, -10.2 + k * .72, 1.7, 14.55, 'planks', [.5, .34, .22], { no: 'k', rot: [0, PI, 0] }); s.add(pane(.44, .3), 'paint', { at: [-10.2 + k * .72, 1.73, 14.526], rot: [0, PI, 0], tint: [.42, .38, .3] }); if (!q) for (let i = 0; i < 10 - k * 3; i++) s.add(oval(.017, .021, 6), 'paint', { at: [-10.36 + k * .72 + (i % 5) * .08, 1.94 - (i / 5 | 0) * .09, 14.512], rot: [0, PI, 0], tint: i % 4 ? [.75, .7, .58] : [.12, .1, .08] }); }
   cr(s, 1.4, .62, .6, 8, .02, 14.2, 'planks', [.6, .42, .28]); if (!q) { const r = rng(9); for (let i = 0; i < 9; i++) s.add(slat(.14 + r() * .1, .06, .2, true), 'cloth', { at: [7.5 + r(), .64 + (i % 2) * .05, 14.05 + r() * .3], rot: [0, r() * 6, 0], tint: times([[.8, .2, .14], [.3, .42, .6], [.8, .7, .4]][i % 3], .7) }); }      // what nobody came to ask for
 }
 function schoolSide(s, q) {
-  for (const x of [-9, -2, 5]) globe(s, q, x, 5.7, 2.95, 4); for (const [x, z] of [[-18, -7], [-18, -12]]) pendantOf(s, q, x, z, 4, 2.95); if (!q) rod(s, [12.4, 4, 5.7], [12.4, 2.8, 5.7], .01, 'paint', DARK, 3);
+  for (const x of [-2, 5]) globe(s, q, x, 5.7, 2.95, 4); for (const [x, z] of [[-18, -7], [-18, -12]]) pendantOf(s, q, x, z, 4, 2.95); if (!q) for (const x of [-9, 12.4]) rod(s, [x, 4, 5.7], [x, 2.8, 5.7], .01, 'paint', DARK, 3);
   // The lit room: strings from wall to wall with paper lanterns on them (dark here; burning, they are drawn over these), and
   // small chairs in a ring, looking in. One has been drawn back, to let somebody through.
   lanterns(s, q, false); school.seats.side.forEach(([x, z, yaw], i) => bench(s, q, x, z, yaw, i % 3 ? [.9, .6, .38] : [.36, .5, .44])); if (q < 2) s.add(put(oval(.3, .3, q ? 6 : 12), FLOOR), 'carpet', { at: [-18.2, .035, 2.2], tint: [.4, .1, .07] }); if (!q) cr(s, .3, .26, .3, -18.2, .035, 2.2, 'paint', [.42, .10, .06], { rot: [0, .4, 0] }), cr(s, .05, .27, .31, -18.2, .035, 2.2, 'paint', [.7, .6, .2], { rot: [0, .4, 0] });      // a present, wrapped
@@ -374,7 +374,7 @@ function schoolHall(s, q) {
 function glowRoom() { return [0, 1, 2].map(q => { const s = new Shape(); lanterns(s, q, true); return s; }); }
 function glowDim() {
   return [0, 1, 2].map(q => {
-    const s = new Shape(), n = q ? 5 : 9; if (q < 2) { burning(s, 12.4, 2.7, 5.7, .17, [1.3, .9, .5], .9, n); burning(s, 2.2, 2.93, 10.8, .1, [1.5, 1.05, .56], 1, n); burning(s, 16.6, 2.7, 1, .14, [1, 1.2, .8], .9, n); if (!q) for (const [x, z] of [[16.6, 1]]) rod(s, [x, 4, z], [x, 2.84, z], .008, 'paint', DARK, 3); }
+    const s = new Shape(), n = q ? 5 : 9; if (q < 2) { burning(s, 12.4, 2.7, 5.7, .17, [1.3, .9, .5], .9, n); burning(s, -9, 2.7, 5.7, .17, [1.2, .95, .6], .8, n); for (const [x, z] of [[2.2, 10.8], [-14, 11], [-18, -7]]) burning(s, x, 2.93, z, .1, [1.5, 1.05, .56], 1, n); burning(s, 16.6, 2.7, 1, .14, [1, 1.2, .8], .9, n); if (!q) for (const [x, z] of [[16.6, 1]]) rod(s, [x, 4, z], [x, 2.84, z], .008, 'paint', DARK, 3); }
     // the lamp over the board; the headmaster's; what burns behind the curtain; the boiler's eye; the one over the door
     cr(s, 1.7, .03, .06, 17.6, 3.02, 7.42, 'paint', [1.5, 1.2, .8], { no: 't', glow: 1 }); if (!q) { cr(s, 2, .08, .16, 17.6, 3.06, 7.38, 'paint', [.12, .13, .12], { no: 'b' }); for (const x of [-.8, .8]) rod(s, [17.6 + x, 3.1, 7.12], [17.6 + x, 3.1, 7.38], .012, 'paint', DARK, 3); }
     s.add(put(oval(.07, .07, 8), { rot: [E, 0, 0] }), 'paint', { at: [-7.5, 1.16, 11.76], tint: [1.5, 1.1, .6], glow: 1 }); s.add(cloth((u, v) => [school.curtain.x + (u - .5) * 4, 1 + v * 3, -13.32], q ? 4 : 8, q ? 3 : 7), 'cloth', { tint: [1, .62, .26], glow: (x, y) => .22 * Math.exp(-(((y - 2.1) / .75) ** 2) - ((x - school.curtain.x) / .9) ** 2) });

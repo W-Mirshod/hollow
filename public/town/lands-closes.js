@@ -37,6 +37,9 @@
   }
 
   /* ---------------------------------------------------------------- one house with its ground */
+  // Does the line d run through the line e, away from the ends of both? ([x, z, x1, z1], 9 m long)
+  let fences = [];
+  const through = (d, e) => { const ax = d[2] - d[0], az = d[3] - d[1], bx = e[2] - e[0], bz = e[3] - e[1], k = ax * bz - az * bx; if (Math.abs(k) < 8) return false; const x = e[0] - d[0], z = e[1] - d[1], t = (x * bz - z * bx) / k, u = (x * az - z * ax) / k; return t > .07 && t < .93 && u > .07 && u < .93; };
   // At the cell's middle (x, z), looking along yaw. o: { id, lit, shut, front: false for none, plots: names for behind it, last (a
   // fence on its right as well), wide (the cell's width), quiet (no car, no garage), rear: false (nothing behind it) }
   function cell(b, kind, x, z, yaw, o = {}) {
@@ -62,7 +65,10 @@
     // behind it: fences, lawns, somebody's shed (fewer when the block is full: nobody sees into those from the street)
     if (spent.things > ROOM - 70 - spent.scene && b.rnd() < .55) o = { ...o, bare: true };
     const back = -Z - YARD, plot = u => { const name = Array.isArray(o.plots) ? b.pick(o.plots) : o.plots || b.pick(PLOTS); if (free(u, -Z - 4.6, 2)) { add(name, u, -Z - 4.5); keep(u, -Z - 4.5, 2.4); } };
-    if (free(W / 4, back, .2)) add(K.rear || 'clos_fence', W / 4, back); if (K.W > 11 && free(-W / 4, back, .2)) add(K.rear || 'clos_fence', -W / 4, back, PI); if (free(-W / 2, back + 4.5, .1)) add('clos_fence', -W / 2, back + YARD / 2, HALF); if (o.last && free(W / 2, back + 4.5, .1)) add('clos_fence', W / 2, back + YARD / 2, HALF);
+    const rear = K.W > 11 ? W / 4 : W / 2 - 4.55;      // (a narrow cell has one length of fence, and it ends at the corner, not in the next garden or on the railway)
+    // (two rows' gardens meet at the corners of a block: a fence that would run through one that stands there already is left out)
+    const fence = (name, u, v, turn) => { const q = at(u, v), c = Math.cos(yaw + turn) * 4.5, n = -Math.sin(yaw + turn) * 4.5, e = [q[0] - c, q[1] - n, q[0] + c, q[1] + n]; if (fences.some(d => through(d, e))) return; fences.push(e); add(name, u, v, turn); };
+    if (free(rear, back, .2)) fence(K.rear || 'clos_fence', rear, back, 0); if (K.W > 11 && free(-W / 4, back, .2)) fence(K.rear || 'clos_fence', -W / 4, back, PI); if (free(-W / 2, back + 4.5, .1)) fence('clos_fence', -W / 2, back + YARD / 2, HALF); if (o.last && free(W / 2, back + 4.5, .1)) fence('clos_fence', W / 2, back + YARD / 2, HALF);
     if (K.two && !o.bare && b.rnd() < .75) add('clos_fence', hx, back + YARD / 2, -HALF);
     if (!o.bare) { if (K.two) { plot(hx - 3.9); if (b.rnd() < .7) plot(hx + 4.0); } else if (b.rnd() < .8) plot(hx); }
     const r = b.rnd(); if (gap > 3.2 && !o.bare) { if (r < .3) put('terr_shed', dx, back + 1.6, b.rand(-.06, .06)); else if (r < .42) put('park_glass', dx, back + 2.4); else if (r < .6) put(b.pick(['tree_bare_a', 'tree_bare_b']), dx, back + 2.6, r * 50, .8); else if (r < .7) put('park_compost', dx, back + 1.2); }
@@ -77,10 +83,11 @@
   }
   // Houses along a side, from its cells. o: as cell(), and skins: which of the kind's stand here, skip: the chance of an empty plot
   function row(b, s, kind, list, o) {
-    const K = KINDS[kind], out = []; for (const q of list) {
+    const K = KINDS[kind], out = [], same = ['', '']; for (const q of list) {
       if (spent.things > ROOM - spent.scene) break; const p = s.at(q.t, s.edge + FRONT + K.d / 2), x = p.x, z = p.z, yaw = p.yaw; if (o.skip && b.rnd() < o.skip) { b.put(b.pick(['tree_plane_a', 'tree_bare_b', 'tree_willow']), x, z, b.rand(0, 6), .9); b.grave(x + 2, z + 2); continue; }
       // (which end of the row is the cell's right depends on the side: x runs against t on two of them)
-      const h = cell(b, kind, x, z, yaw, { ...o, id: o.skins ? b.pick(o.skins) : undefined, wide: q.wide, last: (s.id === 'n' || s.id === 'e' ? q.first : q.last) }); if (h) { h.side = s; h.t = q.t; out.push(h); }
+      let id = o.skins ? b.pick(o.skins) : undefined; if (id && id === same[0] && id === same[1]) id = K.ids[(K.ids.indexOf(id) + 1) % K.ids.length]; same.unshift(id);      // (never three alike side by side)
+      const h = cell(b, kind, x, z, yaw, { ...o, id, wide: q.wide, last: (s.id === 'n' || s.id === 'e' ? q.first : q.last) }); if (h) { h.side = s; h.t = q.t; out.push(h); }
     } return out;
   }
 
@@ -94,8 +101,9 @@
   function close(b, S, m, far, C) {
     const L = frame(S, m), v0 = S.edge + ROW + .7, V = v0 + 30.4, yaw = L.yaw, id = `c${b.bx}:${b.bz}`, inside = [], O = { quiet: C.quiet, shut: C.shut };
     stripe(b, L, 'pave', 0, S.half + .3, 0, S.edge + .8, LANE + .2, 0, .2, true); for (const e of [-1, 1]) { stripe(b, L, 'pave', e * 4.6, S.edge, e * 4.6, V - 8, .85, 1, .3); stripe(b, L, 'grass', e * 4.6, S.edge, e * 4.6, V - 8, .8, 0, .3); }
-    const q = L.at(0, V); b.paint('pave', q[0], q[1], 9.6, 1, .5); b.paint('grass', q[0], q[1], 9.6, 0, .4); b.paint('pave', q[0], q[1], RING, 0, .3, true); b.paint('asphalt', q[0], q[1], RING + .1, 1, .3); stripe(b, L, 'asphalt', 0, S.half - 1.5, 0, V, LANE + .1, 1, .3); stripe(b, L, 'grass', 0, S.half, 0, V, LANE + .1, 0, .2); b.paint('wet', q[0], q[1], 5.5, .9, 1.4); stripe(b, L, 'wet', 1.6, S.edge + 5, 1.9, V - 12, .9, .8, 1);
-    b.add('clos_ring', q[0], q[1], yaw); for (const e of [-1, 1]) for (let v = S.edge + .3; v < V - 9; v += 16) { const a = L.at(e * (LANE + .1), Math.min(v + 8, V - 7.1 - 8)); b.add('kerb_long', a[0], a[1], yaw - e * HALF); }
+    const q = L.at(0, V); b.paint('pave', q[0], q[1], 9.6, 1, .5); b.paint('grass', q[0], q[1], 9.6, 0, .4); b.paint('pave', q[0], q[1], RING + .4, 0, .1, true); b.paint('asphalt', q[0], q[1], RING + .5, 1, .1);      /* (sharp: flags showed on the wrong side of the kerb) */ stripe(b, L, 'asphalt', 0, S.half - 1.5, 0, V, LANE + .1, 1, .3); stripe(b, L, 'grass', 0, S.half, 0, V, LANE + .1, 0, .2); b.paint('wet', q[0], q[1], 5.5, .9, 1.4); stripe(b, L, 'wet', 1.6, S.edge + 5, 1.9, V - 12, .9, .8, 1);
+    // (its kerbs end where a place of the story has been built over it, like the flats)
+    if (b.free(q[0], q[1], 7, -99)) b.add('clos_ring', q[0], q[1], yaw); for (const e of [-1, 1]) for (let v = S.edge + .3; v < V - 9; v += 16) { const a = L.at(e * (LANE + .1), Math.min(v + 8, V - 7.1 - 8)); if (b.free(a[0], a[1], 4, -99)) b.add('kerb_long', a[0], a[1], yaw - e * HALF); }
     // Two to a side, one at its head. Those by the circle stand further back.
     const K = KINDS[C.kind], twice = K.W > 12, sides = [[v0 + K.W / 2, 0], [V + .4 + (twice ? 0 : 4), 4.1]]; if (!twice) sides.splice(1, 0, [v0 + K.W * 1.5 + .2, 0]);
     const one = (kind, u, v, turn, o) => { const p = L.at(u, v), h = cell(b, kind, p[0], p[1], yaw + turn, { lit: C.inner, last: true, ...O, ...o }); if (h) inside.push(h); return h; };
@@ -176,7 +184,7 @@
 
   /* ---------------------------------------------------------------- one block */
   function make(tools) {
-    const b = counting(tools), sides = P.sides(b), live = sides.map(lives), open = live.filter(Boolean).length; let r = b.rnd() * TOTAL, name = NAMES[0]; for (const k of NAMES) { r -= COMPOSE[k].weight; if (r <= 0) { name = k; break; } }
+    fences = []; const b = counting(tools), sides = P.sides(b), live = sides.map(lives), open = live.filter(Boolean).length; let r = b.rnd() * TOTAL, name = NAMES[0]; for (const k of NAMES) { r -= COMPOSE[k].weight; if (r <= 0) { name = k; break; } }
     const wanted = P.CLOSES_SHOW; if (wanted) name = typeof wanted === 'string' ? wanted : wanted[`${b.bx},${b.bz}`] || name; if (!open && !COMPOSE[name].green) name = b.pick(['party', 'heap', 'lawns']); const C = COMPOSE[name]; spent.scene = C.cost || 0; spent.glow = C.glow || 0;
     // The side the lane leaves by (a quiet one if there is one), the one across from it, and the two between.
     const quiet = [0, 1, 2, 3].filter(i => live[i] && sides[i].kind !== 'main'), si = quiet.length ? b.pick(quiet) : live.indexOf(true), i0 = si < 0 ? 0 : si, S = sides[i0], F = sides[(i0 + 2) % 4], A = sides[(i0 + 1) % 4], B = sides[(i0 + 3) % 4], onS = lives(S), onF = lives(F);
@@ -199,6 +207,8 @@
     // graves on lawns and paths, a find in the odd front garden, and what the street has lying about
     for (const h of k.houses) { if (b.rnd() < .5) b.grave(...h.cell(h.hx + b.rand(-2, 2), h.Z + FRONT + 1)); if (b.rnd() < .35) b.grave(...h.cell(h.hx, -h.Z - YARD + 1.2)); if (h.lit && b.rnd() < .05) b.loot(b.pick(['ammo', 'med', 'cells']), ...h.at(1.6, .8)); }
     for (const [s, hs] of k.rows) { const room = MOST + 8 - spent.things; if (room > 24) P.clutter(b, s, { doors: hs, many: Math.min(.6, room / 60) }); if (room > 40 && spent.lamps < 44) P.parked(b, s, { chance: .22 }); }
+    // and what grew where the council never built (not on the footpath)
+    const foot = L && C.green ? 0 : L && onF ? walk : null, p0 = L && L.at(0, 0), p1 = L && L.at(1, 0); if (spent.things < MOST - 30) P.copse(b, { most: Math.min(9, Math.floor((MOST - spent.things) / 7)), off: (x, z) => foot !== null && Math.abs((x - p0[0]) * (p1[0] - p0[0]) + (z - p0[1]) * (p1[1] - p0[1]) - foot) < 5 });
   }
   // Where along a side a point lies.
   const tOf = (s, q) => s.along === 'x' ? q[0] : q[1];
@@ -223,7 +233,7 @@
     for (let i = 0; i < 3; i++) { p = s.at(b.rand(lo, hi), s.edge + b.rand(6, 11)); b.grave(p.x, p.z); } p = s.at(b.rand(lo, hi), s.edge + 1); b.put('bench', p.x, p.z, p.yaw);
   }
   // A border without a street: the neighbours' fence, a board or two out of it.
-  function border(b, s) { if (s.id === 's' || s.id === 'e') return; for (let t = 9; t < BLOCK - 6; t += 9.1) { if (b.rnd() < .2) continue; const p = s.at(t, .2); if (b.free(p.x, p.z, .8, -9)) b.add('clos_fence', p.x, p.z, p.yaw); } }
+  function border(b, s) { if (s.id === 's' || s.id === 'e') return; for (let t = Math.max(4.55, s.from + 5); t < s.to - 4.6; t += 9.1) { if (b.rnd() < .2) continue; const p = s.at(t, .2);      /* (from the pavement of the street it comes to, not over it) */ if (b.free(p.x, p.z, .8, -9)) b.add('clos_fence', p.x, p.z, p.yaw); } }
 
   P.land('closes', { name: 'The Closes', ground: { grass: .8, mud: .22, wet: .3, yard: 0, gravel: 0 }, make });
   P.CLOSE_NAMES = Object.freeze(NAMES);

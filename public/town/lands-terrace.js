@@ -64,11 +64,12 @@
   function row(b, s, o) {
     const K = KINDS[o.kind || 'flat'], back = K.back, made = { houses: [], mouths: [], kind: o.kind, back }, main = o.main ?? b.pick([0, 0, 1, 2]), parts = frontage(b, s, o.from ?? s.from, o.to ?? s.to, back), longest = parts.reduce((m, p) => Math.max(m, p[1] - p[0]), 0);
     for (const [a, e] of parts) {
-      let t = a; const plan = measure(e - a > longest - .1 ? o.tokens : ['P'], e - a, o.gap ?? b.rnd() < .35);
+      const last = ['', '']; let t = a; const plan = measure(e - a > longest - .1 ? o.tokens : ['P'], e - a, o.gap ?? b.rnd() < .35);
       for (const [token, w] of plan) {
         const mid = t + w / 2; t += w; if (token === '-') continue;
         if (token === 'M' || token === 'A' || token === 'W') { made.mouths.push({ t: mid, w, token }); const p = s.at(mid, s.edge + back + 1), x = p.x, z = p.z, q = s.at(mid, s.edge + back + BACK + 2.5); b.strip(token === 'W' ? 'mud' : 'cobble', x, z, q.x, q.z, w / 2 + .3, token === 'W' ? .7 : 1, .4); b.strip('grass', x, z, q.x, q.z, w / 2 + .4, token === 'W' ? .25 : 0, .6); if (token !== 'W') b.reserve(q.x, q.z, Math.min(2, w / 2)); if (token === 'M' && b.rnd() < .6) { const g = s.at(mid, s.edge + back + .5); b.add('terr_wall_gate', g.x, g.z, g.yaw); } continue; }
-        const one = token !== 'P', set = back, id = token === 'G' ? b.pick(['terr_gap', 'terr_gap2']) : one ? b.rnd() < .5 ? K.one[0] : b.pick(K.one) : b.rnd() < .68 ? K.ids[main % K.ids.length] : b.pick(K.ids), p = s.at(mid, s.edge + set + DEEP / 2);
+        const one = token !== 'P', set = back; let id = token === 'G' ? b.pick(['terr_gap', 'terr_gap2']) : one ? b.rnd() < .5 ? K.one[0] : b.pick(K.one) : b.rnd() < .68 ? K.ids[main % K.ids.length] : b.pick(K.ids); if (id === last[0] && id === last[1] && !one) id = K.ids[(K.ids.indexOf(id) + 1) % K.ids.length]; last.unshift(id);      // (never three alike side by side)
+        const p = s.at(mid, s.edge + set + DEEP / 2);
         const h = P.put(b, id, p.x, p.z, p.yaw, { lit: spent.lamps >= spent.lit ? 0 : token === 'G' ? .3 : o.lit ?? .35, shut: o.shut ?? .35, ...(o.only ? { v: o.only } : {}) }); if (!h) continue;
         h.t = mid; h.w = w; h.side = s; h.token = token; made.houses.push(h); if (back && token === 'P') { const q = h.at(0, DEEP / 2 + 1.05); b.add(b.pick(['terr_front_a', 'terr_front_b']), q[0], q[1], h.yaw); }
         if (o.yards !== false) yard(b, h, one); if (o.each) o.each(h, token);
@@ -114,6 +115,12 @@
       if (shed) { const e = at(u + .4, d - 1.3); if (b.put('terr_shed', e[0], e[1], turn + PI + b.rand(-.05, .05)) && i === bright) { const o = at(u - 1.5, d - 1.1); b.put('terr_butt', o[0], o[1]); if (b.rnd() < lit) b.lamp(e[0], 1.7, e[1], WARM, .35, { id: `shed${b.bx}:${b.bz}:${name}`, group: 'house', reach: 8, power: .6, live: .5 }); if (b.chance(.4)) b.loot(b.pick(['cells', 'med']), e[0], e[1]); } }
     }
   }
+  // A yard wall along the back of a side's pavement from t = a, where a way in is left, to e.
+  function closeOff(b, s, a, e) {
+    const f = e > a ? 1 : -1; let room = Math.abs(e - a), t = e; if (room < 4 || spent.things > MOST - 60) return;
+    for (const [name, w] of [['terr_wall', 9.6], ['terr_wall', 9.6], ['wall_high', 2.4], ['wall_high', 2.4], ['wall_high', 2.4]]) { if (room - w < 1.3) continue; const p = s.at(t - f * w / 2, s.edge + .2), x = p.x, z = p.z; b.add(name, x, z, p.yaw + (name === 'terr_wall' && b.rnd() < .5 ? PI : 0)); for (let k = -w / 2 + .8; k < w / 2; k += 1.6) b.reserve(x + Math.cos(p.yaw) * k, z - Math.sin(p.yaw) * k, .5); t -= f * w; room -= w; }
+    const p = s.at(t, s.edge + .2); b.add('wall_high_pier', p.x, p.z, p.yaw);
+  }
   // Earth and grass where the neighbouring land's paving would reach in; and what grows along the edges of open ground.
   function bare(b, x, z, r) { for (const c of ['pave', 'yard', 'gravel']) b.paint(c, x, z, r, 0, .25, true); }
   function wild(b, x0, z0, x1, z1, n) { for (let i = 0; i < n; i++) { const e = b.rnd(), t = b.rnd(), m = b.rand(1.6, 6), [x, z] = e < .25 ? [x0 + m, lerp(z0, z1, t)] : e < .5 ? [x1 - m, lerp(z0, z1, t)] : e < .75 ? [lerp(x0, x1, t), z0 + m] : [lerp(x0, x1, t), z1 - m]; b.put(b.pick(['bush_a', 'bush_b', 'weeds', 'hedge_wild', 'weeds', 'bush_a', i < 3 ? 'tree_bare_b' : 'bush_b']), x, z, b.rand(0, 6), b.rand(.8, 1.3)); } }
@@ -122,8 +129,8 @@
   // The lane behind a side's yards: setts, its middle gutter, washing across it, bins, a lamp at one end; and where things come from.
   function lane(b, s, d, t0, t1, { across = true, bright = .5 } = {}) {
     along(b, s, d, t0, t1, 'cobble', LANE / 2 + .5, 1, .35); along(b, s, d, t0, t1, 'grass', LANE / 2 + .5, 0, .5); along(b, s, d, t0 + 2, t1 - 2, 'wet', .55, .62, 1); let p;
-    if (across) for (let t = t0 + b.rand(8, 16); t < t1 - 8; t += b.rand(16, 34)) { p = s.at(t, d); b.add(b.pick(['terr_wash_a', 'terr_wash_b']), p.x, p.z, p.yaw + PI / 2, LANE / 4.8 * 1.02, 2.12); }
-    for (let t = t0 + b.rand(5, 16); t < t1 - 4; t += b.rand(18, 36)) { p = s.at(t, d + b.pick([-1, 1]) * (LANE / 2 - .45)); b.put(b.pick(['bin_wheel', 'bin_bags', 'stuff_crates', 'stuff_mattress', 'stuff_chair_down', 'bin_wheel', 'stuff_tyre', 'weeds']), p.x, p.z, p.yaw + (b.rnd() < .5 ? 0 : PI)); }
+    if (across) for (let t = t0 + b.rand(8, 16); t < t1 - 8; t += b.rand(16, 34)) { p = s.at(t, d); const w = b.pick(['terr_wash_a', 'terr_wash_b']); if (b.free(p.x, p.z, .5, -99)) b.add(w, p.x, p.z, p.yaw + PI / 2, LANE / 4.8 * 1.02, 2.12); }
+    for (let t = t0 + b.rand(5, 16); t < t1 - 4; t += b.rand(18, 36)) { const name = b.pick(['bin_wheel', 'bin_bags', 'stuff_crates', 'stuff_mattress', 'stuff_chair_down', 'bin_wheel', 'stuff_tyre', 'weeds']); p = s.at(t, d + b.pick([-1, 1]) * (LANE / 2 - Math.max(.45, P.PARTS.get(name).size[2] / 2 + .08)));      /* (as far from the yard's wall as it is deep) */ b.put(name, p.x, p.z, p.yaw + (b.rnd() < .5 ? 0 : PI)); }
     for (let t = t0 + 8; t < t1; t += 40) { p = s.at(t, d); b.grave(p.x, p.z); } lamp(b, s, b.rand(t0 + 3, t1 - 3), d + LANE / 2 - .25, `l${b.bx}:${b.bz}${s.id}`, b.rnd() < bright);
   }
 
@@ -215,6 +222,8 @@
       // The inner street, half way between the two lanes, from cross street to cross street, and its two rows back to back with the others.
       spent.lit = Math.max(30, Math.min(41, spent.lamps + 13)); const half = C.wide || 3, pave = 1.7, s0 = sides[A0], s1 = sides[A1], end = q => { const p = sides[q].at(64, live[q] ? sides[q].edge : 0); return x ? p.x : p.z; }, t0 = end(B0) + .3, t1 = end(B1) - .3, I = within(s0, s1, -1, half, pave, t0, t1), J = within(s0, s1, 1, half, pave, t0, t1), kind = b.pick(C.wide ? ['bays', 'flat', 'tall'] : C.plain ? ['flat'] : ['flat', 'flat', 'bays']), main = b.pick([0, 1, 1, 2]), burn = C.lit * (C.dark ? 0 : b.pick([.8, 1.2]));
       const inset = b.pick([0, 0, UNIT]); for (const s of [I, J]) { const m = row(b, s, { from: t0 + inset, to: t1 - inset, kind, main, lit: burn, shut: C.shut, gap: b.rnd() < .5, tokens: ['S', 'P', 'A', 'P', 'S'] }); k.inside.push(...m.houses); layStreet(b, s, { lamps: C.lamps, first: s === I ? 9 : 22, mask: C.wide ? 'asphalt' : 'cobble' }); }
+      // Toward the cross streets a yard wall closes what lies between a lane and the inner row's end; one gets in beside the lane.
+      for (const q of [B0, B1]) if (live[q]) for (const [i, s] of [[A0, I], [A1, J]]) { if (!live[i]) continue; const c = sides[q], u = (o, d, t) => { const p = o.at(t, d); return x ? p.z : p.x; }, near = q === B0 ? 4 : BLOCK - 4, a = u(sides[i], behind(i) + LANE / 2, near), e = u(s, half + pave + KINDS[kind].back + (inset ? .4 : BACK), near); closeOff(b, c, a, e); }
       // What is left between the yards and the lanes is gardens.
       const v = (s, d) => { const p = s.at(64, d); return x ? p.z : p.x; }, w = KINDS[kind].back + BACK + half + pave; for (const [i, s, e] of [[A0, I, 1], [A1, J, -1]]) { const g0 = v(sides[i], behind(i) + LANE / 2 + .4), g1 = v(s, w + .3), [lo, hi] = [Math.min(g0, g1), Math.max(g0, g1)]; if ((g1 - g0) * e > 4.5) { if (x) gardens(b, t0 + 8, lo, t1 - 8, hi, { alongX: true, flip: e > 0, name: 'i' + e, lit: C.dark ? 0 : .3 }); else gardens(b, lo, t0 + 8, hi, t1 - 8, { alongX: false, flip: e > 0, name: 'i' + e, lit: C.dark ? 0 : .3 }); } }
       Object.assign(k, { I, J, t0, t1 }); for (let t = t0 + 14; t < t1; t += 27) { const p = I.at(t, 1.2); b.grave(p.x, p.z); }
@@ -229,7 +238,7 @@
     rows.forEach((q, i) => { if (q) for (const m of q.mouths) { if (spent.lamps > 53 || spent.things > MOST) return; if (m.token !== 'M' || b.rnd() < .5) continue; const s = sides[i], p = s.at(m.t - m.w / 2 - .2, s.edge + q.back + 3); if (b.free(p.x, p.z, .05, .1)) continue; const w = s.at(m.t - m.w / 2 + .02, s.edge + q.back + 3), yaw = w.yaw + (s.id === 'n' || s.id === 'e' ? -PI / 2 : PI / 2), x1 = w.x, z1 = w.z; wallLamp(b, x1, z1, yaw, 2.7, `m${b.bx}:${b.bz}${s.id}${Math.round(m.t)}`, !C.dark && b.rnd() < .7); } });
   }
   // A border without a street: the walls the neighbours put up, falling down by and by.
-  function border(b, s) { if (s.id === 's' || s.id === 'e') return; for (let t = 12; t < BLOCK - 10; t += 9.7) { if (b.rnd() < .22) continue; const p = s.at(t, .2), x = p.x, z = p.z; if (b.free(x, z, 1)) b.add('terr_wall', x, z, p.yaw); } }
+  function border(b, s) { if (s.id === 's' || s.id === 'e') return; for (let t = Math.max(7, s.from + 5.2); t < s.to - 4.9; t += 9.7) { if (b.rnd() < .22) continue; const p = s.at(t, .2), x = p.x, z = p.z; if (b.free(x, z, 1)) b.add('terr_wall', x, z, p.yaw); } }
 
   P.land('terrace', { name: 'The Terraces', ground: { grass: .42, mud: .3, wet: .32, yard: .12, gravel: .1 }, make });
 

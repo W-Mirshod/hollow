@@ -195,6 +195,17 @@ function arcade(s, q, r) {
   // the wall behind, and its two ends with their gables
   s.add(skin('x', -5.8, -X, X, 0, A.eaves + .4, 1, .2, [], q ? 9 : 1.7), 'brick', { tint: brick }); s.add(skin('x', -5.8, -X, X, 0, A.eaves + .4, -1, .2, [], q ? 9 : 3), 'brick', { tint: brick });
   for (const e of [-1, 1]) { for (const [z0, z1] of [[-5.8, -2.4], [3.6, 5.8]]) B(s, e * 17.85, 0, (z0 + z1) / 2, .34, A.eaves, z1 - z0, 'brick', brick); B(s, e * 17.85, 3.5, .6, .34, A.eaves - 3.5, 6, 'brick', brick); const g = extrude([[-Z + .1, 0], [Z - .1, 0], [Z - .1, .25], [0, rise + .35], [-Z + .1, .25]], .34); s.add(put(g, { rot: [0, H, 0] }), 'brick', { at: [e * 17.85, A.eaves, 0], tint: brick }); if (q < 2) for (const d of [-1, 1]) { const l = hypot(Z, rise) + .2; s.add(slat(.46, .12, l, true), 'stone', { at: [e * 17.85, A.eaves + .3 + rise / 2 + .03, d * Z / 2], rot: [d * atan2(rise, Z), 0, 0], tint: times(C.stone, .7) }); } if (!q) s.add(put(lathe([[.5, 0], [.62, .02], [.62, .1], [.5, .12]], 14), { rot: [0, 0, -e * H] }), 'stone', { at: [e * 18.02, A.eaves + 1.5, 0], tint: C.stone }); }
+  // that wall from the lane behind: piers, a coping, and what the fishmongers had painted there: one behind the other they go to market, and the last has shoes on
+  if (q < 2) {
+    const back = -X, bk = -6.0, white = [1.5, 1.42, 1.2], on = (pts, tint, d) => { const m = blank(); face(m, pts.map(([x, y]) => [x, y, 0])); s.add(m, 'brick', { at: [0, 0, bk - d], rot: [0, PI, 0], tint: (x, y, z) => times(tint, .62 + .5 * fbm(x * .9, y * .9, 3, 22, 3)) }); };
+    B(s, 0, A.eaves + .4, -5.86, A.w, .14, .5, 'stone', times(C.stone, .75)); for (let i = 0; i <= 6; i++) { const x = back + .3 + i * (A.w - .6) / 6; B(s, x, 0, bk - .07, .56, A.eaves + .4, .16, 'brick', brick); B(s, x, 0, bk - .08, .66, .5, .22, 'stone', times(C.stone, .6)); }
+    [[-14.6, 1.05], [-9.4, .95], [-3.6, 1.15], [3.0, 1.35]].forEach(([x, k], i) => {
+      const y = 2.35 + (i % 2) * .2, N = q ? 10 : 20, ell = (cx, cy, a, b, m = N) => Array.from({ length: m }, (_, j) => [cx + cos(j / m * TAU) * a, cy + sin(j / m * TAU) * b]), body = [[.62, .86, .92], [.95, .62, .42], [.60, .82, .62], [.80, .80, .72]][i];
+      on([[x - 1.35 * k, y], [x - 2.25 * k, y + .72 * k], [x - 2.05 * k, y], [x - 2.25 * k, y - .72 * k]], times(body, .8), .012); on(ell(x, y, 1.65 * k, .72 * k), body, .02); on(ell(x + 1.05 * k, y + .2 * k, .2 * k, .2 * k, 10), white, .03); on(ell(x + 1.1 * k, y + .2 * k, .09 * k, .09 * k, 8), [.08, .08, .08], .04); if (q) return;
+      for (let j = 0; j < 4; j++) { const g = (u, v) => [x + (u - j * .42) * k, y + v * k]; on([g(.45, .34), g(.39, .34), g(.26, 0), g(.33, 0)], times(body, .45), .03); on([g(.33, 0), g(.26, 0), g(.39, -.34), g(.45, -.34)], times(body, .45), .03); }
+      if (i === 3) for (const e of [-.55, .35]) { on([[x + e - .09, y - .62 * k], [x + e - .09, y - 1.32 * k], [x + e + .09, y - 1.32 * k], [x + e + .09, y - .62 * k]], times(body, .9), .02); on(ell(x + e + .14, y - 1.36 * k, .32, .12, 10), [.75, .12, .08], .03); }
+    });
+  }
   // the shops along the wall: tiles and a slab each, shutters down, one half up
   for (let i = 0; i < n; i++) { const x = (M.colAt(i) + M.colAt(i + 1)) / 2, tile = [[.55, .58, .48], [.26, .42, .36], [.6, .54, .4], [.5, .52, .56], [.34, .2, .14], [.56, .56, .5]][i], up = i === 2 ? 1.1 : 0; if (q === 2) { Pn(s, x, .1, -5.58, 4.9, 3, 'paint', times([.3, .34, .33], .7 + (i % 3) * .16)); continue; }
     s.add(pane(5.5, .95), 'lino', { at: [x, 0, -5.585], tint: tile }); s.add(pane(5.5, 1), 'paint', { at: [x, 3.1, -5.57], tint: times([C.ox, C.green, C.teal, C.ox, C.black, C.green][i], 1.1) }); if (up) Pn(s, x, .95, -5.58, 4.7, up, 'paint', [.02, .02, .022]); const m = blank(), k = q ? 1 : 15, y0 = .95 + up, h = (3.1 - y0) / k; for (let j = 0; j < k; j++) { const y = y0 + j * h, a = q ? 0 : .03; face(m, [[-2.35, y, a], [2.35, y, a], [2.35, y + h, 0], [-2.35, y + h, 0]]); } s.add(m, 'paint', { at: [x, 0, -5.57], tint: wet(times([.3, .36, .36], .8 + r() * .5), i + 3) });
@@ -282,7 +293,7 @@ function hallLit() {
   [l[0], l[2]].forEach((s, q) => { for (const e of [-1, 1]) if (e > 0 || !q) turn(s, [[0, 0], [.05, .03], [.05, .1], [0, .14]], 6, e * 3.6, 4.06, 10.3, 'paint', e > 0 ? [1.5, 1.05, .6] : [.3, .25, .2], { glow: e > 0 ? 1 : 0 }); if (q) for (const x of [-7.7, 7.7, 12.15]) Pn(s, x, 1.1, F - .1, 1.2, 2.4, 'paint', [1, .62, .26], { glow: .3 }); if (q) return; });
   // the shade over the council's table, the bowl in the hall, seen through the open door
   const s = l[0]; turn(s, [[.36, 0], [.16, .2], [.05, .3]], 12, 0, 2.95, -6.05, 'paint', [.1, .24, .15], { glow: .25 }); turn(s, [[0, 0], [.07, .04], [.06, .12], [0, .16]], 7, 0, 2.93, -6.05, 'paint', [1.6, 1.15, .65], { glow: 1 }); rod(s, [0, 3.23, -6.05], [0, 5.2, -6.05], .01, 'iron', C.black, { seg: 3 }); turn(s, [[0, 0], [.3, .08], [.42, .24], [.42, .28]], 12, 0, 3.86, 6.3, 'paint', [1.25, .9, .5], { glow: .7 }); for (const a of [0, 2.1, 4.2]) rod(s, [sin(a) * .4, 4.14, 6.3 + cos(a) * .4], [0, 5.2, 6.3], .008, 'iron', C.brass, { seg: 3 });
-  glowShades(l[0], { ...PLAN, lamps: [PLAN.lamps[2]] }, { seed: 0 }); return l;
+  glowShades(l[0], PLAN, { seed: 0 }); return l;
 }
 /* ---------------------------------------------------------------- its rooms */
 const OAK = { layer: 'planks', tint: [.36, .2, .11] }, INSIDE = {

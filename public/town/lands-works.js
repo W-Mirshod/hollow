@@ -65,13 +65,17 @@
 
   /* ---------------------------------------------------------------- walls and gates */
   // Along a side, but not where a hall stands on the line itself; `gates`: their middles.
-  function enclose(b, k, s, gates) {
+  // Walls meet at a corner without running past each other: a run ends at the outer face of the next side's wall (streets bend,
+  // so s.from and s.to are out by a foot).
+  function enclose(b, k, s, gates, sides) {
     const gaps = gates.map(t => [t - 4.1, t + 4.1]), d = s.edge + .35;
     for (const h of k.halls) { const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, e]) => h.at(a * (h.L + .2), e * HALF)), t = c.map(p => s.along === 'x' ? p[0] : p[1]), mid = s.at((Math.min(...t) + Math.max(...t)) / 2, d), v = s.along === 'x' ? mid.z : mid.x, near = Math.min(...c.map(p => Math.abs((s.along === 'x' ? p[1] : p[0]) - v))); if (near < 2.6) gaps.push([Math.min(...t) + .1, Math.max(...t) - .1]); }
     for (const m of k.near) for (let t = 0; t <= BLOCK; t += 4) { const p = s.at(t, d); if (Math.hypot(m.x - b.x0 - p.x, m.z - b.z0 - p.z) < m.r + 1.5) gaps.push([t - 2.1, t + 2.1]); }
-    gaps.sort((a, c) => a[0] - c[0]); let t = s.from + .2; const end = s.to - .2, runs = []; for (const [a, c] of gaps) { if (a > t) runs.push([t, Math.min(a, end)]); t = Math.max(t, c); } if (t < end) runs.push([t, end]);
-    const lay = (part, t0, y = 0) => { const p = s.at(t0, d); b.add(part, p.x, p.z, p.yaw, 1, y); };
-    for (const [a, c] of runs) { const l = c - a; if (l < .5) continue; if (l < 8) { const n = Math.ceil(l / 2.4); for (let i = 0; i < n; i++) lay(b.rnd() < .12 ? 'wall_high_b' : 'wall_high', l < 2.4 ? (a + c) / 2 : a + 1.2 + (l - 2.4) * (n > 1 ? i / (n - 1) : 0), i % 2 * .006); continue; } let u = a; for (; c - u >= 8; u += 8) lay('work_wall', u + 4); if (c - u > .3) lay('work_wall', c - 4, .008); }
+    const across = s.along === 'x' ? 'z' : 'x', reach = (o, t, r) => { if (!lives(o)) return t + r; const p = s.at(t, d), off = p[s.along] - t, v = p[across]; return o.at(v, o.edge + .215)[s.along] - off; };
+    gaps.sort((a, c) => a[0] - c[0]); const from = reach(sides[s.along === 'x' ? 3 : 0], s.from, .2), end = reach(sides[s.along === 'x' ? 1 : 2], s.to, -.2), runs = []; let t = from; for (const [a, c] of gaps) { if (a > t) runs.push([t, Math.min(a, end)]); t = Math.max(t, c); } if (t < end) runs.push([t, end]);
+    // (where two pieces lie over each other the second one stands a finger's breadth back, or their bricks flicker; under the Fold's paper there is no wall)
+    const lay = (part, t0, y = 0) => { const p = s.at(t0, d + y * 2); if (P.foldDepth(b.x0 + p.x, b.z0 + p.z) > 0) b.add(part, p.x, p.z, p.yaw, 1, y); };
+    for (const [a, c] of runs) { const l = c - a; if (l < .5) continue; if (l < 8) { const n = Math.ceil(l / 2.4); for (let i = 0; i < n; i++) lay(b.rnd() < .12 ? 'wall_high_b' : 'wall_high', l < 2.4 ? (a < from + .1 ? a + 1.2 : c > end - .1 ? c - 1.2 : (a + c) / 2) : a + 1.2 + (l - 2.4) * (n > 1 ? i / (n - 1) : 0), i % 2 * .006); continue; } let u = a; for (; c - u >= 8; u += 8) lay('work_wall', u + 4); if (c - u > .3) lay('work_wall', c - 4, .008); }
     for (const g of gates) { const p = s.at(g, d + .05), x = p.x, z = p.z; b.add('work_gate', x, z, p.yaw); b.reserve(x, z, 4.6); const q = s.at(g, s.edge + 9); b.strip('yard', x, z, q.x, q.z, 4, 1, .5); b.strip('grass', x, z, q.x, q.z, 4, 0, .5); b.grave(q.x, q.z); }
   }
 
@@ -212,7 +216,7 @@
     if (!plan.bare) { fill(k, name, gates.flatMap((g, i) => g.map(t => { const p = sides[i].at(t, sides[i].edge + 7); return [p.x, p.z]; }))); strew(k, 6); }
     sides.forEach((s, i) => {
       if (s.kind === 'rail') { P.rail(b, s); return; } if (s.kind === 'motorway') { P.motorway(b, s); return; } if (!s.kind) return;
-      P.pave(b, s, { drops: gates[i] }); enclose(b, k, s, gates[i]); if (things < 360) { P.clutter(b, s, { many: things > 260 ? .3 : .55 }); P.parked(b, s, { chance: .22 }); }
+      P.pave(b, s, { drops: gates[i] }); enclose(b, k, s, gates[i], sides); if (things < 345) { P.clutter(b, s, { many: things > 260 ? .3 : .55 }); P.parked(b, s, { chance: .22 }); }
     });
     for (const q of GRATES) if (q.x >= b.x0 && q.x < b.x0 + BLOCK && q.z >= b.z0 && q.z < b.z0 + BLOCK) { b.add('manhole', q.x - b.x0, q.z - b.z0, .3); b.paint('wet', q.x - b.x0, q.z - b.z0, 2.6, 1, .7); }
   }

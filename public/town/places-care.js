@@ -182,12 +182,12 @@
       // Lamps. Two circuits: the ward's, a house's like any other; and the clinic's own, which nobody has turned off.
       f.lamp(-11.5, 2.45, 7.7, WARM, .3, { id: 'clinic:ward', group: 'house', reach: 13, power: 1.5, house: f.house(-11.5, 7.7, 5.3, 3.9) }); f.glow('clinic:ward', 'care_clinic_glow_ward');
       f.lamp(0, 2.32, 14, PORCH, 1.1, { ...cold, reach: 15, power: 1.5 }); f.add('care_globe', 0, 14, 0, 2.12);
-      f.lamp(-.6, 2.5, 8.4, [1, .72, .4], .3, { ...cold, reach: 10, power: .62, live: 1 }); f.glow('clinic:cold', 'care_clinic_glow_cold');
-      f.lamp(7.8, 2.4, 7.4, [.74, 1, .7], .2, { ...cold, reach: 8, power: .55, live: .3 });                // the dispensary, through its hatch
+      f.lamp(-.6, 2.5, 8.4, [1, .72, .4], .3, { ...cold, reach: 13, power: 1.05, live: 1 }); f.glow('clinic:cold', 'care_clinic_glow_cold');
+      f.lamp(7.8, 2.4, 7.4, [.74, 1, .7], .2, { ...cold, reach: 9, power: .8, live: .3 });                // the dispensary, through its hatch
       f.lamp(-13.5, 1.5, 2.05, COLD, .5, { ...cold, reach: 13, power: 1.15 });                              // the operating lamp: from the far end of the corridor it is the only thing one sees
-      for (const [u, live] of [[-1, 0], [13, 1]]) f.lamp(u, 2.5, 2.3, [.9, .84, .58], .26, { ...cold, reach: 8, power: .5, live });
-      f.lamp(13.4, 1.7, 10.8, [.5, .78, 1], 0, { ...cold, reach: 8, power: .6 }); f.lamp(-1.25, 1.25, -2.9, [.66, .9, .62], 0, { ...cold, reach: 7, power: .5, live: .4 });
-      f.lamp(-14.2, 2.4, -7.6, [.5, .74, .86], .2, { ...cold, reach: 9, power: .5, live: 1 }); f.lamp(2.6, 2.3, -9.3, [1, .7, .36], .2, { ...cold, reach: 12, power: .75 }); f.lamp(12.2, .8, -8.7, EMBER, 0, { ...cold, reach: 8, power: .55, live: .6 });
+      for (const [u, live] of [[-1, 0], [13, 1]]) f.lamp(u, 2.5, 2.3, [.9, .84, .58], .26, { ...cold, reach: 13, power: .95, live }); f.lamp(12, 2.4, -1.6, [1, .8, .52], .2, { ...cold, reach: 10, power: .8 });   // (the last one: whoever keeps the books)
+      f.lamp(13.4, 1.7, 10.8, [.5, .78, 1], 0, { ...cold, reach: 10, power: .9 }); f.lamp(-1.25, 1.25, -2.9, [.66, .9, .62], 0, { ...cold, reach: 11, power: .95, live: .4 });
+      f.lamp(-14.2, 2.4, -7.6, [.5, .74, .86], .2, { ...cold, reach: 9, power: .5, live: 1 }); f.lamp(2.6, 2.3, -9.3, [1, .7, .36], .2, { ...cold, reach: 12, power: .75 }); f.lamp(12.2, .8, -8.7, EMBER, 0, { ...cold, reach: 12, power: 1.3, live: .6 });
       // Doors. The leaf that is shut is the one before the light.
       leaves(f, 'care_swing', -1, 11.9, 0, 2, -1.5, 1.2); leaves(f, 'care_swing', 16.9, 3.3, E, 2, -1.7, -1.35); f.add('leaf_plank', 5.75, -11.85, 1.75);
       leaves(f, 'care_swing', 8.6, 3.3, E, 2, .5, .12); f.door('clinic:swing', 'care_swing', -5.6, 3.3, E); f.add('care_swing', -5.6, 1.3, -E + .75); leaves(f, 'care_swing', -10, 3.3, E, 2, 1.45, -1.5); leaves(f, 'care_swing', .5, 3.6, 0, 2, 1.5, -1.1); leaves(f, 'care_swing', -4.6, 1, 0, 2, 1.4, -.35);
@@ -217,9 +217,12 @@
       for (const u of [3.6, 5.6, 9.6]) f.add('care_rack', u, 11.7, E, .03); f.add('care_rack', -3.5, 12.4, E, .03); f.add('tun_boiler', 18.6, -9.2, W); f.add('tun_coal', 16.6, -5, .3); f.add('tun_fuse', 21.58, -11.8, W);
       const dim = { id: 'school:dim', group: 'school' }, room = { id: 'school:room', group: 'house' };
       f.lamp(-18, 2.6, 3.6, [1, .6, .24], 0, { ...room, reach: 12, power: 1.1, house: f.house(-18, 2, 3.8, 4.7) }); f.lamp(-18, 2.6, -.4, [1, .5, .22], 0, { ...room, reach: 9, power: .7 }); f.glow('school:room', 'care_school_glow_room');
-      f.glow('school:dim', 'care_school_glow_dim'); f.lamp(-7.5, 1.35, 11.7, [1, .7, .36], .2, { ...dim, reach: 8, power: .75 }); f.lamp(17.4, 2.7, 8.3, [1, .8, .52], .1, { ...dim, reach: 9, power: .72 }); f.lamp(-2, 2.1, -12.5, [1, .6, .24], 0, { ...dim, reach: 24, power: 4.5 });
-      f.lamp(16.2, 1, -9.2, EMBER, 0, { ...dim, reach: 8, power: .6, live: .6 }); f.lamp(16.6, 2.8, 1, [.75, .9, .6], .2, { ...dim, reach: 9, power: .5, live: 1 }); f.lamp(2.2, 3, 10.8, [1, .7, .38], .2, { ...dim, reach: 11, power: .85 }); f.lamp(12.4, 2.6, 5.7, [1, .7, .38], .16, { ...dim, reach: 6, power: .35, live: 1 }); f.lamp(0, 3.25, 15.9, SODIUM, .9, { ...dim, reach: 15, power: 1.5 });
-      f.lamp(-2, 5, -2, [.4, .56, .8], 0, { ...dim, reach: 19, power: 3 });                                // (the night through the hall's roof lights)
+      f.glow('school:dim', 'care_school_glow_dim'); f.lamp(-7.5, 1.35, 11.7, [1, .7, .36], 0, { ...dim, reach: 11, power: 1 }); f.lamp(17.4, 2.7, 8.3, [1, .8, .52], .1, { ...dim, reach: 11, power: .95 }); f.lamp(-2, 2.1, -12.5, [1, .6, .24], 0, { ...dim, reach: 24, power: 4.5 });
+      f.lamp(16.2, 1, -9.2, EMBER, 0, { ...dim, reach: 12, power: 1.3, live: .6 }); f.lamp(16.6, 2.8, 1, [.75, .9, .6], .2, { ...dim, reach: 11, power: .9, live: 1 }); f.lamp(2.2, 3, 10.8, [1, .7, .38], .2, { ...dim, reach: 13, power: 1.1 }); f.lamp(12.4, 2.6, 5.7, [1, .7, .38], .16, { ...dim, reach: 13, power: .9, live: 1 });
+      // One bulb of several in the west of the corridor, in the room of the chairs and over the shoes: without them there was only the black to walk through.
+      f.lamp(-9, 2.6, 5.7, [1, .78, .48], .16, { ...dim, reach: 13, power: .9 }); f.lamp(-14, 2.9, 11, [1, .72, .4], .1, { ...dim, reach: 12, power: .95 }); f.lamp(-18, 2.9, -7, [1, .72, .4], .1, { ...dim, reach: 12, power: .9, live: .5 });
+      f.lamp(0, 3.25, 15.9, SODIUM, .9, { ...dim, reach: 15, power: 1.5 });
+      f.lamp(-2, 5, -2, [.4, .56, .8], 0, { ...dim, reach: 24, power: 5.5 });                                // (the night through the hall's roof lights)
       leaves(f, 'leaf_double', -1.2, 14.85, 0, 2.4, 1.9, -1.3); leaves(f, 'leaf_glazed', -8.9, 4.4, 0, 1.8, -1.6, 1.3); f.door('school:hall', 'leaf_glazed', 3.5, 4.4, 0); f.add('leaf_glazed', 5.3, 4.4, PI - .5);
       f.add('leaf_glazed', -12.97, 7, -1.5); f.add('leaf_glazed', 12.93, 7, -1.7); f.door('school:head', 'leaf_house', -8.47, 7, 0); f.door('school:boiler', 'leaf_steel', 14.5, -8.45, E); f.add('leaf_plank', 11.65, -14.85, 1.9); f.add('leaf_house', 21.8, 6.2, E + 1.7); f.add('leaf_house', -14, -6.87, W - 1.2); f.add('leaf_plank', 7.53, -11.4, -.45);
       f.loot('med', -9.9, 12.3); f.loot('ammo', 8.6, -13.2); f.loot('cells', 15.6, -12.6); if (b.chance(.6)) f.loot('ammo', 18.4, 2.4);

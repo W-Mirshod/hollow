@@ -196,7 +196,7 @@ function clock(t, x, y, z, yaw = 0) {                        // every clock of t
   const m = new Shape(), c = WOODS[t.n % 3]; m.add(put(crate(.28, .19, .09), {}), 'paint', { tint: c }); m.add(crate(.34, .025, .11), 'paint', { tint: mul(c, .8) }); if (!t.q) dial(m, 0, .11, .047, .07); t.s.join(m, { at: [x, y, z], rot: [0, yaw, 0] }); return t;
 }
 function dial(m, x, y, z, r) {
-  m.add(plate(ring(r, 10)), 'paint', { at: [x, y, z], tint: [.72, .68, .52] }); const hand = (a, l, b) => { const c = Math.sin(a), s = Math.cos(a); m.add(plate([[-s * b - c * r * .12, c * b - s * r * .12], [s * b - c * r * .12, -c * b - s * r * .12], [c * l, s * l]]), 'paint', { at: [x, y, z + .003], tint: C.soot }); }; hand(62.5 / 180 * PI, r * .55, r * .08); hand(30 / 180 * PI, r * .85, r * .06);
+  m.add(plate(ring(r, 10)), 'paint', { at: [x, y, z], tint: [.72, .68, .52] }); const hand = (a, l, b) => { const c = Math.sin(a), s = Math.cos(a); m.add(plate([[-s * b - c * r * .12, c * b - s * r * .12], [s * b - c * r * .12, -c * b - s * r * .12], [c * l, s * l]]), 'paint', { at: [x, y, z + .008], tint: C.soot }); }; hand(62.5 / 180 * PI, r * .55, r * .08); hand(30 / 180 * PI, r * .85, r * .06);
 }
 MAKE.sideboard = t => {
   const c = t.base(WOODS), { w, h } = t, d = t.d - .02, z = d / 2; t.legs(w - .16, d - .1, .16, .024, 'paint', c, { r1: .014, splay: .02 }); t.box(w, h - .18, d, 0, .16, 0, 'paint', c, { no: 'bt' }); t.pad(w + .03, .025, d + .02, 0, h - .025, 0, 'paint', mul(c, 1.25), { b: .008 }); if (t.q) return;
@@ -235,7 +235,7 @@ MAKE.mirror = t => {
   t.s.join(m, { rot: [.05, 0, t.q ? 0 : (t.r() - .5) * .05] });
 };
 MAKE.pictures = t => { portrait(t, -.32, .1, 0, .3, .4, { rot: [.04, 0, .02] }); portrait(t, .06, .2, 0, .26, .34, { rot: [.04, 0, -.16], people: 2 }); portrait(t, .38, .02, 0, .24, .32, { rot: [.04, 0, .01], frame: C.brass }); };
-MAKE.clock_wall = t => { t.can(.17, .06, t.q ? 6 : 14, 0, .17, -.04, 'paint', C.walnut, { rot: [PI / 2, 0, 0] }); if (!t.q) dial(t.s, 0, .17, .024, .14); };
+MAKE.clock_wall = t => { t.can(.17, .06, t.q ? 6 : 14, 0, .17, -.04, 'paint', C.walnut, { rot: [PI / 2, 0, 0] }); if (!t.q) dial(t.s, 0, .17, .032, .14); };
 MAKE.telephone = t => phone(t, 0, 0, 0, true);
 function phone(t, x, y, z, whole) {                         // whole: the receiver lies on it
   t.add(loft([[0, .1, .085], [.04, .09, .075], [.085, .045, .035]], t.q ? 5 : 8, { cap: true }), 'paint', C.soot, { at: [x, y, z] }); if (t.q) return; t.add(put(plate(ring(.042, 8)), { rot: [-.9, 0, 0] }), 'paint', [.6, .56, .45], { at: [x, y + .055, z + .064] });

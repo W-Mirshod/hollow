@@ -49,7 +49,7 @@
       P.backto('crates', 'z', 10.85, -20.6, -1), P.backto('lockers', 'x', -22.7, 7.6, 1, { w: 2 }), S('wardrobe', -9.9, -19.6, PI / 2), S('chair', -.6, -20.9, 2.7), S('boxes', -2.6, -22.2, .2), S('piano', -4.4, -17.55, 0), S('stool', -4.3, -18.5, 0)
     ] }
   };
-  cinema.extra = [...bend(...cinema.bend, 4, 8.8), box(-12.55, 22.7, -7.25, 23.8, 20)];
+  cinema.extra = [...bend(...cinema.bend, 4, 8.8), box(-12.55, 22.7, -7.25, 23.8, 20), ...[-1, 1].flatMap(e => [0, 1, 2, 3, 5].map(i => 9.4 - i * 4.7).filter(z => Math.abs(z + 13.6) > 1.2).map(z => box(e * 11.42 - .31, z - .25, e * 11.42 + .31, z + .25, 9.6))), ...[-10.85, -3.3, 3.3, 10.85].map(x => box(x - .31, -23.32, x + .31, -22.9, 11.6))];
   cinema.things = [{ x: 0, z: 19, r: 1.1, h: 2.6 }, box(-2.7, 12.1, 2.7, 14.95, 1.6), box(-6.6, -17, 6.6, -16.5, 9)];
 
   /* ================================================================ the arcade */
@@ -84,7 +84,7 @@
       // the doll hospital: a counter, shelves of patients, a table where one lies open
       S('counter', -5.1, 18.2, PI / 2, { w: 3 }), P.backto('shelves_bare', 'z', -6.95, 18, 1, { w: 4.6 }), S('table_small', -5.6, 14, .1), S('stool', -4.7, 13.7, 0), P.backto('cabinet_glass', 'x', 12.6, -3.6, 1, { rough: true }), S('desk_lamp', -5.4, 14.05, .4, { y: .75 }),
       // stamps and coins
-      S('counter_glass', -5.1, 4.4, PI / 2, { w: 3.2 }), P.backto('shelves_files', 'z', -6.95, 5.4, 1, { w: 3 }), P.backto('bookcase', 'z', -6.95, 2.2, 1, { w: 2.2, rough: true }), S('chair_office', -6.1, 4, PI / 2), S('scales', -5.1, 5.3, PI / 2, { y: 1.16 }), P.backto('safe', 'x', -.9, -6.4, 1),
+      S('counter_glass', -5.1, 4.4, PI / 2, { w: 3.2 }), P.backto('shelves_files', 'z', -6.95, 5.4, 1, { w: 3 }), P.backto('bookcase', 'z', -6.95, 2.2, 1, { w: 2.2, rough: true }), S('chair_office', -6.1, 4, PI / 2), S('scales', -5.1, 5.3, PI / 2, { y: 1.16 }), S('desk_lamp', -5.15, 3.4, 1.2, { y: 1.16 }), P.backto('safe', 'x', -.9, -6.4, 1),
       // the joke shop
       S('counter', 5.1, 18.4, -PI / 2, { w: 3 }), P.backto('shelves_jars', 'z', 6.95, 19.6, -1, { w: 2.1 }), P.backto('cabinet_glass', 'x', 13.6, 4.4, 1, { rough: true }), S('till', 5.1, 19.3, -PI / 2, { y: .96 }), S('chair_down', 4, 15.2, .6),
       // the round place
@@ -124,6 +124,7 @@
       P.backto('bench', 'x', -13.35, -4.6, 1, { w: 2.4 }), P.backto('clock_wall', 'x', -13.35, 0, 1, { y: 4.1 })
     ] }
   };
+  baths.extra = [...[-1, 1].flatMap(e => [0, 1, 2, 3, 4].map(i => box(e * 11.8 - .18, 11.75 - i * 4.6, e * 11.8 + .18, 12.25 - i * 4.6, 5))), ...[-11.3, -9.2, 0, 5.4, 11.3].map(x => box(x - .25, -23.3, x + .25, -22.9, 4.8))];      // (the piers outside)
   baths.things = [
     box(-1.75, 14.5, 1.75, 16.7, 2.9), box(-1.7, -13.4, 1.7, -11.3, 1.2), ...[-2.35, 2.35].map(x => box(x - .32, 17.5, x + .32, 18.1, 1.05)),
     ...baths.slips.flatMap((x, i) => [box(x + 1.62, 19.2, x + 1.7, 22.7, 2.1), box(x, 19.16, x + .86, 19.24, 2.1)]),

@@ -68,17 +68,19 @@
     if (!b.free(x, z, 1.3, -3)) return false; b.add('boat_row', x, z, yaw, 1, -.13, o.tx || 0, o.tz ?? b.rand(-.05, .05)); b.reserve(x, z, 1.5); if (!o.lamp) return true;
     const p = [x - Math.sin(yaw) * 1.35, z - Math.cos(yaw) * 1.35]; b.add('floo_lantern', p[0], p[1], yaw, 1, .08); b.lamp(p[0], 1.32, p[1], WARM, .5, { id: o.lamp, group: 'street', reach: 13, power: 1.1, live: .5 }); b.whileLit(o.lamp, 'floo_lantern_glow', p[0], p[1], yaw, 1, .08); return true;
   }
-  const flat = (b, name, x, z, yaw, y = -.02) => b.add(name, x, z, yaw, 1, y, PI / 2 + b.rand(-.05, .05), 0);      // a door, floating on its face
+  // A door, floating on its face. (Tied to a light nobody puts out, for what is tied is drawn and never solid: a leaf laid down
+  // with add() would still stop everybody like one that stands.)
+  const flat = (b, name, x, z, yaw, y = -.02) => b.whileLit('afloat', name, x, z, yaw, 1, y, PI / 2 + b.rand(-.05, .05), 0);
 
   /* ---------------------------------------------------------------- a row */
   const KINDS = { flat: { ids: ['terr_a', 'terr_a3', 'terr_a2'], back: 0 }, bays: { ids: ['terr_b', 'terr_b2', 'terr_b3'], back: 0 }, tall: { ids: ['terr_c', 'terr_c2'], back: 0 } };
   const PAIR = 13, ROW = 8.8, YARD = 7.2;
   // Pairs along s from t0 to t1, one way through (or two) between them. -> { houses, mouths: [t] }
   function row(b, s, t0, t1, k, { lit, ways = 1, set = 0, front = true }) {
-    const K = KINDS[k.kind], n = Math.floor((t1 - t0 - ways * 3.4) / PAIR), made = { houses: [], mouths: [] }; if (n < 1) return made; const gap = (t1 - t0 - n * PAIR) / ways, cut = ways > 1 ? [Math.round(n / 3), Math.round(2 * n / 3)] : [Math.max(1, Math.min(n - 1, Math.floor(n * b.rand(.35, .7))))]; let t = t0;
+    const K = KINDS[k.kind], n = Math.floor((t1 - t0 - ways * 3.4) / PAIR), made = { houses: [], mouths: [] }; if (n < 1) return made; const gap = (t1 - t0 - n * PAIR) / ways, cut = ways > 1 ? [Math.round(n / 3), Math.round(2 * n / 3)] : [Math.max(1, Math.min(n - 1, Math.floor(n * b.rand(.35, .7))))]; let t = t0; const was = ['', ''];      // (never three alike side by side)
     for (let i = 0; i < n; i++) {
-      if (cut.includes(i)) { made.mouths.push(t + gap / 2); t += gap; } const p = s.at(t + PAIR / 2, s.edge + set + ROW / 2), id = b.rnd() < .62 ? K.ids[k.main] : K.ids[k.other], h = sink(b, id, p.x, p.z, p.yaw, { lit: k.lamps() ? lit : 0, v: b.pick(['a', 'b']) }); t += PAIR; if (!h) continue; h.t = t - PAIR / 2; made.houses.push(h);
-      if (front) before(b, h, k); if (b.rnd() < .5) { const q = h.at(b.pick([-1, 1]) * b.rand(2.6, 3.6), -2); b.add(b.pick(['floo_drift_a', 'floo_drift_b']), q[0], q[1], h.yaw + b.pick([0, PI]), .8, 0); }
+      if (cut.includes(i)) { made.mouths.push(t + gap / 2); t += gap; } const p = s.at(t + PAIR / 2, s.edge + set + ROW / 2), like = b.rnd() < .62 ? K.ids[k.main] : K.ids[k.other], id = like === was[0] && like === was[1] ? K.ids[(K.ids.indexOf(like) + 1) % K.ids.length] : like, h = sink(b, id, p.x, p.z, p.yaw, { lit: k.lamps() ? lit : 0, v: b.pick(['a', 'b']) }); t += PAIR; was.unshift(id); if (!h) continue; h.t = t - PAIR / 2; h.lane = s.half < 3; h.shy = h.lane && !P.ours(b, s, h.t, 4); made.houses.push(h);
+      if (front) before(b, h, k); if (b.rnd() < .5 && !k.full()) { const q = h.at(b.pick([-1, 1]) * b.rand(2.6, 3.6), -2); b.add(b.pick(['floo_drift_a', 'floo_drift_b']), q[0], q[1], h.yaw + b.pick([0, PI]), .8, 0); }
     }
     return made;
   }
@@ -86,12 +88,12 @@
   const FIRST = [true, true, false, false];              // on which end of a side that corner is: from, or to
   function corner(b, s, i, k, id) {
     const H = P.HOUSES.get(id), p = s.at(FIRST[i] ? s.from + H.w / 2 : s.to - H.w / 2, s.edge + H.d / 2), pub = id === 'high_pub', h = sink(b, id, p.x, p.z, p.yaw, { lit: k.lamps() ? (pub ? .85 : .55) : 0, v: 'a', shut: pub ? 0 : .3 }); if (!h) return 0;
-    k.homes.push(h); if (pub && h.down > .2) { const q = h.at(-3.4, H.d / 2 + 1.4), a = h.at(3.2, H.d / 2 + 2.3); flat(b, 'leaf_shop', q[0], q[1], h.yaw + .5); b.add('drum', a[0], a[1], 1, 1, -.32, 1.5, .2); } return H.w + .15;
+    k.homes.push(h); if (pub && h.down > .2) { const q = h.at(-3.4, H.d / 2 + 1.4), a = h.at(3.2, H.d / 2 + 2.3); flat(b, 'leaf_shop', q[0], q[1], h.yaw + .5); if (s.half > 3) b.add('drum', a[0], a[1], 1, 1, -.32, 1.5, .2); } return H.w + .15;
   }
   // What lies before a pair's front: a boat tied to a door, a gangway under the windows, sandbags that did not help.
   function before(b, h, k) {
-    if (h.down < .25) return; const out = ROW / 2, r = b.rnd(), e = b.pick([-1, 1]), door = e * 1.5;
-    if (r < .3) { const q = h.at(e * 3.9, out + 1.75), a = h.at(e * 2.0, out + .75); if (boat(b, q[0], q[1], h.yaw - e * (PI / 2 - .12))) b.add('floo_rope', a[0], a[1], h.yaw + e * .9); }
+    if (h.down < .25) return; const out = ROW / 2, r = k.full() ? 1 : h.shy ? b.rand(.3, 1) : b.rnd(), e = b.pick([-1, 1]), door = e * 1.5, near = h.lane ? .62 : 0;      // (in a lane the boats lie right against the walls, and on one side only: h.shy is the other)
+    if (r < .3) { const q = h.at(e * 3.9, out + 1.75 - near), a = h.at(e * 2.0, out + .75 - near / 2); if (boat(b, q[0], q[1], h.yaw - e * (PI / 2 - .12))) b.add('floo_rope', a[0], a[1], h.yaw + e * .9); }
     else if (r < .62) for (const u of [-4.3, 4.3]) { const q = h.at(u, out + .42); b.add('floo_plank', q[0], q[1], h.yaw, 1, b.rand(-.03, .02), 0, b.rand(-.02, .02)); }
     else if (r < .8) { const q = h.at(e * 4.4, out + .5); b.add('sandbags', q[0], q[1], h.yaw, 1, -.18); flat(b, 'terr_leaf_' + b.pick(k.leaves), ...h.at(door, out + 1.8), h.yaw + b.rand(-.8, .8)); }
   }
@@ -99,7 +101,7 @@
   function along(b, s, dry) {
     // (a drain's grating would lie on the water: none where it is deep)
     P.pave({ ...b, add(name, x, z, ...more) { if (name !== 'drain' || waterAt(b.x0 + x, b.z0 + z) < .04) b.add(name, x, z, ...more); } }, s, { kerbs: dry, dead: .2, live: .16 }); if (s.half < 3 || !lives(s)) return; const n = b.pick([0, 1, 1, 2]);
-    for (let i = 0; i < n; i++) { const t = b.rand(s.from + 14, s.to - 14), p = s.at(t, s.half - 1.1), x = p.x, z = p.z, yaw = p.yaw; if (!b.free(x, z, 2.1, -4)) continue; const deep = waterAt(b.x0 + x, b.z0 + z); P.car(b, b.pick(['car_saloon_a', 'car_small_b']), x, z, yaw + PI / 2 + b.rand(-.12, .12), { y: -deep * b.rand(.85, 1.05), tx: b.rand(-.05, .03) }); b.reserve(x, z, 2.3); }
+    for (let i = 0; i < n; i++) { const t = b.rand(s.from + 14, s.to - 14), p = s.at(t, s.half - 1.1), x = p.x, z = p.z, yaw = p.yaw; if (!b.free(x, z, 2.1, -4) || !P.ours(b, s, t, 2.8)) continue; const deep = waterAt(b.x0 + x, b.z0 + z); P.car(b, b.pick(['car_saloon_a', 'car_small_b']), x, z, yaw + PI / 2 + b.rand(-.12, .12), { y: -deep * b.rand(.85, 1.05), tx: b.rand(-.05, .03) }); b.reserve(x, z, 2.3); }
   }
 
   /* ---------------------------------------------------------------- what the middle holds */
@@ -128,7 +130,7 @@
     },
     // A street that has become a harbour: two rows, face to face over nine metres of water, and every household has its boat.
     boats({ b, k, at, turn, key, long }) {
-      const L = long - 2, n = Math.max(1, Math.floor((2 * L - 5) / (PAIR + .1))), all = []; for (const e of [-1, 1]) for (let i = 0; i < n; i++) { const u = (i - (n - 1) / 2) * (PAIR + .1) + (i >= n / 2 ? 2.2 : -2.2), q = at(u, e * 10.4), h = sink(b, KINDS[k.kind].ids[k.main], q[0], q[1], turn + (e > 0 ? PI : 0), { lit: k.lamps() ? .45 : 0, v: b.pick(['a', 'b']) }); if (h) { all.push(h); const m = b.pick([-1, 1]), p = h.at(m * 3.7, ROW / 2 + 1.5), a = h.at(m * 1.95, ROW / 2 + .7); if (b.rnd() < .7 && boat(b, p[0], p[1], h.yaw - m * (PI / 2 - .15))) b.add('floo_rope', a[0], a[1], h.yaw + m * .9); } }
+      const L = long - 2, n = Math.max(1, Math.floor((2 * L - 5) / (PAIR + .1))), all = []; for (const e of [-1, 1]) for (let i = 0; i < n; i++) { const u = (i - (n - 1) / 2) * (PAIR + .1) + (i >= n / 2 ? 2.2 : -2.2), q = at(u, e * 10.4), h = sink(b, KINDS[k.kind].ids[i % 3 === 2 ? k.other : k.main], q[0], q[1], turn + (e > 0 ? PI : 0), { lit: k.lamps() ? .45 : 0, v: b.pick(['a', 'b']) }); if (h) { all.push(h); const m = b.pick([-1, 1]), p = h.at(m * 3.7, ROW / 2 + 1.5), a = h.at(m * 1.95, ROW / 2 + .7); if (b.rnd() < .7 && boat(b, p[0], p[1], h.yaw - m * (PI / 2 - .15))) b.add('floo_rope', a[0], a[1], h.yaw + m * .9); } }
       boat(b, ...at(b.rand(-6, 6), b.rand(-.8, .8)), turn + PI / 2 + b.rand(-.4, .4), { lamp: key + ':boat' });      // and one with nobody in it, in the middle, its lamp lit
       let i = 0; for (const u of [-L + 6, L - 6]) { const q = at(u, 0), id = `${key}:p${i++}`, yaw = turn + (u > 0 ? -PI / 2 : PI / 2); b.add('lamp_old', q[0], q[1], yaw, 1, -.3); b.reserve(q[0], q[1], .4); b.lamp(q[0], 3.3, q[1], SODIUM, .85, { id, group: 'street', reach: 15, power: 1.4 }); b.whileLit(id, 'lamp_old_glow', q[0], q[1], yaw, 1, -.3); }
       for (const [u, v] of [[-10, 2], [12, -2], [-24, 0], [25, 1]]) b.grave(...at(u, v)); if (b.chance(.5)) b.loot('med', ...at(2.6, 2.6));
@@ -154,8 +156,8 @@
       reeds(b, x0, z0, x1, z1, 9); boat(b, ...at(-3.4, 1.2), turn + 1.1); adrift(b, at, [['floo_drift_b', 1.4, .8, turn, 0], ['log', 4, 1.6, turn + .3, -.25]]); for (const [u, v] of [[-3, 9], [6, 12], [15, -9], [-9, 14], [0, 17]]) b.grave(...at(u, v)); if (b.chance(.5)) b.loot(b.pick(['ammo', 'med']), ...at(5.2, 3.4));
     },
     // Gardens: the tops of hedges, bean canes, sheds to the knee, and a table laid for four that nobody has moved.
-    gardens({ b, at, turn, key, x0, z0, x1, z1, long, wide }) {
-      for (const u of [-13, 0, 13]) for (let v = -wide + 5; v < wide - 4; v += 2.42) { if (Math.abs(v) < 2.6 || b.rnd() < .12) continue; const q = at(u, v); if (b.free(q[0], q[1], .3)) b.add(u ? 'hedge' : 'hedge_low', q[0], q[1], turn + PI / 2, 1, u ? -.55 : -.2); }
+    gardens({ b, k, at, turn, key, x0, z0, x1, z1, long, wide }) {
+      for (const u of [-13, 0, 13]) for (let v = -wide + 5; v < wide - 4; v += 2.42) { if (Math.abs(v) < 2.6 || b.rnd() < (k.full() ? .4 : .14)) continue; const q = at(u, v); if (b.free(q[0], q[1], .3)) b.add(u ? 'hedge' : 'hedge_low', q[0], q[1], turn + PI / 2, 1, u ? -.55 : -.2); }
       for (const [u, v] of [[-7, -9], [7, 10], [19, -8], [-19, 9]]) { const q = at(u, v); if (b.put(b.pick(['terr_beans', 'terr_shed', 'terr_beans']), q[0], q[1], turn + b.pick([0, PI]), 1, -DEEP)) continue; }
       const p = at(-6.5, 5); b.add('stuff_table', p[0], p[1], turn, 1, -DEEP); for (const [u, v, y] of [[-6.5, 6.2, PI], [-6.4, 3.8, 0], [-7.9, 5, PI / 2], [-5.1, 5.1, -PI / 2]]) { const q = at(u, v); b.add('stuff_chair', q[0], q[1], turn + y, 1, -DEEP); } b.reserve(p[0], p[1], 1.8); const id = key + ':tab'; b.add('floo_lantern', p[0] + .2, p[1], 0, 1, -.62); b.lamp(p[0] + .2, .6, p[1], WARM, .4, { id, group: 'street', reach: 11, power: .9, live: .4 }); b.whileLit(id, 'floo_lantern_glow', p[0] + .2, p[1], 0, 1, -.62);
       const s = at(8, -8); b.put('terr_swing', s[0], s[1], turn, 1, -DEEP); const t = at(20, 9); b.put('tree_willow', t[0], t[1], 2, .9, -.4); boat(b, ...at(6.5, 2), turn + 2); reeds(b, x0, z0, x1, z1, 9); for (const [u, v] of [[-19, -6], [6, -3], [18, 1], [-6, -14], [5, 15]]) b.grave(...at(u, v)); if (b.chance(.5)) b.loot('med', ...at(-6.5, 2.7));
@@ -181,7 +183,7 @@
     // The water, in broad strokes, back from a dry side so that the shore is a line nobody drew.
     const w = v & 8 ? 13 : -8, e = v & 2 ? BLOCK - 13 : BLOCK + 8; for (let i = 0; i < 8; i++) { if (v & 1 && !i || v & 4 && i === 7) continue; const z = 8 + i * 16; b.strip('wet', w, z, e, z, 12.5, 1, .34); }
     b.paint('mud', HALF, HALF, 60, .8, .3);
-    let lamps = 0; const tools = { ...b, lamp(...a) { lamps++; b.lamp(...a); } }, main = b.pick([0, 0, 1]), kind = b.pick(name === 'boats' ? ['flat'] : ['flat', 'flat', 'bays', 'tall']), k = { kind, main, other: kind === 'tall' ? 1 - main : 2 - main, leaves: ['green', 'oxblood'], homes: [], lamps: () => lamps < (name === 'boats' ? 34 : 38) };
+    let lamps = 0, things = 0; const tools = { ...b, lamp(...a) { lamps++; b.lamp(...a); }, add(...a) { things++; b.add(...a); } }, main = b.pick([0, 0, 1]), kind = b.pick(name === 'boats' ? ['flat'] : ['flat', 'flat', 'bays', 'tall']), k = { kind, main, other: kind === 'tall' ? 1 - main : main ? 0 : 2, leaves: ['green', 'oxblood'], homes: [], full: () => things > 322, lamps: () => lamps < (name === 'boats' ? 34 : 38) };
     const B = Object.freeze(tools), lit = b.pick([0, .3, .4, .55]); sides.forEach((s, i) => { if (s.kind === 'rail') P.rail(B, s); else if (s.kind === 'motorway') P.motorway(B, s); else if (s.kind) along(B, s, !!(v & 1 << i)); });
     // Long rows on two sides, short ones between them, a way in through every one.
     const [A0, A1, B0, B1] = x ? [0, 2, 3, 1] : [3, 1, 0, 2], deep = i => live[i] ? sides[i].edge + ROW + 3 : 6, houses = []; for (const i of [A0, A1]) if (live[i]) { const s = sides[i], end = live[(i + 3) % 4], id = i === A0 && b.rnd() < .55 ? 'high_pub' : b.rnd() < .7 ? b.pick(['terr_shop', 'terr_shop2']) : null, w = id && end ? corner(B, s, i, k, id) : 0, m = row(B, s, s.from + (FIRST[i] ? w : 0), s.to - (FIRST[i] ? 0 : w), k, { lit, ways: name === 'square' ? 1 : 2 }); houses.push(...m.houses); for (const t of m.mouths) { const p = sides[i].at(t, sides[i].edge + 7); b.grave(p.x, p.z); } }
@@ -237,8 +239,8 @@
     // the hall: shell, rooms, two engines (what moves of the first is drawn by life.js), its doors
     put('wat_hall', 0, 0); put('wat_hall_in', 0, 0); for (const e of HOUSE.engines) put('wat_engine', e.x, e.z); { const h = pose(2.1); put('wat_flywheel', still.x, still.z - ARM, 0, SHAFT, 1, h.wheel); put('wat_beam', still.x, still.z, 0, PIVOT, 1, h.beam); put('wat_rod', still.x, still.z - ARM, 0, PIVOT + h.lift, 1, h.lean); put('wat_rod', still.x, still.z + ARM, 0, PIVOT - h.lift); }
     put('leaf_double', -1.2, 16.8, -1.95); { const q = hall(1.2, 16.8), d = hall(14.35, -9.77); b.door('wat:front', 'leaf_double', q[0], q[1], Q + PI); b.add('leaf_steel', d[0], d[1], Q - PI / 2 - 2.0); }
-    // light: five green pendants and one over the board, dead until the breaker; till then a pilot lamp on the board, and a lantern
-    for (const [i, z] of HOUSE.posts.entries()) { const x = i % 2 ? -3.4 : 3.6; put('wat_lamp', x, z, 0, 4.75); burn('wat:hall', 'wat_lamp_glow', x, z, 0, 4.75); light('wat:hall', x, 4.6, z, WARM, 2.6, 17, { group: 'mains', live: i === 2 ? .3 : 0 }); } put('wat_lamp', 0, -14.2, 0, 4.4); burn('wat:hall', 'wat_lamp_glow', 0, -14.2, 0, 4.4); light('wat:hall', 0, 4.2, -14, [1, .78, .48], 2.4, 12, { group: 'mains' }); burn('wat:hall', 'wat_hall_lit', 0, 0);
+    // light: five green pendants (each a lamp of its own: they come on one by one) and one over the board, dead until the breaker; till then a pilot lamp on the board, and a lantern
+    for (const [i, z] of HOUSE.posts.entries()) { const x = i % 2 ? -3.4 : 3.6; put('wat_lamp', x, z, 0, 4.75); burn('wat:hall' + i, 'wat_lamp_glow', x, z, 0, 4.75); light('wat:hall' + i, x, 4.6, z, WARM, 2.6, 17, { group: 'mains', live: i === 2 ? .3 : 0 }); } put('wat_lamp', 0, -14.2, 0, 4.4); burn('wat:hall', 'wat_lamp_glow', 0, -14.2, 0, 4.4); light('wat:hall', 0, 4.2, -14, [1, .78, .48], 2.4, 12, { group: 'mains' }); burn('wat:hall', 'wat_hall_lit', 0, 0);
     light('wat:pilot', 1.68, 3.12, -15.6, [1, .30, .08], .8, 8.5, { group: 'wat', live: .35 }); burn('wat:pilot', 'wat_lamp_glow', 1.68, -15.6, 0, 3.12, .32); { const q = [6.7, 5.9]; put('floo_lantern', q[0], q[1], .5, .5); light('wat:lantern', q[0] - .3, 1.7, q[1], WARM, .55, 9, { group: 'wat', live: .5 }); burn('wat:lantern', 'floo_lantern_glow', q[0], q[1], .5, .5); }
     put('wat_lamp', 11, -11.4, 0, 2.8, .42); burn('wat:valves', 'wat_lamp_glow', 11, -11.4, 0, 2.8, .42); light('wat:valves', 11, 2.7, -11.4, [.78, .92, .74], 1.8, 10, { group: 'mains' });
     for (const [part, x, z, yaw, y, s] of [['stuff_chair', -5.6, 9.2, 1.9], ['stuff_chair_down', 4.6, -12.6, .8], ['litter', 3.6, 12, .4], ['litter_b', 3.2, -2, 2.2], ['drum', -6.3, -11.6, .2], ['stuff_crates', -5.7, -14.6, 1.6], ['litter', 8.6, -9.4, 1.4]]) put(part, x, z, yaw, y || 0, s || 1);

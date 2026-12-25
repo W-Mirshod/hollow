@@ -164,7 +164,7 @@
 
     /* ---------- draws ---------- */
     const draws = [];
-    const attr = (g, name, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(THREE.DynamicDrawUsage); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
+    const attr = (g, name, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
     // Marks numbers for upload (one window an attribute: the smallest that holds all that changed).
     function mark(a, from, n) {
       const w = a.window, s = from * 4, e = s + n * 4;

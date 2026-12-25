@@ -61,9 +61,11 @@
     heart: look({ lift: [0.003, 0.009, 0.011], gamma: [1.02, 1.06, 1.06], gain: [1.03, 1.0, 0.95], shadow: [0.88, 1.0, 1.03],
       high: [1.08, 1.0, 0.86], balance: 0.02, saturation: 0.85, keepReds: 1, toe: 0, contrast: 0.16, bloom: 0.55, threshold: 1.1,
       vignette: 0.36, grain: 0.16 }),
-    // "Who is alive?": a stylised night town, teal shadows and sodium-orange lamps, more colour than the rest.
-    city: look({ lift: [0.004, 0.01, 0.018], gamma: [1.0, 1.0, 1.0], gain: [1.04, 0.99, 0.92], shadow: [0.78, 0.92, 1.08], high: [1.12, 1.0, 0.8],
-      balance: 0.02, saturation: 0.85, keepReds: 0.8, toe: 0.05, contrast: 0.38, bloom: 0.6, threshold: 1.05, vignette: 0.6, grain: 0.3, fog: [0.9, 0.98, 1.1], exposure: 0.92 }),
+    // "Who is alive?": a night town, deep blue-green where no lamp reaches and sodium-orange under them, more colour than the
+    // rest. Nobody carries a torch there, so the film never crushes its darks (no toe, a soft S-curve): they keep their
+    // depth by their colour, not by being black. The lamps give the contrast.
+    city: look({ lift: [0.003, 0.010, 0.016], gamma: [1.0, 1.03, 1.04], gain: [1.04, 0.99, 0.92], shadow: [0.76, 0.96, 1.06], high: [1.12, 1.0, 0.8],
+      balance: 0.02, saturation: 0.85, keepReds: 0.8, toe: 0, contrast: 0.26, bloom: 0.6, threshold: 1.05, vignette: 0.42, grain: 0.28, fog: [0.9, 0.98, 1.1], exposure: 0.92 }),
     // S1 / S2 above ground at night: silver moonlight on a verdigris churchyard.
     garden: look({ lift: [0.002, 0.012, 0.014], gain: [0.98, 1.0, 0.98], shadow: [0.78, 0.94, 1.0], high: [1.04, 1.02, 0.92],
       saturation: 0.62, keepReds: 0.9, toe: 0.04, contrast: 0.32, bloom: 0.55, vignette: 0.6, grain: 0.4 }),

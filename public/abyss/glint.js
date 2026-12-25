@@ -11,7 +11,7 @@
   P.glint = function glint({ THREE, TSL }) {
     const { vec2, vec3, vec4, float, uv, length, attribute, positionGeometry, time, sin, smoothstep, cameraViewMatrix, varying } = TSL;
     const group = new THREE.Group(), g = new THREE.InstancedBufferGeometry(), quad = new THREE.PlaneGeometry(1, 1), at = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3), tint = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3);
-    g.setAttribute('position', quad.attributes.position); g.setAttribute('uv', quad.attributes.uv); g.setIndex(quad.index); g.setAttribute('aAt', at); g.setAttribute('aTint', tint); g.instanceCount = 1; at.setUsage(THREE.DynamicDrawUsage); tint.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', quad.attributes.position); g.setAttribute('uv', quad.attributes.uv); g.setIndex(quad.index); g.setAttribute('aAt', at); g.setAttribute('aTint', tint); g.instanceCount = 1;
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), a = attribute('aAt', 'vec3'), own = a.x.mul(1.7).add(a.z.mul(2.3));
     // A mote as wide as a hand hangs over it, breathes and drifts; a faint shaft stands under it. Turned about the upright only.
     const eye = cameraViewMatrix.mul(vec4(a.x, a.y.add(.95), a.z, 1)).xyz, far = varying(length(eye), 'vFar');

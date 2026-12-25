@@ -49,9 +49,10 @@
     if (!b.free(x, z, .3, .3)) return; const L = P.LAMPS[kind]; b.add(burns ? kind : P.PARTS.has(kind + '_dead') ? kind + '_dead' : kind, x, z, yaw); b.reserve(x, z, .4); if (!burns || lamps > 52) return;
     b.lamp(x + Math.sin(yaw) * L.out, L.y, z + Math.cos(yaw) * L.out, SODIUM, L.size, { id, group: 'street', reach: L.reach, power: L.power * power, live: b.rnd() < .12 ? 1 : 0 }); b.whileLit(id, kind + '_glow', x, z, yaw);
   }
-  function path(b, pts, half = .95) { for (let i = 0; i + 1 < pts.length; i++) { b.strip('grass', ...pts[i], ...pts[i + 1], half + .15, 0, .3); b.strip('pave', ...pts[i], ...pts[i + 1], half, 1, .25); } }
+  let walks = [];                                         // where people go in the block at hand: [x, z, x1, z1]
+  function path(b, pts, half = .95) { for (let i = 0; i + 1 < pts.length; i++) { walks.push([...pts[i], ...pts[i + 1]]); b.strip('grass', ...pts[i], ...pts[i + 1], half + .15, 0, .3); b.strip('pave', ...pts[i], ...pts[i + 1], half, 1, .25); } }
   // Where everybody has walked instead.
-  function trod(b, p, q) { b.strip('grass', ...p, ...q, .75, .1, .8); b.strip('mud', ...p, ...q, .55, .85, .7); const m = b.rand(.3, .7), x = p[0] + (q[0] - p[0]) * m, z = p[1] + (q[1] - p[1]) * m; b.paint('wet', x, z, 1.1, 1, .7); }
+  function trod(b, p, q) { walks.push([...p, ...q]); b.strip('grass', ...p, ...q, .75, .1, .8); b.strip('mud', ...p, ...q, .55, .85, .7); const m = b.rand(.3, .7), x = p[0] + (q[0] - p[0]) * m, z = p[1] + (q[1] - p[1]) * m; b.paint('wet', x, z, 1.1, 1, .7); }
   function tree(b, x, z) { if (b.put('esta_tree', x, z, b.rnd() * 6.3, b.rand(.85, 1.15), 0, b.rand(-.06, .06), b.rand(-.06, .06))) b.paint('mud', x, z, 1.1, .8, .6); }
   function rails(b, p, q, miss = .15) { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.floor(L / 4.8), yaw = Math.atan2(-(q[1] - p[1]), q[0] - p[0]); for (let i = 0; i < n; i++) { if (b.rnd() < miss) continue; const t = (i + .5) / n, x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t; if (b.free(x, z, 1.2, .3)) b.add('esta_rail', x, z, yaw, 1, 0, 0, b.rnd() < .1 ? b.rand(-.05, .05) : 0); } }
   // Hard standing: L along yaw's right, W deep; the bays painted on one side of it, cars in some.
@@ -59,7 +60,7 @@
     const at = frame(x, z, yaw), half = W / 2, h2 = Math.min(half, L / 2), p = at(-L / 2 + h2 * .6, 0), q = at(L / 2 - h2 * .6, 0); b.strip('grass', ...p, ...q, half + .6, 0, .3); b.strip('yard', ...p, ...q, half + .3, 1, .25); for (let i = 0; i < 3; i++) { const e = at(b.rand(-L / 2, L / 2), b.rand(-half, half)); b.paint('wet', e[0], e[1], b.rand(1.4, 2.8), 1, .6); }
     const n = Math.max(1, Math.floor(L / 12.4)); for (let i = 0; i < n; i++) { const e = at((i - (n - 1) / 2) * 12.2, -half + 2.6); if (b.free(e[0], e[1], 2, .2)) b.add('esta_lines', e[0], e[1], yaw); }
     const bays = []; for (let i = 0; i < n * 5; i++) bays.push((i - (n * 5 - 1) / 2) * 2.4); const fire = burnt ? Math.floor(b.rnd() * bays.length) : -1;
-    for (let i = 0, left = cars; i < bays.length; i++) { const e = at(bays[i], -half + 2.7); if (i === fire) { if (b.free(e[0], e[1], 1, .2)) { b.add('car_burnt', e[0], e[1], yaw + b.rand(-.1, .1)); b.reserve(e[0], e[1], 1.6); b.paint('mud', e[0], e[1], 3, .8, .6); } continue; } if (left > 0 && b.rnd() < cars / bays.length * 1.3 && b.free(e[0], e[1], 1, .2)) { P.car(b, b.pick(P.CARS.parked), e[0], e[1], yaw + (b.rnd() < .5 ? 0 : PI) + b.rand(-.04, .04)); b.reserve(e[0], e[1], 1.2); left--; } }
+    for (let i = 0, left = cars, before = ''; i < bays.length; i++) { const e = at(bays[i], -half + 2.7); if (i === fire) { if (b.free(e[0], e[1], 1, .2)) { b.add('car_burnt', e[0], e[1], yaw + b.rand(-.1, .1)); b.reserve(e[0], e[1], 1.6); b.paint('mud', e[0], e[1], 3, .8, .6); } continue; } if (left > 0 && b.rnd() < cars / bays.length * 1.3 && b.free(e[0], e[1], 1, .2)) { const l = P.CARS.parked; let car = b.pick(l); if (car === before) car = l[(l.indexOf(car) + 1) % l.length]; before = car; P.car(b, car, e[0], e[1], yaw + (b.rnd() < .5 ? 0 : PI) + b.rand(-.04, .04)); b.reserve(e[0], e[1], 1.2); left--; } }
     if (light) { const e = at(L / 2 - 1, half + .8); lampAt(b, e[0], e[1], yaw + PI, `${name}${b.bx}:${b.bz}`, b.rnd() < .85); }
     const g = at(0, half * .4); b.grave(g[0], g[1]); return at;
   }
@@ -124,7 +125,7 @@
     // Forty lines of washing on the grass between two slabs. Nothing moves in the air, and one of the sheets does.
     drying: { weight: 1, scene({ b, at, yaw, h, lit, decks }) {
       const N = slab(b, b.pick(PLANS.great), ...at(2, -h + 8), yaw + .05, { skin: 2, lit, decks }), W = slab(b, b.pick(PLANS.long), ...at(-h + 8, 13), yaw + HALF - .06, { skin: 2, lit, decks }); drying(b, ...at(8, -4), yaw + .12, 4, 4); drying(b, ...at(11, 19), yaw + .12, 3, 3); for (const S of [N, W]) if (S) { behind(b, S, 11, 'esta_store'); behind(b, S, -9); }
-      path(b, [at(-h + 16, -h + 19), at(-13, 30), at(4, h)]); trod(b, at(-26, -20), at(h - 8, 8)); trod(b, at(26, -h + 16), at(-14, 27)); lampAt(b, ...at(-9, 8), yaw + HALF, `dr${b.bx}:${b.bz}`, true, 'lamp_steel', 1.2); for (const [u, v] of [[32, -20], [36, 4], [31, 30], [-20, -12]]) tree(b, ...at(u, v)); b.put('stuff_chair', ...at(8.4, 6.6), yaw + 1); b.put('pram', ...at(-2, 12), 2); rails(b, at(h - 3, -28), at(h - 3, 36)); strewn(b, at, h, 6); b.grave(...at(9, 8)); b.grave(...at(20, 11)); b.grave(...at(-6, -14)); if (b.chance(.4)) b.loot('ammo', ...at(9, 7.6));
+      path(b, [at(-h + 16, -h + 19), at(-13, 30), at(4, h)]); trod(b, at(-26, -20), at(h - 8, 8)); trod(b, at(26, -h + 16), at(15, -8)); trod(b, at(2, 11), at(-14, 27)); lampAt(b, ...at(-9, 8), yaw + HALF, `dr${b.bx}:${b.bz}`, true, 'lamp_steel', 1.2); for (const [u, v] of [[32, -20], [36, 4], [31, 30], [-20, -12]]) tree(b, ...at(u, v)); b.put('stuff_chair', ...at(8.4, 6.6), yaw + 1); b.put('pram', ...at(-2, 12), 2); rails(b, at(h - 3, -28), at(h - 3, 36)); strewn(b, at, h, 6); b.grave(...at(9, 8)); b.grave(...at(20, 11)); b.grave(...at(-6, -14)); if (b.chance(.4)) b.loot('ammo', ...at(9, 7.6));
     } },
     // The first of them to be pulled down, before the money ran out. The other stands with every door open and no light but its stair's.
     condemned: { weight: 1, dark: true, scene({ b, at, yaw, h }) {
@@ -140,7 +141,7 @@
     // One long slab, nearly the whole of a side, and nothing before it but grass, a goal of two posts and the people who watch it.
     pitch: { weight: .8, scene({ b, at, yaw, h, lit, decks }) {
       const N = slab(b, 'abSabaSb', ...at(0, -h + 8), yaw, { skin: b.pick([1, 2]), lit: lit * 1.2, decks }), S = b.rnd() < .7 && slab(b, b.pick(PLANS.short), ...at(b.pick([-1, 1]) * 22, h - 9), yaw + PI + b.rand(-.3, .3), { skin: 1, lit, decks }); b.paint('grass', ...at(0, 6), 22, .55, .3); for (const e of [-1, 1]) { b.paint('mud', ...at(e * 21, 5), 4.5, .95, .4); b.paint('wet', ...at(e * 20, 5.4), 2, 1, .5); for (const v of [1.6, 8.4]) b.put('terr_post', ...at(e * 24, v), 0); } b.paint('mud', ...at(0, 5), 3, .8, .5);
-      rails(b, at(-32, -18), at(32, -18)); path(b, [at(-h + 3, -20), at(h - 3, -20)]); trod(b, at(-34, -17), at(30, 28)); trod(b, at(34, -17), at(-10, 32)); lampAt(b, ...at(-14, -21.2), yaw, `pi${b.bx}:${b.bz}`); lampAt(b, ...at(18, -21.2), yaw, `pj${b.bx}:${b.bz}`, b.rnd() < .7); for (const [u, v] of [[-34, 18], [-30, 32], [36, 14], [0, 31]]) tree(b, ...at(u, v)); if (N) { behind(b, N, -24); behind(b, N, 15, 'esta_store'); } b.put('stuff_sofa', ...at(27, -6), yaw - 1.2); b.put('stuff_armchair', ...at(27.6, -3.4), yaw - 1.7); strewn(b, at, h, 6); for (const [u, v] of [[0, 5], [-20, 20], [20, 22], [-8, -12]]) b.grave(...at(u, v));
+      rails(b, at(-32, -18), at(32, -18)); path(b, [at(-h + 3, -20), at(h - 3, -20)]); trod(b, at(-34, -17), at(30, 28)); trod(b, at(34, -17), at(24, 2)); trod(b, at(-2, 18), at(-12, 33)); lampAt(b, ...at(-14, -21.2), yaw, `pi${b.bx}:${b.bz}`); lampAt(b, ...at(18, -21.2), yaw, `pj${b.bx}:${b.bz}`, b.rnd() < .7); for (const [u, v] of [[-34, 18], [-30, 32], [36, 14], [0, 31]]) tree(b, ...at(u, v)); if (N) { behind(b, N, -24); behind(b, N, 15, 'esta_store'); } b.put('stuff_sofa', ...at(27, -6), yaw - 1.2); b.put('stuff_armchair', ...at(27.6, -3.4), yaw - 1.7); strewn(b, at, h, 6); for (const [u, v] of [[0, 5], [-20, 20], [20, 22], [-8, -12]]) b.grave(...at(u, v));
     } }
   };
   const NAMES = Object.keys(COMPOSE), TOTAL = NAMES.reduce((n, k) => n + COMPOSE[k].weight, 0);
@@ -165,7 +166,7 @@
 
   /* ---------------------------------------------------------------- one block */
   function make(tools) {
-    const b = counting(tools), sides = P.sides(b), T = TOWERS.get(b.bx + ',' + b.bz); let r = b.rnd() * TOTAL, name = NAMES[0]; for (const k of NAMES) { r -= COMPOSE[k].weight; if (r <= 0 && COMPOSE[k].weight) { name = k; break; } }
+    walks = []; const b = counting(tools), sides = P.sides(b), T = TOWERS.get(b.bx + ',' + b.bz); let r = b.rnd() * TOTAL, name = NAMES[0]; for (const k of NAMES) { r -= COMPOSE[k].weight; if (r <= 0 && COMPOSE[k].weight) { name = k; break; } }
     const show = P.ESTATE_SHOW; if (show) name = typeof show === 'string' ? show : show[`${b.bx},${b.bz}`] || name; if (T) name = 'tower'; else if (name === 'tower') name = 'court'; const C = COMPOSE[name], dim = C.dark;
     for (const s of sides) if (lives(s)) P.pave(b, s, { dead: dim ? .75 : .18, live: .14 }); else { if (s.kind === 'rail' && P.rail) P.rail(b, s); if (s.kind === 'motorway' && P.motorway) P.motorway(b, s); }
     // the open ground: what the pavements leave, and a verge
@@ -177,6 +178,8 @@
     // knee rails along two streets, a gap wherever anybody wanted one
     for (const s of [sides[0], sides[3]]) if (lives(s) && things < 350) for (let t = s.from + 6; t < s.to - 6; t += 4.85) { if (b.rnd() < .3) continue; const p = s.at(t, s.edge + .5); if (b.free(p.x, p.z, .8, .1)) b.add('esta_rail', p.x, p.z, p.yaw); }
     for (let i = 0; i < 4; i++) { const p = at(b.rand(-h, h), b.rand(-h, h)); if (b.free(p[0], p[1], 1)) b.grave(p[0], p[1]); }
+    // the lawns nobody mows: thickets beside the paths, never on them
+    const near = (x, z) => walks.some(([x0, z0, x1, z1]) => { const dx = x1 - x0, dz = z1 - z0, t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - x0 - dx * t, z - z0 - dz * t) < 4.2; }); if (things < 330) P.copse(b, { most: Math.min(8, Math.floor((370 - things) / 8)), off: near });
   }
   P.land('estate', { name: 'The Estate', ground: { grass: .72, mud: .3, wet: .3, yard: .1, gravel: .06 }, make });
 
