@@ -21,7 +21,7 @@ if (!isMainThread) {
     let s = seed * 48271; Math.random = () => (s = s * 48271 % 2147483647) / 2147483647;
     try {
       const { run } = await import(`./${map}.mjs`), r = await run({ tier: place ? D.at(place) : D.PLAIN, seed, players, low, skill: SKILLS[skill] }), sum = k => r.bots.reduce((t, b) => t + b.count[k], 0);
-      const { bots, ...rest } = r; parentPort.postMessage({ n, r: { ...rest, out: bots.filter(b => b.out).length, by: bots.map(b => b.by).filter(Boolean).pop() || '', damage: sum('damage'), healed: sum('healed'), tins: sum('tins'), boxes: sum('boxes'), dry: sum('dry'), shots: sum('shots'), downs: sum('downs'), burst: Math.max(...bots.map(b => b.count.burst)) } });
+      const { bots, ...rest } = r; parentPort.postMessage({ n, r: { ...rest, out: bots.filter(b => b.out).length, by: bots.map(b => b.by).filter(Boolean).pop() || '', damage: sum('damage'), healed: sum('healed'), tins: sum('tins'), boxes: sum('boxes'), dry: sum('dry'), shots: sum('shots'), stuck: sum('stuck'), downs: sum('downs'), burst: Math.max(...bots.map(b => b.count.burst)) } });
     } catch (error) { parentPort.postMessage({ n, error: `${map} seed ${seed}: ${error.stack}` }); } finally { Math.random = dice; }
   });
 } else {
@@ -52,7 +52,7 @@ if (!isMainThread) {
     const where = {}; for (const r of lost) { const k = `${r.got} (${r.by || 'time'})`; where[k] = (where[k] || 0) + 1; }
     const row = { map, level: place, players, skill, won: round(100 * mean(r => r.won ? 1 : 0)), minutes: round(min, 1), most: round(mean(r => r.most), 1), met: round(mean(r => r.met)),
       'new/min': fights.length ? round(60 * fights.reduce((t, r) => t + r.fightMet, 0) / fights.reduce((t, r) => t + r.fightT, 0), 1) : null, peaks: round(mean(r => r.waves), 1), 'nearest m': round(Math.min(...all.map(r => r.near))),
-      'damage/min': round(mean(r => r.damage) / players / min), 'worst 3 s': round(mean(r => r.burst)), healed: round(mean(r => r.healed) / players), tins: round(mean(r => r.tins) / players, 1), boxes: round(mean(r => r.boxes) / players, 1), 'dry %': round(100 * mean(r => r.dry / Math.max(1, r.shots))),
+      'damage/min': round(mean(r => r.damage) / players / min), 'worst 3 s': round(mean(r => r.burst)), healed: round(mean(r => r.healed) / players), tins: round(mean(r => r.tins) / players, 1), boxes: round(mean(r => r.boxes) / players, 1), 'dry %': round(100 * mean(r => r.dry / Math.max(1, r.shots))), 'stuck s': round(mean(r => r.stuck) / players),
       'boss s': felled.length ? round(felled.reduce((t, r) => t + r.boss, 0) / felled.length) : null, 'boss felled %': round(100 * felled.length / Math.max(1, all.length)), ...(players > 1 ? { downs: round(mean(r => r.downs), 1), out: round(mean(r => r.out), 1) } : {}) };
     Object.defineProperty(row, 'where', { value: where }); return row;
   });
