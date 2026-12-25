@@ -448,7 +448,8 @@ function createGameServer(options = {}) {
     return at < 0 ? out : out.slice(0, at) + tag + out.slice(at);
   }
   // A versioned stylesheet stamps its fonts the same way, so they match the preloads in index.html.
-  const CSS_URL_RE = /url\((["']?)(?![a-z][\w+.-]*:|\/\/|#)([^"')?#]+)\1\)/gi;
+  // url(#id), or url(%23id) inside an inline SVG, names a part of the same document, not a file: a stamp breaks it.
+  const CSS_URL_RE = /url\((["']?)(?![a-z][\w+.-]*:|\/\/|#|%23)([^"')?#]+)\1\)/gi;
   function renderStylesheet(css, state, cssRel) {
     return css.replace(CSS_URL_RE, (match, quote, ref) => {
       const rel = path.posix.normalize(path.posix.join(path.posix.dirname(cssRel), ref));

@@ -199,7 +199,7 @@ test('index.html stamps each local asset with its own content stamp; stamped URL
       '<!-- bodies under 1 KB are sent uncompressed -->'.repeat(30)),
     fs.writeFile(path.join(publicDir, 'boot.mjs'), 'export {};'),
     fs.writeFile(path.join(publicDir, 'game.js'), script),
-    fs.writeFile(path.join(publicDir, 'styles.css'), '@font-face { src: url("fonts/a.woff2") format("woff2"); } body { background: url(data:image/png;base64,AAAA); }')
+    fs.writeFile(path.join(publicDir, 'styles.css'), '@font-face { src: url("fonts/a.woff2") format("woff2"); } body { background: url(data:image/png;base64,AAAA); } i { background: url("data:image/svg+xml,%3Crect filter=\'url(%23n)\'/%3E"); }')
   ]);
 
   const index = await fetchRaw(f, '/', { 'Accept-Encoding': 'gzip, deflate, br' });
@@ -240,6 +240,7 @@ test('index.html stamps each local asset with its own content stamp; stamped URL
   // A versioned stylesheet stamps its fonts to match; data URLs and the unversioned file are left alone.
   const css = decode(await fetchRaw(f, `/styles.css?v=${assets.f['styles.css']}`)).toString();
   assert.ok(css.includes(`url("fonts/a.woff2?v=${version}")`) && css.includes('url(data:image/png;base64,AAAA)'), 'a missing font falls back to the set version: ' + css);
+  assert.ok(css.includes("filter='url(%23n)'"), 'a reference inside an inline SVG is not a file and stays as written: ' + css);
   assert.ok(decode(await fetchRaw(f, '/styles.css')).toString().includes('url("fonts/a.woff2")'));
 
   // three.js is versioned by its package: the pinned version is immutable, another one revalidates.
