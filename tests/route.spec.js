@@ -94,6 +94,8 @@ test('co-op: two go from The Eclipse to the night town and fly on to Blood Eclip
     // Both aboard: it leaves by itself. (The ride is thirteen seconds of game time, minutes on a software renderer.)
     await expect.poll(()=>host.evaluate(()=>HollowTest.city().status().aboard.length),slow).toBe(2);
     await expect.poll(()=>mara.evaluate(()=>HollowTest.city().status().away),slow).toBe(true);
+    // Nobody is left standing on the pad: the partner is in the helicopter, on both screens.
+    await each(p=>expect.poll(async()=>(await state(p)).network.avatars,slow).toBe(0));
     await host.evaluate(()=>HollowTest.city().skip());
     await each(p=>on(p,'L3'));
     const down=await each(state);expect(down[0].seed).toBe(down[1].seed);expect(down[0].network.inGame&&down[1].network.inGame).toBe(true);

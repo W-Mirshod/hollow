@@ -42,10 +42,10 @@ test('a car runs monsters over and drives on, a boss is hurt and throws it back,
   const after=await car(page);expect(after.speed,'it drives on').toBeGreaterThan(5);expect(after.hp).toBeLessThan(280);expect(after.hp).toBeGreaterThan(240);
   expect(await page.evaluate(()=>HollowGame.snapshot().dopamine.kills),'every one of them counts').toBe(dead.length);
   await shot(page,'1-run-over');
-  // The Congregation: 100 health.
-  await page.evaluate(()=>HollowTest.vehicle(1,{x:-8.5,z:106,yaw:0,speed:18}));const boss=await row(page,['colossus'],14);
-  await expect.poll(async()=>(await up(page,boss))[0],{timeout:40000}).toBeLessThan(95);
-  const [left]=await up(page,boss);expect(left).toBeGreaterThan(60);
+  // The Congregation: 60 health on level 1.
+  await page.evaluate(()=>HollowTest.vehicle(1,{x:-8.5,z:106,yaw:0,speed:18}));const boss=await row(page,['colossus'],14);expect(await up(page,boss)).toEqual([60]);
+  await expect.poll(async()=>(await up(page,boss))[0],{timeout:40000}).toBeLessThan(55);
+  const [left]=await up(page,boss);expect(left).toBeGreaterThan(20);
   expect((await car(page)).hp).toBeLessThan(after.hp-30);await expect(page.locator('#carText')).not.toHaveText('100%');
   await shot(page,'2-boss');
   await key(page,'KeyW',false);await page.evaluate(()=>HollowTest.unride());await expect(page.locator('#carRow')).toHaveClass(/idle/);

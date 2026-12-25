@@ -310,8 +310,10 @@
   }
   // Behind the bus, on the road it came by: back to the level before, where there is one.
   const atBack = (S, st, p, slack = 0) => st.stage !== 'gone' && gap(p, S.stern) < 2.2 + slack;
-  // The survivor of that name is out: aboard when it left, and the town is far below.
-  const leaving = (st, id) => st.stage === 'gone' && st.goneT >= RIDE && st.aboard.includes(String(id)) ? 'forward' : null;
+  // The survivor of that name is in the air: aboard when it left. (Where they stood on the pad there is nobody.)
+  const carries = (st, id) => st.stage === 'gone' && st.aboard.includes(String(id));
+  // The survivor of that name is out: aboard, and the town is far below.
+  const leaving = (st, id) => carries(st, id) && st.goneT >= RIDE ? 'forward' : null;
 
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '', QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
 
@@ -548,7 +550,7 @@
     // The ride: beside it past the roofs, the square and the streets turning below; then it leaves the eye behind and climbs into the
     // hole, small before the moon, while the lamps of the town overhead go out.
     const shot = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), weight: 0, bars: 0, still: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() } }, _m = new THREE.Matrix4(), _to = new THREE.Vector3();
-    const me = () => env.myId ? env.myId() : 'me', riding = () => !!st && st.stage === 'gone' && st.aboard.includes(String(me()));
+    const me = () => env.myId ? env.myId() : 'me', riding = () => !!st && carries(st, me());
     function camera() {
       if (!riding()) { shot.weight = 0; return null; }
       const t = st.goneT, a = .7 + t * .085, r = 9 + ease(t / 9) * 26, h = heli.position; shot.weight = ease(t / .9); shot.bars = shot.weight;
@@ -1352,7 +1354,7 @@
       startle(x, z, r) { scenery.life?.startle?.(x, z, r); }, floorAt, wade: p => waded(p.x, p.z, .4), footing(x, z) { sound?.step?.(x, z); return P.footing(world, x, z); },
       resolve: (p, r) => world && world.resolve(p, r), blocks: (x, y, z) => !!world && world.blocks(x, y, z), clear: (ax, az, bx, bz) => eyesMeet(ax, az, bx, bz), prepare: (x, z) => plain && loaded ? plain.prepare(x, z) : Promise.resolve(),
       usable: usableHere, reaches: (id, p, slack = 1.5) => usable(S, st, world, p, null, String(id), slack) === String(id), use: useNow, label, passing,
-      objective: () => objective(S, st), leaving: () => leaving(st, me()), atBack: (p, slack) => !!st && atBack(S, st, p, slack), get flown() { return !!st && !!st.flown; }, inLight: () => here.lit, area: () => here, status, layout: () => S, quest: () => S, fuseList: () => S.fuses.map(f => ({ ...f, taken: !!st.fuses[f.id] })),
+      objective: () => objective(S, st), leaving: () => leaving(st, me()), carries: id => !!st && carries(st, id), atBack: (p, slack) => !!st && atBack(S, st, p, slack), get flown() { return !!st && !!st.flown; }, inLight: () => here.lit, area: () => here, status, layout: () => S, quest: () => S, fuseList: () => S.fuses.map(f => ({ ...f, taken: !!st.fuses[f.id] })),
       enemies: () => bodies.filter(e => e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic'), bodies: () => bodies, creep: () => false,
       qaSpawn: (type, x, z, state = 'roam', name = '') => authoritative && KINDS[type] ? spawn(type, x, z, 0, state, name) : null,
       // QA: jump the night forward ('quest', 'fuses', 'call', 'evac', 'flares', 'land', 'board', 'roll', 'lurk', 'knock', 'butcher'), or freeze its timers ('calm').
@@ -1367,5 +1369,5 @@
     };
   }
 
-  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, PLACE, PACE, AMBUSH, SIEGE, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, BUTCHER, butcherOf, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, holdFor, windowFor, linger, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, atBack, create });
+  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, PLACE, PACE, AMBUSH, SIEGE, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, BUTCHER, butcherOf, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, holdFor, windowFor, linger, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, carries, leaving, atBack, create });
 });

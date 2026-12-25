@@ -4,7 +4,8 @@ test.setTimeout(120000);
 test.use({viewport:{width:800,height:520}});
 
 const weaponKeys=[['1','rifle'],['2','pistol'],['3','shotgun']];
-const rewards={ammo:{rifle:20,pistol:6,shotgun:3},supplies:{rifle:30,pistol:12,shotgun:6}};
+// (level 1 is Easy: a box gives a quarter more than its plain 20, 6 and 3)
+const rewards={ammo:{rifle:25,pistol:8,shotgun:4},supplies:{rifle:30,pistol:12,shotgun:6}};
 let diagnosticPages=[];
 test.beforeEach(()=>{diagnosticPages=[];});
 test.afterEach(()=>expect(diagnosticPages.flatMap(page=>page.hollowErrors),'No uncaught gameplay or WebGL/shader errors').toEqual([]));
