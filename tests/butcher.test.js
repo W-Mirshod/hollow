@@ -53,9 +53,9 @@ test('level 2: a pair comes with him, not from his side, and he gets up for whoe
 
 test('his blow: both chops count on who stands still, and who steps back from the first is out of the second', async () => {
   for (const place of [1, 2, 3, 4]) {
-    const m = await market(place), b = C.butcherOf(m.tier), e = m.c.qaSpawn('brute', m.at.x + 1.6, m.at.z, 'hunt'); e.met = true; e.callT = 99; e.cool = 0; let began = 0; m.go(3, () => { if (!began && e.state === 'attack') began = m.t; }); assert.ok(began, 'he never struck');
+    const m = await market(place), b = C.butcherOf(m.tier), e = m.c.qaSpawn('brute', m.at.x + 1.6, m.at.z, 'hunt'); e.met = true; e.callT = 99; e.cool = 0; let began = 0; m.go(4.5, () => { if (!began && e.state === 'attack') began = m.t; }); assert.ok(began, 'he never struck');
     const own = m.hurts.filter(h => h[1] === 'brute' && h[0] - began < b.blows[2]); assert.equal(own.length, 2, `level ${place}`); assert.ok(own[0][0] - began > .55 && own[1][0] - own[0][0] > m.tier.breath, `level ${place}`); assert.ok(Math.abs((own[0][2] + own[1][2]) * m.tier.hurt - m.tier.boss.blow) < 1e-6);
-    const n = await market(place), g = n.c.qaSpawn('brute', n.at.x + 1.6, n.at.z, 'hunt'); g.met = true; g.callT = 99; g.cool = 0; let hit = 0, start = 0; n.go(4, () => { if (g.state === 'attack' && !start) start = n.t; if (start && n.hurts.length && !hit) { hit = n.hurts.length; n.put(n.at.x - 3, n.at.z); } if (start && n.t - start > b.blows[1] + .2) return false; }); assert.equal(n.hurts.length, 1, `level ${place}: out of reach and struck`);
+    const n = await market(place), g = n.c.qaSpawn('brute', n.at.x + 1.6, n.at.z, 'hunt'); g.met = true; g.callT = 99; g.cool = 0; let hit = 0, start = 0; n.go(5, () => { if (g.state === 'attack' && !start) start = n.t; if (start && n.hurts.length && !hit) { hit = n.hurts.length; n.put(n.at.x - 3, n.at.z); } if (start && n.t - start > b.blows[1] + .2) return false; }); assert.equal(n.hurts.length, 1, `level ${place}: out of reach and struck`);
   }
 });
 

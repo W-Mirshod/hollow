@@ -60,18 +60,19 @@
   //   blows    his blow has two halves, each half of `damage`: seconds until each lands, and until it is over. They lie further
   //            apart than T.breath, so that both count, and whoever steps back from the first is out of the second. Then his
   //            cleaver is stuck for `stuck` seconds, and he with it
+  //   chase    metres a second: slower than ever, because he is never alone now, and whoever keeps moving stays ahead of him
   //   down     seconds on the ground; he gets up with BUTCHER.up of his health. lives: how often he can be brought down
   //   met, half, again   what he howls for others at: the first of the living he comes near, half his health lost, every so many
   //            seconds after that (0: never). A pair comes the first time, then a group (T.group; no more than
   //            `street` before the mast has called), from the other side of whoever he is after
   //   bars     he goes to stand between whoever runs for a lit house and its door
   //   siren    he comes at every siren, and knows where the living are while it sounds and once the mast has called
-  const BUTCHER = Object.freeze({ up: .45, near: 34, howl: 2.1, cry: 1.1, first: 1, stuck: 1.4, rest: 1.6, stand: 7, again: 75, siren: [34, 52], street: 3 });
-  const always = Object.freeze({ hp: KINDS.brute.hp, damage: KINDS.brute.damage, blows: KINDS.brute.blows, cooldown: KINDS.brute.cooldown, down: KINDS.brute.down, stare: 1.2, lives: Infinity, met: false, half: false, again: 0, bars: false, siren: false });
+  const BUTCHER = Object.freeze({ up: .45, chase: 3.2, near: 30, howl: 2.1, cry: 1.1, first: 1.2, stuck: 1.4, rest: 1.6, stand: 7, again: 75, siren: [34, 52], street: 3 });
+  const always = Object.freeze({ hp: KINDS.brute.hp, damage: KINDS.brute.damage, blows: KINDS.brute.blows, cooldown: KINDS.brute.cooldown, chase: KINDS.brute.chase, down: KINDS.brute.down, stare: 1.2, lives: Infinity, met: false, half: false, again: 0, bars: false, siren: false });
   function butcherOf(T, players = 1) {
     if (!T.place) return always;
     const { hp, damage } = D.boss(T, KINDS.brute, players), one = Math.max(.6, BUTCHER.first * T.react), two = one + T.breath + .12, end = two + BUTCHER.stuck * T.react;
-    return Object.freeze({ hp, damage, blows: Object.freeze([one, two, end]), cooldown: end + BUTCHER.rest * T.react, down: KINDS.brute.down * T.rests, stare: 1.2 * T.react, lives: T.tricks ? Infinity : 2,
+    return Object.freeze({ hp, damage, blows: Object.freeze([one, two, end]), cooldown: end + BUTCHER.rest * T.react, chase: BUTCHER.chase, down: KINDS.brute.down * T.rests, stare: 1.2 * T.react, lives: T.tricks ? Infinity : 2,
       met: T.tricks > 0, half: T.tricks > 1, again: T.tricks > 2 ? BUTCHER.again : 0, bars: T.tricks > 1, siren: T.tricks > 2 });
   }
   const gap = (a, b) => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
@@ -758,7 +759,7 @@
       if (e.creep) { creepOn(e, dt, targets); return; }
       if (e.state !== 'hunt' || !e.goal.on) { stroll(e, dt, targets); return; }
       if (e.boss && bar(e, best, bd, dt)) return;
-      const speed = K.chase * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1) * rush * (st.stage !== 'search' ? 1.06 : 1);
+      const speed = (e.boss ? his().chase : K.chase) * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1) * rush * (st.stage !== 'search' ? 1.06 : 1);
       e.viaT -= dt;
       if (e.via) {                                   // to the door that keeps it from its goal
         _p.x = midX(e.via); _p.z = midZ(e.via); const d = gap(_p, e.pos); if (st.doors.get(e.via.id) || e.viaT < -9) { e.via = null; return; }
