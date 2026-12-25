@@ -95,14 +95,14 @@ function tools({ map, at }) {
     };
     return put.length;
   };
-  // One more of them comes: what its first picture takes, beside one without anybody new just before it.
-  window.__arrive = async i => {
-    const [wall, own] = await __step(), kind = KINDS[i % KINDS.length], px = x + (i - 2) * 1.5, pz = z - 5, from = performance.now();
-    if (world.qaSpawn) world.qaSpawn(kind, px, pz, 'hunt'); else world.debug.riser(kind, { x, z, yaw }, 8, 12); const birth = performance.now() - from, [wall2, own2] = await __step();
-    for (let n = 0; n < 2; n++) await __step(); return [birth + own2 - own, birth + wall2 - wall];
+  // `n` more come at once: what their first picture takes, beside the one without anybody new just before it.
+  window.__arrive = async (n, turn) => {
+    const [wall, own] = await __step(), from = performance.now();
+    for (let i = 0; i < n; i++) { const kind = KINDS[(turn + i) % KINDS.length]; if (world.qaSpawn) world.qaSpawn(kind, x + (i - (n - 1) / 2) * 1.5, z - 5, 'hunt'); else world.debug.riser(kind, { x, z, yaw }, 8, 12); }
+    const birth = performance.now() - from, [wall2, own2] = await __step(); for (let i = 0; i < 2; i++) await __step(); return [birth + own2 - own, birth + wall2 - wall];
   };
   window.__about = () => { const p = T.snapshot().performance; return { drawn: drawn(), draws: p.drawCalls, triangles: p.triangles, quality: p.quality, scale: p.renderScale }; };
-  return { tier: T.tier ? T.tier().place : 0 };
+  return { tier: T.tier ? T.tier().place : 0, group: T.tier && T.tier().place ? T.tier().group : { bloodeclipse: 2, heart: 2 }[map] || 1 };
 }
 
 /* ---------- both games ---------- */
@@ -119,7 +119,7 @@ async function open(games, root, k, map, tier) {
   await page.waitForFunction(() => document.getElementById('curtain')?.classList.contains('down'), null, { polling: 50, timeout: 5000 }).catch(() => {});
   await page.waitForFunction(() => HollowTest.snapshot().state === 'play' && !document.getElementById('curtain')?.classList.contains('down'), null, { polling: 300 });
   await page.waitForTimeout(2000); await page.evaluate(() => { HollowTest.guard(); __hold(); }); await page.waitForTimeout(300);
-  g.tier = (await page.evaluate(tools, { map, at: M.at })).tier; return g;
+  Object.assign(g, await page.evaluate(tools, { map, at: M.at })); return g;
 }
 const work = async g => { const { processInfo } = await g.cdp.send('SystemInfo.getProcessInfo'); return processInfo.reduce((n, p) => n + p.cpuTime, 0) * 1000; };
 const close = async games => { for (const g of games) { await g?.browser?.close(); g?.server?.kill(); } };
@@ -141,8 +141,11 @@ for (const map of maps) {
       // How far the middle itself may be out: the spread of one game's pictures over the root of how many.
       row.noise = Math.max(...t.map(l => { const m = middle(l.wall); return 1.48 * 1.25 * middle(l.wall.map(v => Math.abs(v - m))) / Math.sqrt(N) / m; }));
       console.log(`${map.padEnd(13)}${q} tier ${tier}  draw   ` + row.draw.map((d, k) => `${NAMES[k]} ${row.stood[k]} bodies (${d.drawn} drawn) ${d.wall.toFixed(0)} ms, work ${d.work.toFixed(0)}, page ${d.own.toFixed(1)}, ${d.draws} draws, ${Math.round(d.triangles / 1e3)}k`).join('  |  ') + `   wall ${pct(row.draw[0].wall, row.draw[1].wall)} (within ${(row.noise * 100).toFixed(1)}), work ${pct(row.draw[0].work, row.draw[1].work)}`);
-      row.arrive = games.map(() => [[], []]); for (let i = 0; i < 6; i++) for (const [k, g] of games.entries()) { const [own, wall] = await g.page.evaluate(i => __arrive(i), i); row.arrive[k][0].push(own); row.arrive[k][1].push(wall); }
-      console.log(`${map.padEnd(13)}${q} tier ${tier}  arrive ` + row.arrive.map(([own, wall], k) => `${NAMES[k]} ${middle(own).toFixed(1)} ms more of the page (worst ${Math.max(...own).toFixed(1)}), ${middle(wall).toFixed(0)} of the picture`).join('  |  '));
+      // (the page's own part as on a phone, whose processor is about a quarter as quick)
+      for (const g of games) { g.slow = await g.page.context().newCDPSession(g.page); await g.slow.send('Emulation.setCPUThrottlingRate', { rate: 4 }); await g.page.evaluate(() => __step()); }
+      row.arrive = games.map(() => []); for (let i = 0; i < 5; i++) for (const [k, g] of games.entries()) row.arrive[k].push((await g.page.evaluate(([n, i]) => __arrive(n, i), [g.group, i]))[0]);
+      console.log(`${map.padEnd(13)}${q} tier ${tier}  arrive ` + row.arrive.map((own, k) => `${NAMES[k]} ${games[k].group} at once: ${middle(own).toFixed(1)} ms more on a phone's processor, worst ${Math.max(...own).toFixed(1)}`).join('  |  '));
+      for (const g of games) await g.slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
       if (shots) { fs.mkdirSync(shots, { recursive: true }); for (const [k, g] of games.entries()) { const shot = g.page.screenshot({ path: path.join(shots, `${map}-${q}-${NAMES[k]}.png`) }); for (let i = 0; i < 3; i++) { await g.page.waitForTimeout(60); await g.page.evaluate(() => __step(1)); } await shot; } }
     }
     if (both || flag('fight')) {
