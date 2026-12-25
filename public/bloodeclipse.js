@@ -65,8 +65,10 @@
   const BLINK = 2.2;                                 // seconds every lamp falters after a hiccup
   // The later the level comes in the run (tier.place; first: as it was without one), the longer a crank has to be held, and the
   // sooner and longer the light fails. turn: a mirror's seconds; from: the stage from which time slips by itself; every: seconds
-  // from one time to the next (half that once the lens burns); last: how long the lamps falter then.
-  const TASK = Object.freeze([[TURN, 2, 18, 30, BLINK], [8, 2, 26, 40, 1.8], [11, 2, 18, 30, 2.2], [14, 1, 15, 25, 2.6], [17, 1, 11, 19, 3]].map(([turn, from, a, b, last]) => Object.freeze({ turn, from, every: Object.freeze([a, b]), last }))), task = tier => TASK[tier ? tier.place : 0] || TASK[0];
+  // from one time to the next (half that once the lens burns); last: how long the lamps falter then; haste: how much
+  // faster a Shade runs that has seen somebody; lunge: how fast (m/s) it comes on while its arm is raised, so that a step back is
+  // not enough: one has to run, or to go round it. (By day half of that, and no haste.)
+  const TASK = Object.freeze([[TURN, 2, 18, 30, BLINK, 1, 0], [8, 2, 26, 40, 1.8, 1, 0], [11, 2, 18, 30, 2.2, 1.06, 2.2], [13, 1, 15, 25, 2.6, 1.12, 2.8], [15, 1, 11, 19, 3, 1.16, 3.2]].map(([turn, from, a, b, last, haste, lunge]) => Object.freeze({ haste, lunge, turn, from, every: Object.freeze([a, b]), last }))), task = tier => TASK[tier ? tier.place : 0] || TASK[0];
   const OMEN = .5;                                   // seconds before it that those who wait together hiss
   const FEAR = .2;                                   // lamplight (P.lightAt) a Shade will not set foot in: some 5 m round a street lantern
   const SCORCH = FEAR * 1.15;                        // and what burns it: between the two it stands at the edge and waits
@@ -381,7 +383,7 @@
     // enough of them; then they hiss and run. Come too near and they do not wait.
     function muster(t, k) {
       let n = 0, some = 0, long = 0; for (let j = 0; j < bodies.length; j++) { const e = bodies[j]; if (e.boss || e.prey !== k || e.state !== 'hunt') { e.waits = false; continue; } if (e.go > clock) continue; const d = dist(e.pos, t); e.waits = d > GATHER.to && d < GATHER.from; if (e.waits) { n++; long = Math.max(long, e.waited += .4); } else if (d <= GATHER.to) some++; }
-      if (!n || !some && n < tier.group && long < GATHER.wait) return;
+      if (!n || !some && n < Math.min(4, tier.group + 1) && long < GATHER.wait) return;
       for (let j = 0; j < bodies.length; j++) { const e = bodies[j]; if (e.prey === k && e.waits) { e.waits = false; e.waited = 0; e.go = clock + GATHER.go; } } if (n > 1) { omens++; hiss(); }
     }
     // Places for those of the pack from i0 to i1, side by side round the bearing a.
@@ -429,7 +431,7 @@
       }
       if ((e.eyeT -= dt) <= 0) { e.eyeT = .2; look(e, K.vision * tier.senses); }
       const prey = preyOf(e), pd = prey ? dist(prey, e.pos) : Infinity;
-      if (e.state === 'attack') { if (prey) face(e, prey.x, prey.z, dt * 5); if (strike(e, K)) { enter(e, prey ? 'hunt' : 'search'); e.cool = K.cooldown * tier.react; } return; }
+      if (e.state === 'attack') { if (prey) { face(e, prey.x, prey.z, dt * 5); const on = task(tier).lunge * (st.free ? .5 : 1); if (on && !e.struck && pd > K.stand) walk(e, prey.x, prey.z, on * rush, dt, K, true, true); } if (strike(e, K)) { enter(e, prey ? 'hunt' : 'search'); e.cool = K.cooldown * tier.react; } return; }
       // The great bell: nothing else matters to it, unless one stands in its very way.
       if (e.lure > 0) {
         e.lure -= dt; const b = bellAt(), a = e.id * 2.4, x = b.x + Math.sin(a) * 4, z = b.z + Math.cos(a) * 4;
@@ -446,7 +448,7 @@
       if (e.waits && prey && pd > GATHER.to && pd < GATHER.stand) { e.still = true; face(e, prey.x, prey.z, dt * 6); return; }
       if (e.post !== null && prey && st.blink <= 0) { stand(e, prey, pd, dt); return; }
       const v = (e.state === 'hunt' ? K.hunt * (st.stage === 3 ? 1.12 : 1) : e.state === 'search' ? K.hunt * .7 : K.walk) * rush;
-      walk(e, e.gx, e.gz, e.dash > clock ? Math.max(v, Math.min(K.rush, v * 1.2)) : v, dt, K, e.state !== 'roam', !st.free);     // (whoever runs is still faster)
+      walk(e, e.gx, e.gz, e.state === 'hunt' && tier.place && !st.free ? Math.max(v, Math.min(K.rush, v * (e.dash > clock || e.go > clock ? 1.25 : task(tier).haste))) : v, dt, K, e.state !== 'roam', !st.free);     // (whoever runs is still faster)
     }
     // About, and by and by nearer to somebody; one of a landmark's own round that.
     function stroll(e) {
@@ -498,7 +500,7 @@
     // The host's (or theirs who play alone): the noise a thing makes, who comes for it, and what light does to them.
     function answer(ev) {
       const t = ev.type, m = ev.id !== undefined && t !== 'bell' ? MIRRORS[ev.id] : null;
-      if (t === 'turn' || t === 'tick') { noise(m.crank.x, m.crank.z, NOISE.mirror); if (t === 'turn' && tier.place) { tide.wake(); group(m.x, m.z, tier.group, 22, 42); } else if (t === 'turn' || Math.random() < (.4 + .12 * st.stage) * tier.tempo) { if (tier.group > 1) group(m.x, m.z, Math.ceil(tier.group / 2), 22, 42); else riser(m.x, m.z, 22, 42); } }
+      if (t === 'turn' || t === 'tick') { noise(m.crank.x, m.crank.z, NOISE.mirror); if (t === 'turn' && tier.place) { tide.wake(); group(m.x, m.z, tier.group, 22, 42); } else if (t === 'turn' || Math.random() < (.4 + .12 * st.stage) * tier.tempo) { if (tier.group > 1) group(m.x, m.z, tier.group > 3 ? 2 : tier.group, 22, 42); else riser(m.x, m.z, 22, 42); } }
       else if (t === 'catch') { spawnT = Math.max(spawnT, 5); for (const e of bodies) if (!e.boss && upright(e)) { const d = dist(e.pos, m); if (d < BEAM.flare) { enter(e, 'burn'); e.hp = 0; enter(e, 'down'); } else if (d < BEAM.blind) enter(e, 'burn'); } }
       else if (t === 'lit') { noise(ALTAR.x, ALTAR.z, NOISE.lens); spawnT = 3; waveA = rand(0, TAU); tide.wake(); }
       else if (t === 'flare') noise(ALTAR.x, ALTAR.z, 80);
