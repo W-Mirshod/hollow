@@ -367,7 +367,7 @@
         e.lurkT -= dt; if (near) face(e, near, dt * 4);
         e.lurkSeen = near && lookedAt(e) ? e.lurkSeen + dt : 0;
         if (near && nd > 3 && e.hitAt < clock - 1 && e.lurkT > 0 && e.lurkSeen < .5) { e.still = true; return; }
-        e.lurkT = 0; e.lost = 0; if (near) { hunt(e, near); tell({ type: 'turns', near }); }
+        e.lurkT = 0; e.lost = 0; e.saw = true; if (near) { hunt(e, near); tell({ type: 'turns', near }); }
       }
       // Its eyes, five times a second: the nearest it can see (she always knows where the nearest is).
       if ((e.eyeT -= dt) <= 0) {
