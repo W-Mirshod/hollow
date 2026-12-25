@@ -42,7 +42,7 @@
   P.part('sphinx_veiled', { size: [2.3, 3.15, 5], solid: [box(.92, 2.4, 1.5), box(.5, .55, 3.05, { z: .95 })], far: 400 });         // lies along z and looks toward +z
   P.part('fallen_head', { size: [3.8, 3, 4], solid: [round(1.25, 2.7, { z: -.2 }), round(1.6, .5)], far: 400 });                   // looks toward +z
   P.part('hand_reaching', { size: [1.3, 2.32, 1.14], solid: round(.42, 2.1), far: 320 });               // the palm toward +z
-  P.part('plinth_weep', { size: [1.62, 1.1, 1.62], solid: box(.8, .8, 1.1), far: 260 });                // under the weeping ones: they stand at y 1.1
+  P.part('plinth_weep', { size: [1.62, 1.1, 1.62], solid: box(.8, .8, 1.1), far: 260 });                // under the kings of the avenue: they sit at y 1.1
   P.part('stele_sun', { size: [1.34, 2.66, .7], solid: box(.52, .2, 2.6), far: 280 });                  // carved on +z
   P.part('idol_small', { size: [.2, .4, .2], far: 60, keep: .12, shadow: false });
   // Seven little suns less one, on a shelf: its back (-z, at z -.15) to a wall, its foot at about 1 to 1.5 m (b.add with y).
