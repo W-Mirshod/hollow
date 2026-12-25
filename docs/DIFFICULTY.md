@@ -39,6 +39,20 @@ The Follower's rule does not change on any level: ten shots in the head, nothing
 The wins are the goal, the arrivals only a guide. Two survivors together: within 15 points of one. A phone's caps (`--low`): the same bands.
 The survivor's own numbers (`SKILL`) are one for all maps: no map changes them.
 
+### First version, 2026-12-25
+
+How often the middling survivor gets through, alone, in % (the whole table before: `measure.mjs --plain`):
+
+| level | before | now |
+| --- | --- | --- |
+| 1 The Eclipse | 4 | 95 |
+| 2 The night town | 92 | 65 |
+| 3 Blood Eclipse | 100 | 48 |
+| 4 The Hollow Heart | 83 | 6 to 8 |
+
+Known and open: two survivors have it easier than one on The Hollow Heart (50 %) and a phone's caps make place 2 easier on Blood Eclipse;
+the town is not winnable at place 4 and the Heart was only tuned for places 2 to 4. That matters when a map moves.
+
 ## What the game already does (game.js, the lead's)
 
 A blow's strength and the pause after it, creatures' speed (inside `ctx.pace`: do not add it again), quiet on arrival, medicine,
