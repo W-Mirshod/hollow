@@ -942,7 +942,7 @@
       l.starts[n] = gather.from; l.counts[n] = gather.end - gather.from; l.many[n] = 1; gather.from = gather.end; return at + 1;
     }
     // What an object draws, the nearest first, so that what they hide is never painted. Houses of one kind that stand near are
-    // drawn one by one (WebGPU): the one across the street must not come before what stands in front of the other.
+    // drawn one by one (WebGPU; not on the lowest quality, where the draws cost what the pixels save): the one across the street must not come before what stands in front of the other.
     // CLOSE: metres off; WIDE: half their width; SINGLES: how many draws more an object may make of them.
     const CLOSE = 20, WIDE = 3, SINGLES = 24, nearer = (a, b) => a.d - b.d;
     function inTurns(m, singly) {
@@ -956,14 +956,14 @@
       return turn.sort(nearer);
     }
     function write(count) {
-      const { n0, n1, n2, start } = list, unit = webgpu ? 1 : joined.index.array.BYTES_PER_ELEMENT, T = webgpu ? null : things.image.data, nil = aloneAt - 3, ones = webgpu && alone !== null; let draws = 0, tris = 0, cd = 0, ct = 0;
+      const { n0, n1, n2, start } = list, unit = webgpu ? 1 : joined.index.array.BYTES_PER_ELEMENT, T = webgpu ? null : things.image.data, nil = aloneAt - 3, ones = webgpu && alone !== null, singly = webgpu && !tier.bare; let draws = 0, tris = 0, cd = 0, ct = 0;
       if (ones) { gather.from = gather.end = aloneAt; holder.fill(-1); }
       for (let k = 0; k < meshes.length; k++) {
         const m = meshes[k], s = m.seen, c = m.cast, ps = m.pieces, cs = m.casts, F = list.flip, to = webgpu ? m.things.array : null; let a = 0, b = 0, at = 0, cb = 0, one = -1;
-        const turn = inTurns(m, webgpu);
+        const turn = inTurns(m, singly);
         for (let i = 0; i < turn.length; i++) {
           const { p, from, n: seen, d } = turn[i]; if (seen === 0) break; tris += seen * p.count;
-          if (ones && seen === 1 && !(d < CLOSE && p.wide > WIDE) && join1(p, from)) continue;
+          if (ones && seen === 1 && !(singly && d < CLOSE && p.wide > WIDE) && join1(p, from)) continue;
           if (webgpu) at = copy(to, at, from, seen); else T[(s.table + a) * 4] = from;
           s.starts[a] = p.start * unit; s.counts[a] = p.count; s.many[a++] = seen; draws++;
         }
