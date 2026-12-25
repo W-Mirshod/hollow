@@ -53,7 +53,8 @@ export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, 
       } };
     let won = false;
     while (us.t < TOO_LONG && !us.over && !won) {
-      const st = c.state; clock.tick(DT); foes.length = 0; let up = 0; for (const e of c.enemies()) { if (!known.has(e.id)) { known.add(e.id); us.born(e.pos.x, e.pos.z, e.boss, main()); } if (!e.boss) up++; if (e.state !== 'rise') foes.push({ x: e.pos.x, z: e.pos.z, e, boss: e.boss }); }
+      const st = c.state; clock.tick(DT); foes.length = 0; let up = 0; for (const e of c.enemies()) { if (!known.has(e.id)) { known.add(e.id); const shed = c.bodies().some(m => m.revealed && dist(m.pos, e.pos) < 1); us.born(shed ? 1e6 : e.pos.x, e.pos.z, e.boss, main()); }   // (out of a Mimic's body: it was there already)
+        if (!e.boss) up++; if (e.state !== 'rise') foes.push({ x: e.pos.x, z: e.pos.z, e, boss: e.boss }); }
       us.bots.forEach((b, i) => {
         const w = errand(b); if (!b.stands) { b.act(DT, b, 1, foes, o); return; } let [id, thing] = next(b, i), goal = id ? by(id, thing, b) : thing, stay = id ? .35 : 2.5; o.hold = null; o.race = false; const fallen = us.fallen(b), mate = fallen && under(fallen.z) === under(b.z);
         if (st.stage === 'call') o.hold = { x: S.mast.x, z: S.mast.z, r: 13 }; else if (st.stage === 'evac' && !id) { stay = 1.5; o.hold = { x: S.pad.x, z: S.pad.z, r: C.PAD_R - .6 }; }
