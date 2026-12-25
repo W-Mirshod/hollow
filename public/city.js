@@ -326,7 +326,7 @@
     // room is off out here. The moon's shadow follows the survivor: what stands still is drawn into it when they have moved on.
     const FAR = 2600, SHADOW = { high: [2048, 52, 40], medium: [1024, 40, 30] };
     const PLAIN_NIGHT = { hemi: { sky: [.3, .44, .48], ground: [.24, .27, .22], intensity: 2.6 }, sun: { color: [.6, .8, 1], intensity: 2.4, dir: [-.26, .83, -.49] }, fog: { color: [.027, .039, .04], density: .0062 }, exposure: 1.4, body: [.3, .38, .4] };
-    let before = null, shadeX = 1e9, shadeZ = 1e9, shadeLists = -1, shadeRate = 0; const MOON = new THREE.Vector3();
+    let before = null, shadeX = 1e9, shadeZ = 1e9, shadeLists = -1, shadeRate = 0, shadeAt = 0; const MOON = new THREE.Vector3();
     const moonShade = land ? land.sunShadow(env.lights.sun, { distance: 120, far: 300 }) : null;
     function useLight(on) {
       if (on && !before) {
@@ -368,8 +368,8 @@
       scene.fog.color.fromArray(r.fog.color); scene.fog.density = r.fog.density; env.renderer.toneMappingExposure = r.exposure * pupil;
       MOON.fromArray(r.sun.dir).normalize(); FILL.value.fromArray(r.body); env.lightBodies?.(FILL.value);
       if (!light.castShadow || !moonShade) { light.target.position.set(eye.x, 0, eye.z); light.position.copy(MOON).multiplyScalar(60).add(light.target.position); light.target.updateMatrixWorld(); return; }
-      if ((eye.x - shadeX) ** 2 + (eye.z - shadeZ) ** 2 > 2.25) { moonShade.follow(eye.x, 0, eye.z, MOON); shadeX = eye.x; shadeZ = eye.z; shadeLists = -1; }
-      const lists = plain ? plain.stats.refills : 0; if (lists !== shadeLists || shadeRate && frameN % shadeRate === 0) { shadeLists = lists; light.shadow.needsUpdate = true; }
+      if ((eye.x - shadeX) ** 2 + (eye.z - shadeZ) ** 2 > 2.25) { moonShade.follow(eye.x, 0, eye.z, MOON); shadeX = eye.x; shadeZ = eye.z; shadeLists = -1; shadeAt = frameN; }
+      const lists = plain ? plain.stats.refills : 0; if (lists !== shadeLists || frameN - shadeAt === 20 || frameN - shadeAt === 90 || shadeRate && frameN % shadeRate === 0) { shadeLists = lists; light.shadow.needsUpdate = true; }   // (twice more a little later: what a new place brings may come a few pictures after)
     }
 
     /* ---------- the things of the story ---------- */

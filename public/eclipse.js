@@ -177,7 +177,7 @@
     // stands still is drawn into it when the survivor has moved on; every frame only while something near is moving.
     const sunShade = land ? land.sunShadow(env.lights.sun, { distance: 210, far: 430 }) : null;
     const SHADOW = { high: [2048, 62, 40], medium: [1024, 46, 30] };
-    let shadeX = 1e9, shadeZ = 1e9, shadeLists = -1, shadeN = 0, shadeRate = 0;
+    let shadeX = 1e9, shadeZ = 1e9, shadeLists = -1, shadeN = 0, shadeRate = 0, shadeAt = 0;
     function useShadow(on) {
       const light = env.lights.sun, spec = on && sunShade ? SHADOW[env.quality()] : null;
       light.castShadow = !!spec; shadeX = shadeZ = 1e9;
@@ -188,8 +188,10 @@
       const light = env.lights.sun;
       if (!light.castShadow || !sunShade) { light.target.position.set(me.x, 0, me.z); light.position.copy(SUN).multiplyScalar(60).add(light.target.position); light.target.updateMatrixWorld(); return; }
       const lists = plain ? plain.stats.refills : 0; shadeN++;
-      if ((me.x - shadeX) ** 2 + (me.z - shadeZ) ** 2 > 2.25) { sunShade.follow(me.x, 0, me.z, SUN); shadeX = me.x; shadeZ = me.z; shadeLists = -1; }
-      if (lists !== shadeLists || shadeRate && shadeN % shadeRate === 0) { shadeLists = lists; light.shadow.needsUpdate = true; }
+      if ((me.x - shadeX) ** 2 + (me.z - shadeZ) ** 2 > 2.25) { sunShade.follow(me.x, 0, me.z, SUN); shadeX = me.x; shadeZ = me.z; shadeLists = -1; shadeAt = shadeN; }
+      // (and twice more a little later: what a new place brings, crates and all, may come a few pictures after the survivor)
+      const since = shadeN - shadeAt;
+      if (lists !== shadeLists || since === 20 || since === 90 || shadeRate && shadeN % shadeRate === 0) { shadeLists = lists; light.shadow.needsUpdate = true; }
     }
 
     function softTexture(inner) {
