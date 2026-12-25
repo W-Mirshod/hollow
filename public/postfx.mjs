@@ -468,6 +468,9 @@ function create(opts = {}) {
     try { chain = buildChain(ctx, quality); failure = null; }
     catch (e) { failure = String(e && e.message || e); chain = null; console.warn('HollowPostFX: pipeline unavailable, using direct rendering.', e); }
   }
+  // Preparing shapes asks for the lights' shadows too, and a shadow that is drawn only when told to takes that for its turn:
+  // its picture stays as it was, or without what is new. So it is told once more when they are done.
+  const shadowsAnew = () => { if (!disposed) scene.traverse(o => { if (o.isLight && o.castShadow && o.shadow && !o.shadow.autoUpdate) o.shadow.needsUpdate = true; }); };
   const fx = {
     uniforms: U,
     tuning: { bloomStrength: I.bloomStrength, bloomRadius: I.bloomRadius, bloomThreshold: I.bloomThreshold, bloomKnee: I.bloomKnee,
@@ -495,7 +498,7 @@ function create(opts = {}) {
           if (!isFp && pass.contextNode !== null && typeof pass._getContextNode === 'function') renderer.contextNode = pass._getContextNode(renderer);
           await renderer.compileAsync(object, cam || camera, targetScene || null);
         } finally {
-          renderer.setRenderTarget(prevRT); renderer.setMRT(prevMRT); renderer.contextNode = prevCtx;
+          renderer.setRenderTarget(prevRT); renderer.setMRT(prevMRT); renderer.contextNode = prevCtx; shadowsAnew();
         }
       };
       compileTail = compileTail.then(run, run);
@@ -509,6 +512,7 @@ function create(opts = {}) {
         } else {
           await renderer.compileAsync(scene, camera);
         }
+        shadowsAnew();
       };
       compileTail = compileTail.then(run, run);
       if (fpScene) return fx.compileObject(fpScene, camera, null, true);
