@@ -6,12 +6,12 @@
 // like them (LIKE: the tint makes up for the difference), and what is rounded to a grain nobody sees packs better.
 // The three tables are the world's own, in scripts/<realm>/slim-tables.mjs (scripts/abyss/ has one to copy). It may bring a
 // thinner of its own too: THIN(part, number of the level, level, finish, surfaces) => level (scripts/town/
-// has one).
+// has one). FROM(part, number of the level) => the level it is thinned from, if not from the one its builder made.
 import fs from 'node:fs'; import path from 'node:path'; import { fork } from 'node:child_process';
 import { core, io, sharp, MeshoptSimplifier, PARTS_DIR, REPO, REALM, country } from './tools.mjs';
 import { TILE } from './kit.mjs';
 
-const { LIKE = {}, MOST = MANY, KEEP = {}, THIN = null } = await import(new URL(`../${REALM}/slim-tables.mjs`, import.meta.url)).catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
+const { LIKE = {}, MOST = MANY, KEEP = {}, THIN = null, FROM = (name, lod) => lod } = await import(new URL(`../${REALM}/slim-tables.mjs`, import.meta.url)).catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return {}; });
 const OUT = process.env.PLAIN_SLIM || path.join(path.dirname(PARTS_DIR), REALM + '-slim');
 // Triangles for a part so many metres long, where the world does not say.
 function MANY(m) { return m > 25 ? 2600 : m > 12 ? 2050 : m > 5.5 ? 1350 : m > 3 ? 920 : m > 1.5 ? 700 : m > .7 ? 400 : 240; }
@@ -90,7 +90,7 @@ async function slim(name, size, swap) {
   const src = await io().read(path.join(PARTS_DIR, name + '.glb')), doc = new core.Document().setLogger(new core.Logger(core.Verbosity.WARN)), buf = doc.createBuffer(), scene = doc.createScene(), mats = new Map(), tris = []; let first = 0;
   const nodes = src.getRoot().listNodes().map(n => [/@(\d)$/.exec(n.getName()), n]).filter(([m, n]) => m && n.getMesh()).sort((a, b) => a[0][1] - b[0][1]);
   for (const [m, node] of nodes) {
-    const lod = +m[1], { g, names } = read(node, swap), had = g.i.length / 3;
+    const lod = +m[1], { g, names } = read((nodes.find(([q]) => +q[1] === FROM(name, lod)) || [m, node])[1], swap), had = g.i.length / 3;
     const want = lod === 0 ? MOST(size) * (KEEP[name] || 1) : first * [0, .3, .085][lod], o = THIN ? await THIN(name, lod, weld(g), q => close(straight(structuredClone(q))), names) : close(thin(g, Math.max(want, 24), lod === 0 ? .006 : lod === 1 ? .02 : .06)), n = o.i.length / 3; if (lod === 0) first = n;
     tris.push(had + '>' + n); const id = name + '@' + lod, mesh = doc.createMesh(id);
     for (let k = 0; k < names.length; k++) {

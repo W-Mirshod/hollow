@@ -50,7 +50,7 @@ function cut(name, g, house) {
 /* ---------- thinning by error ---------- */
 // What a corner's lean, tint and place on its surface are worth in metres.
 const LEAN = .012, TINT = .15, PLACE = .1;
-function thin(g, error, size) {
+function thin(g, error, size, far) {
   const V = g.l.length, p = Float32Array.from(g.p), at = new Float32Array(V * 8), lock = new Uint8Array(V), place = new Map();
   for (let v = 0; v < V; v++) {
     for (let k = 0; k < 3; k++) { at[v * 8 + k] = g.n[v * 3 + k]; at[v * 8 + 3 + k] = g.c[v * 4 + k]; } at[v * 8 + 6] = g.uv[v * 2]; at[v * 8 + 7] = g.uv[v * 2 + 1];
@@ -58,12 +58,13 @@ function thin(g, error, size) {
   }
   for (const q of place.values()) if (q.mixed) for (const v of q.list) lock[v] = 2;                 // (the border between two surfaces holds)
   // (corners stay where they were built: moved to where they would fit best, their tints stray)
-  const [left] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(g.i), p, 3, at, 8, [LEAN, LEAN, LEAN, TINT, TINT, TINT, PLACE, PLACE].map(x => x / size), lock, 0, error / size, error > .012 ? ['Permissive', 'Regularize', 'Prune'] : ['Permissive', 'Regularize']);
-  return { ...g, i: whole(g, Array.from(left), error) };
+  const [left] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(g.i), p, 3, at, 8, [LEAN, LEAN, LEAN, TINT, TINT, TINT, PLACE, PLACE].map(x => x / size * (far ? .4 : 1)), lock, 0, error / size, error > .012 ? ['Permissive', 'Regularize', 'Prune'] : ['Permissive', 'Regularize']);
+  return { ...g, i: whole(g, Array.from(left), error * (far ? 24 : 8), far ? error * error * 50 : 1e9) };
 }
 // A wire, an aerial, a clock's hand is thinner than the error allowed and would be gone from end to end. So every piece that
-// lost most of its surface, and is long enough to be missed, gets all its own faces back.
-function whole(g, left, error) {
+// lost most of its surface, and is long enough to be missed or (from afar) wide enough, as a pale lintel on dark brick is, gets
+// all its own faces back.
+function whole(g, left, long, wide) {
   const place = new Map(), up = [], root = v => { while (up[v] !== v) v = up[v] = up[up[v]]; return v; }, at = new Int32Array(g.l.length);
   for (let v = 0; v < at.length; v++) { const k = Math.round(g.p[v * 3] * 2e3) + ' ' + Math.round(g.p[v * 3 + 1] * 2e3) + ' ' + Math.round(g.p[v * 3 + 2] * 2e3); let j = place.get(k); if (j === undefined) { j = up.length; up.push(j); place.set(k, j); } at[v] = j; }
   for (let t = 0; t < g.i.length; t += 3) { const a = root(at[g.i[t]]), b = root(at[g.i[t + 1]]), c = root(at[g.i[t + 2]]); up[b] = a; up[root(c)] = a; }
@@ -71,7 +72,7 @@ function whole(g, left, error) {
   const area = (i, t) => { const [a, b, c] = [i[t] * 3, i[t + 1] * 3, i[t + 2] * 3], u = [0, 1, 2].map(k => g.p[b + k] - g.p[a + k]), w = [0, 1, 2].map(k => g.p[c + k] - g.p[a + k]); return Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]); };
   for (let t = 0; t < g.i.length; t += 3) { const q = piece(g.i[t]); q.was += area(g.i, t); for (let e = 0; e < 3; e++) for (let k = 0; k < 3; k++) { const x = g.p[g.i[t + e] * 3 + k]; if (x < q.lo[k]) q.lo[k] = x; if (x > q.hi[k]) q.hi[k] = x; } }
   for (let t = 0; t < left.length; t += 3) piece(left[t]).is += area(left, t);
-  const lost = new Set([...pieces.values()].filter(q => q.is < q.was * .7 && Math.max(...q.hi.map((v, k) => v - q.lo[k])) > error * 8)); if (!lost.size) return left;
+  const lost = new Set([...pieces.values()].filter(q => q.is < q.was * .7 && (q.was > wide || Math.max(...q.hi.map((v, k) => v - q.lo[k])) > long))); if (!lost.size) return left;
   const out = []; for (let t = 0; t < left.length; t += 3) if (!lost.has(piece(left[t]))) out.push(left[t], left[t + 1], left[t + 2]);
   for (let t = 0; t < g.i.length; t += 3) if (lost.has(piece(g.i[t]))) out.push(g.i[t], g.i[t + 1], g.i[t + 2]); return out;
 }
@@ -94,8 +95,8 @@ function grain(c) {
   return o;
 }
 // g: one welded level (slim.mjs: { p, n, uv, c, w, l, i }), error: how many metres it may stray, finish: what slim.mjs does to
-// it last.
-export async function light(name, g, error, finish) {
+// it last, far: it is only ever seen from hundreds of metres off, where a tint or a pipe is easily spared.
+export async function light(name, g, error, finish, far = false) {
   g = { ...g, c: grain(g.c), i: cut(name, g, await shell(name)) }; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let v = 0; v < g.p.length; v++) { const k = v % 3; if (g.p[v] < lo[k]) lo[k] = g.p[v]; if (g.p[v] > hi[k]) hi[k] = g.p[v]; }
-  const o = finish(thin(g, error, Math.max(...hi.map((v, k) => v - lo[k]), .01))); return o.i.length < 36 ? finish(g) : o;
+  const o = finish(thin(g, error, Math.max(...hi.map((v, k) => v - lo[k]), .01), far)); return o.i.length < 36 ? finish(g) : o;
 }

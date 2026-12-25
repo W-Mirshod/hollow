@@ -90,8 +90,8 @@
     const K = kinds.length, levels = order.length, room = out.length / THING, far2 = new Float64Array(K), one = new Float64Array(K), two = new Float64Array(K), rad = new Float32Array(K), mid = new Float32Array(K), casts = new Uint8Array(K), first = new Uint16Array(K), last = new Uint8Array(K), reachF = new Float32Array(K);
     const pickLevel = new Uint16Array(room), pickPack = new Uint16Array(room), pickAt = new Uint16Array(room), pickHow = new Uint8Array(room);
     // Of each level: how many are only seen (0), seen and casting (1), only casting (2); they lie in that order in `out`.
-    const n0 = new Int32Array(levels), n1 = new Int32Array(levels), n2 = new Int32Array(levels), start = new Int32Array(levels), c0 = new Int32Array(levels), c1 = new Int32Array(levels), c2 = new Int32Array(levels);
-    const self = { out, n0, n1, n2, start, flip: flip || new Uint8Array(levels), total: 0, clipped: 0, hidden: 0, ease: 1, tune, make, skyline, room };   // (ease: below 1 shapes give way sooner)
+    const n0 = new Int32Array(levels), n1 = new Int32Array(levels), n2 = new Int32Array(levels), start = new Int32Array(levels), c0 = new Int32Array(levels), c1 = new Int32Array(levels), c2 = new Int32Array(levels), close = new Float32Array(levels);   // (close: how near the nearest of each comes)
+    const self = { out, n0, n1, n2, start, close, flip: flip || new Uint8Array(levels), total: 0, clipped: 0, hidden: 0, ease: 1, tune, make, skyline, room };   // (ease: below 1 shapes give way sooner)
     // What stands behind the houses of a street is not drawn. Whenever the eye has gone a step, all walls round it (a block's
     // `screens`: x0, z0, x1, z1, top, five numbers a wall, in the world) are laid into one table: for each of AIMS directions and RINGS distances how steeply one looks up at the highest wall that is
     // nearer. What does not reach over that line, all along its width, is behind it. Walls within a ring of the eye do not
@@ -139,7 +139,7 @@
       const { x: ex, y: ey, z: ez, fx, fy, fz } = see, cosA = Math.cos(see.angle), sinA = Math.sin(see.angle), ease = self.ease * self.ease; let n = 0, clipped = 0;
       // which way shadows fall: metres east and south for each metre down
       const high = sun === null ? 1 : Math.max(.1, sun.rz * sun.ux - sun.rx * sun.uz), fallX = sun === null ? 0 : (sun.rz * sun.uy - sun.ry * sun.uz) / high, fallZ = sun === null ? 0 : (sun.ry * sun.ux - sun.rx * sun.uy) / high, fall = Math.sqrt(fallX * fallX + fallZ * fallZ); let hidden = 0;
-      n0.fill(0); n1.fill(0); n2.fill(0);
+      n0.fill(0); n1.fill(0); n2.fill(0); close.fill(1e9);
       for (let p = 0; p < packN; p++) {
         const b = packs[p]; if (b.n === 0) continue;
         const { v, kind, level, first: cells, half } = b, wide = half * 1.4143;
@@ -172,6 +172,7 @@
             let l = level[i]; if (l > coarse) l = coarse; else if (l < fine) l = fine; level[i] = l;
             const g = first[q] + (l < last[q] ? l : last[q]);
             if (how === 0) n0[g]++; else if (how === 1) n1[g]++; else n2[g]++;
+            if (how < 4) { const d = Math.sqrt(d2) - wides[q] * s; if (d < close[g]) close[g] = d; }
             pickLevel[n] = g; pickPack[n] = p; pickAt[n] = i; pickHow[n++] = how;
           }
         }
@@ -865,8 +866,10 @@
       if (ones) { gather.from = gather.end = aloneAt; holder.fill(-1); }
       for (let k = 0; k < meshes.length; k++) {
         const m = meshes[k], s = m.seen, c = m.cast, ps = m.pieces, cs = m.casts, F = list.flip, to = webgpu ? m.things.array : null; let a = 0, b = 0, at = 0, cb = 0, one = -1;
-        for (let i = 0; i < ps.length; i++) {
-          const p = ps[i], g = p.level, seen = n0[g] + n1[g]; if (seen === 0) continue; tris += seen * p.count;
+        // the nearest first, so that what they hide is never painted
+        const turn = m.turns || (m.turns = ps.slice()), near = list.close; turn.sort((x, y) => near[x.level] - near[y.level]);
+        for (let i = 0; i < turn.length; i++) {
+          const p = turn[i], g = p.level, seen = n0[g] + n1[g]; if (seen === 0) continue; tris += seen * p.count;
           const from = start[g] + (F[g] === 1 ? n2[g] : 0); if (ones && seen === 1 && join1(p, from)) continue;
           if (webgpu) at = copy(to, at, from, seen); else T[(s.table + a) * 4] = from;
           s.starts[a] = p.start * unit; s.counts[a] = p.count; s.many[a++] = seen; draws++;
