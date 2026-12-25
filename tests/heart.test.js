@@ -105,10 +105,10 @@ test('the ritual: alone, one walks round and lights all four before the first bu
 });
 
 // Somebody running for the stair: speed(t) metres a second. Returns how it went.
-function flee(from, speed, others = []) {
+function flee(from, speed, others = [], tier) {
   const st = opened(2); st.stage = 'rupture'; const me = { ...from }; let least = Infinity, falls = 0, t = 0;
   for (; t < 1200; t += .05) {
-    falls += types(H.step(st, { dt: .05, targets: [me, ...others], players: 1 + others.length })).filter(k => k === 'fall').length;
+    falls += types(H.step(st, { dt: .05, targets: [me, ...others], players: 1 + others.length, tier })).filter(k => k === 'fall').length;
     if (st.stage !== 'escape') continue;
     const d = dist(me, H.EXIT), v = speed(t) * .05; if (d > v) { me.x += (H.EXIT.x - me.x) / d * v; me.z += (H.EXIT.z - me.z) / d * v; } else return { out: true, least, t: st.since, falls };
     const gap = H.ahead(st, me); least = Math.min(least, gap); if (gap < -H.RUN.grace) return { out: false, least, t: st.since, falls };
@@ -247,6 +247,100 @@ test('in the country itself every place of the story is reached, by the living a
     for (let t = 0; t < 90 && !near; t += .1) { const w = it.steer(e, p.at.x, p.at.z, .4, true), d = dist(e.pos, w) || 1, k = Math.min(d, .3); e.pos.x += (w.x - e.pos.x) / d * k; e.pos.z += (w.z - e.pos.z) / d * k; world.resolve(e.pos, H.girth(.4)); near = dist(e.pos, p.at) < 1.5; }
     assert.ok(near, `it never comes to ${p.x}, ${p.z} from side ${a}: stands at ${e.pos.x.toFixed(1)}, ${e.pos.z.toFixed(1)}`);
   }
+});
+
+/* ---------- by the level's place in the run (difficulty.js) ---------- */
+const D = require('../public/difficulty.js'), [T1, T2, T3, T4] = D.TIERS;
+// The same evening each time, whatever a test asks of chance.
+const steady = (seed, f) => { const was = Math.random; let s = seed * 48271; Math.random = () => (s = s * 48271 % 2147483647) / 2147483647; try { return f(); } finally { Math.random = was; } };
+const ritual = (tier, me, more = {}) => { const l = level([me], more); l.it.st.towers.fill(true); l.at = (seconds, each) => l.go(seconds, { tier }, each); return l; };
+
+test('without a tier the level is what it was', () => {
+  const l = level([survivor(0, 170)]); assert.equal(l.it.tier, D.PLAIN); assert.equal(l.it.cap(), 8); assert.equal(H.burnFor(1), 34); assert.equal(H.burnFor(2), 24); assert.equal(H.paceOf(0), H.RUN.slow);
+  const e = l.it.spawn('ringer', 0, 150, 'roam'); assert.equal(e.hp, H.KINDS.ringer.hp); l.go(.5); assert.equal(e.state, 'hunt', 'it does not ring');
+  const evening = tier => steady(9, () => { const me = survivor(0, 170, { moving: true }), q = level([me]); q.it.st.towers.fill(true, 0, 3); q.go(120, tier ? { tier } : {}); return JSON.stringify(q.it.frame()); });
+  assert.equal(evening(), evening(D.PLAIN));
+});
+
+test('each place in the run sends more, and never more than there may be, nor too near; a phone draws no more than it did', () => {
+  // Whoever comes is dead ten seconds later: how many come in four minutes round the Heart?
+  const come = (tier, low) => steady(3, () => {
+    const me = survivor(0, 14), since = new Map(); let came = 0, most = 0, least = 99;
+    const l = ritual(tier, me, { low: () => low, born: e => { came++; since.set(e, 0); if (e.state === 'rise') least = Math.min(least, dist(e.pos, me)); } });
+    l.at(240, () => { most = Math.max(most, upright(l.it).length); for (const e of l.it.bodies) if (e.state !== 'dead') { since.set(e, since.get(e) + .05); if (since.get(e) > 10) l.it.wound(e, 99); } });
+    assert.ok(most <= l.it.cap(), `${most} at once at tier ${tier.place}`); assert.ok(least > 13, `one came up ${least.toFixed(1)} m away`); return { came: came / 4, most, cap: l.it.cap() };
+  });
+  const high = D.TIERS.map(t => come(t, false)), low = D.TIERS.map(t => come(t, true));
+  assert.deepEqual(high.map(r => r.cap), [8, 10, 13, 16]); assert.deepEqual(low.map(r => r.cap), [6, 6, 6, 6]);
+  for (let i = 1; i < 4; i++) { assert.ok(high[i].came > high[i - 1].came * 1.2, high.map(r => r.came).join(' ')); assert.ok(low[i].came > low[i - 1].came, low.map(r => r.came).join(' ')); }
+  assert.ok(high[3].most > 10, high[3].most);
+});
+
+test('a group comes from as many sides as the level has', () => {
+  const quarters = tier => steady(4, () => { const me = survivor(0, 170), l = level([me], { born: e => { if (l.it.st.door && e.home === null) seen.add(Math.floor((Math.atan2(e.pos.x - me.x, e.pos.z - me.z) + Math.PI) / (Math.PI / 2)) % 4); } }), seen = new Set(); l.it.st.towers.fill(true, 0, 3);
+    let waves = 0, n = 0; for (let i = 0; i < 12; i++) { seen.clear(); for (const e of l.it.bodies) l.it.wound(e, 99); l.go(20, { tier }); if (seen.size) { waves++; n += seen.size; } } return n / waves; });
+  assert.ok(quarters(T4) > quarters(T1) + .7, `${quarters(T4)} ${quarters(T1)}`);
+});
+
+test('the bell carries: a Bellringer that sees somebody calls those within sixty metres; hit first, it does not', () => {
+  const scene = tier => { const me = survivor(0, 170), l = level([me]), ringer = l.it.spawn('ringer', 0, 146, 'roam'), near = l.it.spawn('ashen', 45, 130, 'roam'), far = l.it.spawn('ashen', 0, 100, 'roam'); for (const e of [near, far]) { e.wander = { x: e.pos.x, z: e.pos.z - 20 }; e.wanderT = 99; } far.pos.z = far.tz = 80; ringer.wanderT = 99; ringer.wander = { x: 0, z: 100 }; return { ...l, ringer, near, far, me }; };
+  const a = scene(T2); a.go(.4, { tier: T2 }); assert.equal(a.ringer.state, 'toll'); const stood = { ...a.ringer.pos }; assert.notEqual(a.near.state, 'hunt'); a.go(H.TOLL.time - .6, { tier: T2 }); assert.equal(a.ringer.state, 'toll', 'there is time to shoot it'); assert.ok(dist(stood, a.ringer.pos) < .01, 'it stands to ring');
+  a.go(.5, { tier: T2 }); assert.equal(a.ringer.state, 'hunt'); assert.equal(a.near.state, 'hunt'); assert.ok(dist(a.near.goal, a.me) < 1); assert.notEqual(a.far.state, 'hunt', 'too far to hear it'); assert.deepEqual(types(a.events).filter(t => t.startsWith('toll')), ['toll', 'tolled']);
+  const before = dist(a.near.pos, a.me); a.go(5, { tier: T2 }); assert.ok(dist(a.near.pos, a.me) < before - 15);
+  // it rings once, not at every glance; and those it called do not ring in turn
+  a.go(15, { tier: T2 }); assert.equal(types(a.events).filter(t => t === 'toll').length, 1);
+  const b = scene(T2); b.go(.6, { tier: T2 }); assert.equal(b.ringer.state, 'toll'); b.it.wound(b.ringer, 1); assert.equal(b.ringer.state, 'hunt'); b.go(3, { tier: T2 }); assert.notEqual(b.near.state, 'hunt'); assert.ok(!types(b.events).includes('tolled'));
+  const c = scene(T1); c.go(3, { tier: T1 }); assert.ok(!types(c.events).includes('toll'), 'not on an easy level');
+});
+
+test('a partner is shown the bell, and hears it', () => {
+  const me = survivor(0, 170), l = level([me]), heard = [], guest = H.play({ moment: ev => heard.push(ev) }); guest.build(5, field()); guest.guest(true);
+  const e = l.it.spawn('ringer', 0, 146, 'roam'); e.wanderT = 99; e.wander = { x: 0, z: 100 }; guest.apply(JSON.parse(JSON.stringify(l.it.frame())), 0); heard.length = 0;
+  for (let t = .1; t < 3; t += .1) { l.go(.1, { tier: T4 }); guest.apply(JSON.parse(JSON.stringify(l.it.frame())), t); for (let i = 0; i < 2; i++) guest.update(.05, { targets: [me], authoritative: false, tier: T4 }); if (Math.abs(t - 1) < .01) assert.equal(guest.bodies.find(q => q.id === e.id).state, 'toll'); }
+  assert.deepEqual(types(heard).filter(t => t.startsWith('toll')), ['toll', 'tolled']); assert.equal(heard.find(q => q.type === 'toll').x, 0);
+});
+
+test('out of the ground: in the ritual a wave from one side hides a second one behind whoever turns to it', () => {
+  // The groups of one ritual: when each came and from which way.
+  const waves = tier => steady(6, () => {
+    const me = survivor(0, 0), out = []; let t = 0; const l = ritual(tier, me, { born: e => { const a = Math.atan2(e.pos.x, e.pos.z), g = out[out.length - 1]; if (g && t - g.t < 1.6) { g.x += Math.sin(a); g.z += Math.cos(a); g.n++; g.kinds.add(e.type); } else out.push({ t, x: Math.sin(a), z: Math.cos(a), n: 1, kinds: new Set([e.type]) }); } });
+    l.at(150, () => { t += .05; for (const e of l.it.bodies) if (e.t > 2) l.it.wound(e, 99); }); return out;
+  });
+  const behind = list => list.filter((g, i) => { const p = list[i - 1]; return p && Math.abs(g.t - p.t - H.FEINT) < .5 && !g.kinds.has('ringer') && (g.x * p.x + g.z * p.z) / Math.hypot(g.x, g.z) / Math.hypot(p.x, p.z) < -.5; }).length;
+  assert.ok(behind(waves(T3)) >= 2); assert.ok(behind(waves(T4)) >= 2); assert.equal(behind(waves(T2)), 0);
+});
+
+test('whoever runs can outrun them, at every place in the run', () => {
+  for (const tier of [D.PLAIN, ...D.TIERS]) {
+    const me = survivor(0, -100), l = level([me]); Object.assign(l.it.st, { stage: 'escape', front: 400 }); const e = l.it.spawn('ashen', 0, -92, 'hunt'), was = dist(e.pos, me);
+    for (let t = 0; t < 6; t += .05) { me.z -= 6.8 * .05; l.it.update(.05, { targets: [me], players: 1, tier, pace: tier.speed }); } assert.ok(dist(e.pos, me) > was, `tier ${tier.place}: ${dist(e.pos, me).toFixed(1)} m`);
+  }
+});
+
+test('the ritual and the race are tighter at the end of the run, by 15 % at most, and can still be done', () => {
+  for (const [i, tier] of D.TIERS.entries()) { const k = H.burnFor(1, tier) / H.RITUAL.burnSolo; assert.ok(k >= .85 && k <= 1.15); if (i) assert.ok(k < H.burnFor(1, D.TIERS[i - 1]) / H.RITUAL.burnSolo); assert.ok(H.paceOf(0, tier) < 3, 'a walker is not caught'); }
+  // All four altars at a walk.
+  const st = opened(3), me = { x: H.ALTARS[0].x, z: H.ALTARS[0].z }; st.towers.fill(true); H.step(st, { dt: .1, tier: T4 }); let i = 0, t = 0;
+  for (; st.stage === 'ritual' && t < 60; t += .05) { const a = H.ALTARS[i], d = dist(me, a); if (d > 1.2) { me.x += (a.x - me.x) / d * .15; me.z += (a.z - me.z) / d * .15; } H.step(st, { dt: .05, targets: [me], tier: T4 }); if (st.altars[i] > 0 && i < 3) i++; }
+  assert.equal(st.stage, 'rupture', 'the first burns out before the last is lit');
+  const heart = { x: 0, z: 14 }, walk = flee(heart, () => 3, [], T4), spent = flee(heart, s => s % 14 < 8 ? 6.8 : 0, [], T4), stands = flee(heart, () => 0, [], T4);
+  assert.ok(walk.out && walk.least > 5, `a walker is caught (${walk.least.toFixed(0)} m)`); assert.ok(spent.out && spent.least > 15, `no breath to be had (${spent.least.toFixed(0)} m)`); assert.ok(!stands.out);
+});
+
+test('one box and one tin by the Heart are always there', () => {
+  const world = country(), [tin] = H.TINS, boxes = D.TIERS.map(t => D.share(H.SUPPLIES.ammo, t.ammo).filter(b => H.areaOf(b[0], b[1]) === 'heart').length); assert.ok(boxes.every(n => n > 0), String(boxes));
+  assert.equal(H.SUPPLIES.ammo.length, 17, 'the game lays out no more'); assert.equal(H.SUPPLIES.ammo.filter(b => b[2]).length, 1); assert.equal(H.areaOf(tin.x, tin.z), 'heart'); assert.ok(world.clear(tin.x, tin.z, .6), 'the tin lies inside something');
+});
+
+test('with the most there may be about, a frame still goes through the wire, the living first', () => {
+  const me = survivor(0, 0), l = level([me, { ...me, id: 'b' }, { ...me, id: 'c' }, { ...me, id: 'd' }]); l.go(.1, { tier: T4 }); assert.equal(l.it.cap(), 22);
+  for (let i = 0; i < 12; i++) l.it.wound(l.it.spawn('ashen', i * 3, 60, 'hunt'), 99); for (let i = 0; i < 22; i++) l.it.spawn('ringer', -400 + i, -412, 'hunt');
+  const f = l.it.frame(), wire = JSON.stringify(f); assert.equal(f[15].filter(v => H.STATES[v[5]] !== 'dead').length, 22); assert.ok(wire.length < 1600, `${wire.length} bytes`);
+});
+
+test('a partner\'s shots all reach the host, however many they hit before', () => {
+  const me = survivor(0, 170), l = level([me]), guest = H.play(), first = l.it.spawn('mother', 0, 100, 'hunt'); for (let i = 0; i < 11; i++) l.it.spawn('ringer', 10 + i, 100, 'hunt'); guest.build(5, field()); guest.guest(true); guest.apply(l.it.frame(), 1);
+  const say = () => l.it.applyHits('you', guest.report()), was = first.hp; for (const g of guest.bodies) guest.hit(g, 1); say(); guest.hit(guest.bodies.find(q => q.id === first.id), 5); say(); assert.equal(first.hp, was - 6);
 });
 
 test('nothing here reads the old grid, and the game plays it as the last level', () => {
