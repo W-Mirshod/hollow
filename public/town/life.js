@@ -235,7 +235,9 @@
     const count = (d, n) => { d.n = n; d.mesh.geometry.instanceCount = n; };
     // Colour already carries its own cover (alpha 0 adds light, alpha 1 hides what is behind), so one draw holds both kinds.
     const veil = more => { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, ...more }); m.lights = false; return m; };
-    const card = (nx, ny) => { const g = new THREE.PlaneGeometry(1, 1, nx, ny), o = new THREE.InstancedBufferGeometry(); o.setAttribute('position', g.attributes.position); o.setAttribute('normal', g.attributes.normal); o.setAttribute('uv', g.attributes.uv); o.setIndex(g.index); o.instanceCount = 0; return o; };
+    // (0, 0: eight sides round a circle; its uv are the corners of the square round it, two and two the same)
+    const eight = () => { const t = Math.SQRT2 / 2 - .5, at = [[.5, t], [t, .5], [-t, .5], [-.5, t], [-.5, -t], [-t, -.5], [t, -.5], [.5, -t]], g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at.flatMap(([x, y]) => [x, y, 0]), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(at.flatMap(() => [0, 0, 1]), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(at.flatMap(([x, y]) => [x > 0 ? 1 : 0, y > 0 ? 1 : 0]), 2)); g.setIndex([1, 2, 5, 1, 5, 6, 0, 1, 6, 0, 6, 7, 2, 3, 4, 2, 4, 5]); return g; };
+    const card = (nx, ny) => { const g = nx ? new THREE.PlaneGeometry(1, 1, nx, ny) : eight(), o = new THREE.InstancedBufferGeometry(); o.setAttribute('position', g.attributes.position); o.setAttribute('normal', g.attributes.normal); o.setAttribute('uv', g.attributes.uv); o.setIndex(g.index); o.instanceCount = 0; return o; };
     const near = m => { m.setupPositionView = () => highp.mul(vec4(positionLocal, 1)).xyz; return m; };
     const iA = attribute('iA', 'vec4'), iB = attribute('iB', 'vec4'), iC = attribute('iC', 'vec4');
     const sheet = (name, n, nx, ny, order, material) => { const g = card(nx, ny), a = attr(g, 'iA', n), b = attr(g, 'iB', n), c = attr(g, 'iC', n), d = { a, b, c, A: a.array, B: b.array, C: c.array, n: 0, mesh: null }; d.mesh = draw(name, g, material(g), order); return d; };
@@ -305,8 +307,11 @@
     //   eyes: 0..1 open      flame: its share      halo: 1 a television's
     let glows = null; const GLOWS = MAX.cones + MAX.drips + MAX.loot * 2 + MAX.tvs * 3 + FIRES * 6 + 2; let eyesAt = 0;
     function makeGlows() {
-      glows = sheet('glows', GLOWS, 1, 2, 5, () => {
-        const m = near(veil()), k = iC.x, q = positionGeometry.xy, away = length(iA.xz.sub(uEye.xz)), flatly = k.greaterThan(3.5).and(k.lessThan(5.5)), what = flat(vec2(k, iB.w), 'vGlowKind'), vL = varyingProperty('vec3', 'vGlowLight');
+      const wide = down => down.mul(.9).add(.05);      // of a cone: how much of its card the haze takes up, so far below the lamp
+      glows = sheet('glows', GLOWS, 0, 0, 5, () => {
+        const m = near(veil()), k = iC.x, ROUND = k.greaterThan(.5).and(k.lessThan(1.5)).or(k.greaterThan(2.5).and(k.lessThan(5.5))), away = length(iA.xz.sub(uEye.xz)), flatly = k.greaterThan(3.5).and(k.lessThan(5.5)), what = flat(vec2(k, iB.w), 'vGlowKind'), vL = varyingProperty('vec3', 'vGlowLight');
+        // Nothing is laid over the picture that shows nothing: what is round has eight sides, a cone is as wide as its haze is.
+        const square = uv().sub(.5), q = select(ROUND, positionGeometry.xy, vec2(square.x.mul(select(k.lessThan(.5), wide(float(.5).sub(square.y)), float(1))), square.y)), place = varying(q.add(.5), 'vGlowAt');
         const age = fract(T.div(iC.y.max(.01)).add(iB.w)).mul(iC.y).sub(iC.z);       // (of a ring: seconds since its drop fell)
         m.positionNode = Fn(() => {
           const at = vec3(iA.xyz).toVar(), r = right(iA.xz), light = vec3(iB.xyz).toVar();
@@ -321,13 +326,14 @@
             // (what shines over supplies goes out as one comes up to it: by then one sees the thing itself)
             light.mulAssign(select(k.lessThan(1.5), mix(float(1), screen(iB.w), iC.y), select(k.lessThan(3.5), smoothstep(1.6, 6, away), select(k.lessThan(6.5), iC.y, float(1)))).mul(clear(away)));
           });
-          vL.assign(light); return at;
+          // (one that is out, or gone in the mist, is a point)
+          vL.assign(light); return select(max(max(light.x, light.y), light.z).lessThan(1e-4), iA.xyz, at);
         })();
         m.colorNode = Fn(() => {
-          const v = uv(), p = v.sub(.5).mul(2).toVar(), r = length(p), edge = float(1).sub(r).max(0).toVar(), kind = what.x, s = what.y, out = float(0).toVar(), tint = vec3(1).toVar();
+          const v = place, p = v.sub(.5).mul(2).toVar(), r = length(p), edge = float(1).sub(r).max(0).toVar(), kind = what.x, s = what.y, out = float(0).toVar(), tint = vec3(1).toVar();
           If(kind.lessThan(.5), () => {
             // the air under a lamp: brightest at its head, dust and drizzle slowly turning in it
-            const down = float(1).sub(v.y), half = down.mul(.9).add(.05), x = p.x.div(half), n = textureLevel(field, vec2(p.x.mul(.2).add(s.mul(5)).add(T.mul(.008)), down.mul(.42).sub(T.mul(.02))), 0), body = float(1).sub(x.mul(x)).max(0);
+            const down = float(1).sub(v.y), x = p.x.div(wide(down)), n = textureLevel(field, vec2(p.x.mul(.2).add(s.mul(5)).add(T.mul(.008)), down.mul(.42).sub(T.mul(.02))), 0), body = float(1).sub(x.mul(x)).max(0);
             out.assign(body.mul(body).mul(float(1).div(down.mul(5.5).add(.55))).mul(fall(.35, 1, down)).mul(smoothstep(0, .03, down)).mul(n.r.mul(.8).add(n.g.mul(.5)).add(.25)).mul(.11));
           }).ElseIf(kind.lessThan(1.5), () => { out.assign(edge.mul(edge).mul(.4).add(edge.pow(6)));
           }).ElseIf(kind.lessThan(2.5), () => {      // over supplies: a thread of dust in a light that has no lamp ...

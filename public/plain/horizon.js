@@ -56,19 +56,20 @@
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
       const at = ['hA', 'hB', 'hC'].map(n => { const a = new THREE.InstancedBufferAttribute(new Float32Array(things.length * 4), 4); g.setAttribute(n, a); return a; });
       g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-      const mesh = new THREE.Mesh(g, flat || (flat = silhouettes(outlines.tex))); mesh.frustumCulled = false; mesh.renderOrder = -20; mesh.name = P.id + '-horizon'; group.add(mesh);
+      const mesh = new THREE.Mesh(g, flat || (flat = silhouettes(outlines.tex, [...outlines.kinds.values()].some(o => o.eye)))); mesh.frustumCulled = false; mesh.renderOrder = -20; mesh.name = P.id + '-horizon'; group.add(mesh);
       line = { mesh, at };
       for (let i = 0; i < 6; i++) arrange(camera.position);                  // (so that the first sort on the way is not the engine's first)
       atX = 1e9;
     }
-    function silhouettes(tex) {
-      const { Fn, vec2, vec3, vec4, float, mix, smoothstep, exp, dot, atan, length, texture, attribute, positionGeometry, varying, abs, sin, cos, max, min } = TSL;
+    // seeing: whether any of them has eyes (no pixel is asked about eyes where nobody has any).
+    function silhouettes(tex, seeing) {
+      const { Fn, If, vec2, vec3, vec4, float, mix, smoothstep, exp, dot, length, texture, attribute, positionGeometry, varying, abs, sin, cos, max, min } = TSL;
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }); m.name = P.id + '-horizon';
       m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation;
       const A = attribute('hA', 'vec4'), B = attribute('hB', 'vec4'), C = attribute('hC', 'vec4'), q = positionGeometry;
       const rel = A.xy.sub(U.eye.xz), D = length(rel), dir = rel.div(D), far = C.y;
       // its front or its side, whichever is nearer to what one sees, as wide as it is from there
-      const phi = A.w.sub(atan(dir.x.negate(), dir.y.negate())), face = cos(phi), turn = sin(phi), high = B.z.mul(q.y), eyed = TSL.step(0, C.w), sideways = TSL.step(abs(face), abs(turn).mul(.999)).mul(walled ? TSL.step(TSL.fract(max(C.x, 0)), .2) : 1);
+      const cw = cos(A.w), sw = sin(A.w), face = dot(vec2(sw, cw), dir).negate(), turn = cw.mul(dir.x).sub(sw.mul(dir.y)), high = B.z.mul(q.y), eyed = TSL.step(0, C.w), sideways = TSL.step(abs(face), abs(turn).mul(.999)).mul(walled ? TSL.step(TSL.fract(max(C.x, 0)), .2) : 1);
       const sgn = v => TSL.step(0, v).mul(2).sub(1), across = q.x.mul(2).sub(1);
       const front = mix(B.x, B.y, q.x).sub(high.mul(C.z).mul(float(1).sub(eyed))).mul(face).add(across.mul(abs(turn).mul(B.w).mul(.6).mul(sgn(face))));
       const aside = across.mul(B.w).mul(turn).add(across.mul(abs(face).mul(B.y.sub(B.x)).mul(.3).mul(sgn(turn))));
@@ -87,9 +88,9 @@
       const lights = glow && { at: varying(vec2(x, high), 'hAt'), D: varying(D, 'hFar'), seed: varying(TSL.fract(A.x.mul(.0137).add(A.y.mul(.0071))), 'hSeed').setInterpolation('flat'), mark: varying(C.w.negate().sub(1), 'hMark').setInterpolation('flat') };
       m.colorNode = Fn(() => {
         const a = texture(tex, vUv).depth(TSL.int(vKind.add(.5))).r.sub(.5).mul(1.6).add(.5).clamp(0, 1).mul(vShow).toVar(), c = mix(sky, stone, vClear).mul(a).toVar();
-        const e = vec2(abs(vPx.x).sub(vEye.x), vPx.y.sub(vEye.y)), d2 = dot(e, e);
-        c.addAssign(vec3(1, .095, .02).mul(exp(d2.mul(-2.4)).mul(3).add(exp(d2.mul(-.45)).mul(.035))).mul(vEye.z).mul(vClear.mul(.7).add(.3)).mul(look.eyes));
-        if (lights) c.addAssign(glow(lights).mul(a));
+        if (seeing) { const e = vec2(abs(vPx.x).sub(vEye.x), vPx.y.sub(vEye.y)), d2 = dot(e, e); c.addAssign(vec3(1, .095, .02).mul(exp(d2.mul(-2.4)).mul(3).add(exp(d2.mul(-.45)).mul(.035))).mul(vEye.z).mul(vClear.mul(.7).add(.3)).mul(look.eyes)); }
+        // (no lights are reckoned for the air beside a shape, half of what is drawn here)
+        if (lights) If(a.greaterThan(0), () => { c.addAssign(glow(lights).mul(a)); });
         return vec4(c, a);
       })();
       return m;
