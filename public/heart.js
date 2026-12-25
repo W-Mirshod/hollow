@@ -257,10 +257,15 @@
     const watched = (p, reach = 60) => targets.some(t => { const d = dist(t, p); return d < reach && !AI.outOfView(t.x, t.z, t.yaw || 0, p.x, p.z) && sees(t.x, t.z, p.x, p.z); });
     const room = (p, r) => world.clear(p.x, p.z, r) && areaOf(p.x, p.z) !== 'narthex' && ahead(st, p) > 12;
 
+    // A tenth more health is a whole shot more for every one of them: what makes this place hard are the many, not the tough.
+    const tough = () => Math.min(1, tier.health);
+    // On the way through the country they are no keener or quicker than they ever were; that comes at the Heart.
+    const calm = () => st.stage === 'towers', keen = () => calm() ? Math.min(1, tier.senses) : tier.senses, quick = () => calm() ? Math.min(1, 1 / tier.speed) : 1;
+
     /* ---------- who is there ---------- */
     function spawn(type, x, z, state = 'rise', id = nextId++) {
       const K = KINDS[type], e = { id, type, kind: K.kind, voiceKind: K.kind, heart: true, boss: !!K.boss, stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height },
-        pos: o.point ? o.point(x, z) : { x, y: 0, z }, yaw: rand(0, TAU), hp: K.hp * tier.health, max: K.hp * tier.health, state, t: 0, dead: false, deadT: 0, goal: null, wander: null, wanderT: 0, lost: 99, prey: null, heard: null, eyeT: 0, home: null, owed: 0,
+        pos: o.point ? o.point(x, z) : { x, y: 0, z }, yaw: rand(0, TAU), hp: K.hp * tough(), max: K.hp * tough(), state, t: 0, dead: false, deadT: 0, goal: null, wander: null, wanderT: 0, lost: 99, prey: null, heard: null, eyeT: 0, home: null, owed: 0,
         attackN: 0, seenAttack: 0, struck: 0, saw: false, tollAt: 0, sent: false, cool: 1, voiceT: rand(2, 6), stuck: 0, hitAt: -9, still: false, lurkT: 0, lurkSeen: 0, tx: x, tz: z, tyaw: 0 };
       bodies.push(e); if (e.boss) mother = e; if (o.born) o.born(e);
       if (state === 'rise') say(e, 'wake', e.boss ? 1 : .7);
@@ -307,9 +312,9 @@
       }
       // As many as there may be are for the ritual and the race. On the way through the country come fewer, in small groups who
       // have to find whom they hunt, with real rests: whoever gets to the Heart has come a long way with little.
-      const up = alive(), rung = st.towers.filter(Boolean).length, way = st.stage === 'towers' ? 2 + rung + (tier.tricks > 2) : cap(), flow = tide.step(dt, up.length / way); spawnT -= dt;
+      const up = alive(), rung = st.towers.filter(Boolean).length, way = st.stage === 'towers' ? 2 + rung : cap(), flow = tide.step(dt, up.length / way); spawnT -= dt;
       if (st.stage === 'towers') {
-        const guards = tier.tricks > 2 ? 2 : 1;
+        const guards = 1;
         // Every belfry whose bell still hangs has a Bellringer walking round it.
         BELFRIES.forEach((b, k) => {
           posts[k] -= dt; if (st.towers[k] || posts[k] > 0 || nearestTo(b) > POST || up.filter(e => e.home === k).length >= guards) return;
@@ -317,20 +322,20 @@
         });
         // And round every survivor a few come up, more with each bell.
         if (spawnT > 0 || !flow) return;
-        spawnT = rand(13, 22) / (1 + rung * .25) / Math.sqrt(players) / Math.sqrt(tier.tempo);
+        spawnT = rand(13, 22) / (1 + rung * .25) / Math.sqrt(players);
         const apart = targets.reduce((n, t, i) => n + (targets.slice(0, i).every(q => dist(q, t) > 90) ? 1 : 0), 0), want = Math.min(way, Math.floor(cap() / apart));
         const around = t => up.filter(e => dist(e.pos, t) < LOST).length, t = targets.slice().sort((a, b) => around(a) - around(b))[0];
         if (areaOf(t.x, t.z) === 'narthex' || around(t) >= want) return;
-        if (tier.group > 1) group(Math.min(1 + Math.floor(Math.random() * tier.group / 2), want - around(t)), native, t, 30, 62); else riser(native(t), t, 30, 62);
+        if (tier.group > 1) group(Math.min(1 + (Math.random() < .35), want - around(t)), native, t, 30, 62); else riser(native(t), t, 30, 62);
       } else if (st.stage === 'ritual') {
         // They come wave on wave, each from another side.
         if ((waveT -= dt) > 0 || !flow) return;
-        waveT = (rand(14, 19) - (players - 1) * 2) / tier.tempo; waveA += TAU * .38;
-        const n = tier.group + (players > 1) + (Math.random() < .5), some = () => Math.random() < .55 ? 'ringer' : 'ashen';
+        waveT = (rand(14, 19) - (players - 1) * 2) / Math.sqrt(tier.tempo); waveA += TAU * .38;
+        const n = (tier.group + 1 >> 1) + (players > 1) + (Math.random() < .5), some = () => Math.random() < .55 ? 'ringer' : 'ashen';
         if (tier.group < 2) { for (let i = 0; i < n; i++) riser(some(), HEART, 25, 46, waveA); return; }
         // Every other wave of a harder level is a feint: all from one side, and then others behind whoever turned to them.
         if (!(feint = !feint && tier.tricks > 1)) group(n, some, HEART, 25, 46, waveA);
-        else { group(n, some, HEART, 25, 46, 0, 0, Array(n).fill(waveA)); const m = Math.ceil(n / 2); group(m, () => Math.random() < .5 ? 'drowned' : 'ashen', HEART, 25, 40, 0, FEINT, Array(m).fill(waveA + Math.PI)); }
+        else { group(n, some, HEART, 25, 46, 0, 0, Array(n).fill(waveA)); const m = Math.ceil(n / 3); group(m, () => Math.random() < .5 ? 'drowned' : 'ashen', HEART, 25, 40, 0, FEINT, Array(m).fill(waveA + Math.PI)); }
       } else if (st.stage === 'escape') {
         // The burnt ones come out of the ground beside whoever runs; and she is never long out of it.
         if (spawnT <= 0) {
@@ -345,7 +350,7 @@
     }
 
     /* ---------- what goes on in one of them ---------- */
-    function noise(x, z, r) { for (const e of bodies) if (Math.hypot(x - e.pos.x, z - e.pos.z) < r * KINDS[e.type].hearing * tier.senses) e.heard = { x, z }; }
+    function noise(x, z, r) { for (const e of bodies) if (Math.hypot(x - e.pos.x, z - e.pos.z) < r * KINDS[e.type].hearing * keen()) e.heard = { x, z }; }
     const lookedAt = (e, reach = 24) => targets.some(t => { const d = dist(t, e.pos); return !t.hidden && d < reach && (-Math.sin(t.yaw || 0) * (e.pos.x - t.x) - Math.cos(t.yaw || 0) * (e.pos.z - t.z)) / (d || 1) > .68 && sees(t.x, t.z, e.pos.x, e.pos.z); });
     const face = (e, p, k) => { e.yaw = angle(e.yaw, Math.atan2(p.x - e.pos.x, p.z - e.pos.z), Math.min(1, k)); };
     function hunt(e, at, cue = 'spot') { e.goal = { x: at.x, z: at.z }; if (e.state === 'roam') { e.state = 'hunt'; say(e, cue, .9); } }
@@ -374,7 +379,7 @@
       // Its eyes, five times a second: the nearest it can see (she always knows where the nearest is).
       if ((e.eyeT -= dt) <= 0) {
         e.eyeT = .2; let best = null, bd = Infinity;
-        for (const t of targets) { const d = dist(t, e.pos); if (d < bd && (e.boss || !t.hidden && d < K.vision * SIGHT * tier.senses * (t.crouching ? .5 : 1) && (d < 2.5 || sees(e.pos.x, e.pos.z, t.x, t.z)))) { bd = d; best = t; } }
+        for (const t of targets) { const d = dist(t, e.pos); if (d < bd && (e.boss || !t.hidden && d < K.vision * SIGHT * keen() * (t.crouching ? .5 : 1) && (d < 2.5 || sees(e.pos.x, e.pos.z, t.x, t.z)))) { bd = d; best = t; } }
         e.prey = best && keyOf(best);
       }
       const prey = e.prey === null ? null : targets.find(t => keyOf(t) === e.prey) || null, pd = prey ? dist(prey, e.pos) : Infinity;
@@ -396,7 +401,7 @@
       }
       if (prey && pd < K.reach) {
         face(e, prey, dt * 10);
-        if (e.cool <= 0) { e.cool = K.cooldown * tier.react; e.struck = 0; e.state = 'attack'; e.t = 0; say(e, 'attack', .9); }
+        if (e.cool <= 0) { e.cool = K.cooldown * (calm() ? Math.max(1, tier.react) : tier.react); e.struck = 0; e.state = 'attack'; e.t = 0; say(e, 'attack', .9); }
         return;
       }
       if (e.state === 'attack') return;
@@ -410,7 +415,7 @@
         e.wander = goal = world.resolve({ x, z }, K.radius); e.wanderT = rand(9, 16);
       }
       const way = nav.steer(e, goal.x, goal.z, K.radius, e.state === 'hunt'), dx = way.x - e.pos.x, dz = way.z - e.pos.z, d = Math.hypot(dx, dz); if (d < .05) return;
-      const wading = e.type !== 'drowned' && inWater(e.pos.x, e.pos.z, st.water), speed = (e.state === 'hunt' ? K.chase : K.walk) * (wading ? .7 : 1) * (st.stage === 'escape' && !e.boss ? haste(K) : 1) * rush;
+      const wading = e.type !== 'drowned' && inWater(e.pos.x, e.pos.z, st.water), speed = (e.state === 'hunt' ? K.chase : K.walk) * (wading ? .7 : 1) * (st.stage === 'escape' && !e.boss ? haste(K) : 1) * rush * quick();
       const k = Math.min(d, speed * dt), ox = e.pos.x, oz = e.pos.z; e.pos.x += dx / d * k; e.pos.z += dz / d * k;
       for (const q of bodies) if (q !== e && q.state !== 'dead') {
         const ex = e.pos.x - q.pos.x, ez = e.pos.z - q.pos.z, gap = Math.hypot(ex, ez), min = (KINDS[q.type].radius + K.radius) * .9;
@@ -446,9 +451,9 @@
         spawnT = Math.min(spawnT, 5); const b = BELFRIES[ev.id];
         if (ev.id === 0) { later(.8, 'ashen', b, b.r - 6, b.r + 12, undefined, true); later(2.4, 'ashen', b, b.r - 6, b.r + 12, undefined, true); }
         else later(1.4, ev.id === 3 ? 'ashen' : 'ringer', b, b.r - 4, b.r + 16, undefined, true);
-        if (tier.group > 1) { group(tier.group >> 1, native, b, b.r, b.r + 22, rand(0, TAU), 3); tide.wake(); }
+        if (tier.group > 1) { if (tier.tricks > 1) group(1, native, b, b.r, b.r + 22, rand(0, TAU), 3); tide.wake(); }
       } else if (t === 'winch') { later(2, 'ringer', CHAINS, CHAINS.r, CHAINS.r + 26, undefined, true); if (!winched) later(5, 'ringer', CHAINS, CHAINS.r, CHAINS.r + 26, undefined, true); winched = true; }
-      else if (t === 'sluice') for (let i = 0; i < 2 + Math.min(2, players) + tier.tricks; i++) later(3 + i * 3, 'drowned', s.lake, 5, s.lake.r - 3, undefined, true);
+      else if (t === 'sluice') for (let i = 0; i < 2 + Math.min(2, players) + (tier.tricks > 1); i++) later(3 + i * 3, 'drowned', s.lake, 5, s.lake.r - 3, undefined, true);
       else if (t === 'wrong' && ++wrongs < 3) later(1.5, 'ringer', WHISPERS, 22, 40, undefined, true);
       else if (t === 'door') spawnT = 9;
       else if (t === 'ritual') { waveT = 7; waveA = rand(0, TAU); feint = false; tide.wake(); }
