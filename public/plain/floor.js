@@ -162,6 +162,7 @@
 
     function material(low) {
       const m = plain.precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 })); m.name = P.id + '-ground' + (low ? '-low' : '');
+      const bare = low && !!plain.tier && !!plain.tier.bare;      // (as little as will do: see bare() in stream.js)
       const place = varying(positionGeometry.xz, 'vGround'), gN = property('vec3', 'gNormal'), gR = property('float', 'gRough'), gE = property('vec3', 'gShine'), gM = property('float', 'gMetal');
       const read = (arr, st, layer, gx, gy) => { const t = texture(arr, st).depth(layer).grad(gx, gy); cloth.samplers.push(t); return t; };
       m.colorNode = Fn(() => {
@@ -223,20 +224,20 @@
         if (water) { col.mulAssign(one.sub(soak.mul(.45))); rough.assign(mix(rough, rough.mul(.5), soak)); }
         const tilt = slope.toVar(); tilt.addAssign(n.xy.sub(.5).mul(LIE).mul(uneven)); if (!low) tilt.addAssign(N.xy.sub(.5).mul(SWELL).mul(uneven));
         const glow = vec3(0).toVar(), film = water ? smoothstep(0, .025, pool).toVar() : float(0);
-        if (def.dress) def.dress({ TSL, col, rough, tilt, glow, metal, mask, is, n, N, at: p.add(U.big), dist, eye: U.eye, water: film, soak, low });
+        if (def.dress) def.dress({ TSL, col, rough, tilt, glow, metal, mask, is, n, N, at: p.add(U.big), dist, eye: U.eye, water: film, soak, low, bare });
         gE.assign(glow);
         if (water) {
           // Still as glass, a few slow ripples near the eye. It mirrors the sky by itself: the game has no reflections to
           // lend; the lamps' own light glitters on it like the sun's.
           const up = U.eye.y.div(sqrt(dist.mul(dist).add(U.eye.y.mul(U.eye.y)))).max(.001).toVar(), shore = smoothstep(-.12, 0, pool).mul(one.sub(film));
-          const rip = vec2(sin(small.x.mul(7.07).add(small.y.mul(3.93)).add(time.mul(1.1))).add(sin(small.y.mul(9.42).sub(small.x.mul(5.5)).sub(time.mul(1.4)))), sin(small.y.mul(8.64).add(small.x.mul(2.36)).add(time.mul(.9))).add(sin(small.x.mul(10.2).sub(small.y.mul(4.71)).add(time.mul(1.3))))).mul(one.sub(smoothstep(8, 30, dist))).mul(.006 * water.ripple).toVar();
+          const rip = bare ? vec2(0) : vec2(sin(small.x.mul(7.07).add(small.y.mul(3.93)).add(time.mul(1.1))).add(sin(small.y.mul(9.42).sub(small.x.mul(5.5)).sub(time.mul(1.4)))), sin(small.y.mul(8.64).add(small.x.mul(2.36)).add(time.mul(.9))).add(sin(small.x.mul(10.2).sub(small.y.mul(4.71)).add(time.mul(1.3))))).mul(one.sub(smoothstep(8, 30, dist))).mul(.006 * water.ripple).toVar();
           col.mulAssign(one.sub(shore.mul(.35))); rough.assign(mix(rough, float(.35), shore.mul(.6)));
           tilt.assign(mix(tilt, rip, film)); col.assign(mix(col, vec3(...water.color), film)); rough.assign(mix(rough, float(.07), film)); metal.mulAssign(one.sub(film));
           const wetness = max(film, soak.mul(.35)).toVar();       // (a soaked ground has a sheen of the sky as well)
           If(wetness.greaterThan(.004), () => {
             const way = toEye.div(max(dist, .05)), flat = sqrt(one.sub(up.mul(up)).max(0)), t = mix(tilt, rip, film).mul(up).mul(2);
             const seen = normalize(vec3(way.x.mul(flat).add(t.x), up, way.y.mul(flat).add(t.y))).toVar(), fres = pow(one.sub(up), 5).mul(.9).add(.03);
-            const above = def.sky ? def.sky(seen) : mix(U.horizon.mul(.6), U.zenith.mul(.8), one.sub(exp(seen.y.mul(-6))));
+            const above = def.sky ? def.sky(seen, bare) : mix(U.horizon.mul(.6), U.zenith.mul(.8), one.sub(exp(seen.y.mul(-6))));
             gE.addAssign(above.mul(fres).mul(mix(wetness.mul(one.sub(rough)), 1, film)).mul(mix(float(.5), one, smoothstep(0, .05, pool)).max(one.sub(film))));
           });
         }
@@ -244,7 +245,7 @@
         return col;
       })();
       m.normalNode = cameraViewMatrix.mul(vec4(gN, 0)).xyz; m.roughnessNode = gR; m.emissiveNode = gE; if (S.some(l => l.metal)) m.metalnessNode = gM;
-      return plain.sober ? plain.sober(m) : m;
+      return bare ? plain.bare(m, gN, gR) : plain.sober ? plain.sober(m) : m;
     }
     const mats = {}, wear = q => { const k = q === 'low' ? 'low' : 'full'; mesh.material = mats[k] || (mats[k] = material(k === 'low')); quality = q; };
     const mesh = new THREE.Mesh(disc(THREE), null); mesh.name = group.name; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.visible = false; mesh.renderOrder = 2; group.add(mesh);

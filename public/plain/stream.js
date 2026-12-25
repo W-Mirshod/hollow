@@ -42,7 +42,7 @@
   // world may draw, shadows included (when there are more, shapes give way sooner). tile, atlas: texture sizes. room: how many
   // things can be drawn at once. speck: a thing that would look smaller than this many pixels (on a screen 1080 high) is not
   // drawn. ones: what stands there once only and has no more triangles than this is drawn together with its like (WebGPU).
-  // lean, flashes: see sober(). shadows: whether anything casts one. fine: texels a metre of the lamps' light. A realm may
+  // lean, flashes: see sober(). bare: see bare(); shapes without relief too. shadows: whether anything casts one. fine: texels a metre of the lamps' light. A realm may
   // have its own (def.tiers).
   const TIERS = Object.freeze({
     high: Object.freeze({ range: 1, lod: [9, 26], near: 64, view: 440, slip: 1.5, most: 7e5, tile: 1024, atlas: 512, lamps: 160, room: 8192, speck: 2.5, shadows: true, fine: 2 }),
@@ -291,6 +291,41 @@
       }
       const n = tier.flashes || 2; m.setupLightingModel = () => new Lean(dull, n); m.customProgramCacheKey = () => m.name + (dull ? '-dull-' : '-lean-') + m.id; return m;
     }
+    // The least a thing can be lit with, for the slowest machines (tiers: `bare`): sky, sun, the lamps' field and the one strongest
+    // flash, all dull, worked out in the world and in one line instead of the engine's round through every light. normal: the
+    // surface's own, in the world (a node); left out: the shape's, and then sky and sun are settled at its corners. rough: how
+    // rough it is, if the sun is to glint on it.
+    let skies = null;
+    function lightsAbove(all) {
+      if (skies) return skies; const of = (v, f) => uniform(v).setGroup(TSL.renderGroup).onRenderUpdate(() => { f(v); return v; }), C = () => new THREE.Color(0), sun = all.find(l => l.isDirectionalLight), hemi = all.find(l => l.isHemisphereLight);
+      return skies = {
+        sun: of(C(), c => { if (sun && sun.visible) c.copy(sun.color).multiplyScalar(sun.intensity); else c.setScalar(0); }), way: of(new THREE.Vector3(0, 1, 0), v => { if (sun) v.setFromMatrixPosition(sun.matrixWorld).sub(sunAt.setFromMatrixPosition(sun.target.matrixWorld)).normalize(); }),
+        sky: of(C(), c => { if (hemi && hemi.visible) c.copy(hemi.color).multiplyScalar(hemi.intensity); else c.setScalar(0); }), ground: of(C(), c => { if (hemi && hemi.visible) c.copy(hemi.groundColor).multiplyScalar(hemi.intensity); else c.setScalar(0); })
+      };
+    }
+    const sunAt = new THREE.Vector3();
+    function bare(m, normal = null, rough = null) {
+      const { positionView, positionWorld, diffuseColor, max } = TSL;
+      m.setupVariants = () => {}; m.setupNormal = () => vec3(0, 0, 1);
+      m.setupLighting = builder => {
+        const all = builder.lightsNode.getBuiltinLights(), L = lightsAbove(all), field = all.find(l => l.isLampField), n = normal || varying(normalLocal, 'vWay');
+        const above = n => mix(L.ground, L.sky, n.y.mul(.5).add(.5)), open = above(n), direct = L.sun.mul(n.dot(L.way).clamp());
+        let sky = normal ? open : varying(open, 'vOpen'), light = normal ? direct : varying(direct, 'vSun');
+        if (field) { const f = field.at(positionWorld, n); sky = sky.mul(f.open); light = light.add(f.light.mul(max(0, n.dot(f.l.normalize()).mul(.7).add(.3)))); }
+        if (!passing) passing = new Map(); let set = passing.get(1); if (!set) passing.set(1, set = flashesOf(1)); for (const l of all) if ((l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map) set.lights.add(l);
+        for (const s of set.slots) {
+          const to = s.at.xyz.sub(positionView).toVar(), d2 = to.dot(to).toVar(), near = d2.mul(s.at.w).mul(s.at.w), left = float(1).sub(near.mul(near)).clamp();
+          light = light.add(s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, to.mul(TSL.inverseSqrt(max(d2, 1e-6))).dot(s.way.xyz))).mul(.7).div(max(.01, d2.pow(s.color.w.mul(.5))))));
+        }
+        let lit = diffuseColor.rgb.mul(sky.add(light)).mul(1 / Math.PI);
+        if (rough) {
+          const eye = TSL.cameraPosition.sub(positionWorld).normalize().toVar(), h = L.way.add(eye).normalize().toVar(), a = rough.mul(rough).max(.002).toVar(), a2 = a.mul(a).toVar(), nh = n.dot(h).clamp(), nl = n.dot(L.way).clamp().toVar(), nv = n.dot(eye).clamp().toVar(), k = float(1).sub(eye.dot(h).clamp()).toVar(), k2 = k.mul(k), d = nh.mul(nh).mul(a2.sub(1)).add(1).toVar();
+          lit = lit.add(L.sun.mul(nl).mul(a2.mul(.5 / Math.PI)).mul(k2.mul(k2).mul(k).mul(.96).add(.04)).div(d.mul(d).mul(max(1e-4, mix(nl.mul(nv).mul(2), nl.add(nv), a)))));
+        }
+        return m.emissiveNode ? lit.add(m.emissiveNode) : lit;
+      };
+      m.customProgramCacheKey = () => m.name + '-bare-' + m.id; return m;
+    }
     // Towers and the border stand through the fog: it thickens far more slowly for them.
     const THIN = uniform(.34);
     const thinFog = out => { const d = TSL.positionView.length().mul(fogDensity).mul(THIN); return vec4(mix(out.rgb, fogColor, float(1).sub(exp(d.mul(d).negate())).min(.965)), out.a); };
@@ -351,7 +386,7 @@
       const base = col.rgb.mul(tint.rgb).mul(vec3(shade.mul(float(1).add(warm)), shade, shade.mul(float(1).sub(warm))));
       m.colorNode = base;
       m.roughnessNode = (arr ? col.a : float(.85)).mul(.75).add(.25);
-      if (!flat && arr) {
+      if (!flat && arr && !tier.bare) {
         const x = det.r.mul(2).sub(1), y = det.g.mul(2).sub(1), z = TSL.sqrt(TSL.max(float(.02), float(1).sub(x.mul(x)).sub(y.mul(y))));
         m.normalNode = TSL.normalMap(vec3(det.r, det.g, z.mul(.5).add(.5)), float(1));
       }
@@ -359,7 +394,7 @@
       const glow = base.mul(tint.a).mul(night.mul(5).add(.8));
       m.emissiveNode = lives ? glow.mul(mix(float(1), live(TSL.positionWorld), kind.x)) : glow;
       if (macro) { m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; m.customProgramCacheKey = () => NAME + '-macro-' + m.id; }
-      return sober(m, !tier.shadows && flat);
+      return tier.bare ? bare(m) : sober(m, !tier.shadows && flat);
     }
     let mats = null, metals = false, lives = false;   // (whether any surface of the kit is a metal, any part `live`)
 
@@ -938,7 +973,7 @@
     return {
       group, load, use, update, setQuality, night, stats, eye: eyeU, origin, thin: THIN, wrap, prepare, fill, warm, move, memory, free,
       masks: { a: maskA, b: maskB, size: WINDOW }, light: fine ? { a: lightA, b: lightB, size: WINDOW } : null, lamps: field,
-      materials: () => mats, batches, get loaded() { return loaded; }, get active() { return active; }, get quality() { return quality; }, precise, sober, thrift,
+      materials: () => mats, batches, get loaded() { return loaded; }, get active() { return active; }, get quality() { return quality; }, get tier() { return tier; }, precise, sober, bare, thrift,
       // the sun's shadow box, as { right, left, top, bottom } half sides: what it holds is what casts
       get sun() { return sun; }
     };
