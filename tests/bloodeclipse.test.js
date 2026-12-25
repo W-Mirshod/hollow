@@ -43,7 +43,7 @@ function level(targets, { seed = 5, world = field(), from, stage, ...hooks } = {
   const go = (seconds, ctx = {}, each) => { for (let t = 0; t < seconds; t += DT) { it.update(DT, { targets, players: targets.length, ...ctx }); if (each) each(t); } };
   return { it, world, events, go, targets };
 }
-const upright = it => it.bodies.filter(e => !e.dead && !e.boss), stone = (it, x, z) => { const s = it.stones.find(q => q.ready && !q.awake); it.wake(s); s.pos.x = x; s.pos.z = z; return s; };
+const upright = it => it.bodies.filter(e => !e.dead && !e.boss);
 // In the light: past its edge, where it burns them.
 const scorched = (it, p) => B.inBeam(it.st, p.x, p.z) || it.lamplight(p.x, p.z) > B.SCORCH;
 const ALONE = 1e9;                                   // (a clock so far off that nothing comes by itself)
@@ -63,11 +63,11 @@ function player(id, x, z, plan) {
   return b;
 }
 function whole(plans, seed) {
-  const world = city(), bots = plans.map((p, i) => player(i ? 'p' + i : 'me', i * 1.5, 418, p)), seen = { most: 0, awake: 0, spawns: [], bright: 0, worst: 0 }, inLight = new Map(), events = [];
+  const world = city(), bots = plans.map((p, i) => player(i ? 'p' + i : 'me', i * 1.5, 418, p)), seen = { most: 0, spawns: [], bright: 0, worst: 0 }, inLight = new Map(), events = [];
   const it = B.play({ moment: ev => events.push(ev), born: e => { if (!e.boss) seen.spawns.push(Math.min(...bots.map(b => dist(b, e.pos)))); } }); it.build(seed, 'start', world);
   let t = 0; for (; t < 1500 && !bots.every(b => b.out); t += DT) {
     for (const b of bots) b.play(it, world, DT, t); it.update(DT, { targets: bots, players: bots.length });
-    seen.most = Math.max(seen.most, upright(it).length); seen.awake = Math.max(seen.awake, it.awake.filter(s => !(s.crumbled > 0)).length);
+    seen.most = Math.max(seen.most, upright(it).length);
     if (!it.st.free) for (const e of upright(it)) { const on = it.st.blink <= 0 && ['roam', 'hunt', 'search'].includes(e.state) && scorched(it, e.pos) ? (inLight.get(e) || 0) + DT : 0; inLight.set(e, on); seen.worst = Math.max(seen.worst, on); }
   }
   return { it, world, bots, events, seen, t };
@@ -78,7 +78,7 @@ test('the places the game counts on are there, and everywhere has a name', () =>
   for (const m of B.MIRRORS) { assert.ok(B.canTake(m, { x: m.crank.x + 1.6, z: m.crank.z })); assert.ok(!B.canTake(m, { x: m.crank.x + 5, z: m.crank.z })); assert.ok(B.canTake(m, { x: m.crank.x + 5, z: m.crank.z }, 3)); }
   assert.ok(B.GATE.z < B.BACK_ENTRY.z && B.BACK_ENTRY.z < B.GATE.z + 20); assert.equal(B.BACK_ENTRY.yaw, Math.PI);
   assert.ok(B.EXIT.z < B.GATE.z - 10, 'out is up the stair, beyond the gate'); assert.ok(B.floorAt(0, B.EXIT.z) > 1); assert.equal(B.floorAt(0, 0), 0);
-  for (const [x, z, name] of [[0, 0, 'THE SUN ALTAR'], [0, -430, 'THE SUN GATE'], [0, 300, 'THE WEEPING AVENUE'], [-232, 168, 'BELL SQUARE'], [240, 168, 'THE ASH CHAPEL'], [-232, -192, 'THE OBSERVATORY'], [240, -192, 'THE HALL OF HOURS'], [B.START.x, B.START.z, 'THE PILGRIMS\u2019 STAIR']]) assert.equal(B.areaAt(x, z), name);
+  for (const [x, z, name] of [[0, 0, 'THE SUN ALTAR'], [0, -430, 'THE SUN GATE'], [0, 300, 'THE AVENUE OF KINGS'], [-232, 168, 'BELL SQUARE'], [240, 168, 'THE ASH CHAPEL'], [-232, -192, 'THE OBSERVATORY'], [240, -192, 'THE HALL OF HOURS'], [B.START.x, B.START.z, 'THE PILGRIMS\u2019 STAIR']]) assert.equal(B.areaAt(x, z), name);
   for (let i = 0; i < 300; i++) { const n = B.areaAt(Math.sin(i * 3.7) * 4800, 4200 + Math.cos(i * 1.9) * 4700); assert.ok(n && n === n.toUpperCase() && n.length < 40, n); }
   assert.ok(B.SUPPLIES.ammo.length >= 6 && B.SUPPLIES.lasers.length >= 2 && B.PADS.length >= 1); for (const p of B.PADS) assert.ok([p.x, p.z, p.yaw].every(Number.isFinite));
 });
@@ -118,7 +118,7 @@ test('a run alone, from the stair to the sea, whatever the seed', () => {
     const { it, bots, events, seen } = whole([[0, 2, 1]], seed), at = t => events.findIndex(e => e.type === t);
     assert.ok(bots[0].out > 200 && bots[0].out < 900, `out after ${bots[0].out}`); assert.deepEqual(events.filter(e => e.type === 'catch').map(e => [e.id, e.n]), [[0, 1], [2, 2], [1, 3]]); assert.ok(at('catch') < at('lit') && at('lit') < at('freed') && at('freed') < at('open'));
     assert.ok(events.some(e => e.type === 'boss' && e.what === 'come'), 'the Eclipsed came'); assert.ok(events.some(e => e.type === 'boss' && e.what === 'gone'), 'and the day took it');
-    assert.ok(seen.most >= 6 && seen.most <= 12, `${seen.most} Shades at once`); assert.ok(seen.awake >= 1 && seen.awake <= 12); assert.ok(seen.spawns.length > 20 && Math.min(...seen.spawns) >= 13.9, `one came up ${Math.min(...seen.spawns)} m from the survivor`);
+    assert.ok(seen.most >= 6 && seen.most <= 12, `${seen.most} Shades at once`); assert.ok(seen.spawns.length > 20 && Math.min(...seen.spawns) >= 13.9, `one came up ${Math.min(...seen.spawns)} m from the survivor`);
     assert.ok(seen.worst < .4, `one stood in the light for ${seen.worst.toFixed(2)} s`); assert.equal(it.world.gateOpen, 'sun');
   }
 });
@@ -151,17 +151,15 @@ test('the great bell draws every Shade in earshot for a dozen seconds, by a shot
   go(7); assert.ok(near.every(e => e.lure <= 0)); it.applyHits('p1', [[0, 10]]); assert.equal(it.st.bell, 0);
 });
 
-test('the weeping ones move only while nobody looks; a laser breaks them for a while', () => {
-  const me = survivor(0, 250), { it, go, events } = level([me], { stage: 1, scares: () => false }); it.st.clock = -ALONE; it.st.k = .4; const s = stone(it, 0, 235); assert.ok(events.some(e => e.type === 'tear'));
-  me.yaw = 0; go(3); assert.equal(s.pos.z, 235, 'looked at, it is stone'); me.yaw = Math.PI; go(1.5); assert.ok(s.pos.z > 239 && s.pos.z < 243, `it came to ${s.pos.z}`); assert.equal(s.attackN, 0); assert.ok(events.some(e => e.type === 'stone'));
-  me.yaw = 0; const at = s.pos.z; go(2); assert.equal(s.pos.z, at); me.yaw = Math.PI; go(5); assert.ok(s.attackN >= 1); assert.ok(dist(s.pos, me) < B.MOURNER.reach + .1);
-  assert.deepEqual(it.laser(me.x, me.z, 8), []); assert.ok(s.crumbled > 0 && s.dead); const n = s.attackN; assert.ok(!it.enemies().includes(s)); go(10); assert.equal(s.attackN, n); me.x = 400; me.z = 40; go(B.MOURNER.reform); assert.ok(!s.awake && s.pos.x === s.home.x && s.pos.y === s.home.y, 'whole again, and back on its plinth');
-  // One left far behind goes home too; and a shot does nothing to stone.
-  const q = stone(it, 380, 60); assert.equal(it.hit(q, 3), false); assert.ok(!(q.crumbled > 0)); me.x = -1700; me.z = 2200; go(12); assert.ok(!q.awake);
-});
-
-test('one of them is simply there, behind a back', () => {
-  const me = survivor(0, 250), { it, events } = level([me], { stage: 1 }); it.update(DT, { targets: [me] }); assert.equal(it.behindYou(0, true), true); const ev = events.find(e => e.type === 'behind'), s = it.awake.find(q => q.pos.x === ev.x); assert.ok(dist(ev, me) >= 4.5 && dist(ev, me) < 10); assert.ok(ev.z > 250); assert.ok(s.lurkT > 3, 'it waits a few breaths');
+// The statues that crept up on whoever looked away are gone for good (the owner's word, 2026-12-25): nothing on the avenue moves.
+test('the kings of the avenue are stone: a plinth each, the same in every run, and nobody else walks up unseen', () => {
+  const kings = seed => {
+    const world = P.world(seed);
+    return P.STATUES.map(s => { const b = world.at(s.x, s.z), found = []; for (const { part, n, data } of b.items) if (/^king_/.test(part.name)) for (let i = 0; i < n; i++) if (Math.hypot(b.x0 + data[i * 8] - s.x, b.z0 + data[i * 8 + 2] - s.z) < .1 && Math.abs(data[i * 8 + 1] - s.y) < .01) found.push(part.name); assert.equal(found.length, 1, `one on the plinth at ${s.x}, ${s.z}`); return found[0]; });
+  };
+  const a = kings(1); assert.deepEqual(kings(7), a); assert.ok(a.includes('king_headless') && a.filter(k => k === 'king_seated').length > 24);
+  const me = survivor(0, 250, { yaw: Math.PI }), { it, go, events } = level([me], { stage: 2 }); go(150);
+  assert.ok(it.bodies.every(e => e.type === 'shade' || e.type === 'eclipsed')); assert.ok(it.enemies().every(e => it.bodies.includes(e))); assert.ok(events.every(e => !['tear', 'stone', 'crumble', 'behind'].includes(e.type))); assert.equal(it.frame().length, 11);
 });
 
 test('the Eclipsed comes at totality, is driven off for a while, and the sun can still be freed', () => {
@@ -174,7 +172,7 @@ test('the Eclipsed comes at totality, is driven off for a while, and the sun can
 
 test('far out in the country there are few, and something keeps every landmark', () => {
   const l = P.LANDMARKS.find(q => q.id === 'arena'), me = survivor(l.x + 6000 * 0 + 2600, 4600), { it, go } = level([me], { stage: 1 }); go(60); assert.ok(upright(it).length <= 1, 'the open country is nearly empty');
-  me.x = l.x + l.r + 60; me.z = l.z; go(1); const kept = upright(it).filter(e => e.home); assert.ok(kept.length >= 1 && kept.length <= 3); assert.ok(kept.every(e => dist(e.pos, l) < l.r + 8)); go(20); assert.ok(it.stones.some(s => s.ready && dist(s.home, l) < l.r + 12), 'a weeping one stands by it');
+  me.x = l.x + l.r + 60; me.z = l.z; go(1); const kept = upright(it).filter(e => e.home); assert.ok(kept.length >= 1 && kept.length <= 3); assert.ok(kept.every(e => dist(e.pos, l) < l.r + 8));
 });
 
 /* ---------- partners ---------- */
@@ -188,18 +186,18 @@ test('a guest who is shown the frames sees the same', () => {
     if (n % 30 === 0) { for (const e of upright(host)) { const g = guest.bodies.find(q => q.id === e.id); if (!g) continue; worst = Math.max(worst, dist(g.pos, e.pos)); } assert.equal(guest.st.stage, host.st.stage); assert.deepEqual(guest.st.up, host.st.up); assert.ok(Math.abs(guest.st.k - host.st.k) < .01); assert.deepEqual(guest.st.mirrors.map(v => v >= 1), host.st.mirrors.map(v => v >= 1)); assert.ok(Math.abs(guest.bodies.length - host.bodies.length) <= 3); }
   }
   assert.ok(a.out && b.out, 'both are out'); assert.ok(worst < 2.5, `a body was ${worst.toFixed(2)} m off`); assert.ok(big < 1500, `${big} letters a frame`);
-  const heard = types(told); for (const type of ['turn', 'catch', 'lit', 'stage', 'hiccup', 'freed', 'open', 'rise', 'boss', 'tear']) assert.ok(heard.includes(type), 'the guest was told of ' + type); assert.equal(heard.filter(x => x === 'catch').length, 3); assert.equal(heard.filter(x => x === 'freed').length, 1); assert.equal(ghost.gateOpen, 'sun');
+  const heard = types(told); for (const type of ['turn', 'catch', 'lit', 'stage', 'hiccup', 'freed', 'open', 'rise', 'boss']) assert.ok(heard.includes(type), 'the guest was told of ' + type); assert.equal(heard.filter(x => x === 'catch').length, 3); assert.equal(heard.filter(x => x === 'freed').length, 1); assert.equal(ghost.gateOpen, 'sun');
 });
 
 test('one who joins late finds everything as it is, without a word', () => {
-  const { it } = level([survivor(0, 12)], { stage: 2 }); it.st.mirrors.fill(1); it.light(); it.st.burn = .6; it.update(DT, { targets: [survivor(0, 12)] }); const told = [], late = B.play({ moment: (ev, quiet) => { if (!quiet && ev.type !== 'rise' && ev.type !== 'tear') told.push(ev.type); } }); late.build(5, 'start', field()); late.guest(true); late.apply(wire(it.frame()), 1);
+  const { it } = level([survivor(0, 12)], { stage: 2 }); it.st.mirrors.fill(1); it.light(); it.st.burn = .6; it.update(DT, { targets: [survivor(0, 12)] }); const told = [], late = B.play({ moment: (ev, quiet) => { if (!quiet && ev.type !== 'rise') told.push(ev.type); } }); late.build(5, 'start', field()); late.guest(true); late.apply(wire(it.frame()), 1);
   assert.deepEqual(told.filter(x => x !== 'boss'), []); assert.equal(late.st.lit, true); assert.equal(late.st.stage, 2); assert.ok(Math.abs(late.st.burn - it.st.burn) < .01); assert.equal(late.bodies.length, it.bodies.length);
 });
 
 test('bad frames and bad reports change nothing', () => {
   const { it } = level([survivor(0, 12)], { stage: 1 }); it.spawn('shade', 20, 20, 'roam'); const good = wire(it.frame()), g = B.play({}); g.build(5, 'start', field()); g.guest(true); g.apply(good, 1); const was = JSON.stringify(g.frame());
   for (const bad of [null, 7, [], 'x', [1, 2], good.slice(0, 9), Object.assign([...good], { 2: [1, 'a', 3] }), Object.assign([...good], { 10: 4 }), Object.assign([...good], { 0: null })]) g.apply(bad, 2); assert.equal(JSON.stringify(g.frame()), was);
-  g.apply(Object.assign([...good], { 10: [...good[10], [1, 2], 'x', [NaN, 0, 0, 0, 0, 0, 0, 0], [900, 7, 0, 0, 0, 0, 0, 0]], 11: [[9999, 0, 0, 0, 0, 0, 0], null] }), 2); assert.equal(g.bodies.length, 1);
+  g.apply(Object.assign([...good], { 10: [...good[10], [1, 2], 'x', [NaN, 0, 0, 0, 0, 0, 0, 0], [900, 7, 0, 0, 0, 0, 0, 0]] }), 2); assert.equal(g.bodies.length, 1);
   for (const bad of [null, 5, [[1]], [['a', 'b']], [[1, NaN]]]) it.applyHits('p1', bad); assert.equal(it.bodies[0].hp, B.SHADE.hp);
 });
 
@@ -212,7 +210,7 @@ test('a partner\'s shot counts once, and whoever takes over counts on', () => {
 });
 
 test('coming back from the level after, it is day and the gate stands open', () => {
-  const me = survivor(B.BACK_ENTRY.x, B.BACK_ENTRY.z), { it, world, go } = level([me], { from: 'back' }); assert.equal(it.st.free, true); assert.equal(it.st.stage, 4); assert.equal(world.gateOpen, 'sun'); go(40); assert.equal(it.bodies.length, 0, 'the day is empty of Shades'); assert.ok(it.awake.length <= B.MANY.late); assert.equal(B.leaving(me, it.st), null); assert.equal(B.leaving({ x: 0, z: B.EXIT.z - 1 }, it.st), 'forward');
+  const me = survivor(B.BACK_ENTRY.x, B.BACK_ENTRY.z), { it, world, go } = level([me], { from: 'back' }); assert.equal(it.st.free, true); assert.equal(it.st.stage, 4); assert.equal(world.gateOpen, 'sun'); go(40); assert.equal(it.bodies.length, 0, 'the day is empty of Shades'); assert.equal(B.leaving(me, it.st), null); assert.equal(B.leaving({ x: 0, z: B.EXIT.z - 1 }, it.st), 'forward');
 });
 
 test('a Blood Moon\'s pace hurries them', () => {
@@ -240,7 +238,7 @@ test('in the real city the way is open at every stage: to each crank, to the alt
 test('in the real city they come up, hunt round corners, and stay out of its lamplight', () => {
   const it = B.play({}), me = survivor(0, 300, { moving: true }); it.build(7); it.st.clock = 60; it.st.stage = 1; it.st.k = .4; it.st.next = ALONE; let worst = 0, near = 99, most = 0; const on = new Map();
   for (let t = 0; t < 60; t += DT) { it.update(DT, { targets: [me], players: 1 }); for (const e of it.bodies) { near = Math.min(near, dist(e.pos, me)); assert.ok(it.world.clear(e.pos.x, e.pos.z, .15), `${e.state} at ${e.pos.x}, ${e.pos.z}`); const lit = ['roam', 'hunt', 'search'].includes(e.state) && scorched(it, e.pos) ? (on.get(e) || 0) + DT : 0; on.set(e, lit); worst = Math.max(worst, lit); } most = Math.max(most, it.bodies.length); }
-  assert.ok(most >= 2, 'some came'); assert.ok(near < 3, `the nearest came to ${near.toFixed(1)} m`); assert.ok(worst < .6, `one stood in the light for ${worst.toFixed(2)} s`); assert.ok(it.stones.filter(s => s.ready).every(s => !(s.crumbled > 0)), 'every weeping one found its ground');
+  assert.ok(most >= 2, 'some came'); assert.ok(near < 3, `the nearest came to ${near.toFixed(1)} m`); assert.ok(worst < .6, `one stood in the light for ${worst.toFixed(2)} s`);
 });
 
 /* ---------- wiring ---------- */
@@ -248,5 +246,5 @@ test('the game boots it after its world and before game.js, and finds in it all 
   const boot = read('public/boot.mjs'), game = read('public/game.js'); assert.ok(boot.indexOf("'bloodeclipse.js'") > 0 && boot.indexOf("'bloodeclipse.js'") < boot.indexOf("'game.js'")); assert.ok(boot.indexOf("'helion/all.js'") > 0 && boot.indexOf("'helion/all.js'") < boot.indexOf("'bloodeclipse.js'"));
   for (const [, name] of game.matchAll(/HollowOssuary\.([A-Za-z_]+)/g)) assert.ok(name in B, 'HollowBloodEclipse.' + name); const src = read('public/bloodeclipse.js'), made = src.slice(src.indexOf('const RELIC = ['));
   for (const name of new Set([...game.matchAll(/ossuaryWorld\??\.([A-Za-z_]+)/g), ...game.matchAll(/ossuaryLevel\(\)\??\.([A-Za-z_]+)/g)].map(m => m[1]))) assert.ok(new RegExp('\\b' + name + '\\b').test(made), 'the world has ' + name);
-  for (const name of ['open', 'world', 'nav', 'darkness', 'drives', 'weather', 'mapNear', 'mapWide', 'mapMarks', 'floorAt', 'footing', 'startle', 'life', 'sight', 'load', 'ahead', 'prewarm', 'show', 'hide', 'keepSky', 'free', 'guest', 'build', 'update', 'resolve', 'blocks', 'bodyBlocks', 'trace', 'hit', 'laser', 'enemies', 'take', 'relicAt', 'relics', 'canStart', 'start', 'atGate', 'gateOpen', 'status', 'frame', 'apply', 'report', 'applyHits', 'adopt', 'clearEnemies', 'stopSound', 'noise', 'wade', 'creep', 'frameHead', 'qaSpawn', 'qa', 'torch', 'loaded', 'shown', 'dressed']) assert.ok(new RegExp('\\b' + name + '\\b').test(made), 'the world has ' + name);
+  for (const name of ['open', 'world', 'nav', 'darkness', 'drives', 'weather', 'mapNear', 'mapWide', 'mapMarks', 'floorAt', 'footing', 'startle', 'life', 'sight', 'load', 'ahead', 'prewarm', 'show', 'hide', 'keepSky', 'free', 'guest', 'build', 'update', 'resolve', 'blocks', 'bodyBlocks', 'trace', 'hit', 'laser', 'enemies', 'take', 'relicAt', 'relics', 'canStart', 'start', 'atGate', 'gateOpen', 'status', 'frame', 'apply', 'report', 'applyHits', 'adopt', 'clearEnemies', 'stopSound', 'noise', 'wade', 'frameHead', 'qaSpawn', 'qa', 'torch', 'loaded', 'shown', 'dressed']) assert.ok(new RegExp('\\b' + name + '\\b').test(made), 'the world has ' + name);
 });

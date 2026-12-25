@@ -529,8 +529,8 @@ const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT.graveyard,locked:'The cemetery
 const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT.hollow,wing:'BW / THE GREAT CEMETERY',
   intro:'B2 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
 const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRRORS',one:'mirror',many:'mirrors',wing:'L3 / BLOOD ECLIPSE',
-  areas:['THE SUN ALTAR','THE WEEPING AVENUE','THE SHADOW MARKET'],
-  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. The Mourners move only when unseen. Shades fear light. The way out is the Sun Gate, in the north.'});
+  areas:['THE SUN ALTAR','THE AVENUE OF KINGS','THE SHADOW MARKET'],
+  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. Shades fear light. The way out is the Sun Gate, in the north.'});
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
   areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
   intro:'L5 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
@@ -5079,7 +5079,9 @@ function killSnapshot(){
 }
 /* ---------- grain ---------- */
 const gc=$('grain').getContext('2d'),gimg=gc.createImageData(256,144);
-function drawGrain(){const d=gimg.data;for(let i=0;i<d.length;i+=4){const v=Math.random()*255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}gc.putImageData(gimg,0,0);}
+// (it is blended over the whole picture even while nothing is drawn on it, some 3 to 5 % of a frame on low: on only while drawn)
+const grainOn=on=>{const d=on?'':'none',s=$('grain').style;if(s.display!==d)s.display=d;};grainOn(false);
+function drawGrain(){grainOn(true);const d=gimg.data;for(let i=0;i<d.length;i+=4){const v=Math.random()*255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}gc.putImageData(gimg,0,0);}
 
 /* ---------- Blood Moon (bloodmoon.js) ---------- */
 // Every few minutes on every level the moon turns red: an omen (a far bell, the dark starting to blush), a rise, about a
@@ -5717,7 +5719,7 @@ function loop(){
   hudT-=dt;if(hudT<=0){hudT=.08;updateHUD();}
   if(state==='play'&&gunPicker){if(gunPicker.dial.current!==weaponIndex)syncPicker();if(gunPicker.frame(dt,!preferences.motion))gunReadout();}
   if(state==='play'||state==='spect'){mapT-=dt;if(mapT<=0){mapT=.2;drawMap();}}
-  if(!post&&preferences.effects&&qualityLevel!=='low'&&frame%6===0)drawGrain();
+  if(post||!preferences.effects||qualityLevel==='low')grainOn(false);else if(frame%6===0)drawGrain();
   envModsApply(dt);
   camera.updateMatrixWorld();fpRig.position.copy(camera.position);fpRig.quaternion.copy(camera.quaternion);
   fpHemi.color.copy(hemi.color);fpHemi.groundColor.copy(hemi.groundColor);setLight(fpHemi,Math.max(.25,hemi.userData.level*.9));
@@ -7220,7 +7222,7 @@ function loadOldVoices(){
 }
 // Every place: who lives there (their throats are loaded, the last place's let go) and the air it has.
 function soundPlace(){
-  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed','mourner']]:
+  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed']]:
     isHeart()?['cave',['ringer','drowned','mother']]:isCity()?['city',['lurker','hound','brute','mimic']]:['hall',[]];
 }
 const THROAT_PACKS=['dead','wet','hound','giant','shade','wing','stalk'];

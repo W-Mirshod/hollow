@@ -114,7 +114,9 @@
       return min(a('x'), a('z'));
     };
     // two: cloud torn finely, for a second read; four: each pixel asks the four squares round it for their lamps (else its own only).
+    const V = q => (globalThis.__V || '').split(' ').includes(q);
     const paint = (two, four) => Fn(() => {
+      if (V('empty')) return vec4(.01, .01, .01, 1);
       const d = normalize(positionLocal).toVar(), up = max(d.y, .004).toVar(), v = normalize(vec3(d.x, up, d.z)).toVar();
       const t = vault(v).toVar(), flat = v.xz.mul(t).toVar(), y = U.eye.y.add(v.y.mul(t)).toVar();                         // flat: metres east and south of the eye
       // where the vault comes down it is a street that climbs: metres along it, not metres across the land
@@ -137,16 +139,16 @@
       wool.addAssign(seam.mul(.46)); const cover = smoothstep(.42, .64, wool.sub(exp(ang.mul(ang).mul(-9)).mul(.30))).mul(smoothstep(.03, .15, v.y)).toVar(), thick = smoothstep(.52, .92, wool).toVar(), lining = cover.mul(float(1).sub(cover)).mul(4);
       const c = U.fog.mul(vec3(.86, 1, 1.10)).mul(thick.mul(-.66).add(1.20)).add(shine.mul(thick.mul(-.6).add(.85))).add(vec3(.62, .82, 1).mul(glare).mul(lining.mul(.18).add(thick.mul(-.05).add(.07)))).toVar();
 
-      If(cover.lessThan(.985), () => {
+      If(cover.lessThan(V('notown') ? -1 : .985), () => {
         const slope = run.mul(-HIGH * HIGH / WIDE / WIDE).div(max(y, 25)).toVar(), short = float(1).div(abs(slope).mul(.75).add(1)).toVar();                  // how steeply it comes down here, and metres of land to a metre of street
         const square = abs(v.y.sub(slope.mul(mix(v.z, v.x, east)))).div(sqrt(slope.mul(slope).add(1)));                                                         // how squarely one looks at it
-        const read = texture(townTex, uv).grad(dx, dy).toVar(), roof = read.r.toVar(), pool = read.g.toVar(), dry = float(1).sub(quarter.g).toVar(), alive = quarter.r.mul(1.5).mul(quarter.b.mul(1.3).add(1)).mul(dry).toVar();
+        const read = (V('noaniso') ? texture(townTex, uv).level(1) : texture(townTex, uv).grad(dx, dy)).toVar(), roof = read.r.toVar(), pool = read.g.toVar(), dry = float(1).sub(quarter.g).toVar(), alive = quarter.r.mul(1.5).mul(quarter.b.mul(1.3).add(1)).mul(dry).toVar();
         const town = vec3(.066, .110, .130).mul(roof.mul(roof)).mul(exp(ang.mul(-3.5)).mul(1.1).add(1)).mul(quarter.a.mul(.45).add(.62)).toVar();
         town.assign(mix(town, vec3(.0045, .0105, .0150).mul(glare.mul(9).add(1)), quarter.g));                                 // the river: black, and the moon in it
         town.addAssign(SODIUM.mul(pool.mul(pool)).mul(burns).mul(alive).mul(1.25));
 
         /* every lamp a point, of the picture whose squares are some pixels wide here. In a dark quarter nobody looks for any */
-        If(alive.greaterThan(.05), () => {
+        If(alive.greaterThan(V('nolamps') ? 99 : .05), () => {
           const size0 = float(16).mul(square).div(t.mul(U.pixel)), lod = TSL.log2(float(four ? 3.1 : 4.2).div(size0)).clamp(0, 2.999).toVar(), level = floor(lod).toVar(), rest = lod.sub(level).toVar();
           const wide = TSL.exp2(level).mul(16).toVar(), many = int(float(128).div(TSL.exp2(level))).toVar(), top = int(float(256).sub(float(256).div(TSL.exp2(level)))).toVar();
           const g = U.at.add(p).div(wide).sub(four ? .5 : 0).toVar(), base = floor(g).toVar(), core = max(U.pixel.mul(.85), float(.55).div(t)).toVar(), sum = vec3(0).toVar();
@@ -164,14 +166,14 @@
               const burn = smoothstep(-.15, .15, alive.sub(fract(own.mul(.381)))).mul(alive.max(.8));
               sum.addAssign(mix(SODIUM.mul(lit), WARM.mul(.42), pane).mul(s.g.div(190).pow(1.6)).mul(shape).mul(edge).mul(beat).mul(burn).mul(mix(float(1).sub(rest), 1, keep)));
             };
-            if (four) If(s.g.greaterThan(.5), lamp); else lamp();
+            if (four) If(s.g.greaterThan(V('loads') ? 999 : .5), lamp); else lamp();
           }
           town.addAssign(sum.mul(TSL.pow(float(HIGH).div(t), .8)).mul(3.8).div(clear.sqrt()));
         });
 
         /* the hole, the thickness of the ground it is torn through, and the night beyond */
         const h = flat.sub(U.hole.xy).toVar(), r = length(h).toVar(), inside = float(0).toVar();
-        If(r.lessThan(U.hole.z.add(U.near.mul(70))), () => {
+        If(r.lessThan(V('nohole') ? -1 : U.hole.z.add(U.near.mul(70))), () => {
           const turn = TSL.atan(h.y, h.x).toVar(), torn = sin(turn.mul(3).add(1)).mul(4).add(sin(turn.mul(7).add(sin(turn.mul(4)).mul(1.4))).mul(4)).add(sin(turn.mul(19).add(sin(turn.mul(11)).mul(2))).mul(2.2)).add(roof.sub(.5).mul(20)).mul(U.near).toVar(), rim = U.hole.z.add(torn).toVar();
           const r2 = length(flat.mul(1 + 34 / HIGH).sub(U.hole.xy)).sub(U.hole.z).sub(torn.mul(.7)).div(U.near).toVar(), crust = smoothstep(-1, 1.5, r2).toVar(), lip = r.sub(rim).div(U.near).toVar(); inside.assign(smoothstep(1, -1, lip));
           const veil = texture(cloudTex, h.div(U.near.mul(760)).add(U.low).add(vec2(.37, .11))).level(1).r.toVar(), scrap = veil.mul(veil).toVar();         // thin cloud out there
