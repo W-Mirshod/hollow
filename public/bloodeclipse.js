@@ -63,12 +63,14 @@
   const BURN = 50;                                   // seconds the lens needs, with one survivor within the Wheel
   const DAWN = Object.freeze({ time: 26, bolts: 2.5, opens: 7 });      // seconds until it is full day; until the gate's bolts go, and it stands open
   const BLINK = 2.2;                                 // seconds every lamp falters after a hiccup
-  // The later the level comes in the run (tier.place; first: as it was without one), the longer a crank has to be held, and the
-  // sooner and longer the light fails. turn: a mirror's seconds; from: the stage from which time slips by itself; every: seconds
+  // By the level's place in the run (tier.place; first: as it was without one): the later, the sooner and longer the light fails.
+  // The rest is set so that the wins measured by scripts/difficulty fall in each place's band (docs/DIFFICULTY.md): it is not
+  // always more at a later place, where the groups themselves are larger.
+  // turn: a mirror's seconds; from: the stage from which time slips by itself; every: seconds
   // from one time to the next (half that once the lens burns); last: how long the lamps falter then; haste: how much
   // faster a Shade runs that has seen somebody; lunge: how fast (m/s) it comes on while its arm is raised, so that a step back is
   // not enough: one has to run, or to go round it. (By day half of that, and no haste.)
-  const TASK = Object.freeze([[TURN, 2, 18, 30, BLINK, 1, 0], [8, 2, 26, 40, 1.8, 1, 0], [16, 2, 18, 30, 2.2, 1.16, 5.4], [13, 1, 15, 25, 2.6, 1.08, 2.6], [10, 1, 11, 19, 3, 1.02, 1.1]].map(([turn, from, a, b, last, haste, lunge]) => Object.freeze({ haste, lunge, turn, from, every: Object.freeze([a, b]), last }))), task = tier => TASK[tier ? tier.place : 0] || TASK[0];
+  const TASK = Object.freeze([[TURN, 2, 18, 30, BLINK, 1, 0], [8, 2, 26, 40, 1.8, 1, 0], [16, 2, 18, 30, 2.2, 1.2, 5.9], [13, 1, 15, 25, 2.6, 1.08, 2.6], [10, 1, 11, 19, 3, 1.02, 1.1]].map(([turn, from, a, b, last, haste, lunge]) => Object.freeze({ haste, lunge, turn, from, every: Object.freeze([a, b]), last }))), task = tier => TASK[tier ? tier.place : 0] || TASK[0];
   const OMEN = .5;                                   // seconds before it that those who wait together hiss
   const FEAR = .2;                                   // lamplight (P.lightAt) a Shade will not set foot in: some 5 m round a street lantern
   const SCORCH = FEAR * 1.15;                        // and what burns it: between the two it stands at the edge and waits
@@ -377,8 +379,8 @@
           pack.push(e); if (d < nd) { nd = d; near = e; }
         }
         if (!lit && tier.tricks > 1 && !st.free) muster(t, k); if (pack.length < 2) { if (pack.length) pack[0].post = null; continue; }
-        // Where the nearest stood is the front, for a while.
-        let f = fronts.get(k); if (!f) fronts.set(k, f = { a: 0, till: -1 }); if (clock > f.till) { f.a = Math.atan2(near.pos.x - t.x, near.pos.z - t.z); f.till = clock + POST.turns; }
+        // Where the nearest stood is the front, for a while. (Those behind do not become the front by standing nearer.)
+        let f = fronts.get(k); if (!f) fronts.set(k, f = { a: 0, till: -1 }); if (clock > f.till) { const a = Math.atan2(near.pos.x - t.x, near.pos.z - t.z); if (f.till < 0 || Math.abs(wrapped(a - f.a)) < 2) f.a = a; f.till = clock + POST.turns; }
         for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.offs = wrapped(Math.atan2(e.pos.x - t.x, e.pos.z - t.z) - f.a); } pack.sort(byFront);
         const front = Math.ceil(pack.length / 2); for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.back = j < front ? 0 : 1; if (e.back) e.offs = wrapped(e.offs - Math.PI); } pack.sort(bySide);
         part(t, k, f.a, 0, front, false); part(t, k, f.a + Math.PI, front, pack.length, true);
