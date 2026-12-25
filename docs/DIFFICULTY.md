@@ -46,11 +46,11 @@ How often the middling survivor gets through, alone, in % (the whole table befor
 | level | before | now |
 | --- | --- | --- |
 | 1 The Eclipse | 4 | 95 |
-| 2 The night town | 92 | 65 |
+| 2 The night town | 92 | 63 to 65 |
 | 3 Blood Eclipse | 100 | 48 |
-| 4 The Hollow Heart | 83 | 6 to 8 |
+| 4 The Hollow Heart | 83 | 13 to 19 |
 
-Known and open: two survivors have it easier than one on The Hollow Heart (50 %) and a phone's caps make place 2 easier on Blood Eclipse;
+Known and open: four survivors have it easier than one on The Hollow Heart (about 55 %) and a phone's caps make place 2 easier on Blood Eclipse;
 the town is not winnable at place 4 and the Heart was only tuned for places 2 to 4. That matters when a map moves.
 
 ## What the game already does (game.js, the lead's)
