@@ -911,6 +911,7 @@
     }
     // A place for one of the dead to climb out, near..far metres from a survivor: a grave if there is one, else open
     // ground. Ahead of whoever is moving, else within sight of them. Null when nothing suits.
+    const gapTo = t => Math.hypot(_g.x - t.x, _g.z - t.z);
     function graveNear(target, near, far, toward) {
       const i = targetsNow.indexOf(target), v = paces[i], speed = v ? Math.hypot(v.vx, v.vz) : 0;
       let ahead = target.yaw == null ? null : Math.atan2(-Math.sin(target.yaw), -Math.cos(target.yaw)), wide = 1.1;
@@ -922,7 +923,7 @@
         if (tries < 12 && !g) continue;
         _g.x = g ? g[0] : x; _g.z = g ? g[1] : z;
         if (!g) world.resolve(_g, .6); else if (P.crownDepth(_g.x, _g.z) < P.WALL + 1) continue;
-        if (Math.hypot(_g.x - target.x, _g.z - target.z) < near * .7 || crowded(_g.x, _g.z)) continue;
+        if (Math.hypot(_g.x - target.x, _g.z - target.z) < near * .7 || targetsNow.some(t => t !== target && gapTo(t) < 7) || crowded(_g.x, _g.z)) continue;   // (nor at a partner's feet)
         return [_g.x, _g.z];
       }
       return null;
