@@ -889,7 +889,7 @@
     // What an object draws, the nearest first, so that what they hide is never painted. Houses of one kind that stand near are
     // drawn one by one (WebGPU): the one across the street must not come before what stands in front of the other.
     // CLOSE: metres off; WIDE: half their width; SINGLES: how many draws more an object may make of them.
-    const CLOSE = 40, WIDE = 3, SINGLES = 40, nearer = (a, b) => a.d - b.d;
+    const CLOSE = 20, WIDE = 3, SINGLES = 24, nearer = (a, b) => a.d - b.d;
     function inTurns(m, singly) {
       const { n0, n1, n2, start, close, away, flip } = list, ps = m.pieces, turn = m.turns || (m.turns = Array.from({ length: ps.length + SINGLES }, () => ({ p: null, from: 0, n: 0, d: 0 }))); let k = 0, spare = SINGLES;
       const put = (p, from, n, d) => { const t = turn[k++]; t.p = p; t.from = from; t.n = n; t.d = d; };
