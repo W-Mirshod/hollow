@@ -256,7 +256,7 @@
     rows.onRenderUpdate(({ time }) => { for (let i = 0; i < U.many.value; i++) data[i * ROWS + 2].w = power[i] * (beats[i] > 0 ? 1 + (falter(best[i].x, best[i].z, time) - 1) * beats[i] : 1); });
 
     // Which streaks a pixel lies in at all, a bit for each lamp: seven in ten of them lie elsewhere, and what is dear is only
-    // worked out for the rest, the dimmest first. v: from the pixel to the eye; rows: how many fours of lamps there can be.
+    // worked out for the rest, the dimmest first. v: from the pixel to the eye; fours: how many rows of four lamps there can be.
     const lying = (v, fours) => {
       const sum = float(0).toVar();
       for (let g = 0; g < fours; g++) {
