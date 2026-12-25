@@ -1942,7 +1942,7 @@ fpScene.environment=scene.environment;
 const RIG=window.HollowGunRig||null,_rigMz=new THREE.Vector3();
 const gunRig=RIG&&!/[?&]gunmodels=0\b/.test(location.search)?RIG.create({THREE,parent:fpRig,renderer,camera,scene:fpScene,quality:qualityLevel,envMap:HollowVisuals.viewEnvironment?HollowVisuals.viewEnvironment(THREE):null,
   compile:o=>compileForRender(o,camera,fpScene,true),
-  onLoad:kind=>{if(weaponDefs[weaponIndex]?.id===kind)gunRig.select(kind,.45);}}):null;
+  onLoad:kind=>{if(weaponDefs[weaponIndex]?.id===kind)gunRig.select(kind,DRAW_TIME);}}):null;
 let rigOn=false,rigCheckT=0;
 // What a shot leaves (gunfx.js): the flash on the rig's barrel, brass from its port, bullet holes, gun smoke, the scope view;
 // and the feel of sustained fire: the n-th round of a burst, the climb owed back once it stops, the spread bloom.
@@ -1963,6 +1963,8 @@ function createPostFX(){
   catch(e){console.warn('[The Hollow] post-processing disabled:',e);fx=null;}
 }
 createPostFX();
+// Seconds a drawn gun takes to come up, and until it can fire: quick, since a switch is most often made on the run.
+const DRAW_TIME=.3,DRAW_FIRE=.15;
 // step (Q): walk that way to the next gun carried. Without it the index is taken as given and must be carried.
 function selectWeapon(index,step,force){
   if(!force&&(downRec&&downRec.down||carryPeer&&!carryVeh))return;
@@ -1971,7 +1973,7 @@ function selectWeapon(index,step,force){
   if(!owned[index]||index===weaponIndex)return;
   weapons[weaponIndex].mag=mag;weapons[weaponIndex].reserve=reserve;
   gun.visible=false;weaponIndex=index;gun=weaponModels[index];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;
-  mag=weapons[index].mag;reserve=weapons[index].reserve;reloadT=0;fireT=.24;gunKick=0;flashT=0;semiFired=false;shotT=9;weaponAudio?.equip(weaponDefs[index].id);
+  mag=weapons[index].mag;reserve=weapons[index].reserve;reloadT=0;fireT=DRAW_FIRE;gunKick=0;flashT=0;semiFired=false;shotT=9;weaponAudio?.equip(weaponDefs[index].id);
 }
 
 /* ---------- touch aim help (aimassist.js) ---------- */
@@ -2780,26 +2782,35 @@ function sAmbient(){
 }
 
 /* ---------- input ---------- */
+// Keys physically down, by their own releases: a busy browser can mark a new press as a repeat, and it must not be lost.
+const keysDown=new Set();
 addEventListener('keydown',e=>{
+  const fresh=!e.repeat||!keysDown.has(e.code);keysDown.add(e.code);
   if(e.target&&['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
   // A button still focused from the menu (Play, Resume) would take Space as a click: in play it gives the key up.
   if(e.target&&e.target.tagName==='BUTTON'){if(state!=='play')return;e.target.blur();}
   if(state==='play'&&['AltLeft','AltRight','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   keys[e.code]=true;
-  if(!e.repeat){
+  if(fresh){
     const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:'melee',KeyM:'map',KeyX:'grenade',KeyZ:'gkind',KeyH:'drop',Space:'jump',Escape:'pause'};
     if(actions[e.code])inputAction(actions[e.code],true);
     const slotKey=/^Digit[1-9]$/.test(e.code)?Number(e.code.slice(-1)):e.code==='Digit0'?10:e.code==='Minus'?11:e.code==='Equal'?12:0;
     // In a vehicle, 1 to 4 pick the seat; on foot they pick the gun.
     if(state==='play'&&ride&&slotKey>=1&&slotKey<=4)switchSeat(slotKey-1);
-    else if(state==='play'&&slotKey&&slotKey<=weaponDefs.length){const i=slotKey-1;if(owned[i])selectWeapon(i);}
+    else if(state==='play'&&slotKey){
+      // Alt is crouch, and Alt with a number changes the browser's tab: in play the key is the game's.
+      if(!e.ctrlKey&&!e.metaKey)e.preventDefault();
+      // The guns from the twelfth on share the = key: each press draws the next of them carried.
+      let i=slotKey-1;if(slotKey===12){const late=weaponDefs.map((w,k)=>k).filter(k=>k>=11&&owned[k]);i=late.find(k=>k>weaponIndex)??late[0]??11;}
+      if(owned[i])selectWeapon(i);
+    }
     if(['KeyC','AltLeft','AltRight'].includes(e.code))inputAction('crouch',true);
     if(state==='spect'&&(e.code==='Space'||e.code==='Tab')){e.preventDefault();cycleSpect();}
     if(NET.g&&e.code==='KeyT')voiceChat?.toggleMic();
     if(NET.g&&e.code==='KeyY')voiceChat?.toggleSpeaker();
   }
 },{passive:false});
-addEventListener('keyup',e=>{if(e.code==='AltLeft'||e.code==='AltRight')e.preventDefault();keys[e.code]=false;if(e.code==='KeyE')inputAction('interact',false);if(e.code==='KeyX')inputAction('grenade',false);if(e.code==='Space')inputAction('jump',false);if(['KeyC','AltLeft','AltRight'].includes(e.code))inputAction('crouch',false);},{passive:false});
+addEventListener('keyup',e=>{keysDown.delete(e.code);if(e.code==='AltLeft'||e.code==='AltRight')e.preventDefault();keys[e.code]=false;if(e.code==='KeyE')inputAction('interact',false);if(e.code==='KeyX')inputAction('grenade',false);if(e.code==='Space')inputAction('jump',false);if(['KeyC','AltLeft','AltRight'].includes(e.code))inputAction('crouch',false);},{passive:false});
 function look(dx,dy){if(state!=='play')return;const touch=controls?controls.touch:IS_TOUCH;const sensitivity=(touch?3.4/Math.max(320,innerWidth)*touchFriction():.0022)*preferences.sensitivity*(aiming?(GFX?GFX.aimSensitivity(camera.fov,.62):.62):1);P.yaw-=dx*sensitivity;P.pitch=Math.max(-1.35,Math.min(1.35,P.pitch-dy*sensitivity));}
 addEventListener('mousemove',e=>{
   if(state!=='play'||document.pointerLockElement!==canvas)return;
@@ -2808,15 +2819,11 @@ addEventListener('mousemove',e=>{
 addEventListener('mousedown',e=>{if(state==='play'&&document.pointerLockElement===canvas){if(e.button===0)inputAction('fire',true);if(e.button===2)inputAction('aim',true);}});
 addEventListener('mouseup',e=>{if(e.button===0)inputAction('fire',false);if(e.button===2)inputAction('aim',false);});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-// Mouse wheel: down for the next gun carried, up for the one before. A trackpad's many small steps add up to one notch
-// (about 50 px), and a notch switches at most once every 120 ms so a fast spin does not skip guns.
-let wheelAcc=0,wheelT=0;
+// Mouse wheel (gunwheel.js): down for the next gun carried, up for the one before; one notch, one gun, sprinting or not.
+const gunWheel=window.HollowGunWheel.create();
 addEventListener('wheel',e=>{
   if(state!=='play')return;e.preventDefault();
-  const d=e.deltaMode===1?e.deltaY*40:e.deltaMode===2?e.deltaY*800:e.deltaY;
-  if(Math.sign(d)!==Math.sign(wheelAcc))wheelAcc=0;wheelAcc+=d;
-  const now=performance.now();if(Math.abs(wheelAcc)<50||now-wheelT<120)return;
-  const step=wheelAcc>0?1:-1;wheelAcc=0;wheelT=now;selectWeapon(weaponIndex+step,step);
+  const step=gunWheel(e,performance.now());if(step)selectWeapon(weaponIndex+step,step);
 },{passive:false});
 function inputAction(action,pressed){
   if(action==='pause'&&pressed){if(state==='pause')resume();else if(['play','spect'].includes(state)){pause();try{document.exitPointerLock();}catch(e){}}return;}
@@ -4551,7 +4558,7 @@ function updateGun(dt){
   if(state==='pause'){if(rigOn)gun.visible=false;if(gunFx)gunFx.update(0,{flash:false,rig:rigOn,scope:false,paused:true});return;}
   const w=weaponDefs[weaponIndex];fireT-=dt;
   // The rig in the hands follows the gun in hand; every carried gun's rig is fetched in the background, one at a time.
-  if(gunRig){if(gunRig.kind!==w.id)gunRig.select(w.id,.5);rigCheckT-=dt;if(rigCheckT<=0){rigCheckT=1.5;const n=weaponDefs.length,far=i=>Math.min(Math.abs(i-weaponIndex),n-Math.abs(i-weaponIndex));gunRig.preload(weaponDefs.map((d,i)=>i).filter(i=>owned[i]).sort((a,b)=>far(a)-far(b)).map(i=>weaponDefs[i].id));}}
+  if(gunRig){if(gunRig.kind!==w.id)gunRig.select(w.id,DRAW_TIME);rigCheckT-=dt;if(rigCheckT<=0){rigCheckT=1.5;const n=weaponDefs.length,far=i=>Math.min(Math.abs(i-weaponIndex),n-Math.abs(i-weaponIndex));gunRig.preload(weaponDefs.map((d,i)=>i).filter(i=>owned[i]).sort((a,b)=>far(a)-far(b)).map(i=>weaponDefs[i].id));}}
   const loaded=mag;
   // The minigun's barrels spin up while the trigger is held and fire only once they are up to speed.
   if(w.spin){spinT=state==='play'&&mouseDown&&!reloadT&&mag>0?Math.min(w.spin,spinT+dt):Math.max(0,spinT-dt*.6);gun.userData.spin=spinT/w.spin;}else spinT=0;
