@@ -5928,7 +5928,7 @@ const survivorSnapshot=()=>SURV?{...SURV.snapshot(),partners:RIGS.filter(o=>o.ow
 const myGraveLabel={labelCv:cv(256,64)[0]};myGraveLabel.labelTex=new THREE.CanvasTexture(myGraveLabel.labelCv);
 const myGrave=makeGrave(myGraveLabel.labelTex);let myGraveName='';
 
-function sStepAt(x,z,vol){if(!AC||samples?.at('steps',stepSound(openLevel()?.footing?undefined:stepKind()),x,.1,z,{gain:vol*4,rate:samples.rand(.93,1.07),ref:1.8,priority:0}))return;const n=AC.currentTime,p=makePanner(1.8,1.2);setPos(p,x,0.1,z);const s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();
+function sStepAt(x,z,vol){if(!AC||samples?.at('steps',stepSound(isEclipse()?'grass':ownWorld()?'stone':stepKind()),x,.1,z,{gain:vol*4,rate:samples.rand(.93,1.07),ref:1.8,priority:0}))return;const n=AC.currentTime,p=makePanner(1.8,1.2);setPos(p,x,0.1,z);const s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();
   f.type='lowpass';f.frequency.value=rnd(380,700);s.connect(f);f.connect(g);g.connect(p);env(g,n,0.006,vol,0.13);s.start(n,Math.random());s.stop(n+0.2);}
 
 // Voice chat for the room (voice.js): it lives as long as the room does, through lobby, floors, pause and spectating.
