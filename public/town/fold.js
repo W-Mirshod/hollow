@@ -129,19 +129,21 @@
     const { THREE, TSL } = env, { attribute, uniform, uv, vec2, vec3, vec4, float, positionGeometry, varying, length, exp, sin, max, min, mix, smoothstep, mat3, cameraViewMatrix } = TSL;
     const group = new THREE.Group(); group.name = 'town-fold'; if (env.scene) env.scene.add(group);
     const eyeU = uniform(new THREE.Vector3()), nightU = uniform(1), darkU = uniform(0), clock = uniform(0); let ex = 1e9, ez = 1e9, cloudy = env.quality !== 'low';
-    const sheet = (n, order, more) => {
-      const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1), data = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 8), 8, 1); g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setIndex(q.index);
+    // (what is round is drawn on eight sides, not on a square with four empty corners: the wide hazes lie many deep)
+    const eight = () => { const t = Math.SQRT2 / 2 - .5, at = [[.5, t], [t, .5], [-t, .5], [-.5, t], [-.5, -t], [-t, -.5], [t, -.5], [.5, -t]], g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at.flatMap(([x, y]) => [x, y, 0]), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(at.flatMap(([x, y]) => [x + .5, y + .5]), 2)); g.setIndex([1, 2, 5, 1, 5, 6, 0, 1, 6, 0, 6, 7, 2, 3, 4, 2, 4, 5]); return g; };
+    const sheet = (n, order, more, round = false) => {
+      const g = new THREE.InstancedBufferGeometry(), q = round ? eight() : new THREE.PlaneGeometry(1, 1), data = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 8), 8, 1); g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setIndex(q.index);
       g.setAttribute('iA', new THREE.InterleavedBufferAttribute(data, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(data, 4, 4)); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, ...more }), mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = order; mesh.matrixAutoUpdate = false; mesh.raycast = () => {}; mesh.visible = false; group.add(mesh);
       return { g, m, mesh, a: data.array, data, n: 0, max: n };
     };
     const A = attribute('iA', 'vec4'), B = attribute('iB', 'vec4'), from = A.xyz.sub(eyeU), D = length(from), view = mat3(cameraViewMatrix);
     // iA: where, how wide; iB: its colour, and 1 for a lamp that goes out with the town's
-    const glow = sheet(GLOWS, 4, { blending: THREE.AdditiveBlending }), r = uv().sub(.5).length().mul(2), soft = float(1).sub(r).max(0), near = smoothstep(A.w.mul(.7), A.w.mul(3), D);
-    const soft2 = soft.mul(soft), tight = soft2.mul(soft2).mul(soft2).mul(soft);      // (to the seventh)
+    const glow = sheet(GLOWS, 4, { blending: THREE.AdditiveBlending }, true), r = uv().sub(.5).length().mul(2), soft = float(1).sub(r).max(0), near = smoothstep(A.w.mul(.7), A.w.mul(3), D);
+    const soft2 = soft.mul(soft), tight = soft2.mul(soft2).mul(soft2).mul(soft), wide = soft2.mul(soft.mul(soft.mul(-.2363).add(.8406)).add(.3942));      // to the seventh, and to the power of 2.4 (within .0015)
     glow.m.setupPositionView = () => view.mul(from.mul(float(1).sub(min(A.w.mul(A.w).mul(.011).add(.5), D.mul(.05)).div(D)))).add(vec3(positionGeometry.xy.mul(max(A.w, D.mul(.0125))), 0));
     const air = max(exp(D.mul(.00095).pow(2).negate()), exp(D.div(-2500)).mul(.4)), beat = sin(clock.mul(7).add(A.x.mul(3.1))).mul(.05).add(.95);
-    glow.m.colorNode = varying(B.xyz.mul(air).mul(beat).mul(near).mul(float(1).sub(B.w.mul(darkU).mul(.8))).mul(nightU), 'vFoldGlow').mul(tight.mul(1.9).add(soft.pow(2.4).mul(.3)));
+    glow.m.colorNode = varying(B.xyz.mul(air).mul(beat).mul(near).mul(float(1).sub(B.w.mul(darkU).mul(.8))).mul(nightU), 'vFoldGlow').mul(tight.mul(1.9).add(wide.mul(.3)));
     // iA: where, how wide; iB: how high, how thick, its own number, how much of the town's light is in it
     const cloud = sheet(CLOUDS, 3, {}), drift = sin(clock.mul(.05).add(B.z)).mul(7);
     cloud.m.setupPositionView = () => view.mul(from.add(vec3(drift, 0, drift.mul(.6)))).add(vec3(positionGeometry.x.mul(A.w), positionGeometry.y.mul(B.x), 0));
