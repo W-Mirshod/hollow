@@ -12,8 +12,8 @@ import { mat4, vec3 } from 'gl-matrix';
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]); MeshoptSimplifier.useExperimentalFeatures = true;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 const DIR = process.env.VEHICLES || 'public/models/vehicles', linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-// what nobody makes out from there: seats, dials, sticks, number plates
-const INSIDE = /^(gyroscope|compteur|miles|joystic|ecran_pilote|engrenage|acoudoir|pulsateur|sige|poste_de_pilotage|batterie_texture|GEN4DR_INTERIOR)$/;
+// what nobody makes out from there: dials and sticks. And the glass, which vehicles.js goes on drawing: it is see-through.
+const INSIDE = /^(gyroscope|compteur|miles|joystic|ecran_pilote|engrenage|pulsateur|UCB_GLASS_CLEAN|vitre|cabine)$/;
 // The pickup's old paint as vehicles.js mixes it for each pixel (age()), here for each corner; before the .6 all others get.
 function paint(p, n) {
   const wave = (a, b, c) => Math.sin(p[0] * a + Math.sin(p[1] * b) * 1.7 + Math.sin(p[2] * c) * 2.1), k = (wave(3.1, 5.3, 2.3) + wave(8.7, 11.9, 6.1) * .55 + wave(23, 31, 19) * .3) * .54;
@@ -54,12 +54,11 @@ for (const arg of process.argv.slice(2)) {
     const mesh = node.getMesh(); if (!mesh) continue; const M = node.getWorldMatrix(), R = mat4.transpose(mat4.create(), mat4.invert(mat4.create(), M));
     for (const prim of mesh.listPrimitives()) {
       const m = prim.getMaterial(); if (INSIDE.test(m.getName())) continue; const pos = prim.getAttribute('POSITION'), nor = prim.getAttribute('NORMAL'), uv = prim.getAttribute('TEXCOORD_0'), index = prim.getIndices().getArray();
-      const glass = /glass|vitre|cabine/i.test(m.getName()), own = kind === 'pickup' && m.getName() === 'body', t = !glass && !own && m.getBaseColorTexture() || null, cell = cells.get(t), f = m.getBaseColorFactor(); let ou = 0, ov = 0;
+      const own = kind === 'pickup' && m.getName() === 'body', t = !own && m.getBaseColorTexture() || null, cell = cells.get(t), f = m.getBaseColorFactor(); let ou = 0, ov = 0;
       for (const [at, i] of index.entries()) {
         if (t && at % 3 === 0) { const q = [0, 1, 2].map(k => uv.getElement(index[at + k], [])); ou = Math.floor(Math.min(...q.map(v => v[0])) + 1e-4); ov = Math.floor(Math.min(...q.map(v => v[1])) + 1e-4); }
         const p = vec3.transformMat4([], pos.getElement(i, []), M), n = nor.getElement(i, []), w = [R[0] * n[0] + R[4] * n[1] + R[8] * n[2], R[1] * n[0] + R[5] * n[1] + R[9] * n[2], R[2] * n[0] + R[6] * n[1] + R[10] * n[2]]; vec3.normalize(w, w);
-        // (glass from afar: the dark behind it)
-        let c = glass ? [.022, .026, .028] : own ? paint(p, w) : [f[0], f[1], f[2]];
+        const c = own ? paint(p, w) : [f[0], f[1], f[2]];
         const q = t ? uv.getElement(i, []).map((v, k) => Math.min(1, Math.max(0, v - [ou, ov][k]))) : [.5, .5]; U.push((cell.x + q[0] * cell.w) / W, (cell.y + q[1] * cell.h) / H);
         P.push(...p); N.push(...w); C.push(...c);
       }
