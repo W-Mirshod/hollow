@@ -559,7 +559,7 @@
         const g = new THREE.InstancedBufferGeometry(); for (const k in joined.attributes) g.setAttribute(k, joined.attributes[k]); g.setIndex(joined.index); g.instanceCount = 1;
         let mine = null;
         // (a list of its own for each object, in the order it draws them: WebGPU can only go on where the last draw ended)
-        if (webgpu) { mine = new THREE.InstancedInterleavedBuffer(new Float32Array(room * (own.length ? 16 : 8)), 8, 1); mine.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iA', new THREE.InterleavedBufferAttribute(mine, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(mine, 4, 4)); }
+        if (webgpu) { mine = new THREE.InstancedInterleavedBuffer(new Float32Array(room * (own.length ? 16 : 8)), 8, 1); g.setAttribute('iA', new THREE.InterleavedBufferAttribute(mine, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(mine, 4, 4)); }
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
         const m = new Batch(g, mats[set][how], pile, own); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows && own.length > 0; m.things = mine;
         m.seen.table = at; at += pile.length; m.cast.table = at; at += own.length; m.draw(m.seen);
@@ -634,7 +634,7 @@
     function makeLamps() {
       const N = TIER.high.lamps, g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1);
       g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setIndex(q.index);
-      const data = new THREE.InstancedInterleavedBuffer(new Float32Array(N * 8), 8, 1); data.setUsage(THREE.DynamicDrawUsage);
+      const data = new THREE.InstancedInterleavedBuffer(new Float32Array(N * 8), 8, 1);
       g.setAttribute('iA', new THREE.InterleavedBufferAttribute(data, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(data, 4, 4)); g.instanceCount = 1; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
       const iA = attribute('iA', 'vec4'), iB = attribute('iB', 'vec4'), off = uv().sub(.5), r = off.length().mul(2);

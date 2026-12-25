@@ -54,7 +54,7 @@
       if (!things.length) return;
       sorted = new Float64Array(things.length);
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-      const at = ['hA', 'hB', 'hC'].map(n => { const a = new THREE.InstancedBufferAttribute(new Float32Array(things.length * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; });
+      const at = ['hA', 'hB', 'hC'].map(n => { const a = new THREE.InstancedBufferAttribute(new Float32Array(things.length * 4), 4); g.setAttribute(n, a); return a; });
       g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
       const mesh = new THREE.Mesh(g, flat || (flat = silhouettes(outlines.tex))); mesh.frustumCulled = false; mesh.renderOrder = -20; mesh.name = P.id + '-horizon'; group.add(mesh);
       line = { mesh, at };

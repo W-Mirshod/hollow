@@ -286,7 +286,7 @@
     /* ---------- the town ---------- */
     // Shapes, sky, ground, life and sound (public/town), made when the level is first loaded and given back when it is left.
     const land = env.landscape || (typeof self !== 'undefined' && self.HollowLandscape && self.HollowLandscape.kit) || null;
-    let plain = null, tier = '', sound = null, guests = null; const parts = [], scenery = {}, facing = new THREE.Vector3(0, 0, -1), LAMPS = 10.5, INDOORS = { high: .4, medium: .4, low: .55 };   // LAMPS: how strong the lamps are against the night's own light. INDOORS: how much of that a roof keeps out: the rest comes in by the windows (low has no shade in its corners, so it lets less in)
+    let plain = null, tier = '', sound = null, guests = null; const parts = [], scenery = {}, facing = new THREE.Vector3(0, 0, -1), LAMPS = 10.5, INDOORS = { high: .3, medium: .3, low: .35 };   // LAMPS: how strong the lamps are against the night's own light. INDOORS: how much of that a roof keeps out: the rest comes in by the windows (low has no shade in its corners, so it lets a little less in)
     function stage() {
       if (plain || !land) return;
       const it = { THREE, TSL, renderer: env.renderer, scene, camera: env.camera, land, quality: tier = quality() };
@@ -335,8 +335,9 @@
     }
     // The eye gets used to the dark. In a lane, a garden, a house without a lamp the picture opens, slowly; under the lamps of the
     // High Street it closes again, quicker: so both can be read, and lamplight stays the brighter of the two. Out of doors all
-    // lamps round the survivor count, the near ones most; under a roof what falls on them there.
-    const PUPIL = Object.freeze({ dark: 1.5, lit: .73, full: 14, range: 60, indoors: 24 }), eyes = { k: 1, want: 1, x: 1e9, z: 1e9, t: 0, roof: 0, in: 0 };   // (in: how far one has come in under a roof)
+    // lamps round the survivor count, the near ones most; under a roof what falls on them there. A lamp lights
+    // its own corner of a hall and no more, so in a room (and in the tunnels) the eye never closes as far.
+    const PUPIL = Object.freeze({ dark: 1.5, lit: .73, full: 14, range: 60, indoors: 24, room: { dark: 2, lit: .95 } }), eyes = { k: 1, want: 1, x: 1e9, z: 1e9, t: 0, roof: 0, in: 0 };   // (in: how far one has come in under a roof)
     function eyeStep(eye, dt) {
       const jump = (eye.x - eyes.x) ** 2 + (eye.z - eyes.z) ** 2 > 400; eyes.x = eye.x; eyes.z = eye.z;
       if ((jump || (eyes.t -= dt) <= 0) && world) {
@@ -346,7 +347,7 @@
           _lamps.length = 0; world.spots('lamps', eye.x, eye.z, PUPIL.range, _lamps);
           for (let i = 0; i < _lamps.length; i++) { const l = _lamps[i], d = (l.x - eye.x) ** 2 + (l.z - eye.z) ** 2, w = 1 - d / (PUPIL.range * PUPIL.range); if (w > 0) g += world.strength(l) * (l.power ?? 1) * w * w / (1 + d / 200); }
         }
-        g = Math.min(1, g / PUPIL.full); eyes.want = PUPIL.dark + (PUPIL.lit - PUPIL.dark) * g * (2 - g);
+        g = Math.min(1, g / PUPIL.full); const at = eyes.roof ? PUPIL.room : PUPIL; eyes.want = at.dark + (at.lit - at.dark) * g * (2 - g);
       }
       eyes.in = jump ? eyes.roof : eyes.in + (eyes.roof - eyes.in) * Math.min(1, dt * 4);
       return eyes.k = jump ? eyes.want : eyes.k + (eyes.want - eyes.k) * Math.min(1, dt * (eyes.want > eyes.k ? .45 : 1.3));

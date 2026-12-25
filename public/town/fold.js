@@ -130,7 +130,7 @@
     const group = new THREE.Group(); group.name = 'town-fold'; if (env.scene) env.scene.add(group);
     const eyeU = uniform(new THREE.Vector3()), nightU = uniform(1), darkU = uniform(0), clock = uniform(0); let ex = 1e9, ez = 1e9, cloudy = env.quality !== 'low';
     const sheet = (n, order, more) => {
-      const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1), data = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 8), 8, 1); g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setIndex(q.index); data.setUsage(THREE.DynamicDrawUsage);
+      const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1), data = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 8), 8, 1); g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setIndex(q.index);
       g.setAttribute('iA', new THREE.InterleavedBufferAttribute(data, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(data, 4, 4)); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, ...more }), mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = order; mesh.matrixAutoUpdate = false; mesh.raycast = () => {}; mesh.visible = false; group.add(mesh);
       return { g, m, mesh, a: data.array, data, n: 0, max: n };

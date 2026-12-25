@@ -282,7 +282,7 @@
         for (const j of f) index[k++] = at + j;
         for (const p of v) { const o = at++ * 4; for (let j = 0; j < 4; j++) { C[o + j] = q[j]; B[o + j] = q[4 + j]; T[o + j] = Math.round(p[j] * 255); } }
       }
-      const g = new THREE.InstancedBufferGeometry(), at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at.setUsage(THREE.DynamicDrawUsage);
+      const g = new THREE.InstancedBufferGeometry(), at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
       const shape = new THREE.BufferAttribute(T, 4, true);
       g.setAttribute('position', shape); g.setAttribute('aT', shape);       // (three.js asks for a position; ours is worked out)
       g.setAttribute('aC', new THREE.BufferAttribute(C, 4, true)); g.setAttribute('aB', new THREE.BufferAttribute(B, 4, true)); g.setAttribute('iA', at);

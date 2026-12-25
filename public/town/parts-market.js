@@ -92,7 +92,7 @@
     zones: [['stair', -15, 3.4, -IN, 9], ['papers', -15, -9, -IN, 3.4], ['hall', -IN, 3.8, IN, 9], ['chamber', -IN, -9, IN, 3.8], ['office', IN, -2.6, 15, 9], ['cloaks', IN, -9, 15, -2.6]],
     extra: [...COLUMNS.map(([x, z]) => ({ x, z, r: .42, h: 5 })), ...[-7.1, -2.5, 2.5, 7.1].map(x => ({ x, z: 1.85, r: .1, h: 2.9 }))],
     doors: [{ x: 12.58, z: -9.02, yaw: PI, leaf: 'leaf_plank', open: 2.4 }, { x: -15.02, z: -5.5, yaw: -Q, leaf: 'leaf_plank', open: 2.4 }],
-    lamps: [{ x: 0, y: 3, z: -6.05, color: WARM, reach: 16, power: 4, size: .7, bare: true }, { x: 0, y: 3.9, z: 6.3, color: WARM, reach: 13, power: 1.15, size: .6, bare: true }, { x: 12.5, y: 2.6, z: 3.2, color: WARM, reach: 11, power: 1, size: .5 }, { x: 3.6, y: 4.1, z: 10.3, color: WARM, reach: 12, power: .75, size: .6, bare: true },
+    lamps: [{ x: 0, y: 3, z: -6.05, color: WARM, reach: 16, power: 7, size: .7, bare: true }, { x: 0, y: 3.9, z: 6.3, color: WARM, reach: 15, power: 2.6, size: .6, bare: true }, { x: 12.5, y: 2.6, z: 3.2, color: WARM, reach: 11, power: 1, size: .5 }, { x: 3.6, y: 4.1, z: 10.3, color: WARM, reach: 12, power: .75, size: .6, bare: true },
       // the papers, the stair of the clock, the cloaks: somebody has gone through the whole house and lit it
       { x: -11.4, y: 2.9, z: -3.4, color: WARM, reach: 11, power: .85, size: .4 }, { x: -11.6, y: 2.9, z: 5.6, color: WARM, reach: 9, power: .6, size: .4, live: .5 }, { x: 12.2, y: 2.9, z: -5.8, color: [.86, .92, .7], reach: 10, power: .75, size: .4 }],
     rooms: [{ id: 'chamber', x: 0, z: -4.4, hx: 8, hz: .7 }, { id: 'hall', x: 0, z: 6, hx: 8, hz: 1.6 }, { id: 'office', x: 12.9, z: 4, hx: 1, hz: 1 }],

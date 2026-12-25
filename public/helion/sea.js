@@ -396,7 +396,7 @@
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); return g;
     }
-    const slots = (g, n) => { for (const k of ['iA', 'iB']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); } return g; };
+    const slots = (g, n) => { for (const k of ['iA', 'iB']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); g.setAttribute(k, a); } return g; };
     function mesh(name, geometry, material, order) { const m = new THREE.Mesh(geometry, material); m.name = 'sea-' + name; m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = order; group.add(m); return m; }
     function materials() {
       const out = {}; for (const full of [true, false]) {
