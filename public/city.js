@@ -985,7 +985,7 @@
     // While it is dark in the tunnels: as the light comes back, something stands before whoever pulled the fuse, and looks at them.
     function intrude() {
       for (const t of lastTargets) if (isUnder(t.z) && aliveN() <= cap()) for (let i = 0; i < 90; i++) {
-        const a = (t.yaw || 0) + rand(-1, 1) * (i < 20 ? .7 : 3.1), d = rand(i < 50 ? 7 : 4.5, 15); _p.x = t.x - Math.sin(a) * d; _p.z = t.z - Math.cos(a) * d; if (!world.clear(_p.x, _p.z, .45) || !nav.sees(t, _p)) continue;
+        const a = (t.yaw || 0) + rand(-1, 1) * (i < 20 ? .7 : 3.1), d = rand(i < 50 ? 7 : 4.5, 15); _p.x = t.x - Math.sin(a) * d; _p.z = t.z - Math.cos(a) * d; if (!world.clear(_p.x, _p.z, .45) || !nav.sees(t, _p) || T.place && lastTargets.some(q => gap(q, _p) < 4.5)) continue;
         const e = spawn('lurker', _p.x, _p.z, 0, 'hunt'); e.yaw = Math.atan2(t.x - _p.x, t.z - _p.z); e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; return;
       }
     }
