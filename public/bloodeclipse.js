@@ -255,8 +255,8 @@
         prey: null, eyeT: 0, lost: 99, heard: false, hx: 0, hz: 0, goal: false, gx: x, gz: z, wanderT: 0, home: null, lure: 0, light: 0, beam: false, lightT: 0, edgeT: 0, held: false, holdT: 0, ex: 0, ez: 0, awayT: 0,
         led: false, side: id & 1, feelT: 0, feelX: x, feelZ: z, stuck: 0, tx: x, tz: z, tyaw: 0, vx: 0, vz: 0, age: 0,
         post: null, behind: false, pa: 0, pr: 0, postX: 0, postZ: 0, postT: 0, loose: 0, dash: 0, offs: 0, back: 0, waits: false, waited: 0, go: 0 };
-      if (e.boss) { const b = D.boss(tier, K, players); e.hp = e.max = b.hp; e.stats.damage = b.damage; e.raged = false; e.sinceCall = 0; e.toCome = 0; e.ways = NOBODY; e.rushT = 4; }
-      if (!e.boss) e.hp = e.max = K.hp * tier.health; bodies.push(e); if (e.boss) boss = e; if (o.born) o.born(e); enter(e, state); return e;
+      if (!e.boss) e.hp = e.max = K.hp * tier.health; else { const b = D.boss(tier, K, players); e.hp = e.max = b.hp; e.stats.damage = b.damage; e.raged = false; e.sinceCall = 0; e.toCome = 0; e.ways = NOBODY; e.rushT = 4; }
+      bodies.push(e); if (e.boss) boss = e; if (o.born) o.born(e); enter(e, state); return e;
     }
     // Every change of what one of them does goes through here, on the host and on whoever is shown it.
     function enter(e, state) {
@@ -481,7 +481,7 @@
     // To the place it has set its mind on, straight, and no further than the first wall.
     function rushes(e, dt) {
       const R = ECLIPSED.rush; if (e.t < R.wind) { const t = closest(e); if (t) { face(e, t.x, t.z, dt * 8); e.gx = t.x; e.gz = t.z; } return; } if (e.t > R.wind + R.slide) return;
-      const x = e.gx - e.pos.x, z = e.gz - e.pos.z, d = Math.sqrt(x * x + z * z), left = Math.max(dt, R.wind + R.slide - e.t + dt), go = Math.min(R.far / R.slide * rush * dt, Math.max(0, d - 1.4) * dt / left);
+      const x = e.gx - e.pos.x, z = e.gz - e.pos.z, d = Math.sqrt(x * x + z * z), left = Math.max(dt, R.wind + R.slide - e.t + dt), go = Math.min(R.far / R.slide * rush * dt, Math.max(0, d - 2) * dt / left);
       if (go > 0) { e.pos.x += x / d * go; e.pos.z += z / d * go; world.resolve(e.pos, girth(ECLIPSED.radius)); if (machines) machines.push(e.pos, girth(ECLIPSED.radius)); e.pos.y = floorAt(e.pos.x, e.pos.z); }
     }
     function eclipsed(e, dt) {
