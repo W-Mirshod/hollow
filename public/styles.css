@@ -427,6 +427,7 @@ body.touch-mode .boss-bar { bottom: auto; top: calc(var(--safe-top) + 8px); widt
 .joystick-label { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font: 8px var(--font-mono); letter-spacing: .12em; color: rgba(230, 233, 216, .6); }
 .touch-button { position: absolute; pointer-events: auto; touch-action: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 52px; height: 52px; min-width: 44px; min-height: 44px; border: 1px solid rgba(232, 230, 208, .35); border-radius: 50%; background: rgba(10, 19, 14, .58); color: #e4e5d6; padding: 0; box-shadow: 0 2px 12px rgba(0, 0, 0, .12); }
 .touch-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.touch-button > span b { font-weight: inherit; }
 .touch-button > span { font: 7px var(--font-mono); text-transform: uppercase; letter-spacing: .035em; line-height: 1; pointer-events: none; }
 .touch-button.pressed, .touch-button.is-on { color: #f2d4ad; border-color: #d4b393; background: rgba(133, 103, 67, .58); }
 .touch-button:focus { outline: none; }
@@ -442,11 +443,8 @@ body.touch-mode .boss-bar { bottom: auto; top: calc(var(--safe-top) + 8px); widt
 .touch-sprint { left: calc(var(--safe-left) + 146px); bottom: calc(var(--safe-bottom) + 151px); }
 .touch-torch { right: calc(var(--safe-right) + 64px); top: calc(var(--safe-top) + 36px); width: 43px; height: 43px; }
 .touch-decoy { left: calc(var(--safe-left) + 213px); bottom: calc(var(--safe-bottom) + 196px); width: 43px; height: 43px; }
-.touch-map { right: calc(var(--safe-right) + 174px); top: calc(var(--safe-top) + 36px); width: 43px; height: 43px; }
 .touch-laser { left: calc(var(--safe-left) + 268px); bottom: calc(var(--safe-bottom) + 196px); width: 43px; height: 43px; color: #ffd2c8; border-color: rgba(255, 118, 96, .6); background: rgba(70, 14, 10, .6); }
-.touch-laser.is-empty { color: rgba(228, 229, 214, .45); border-color: rgba(232, 230, 208, .2); background: rgba(10, 19, 14, .45); }
 .touch-grenade { left: calc(var(--safe-left) + 323px); bottom: calc(var(--safe-bottom) + 196px); width: 43px; height: 43px; color: #e2e8c4; border-color: rgba(170, 186, 110, .6); background: rgba(34, 44, 18, .6); }
-.touch-grenade.is-empty { color: rgba(228, 229, 214, .45); border-color: rgba(232, 230, 208, .2); background: rgba(10, 19, 14, .45); }
 .touch-pause { right: var(--safe-right); top: var(--safe-top); width: 42px; height: 42px; border-radius: 9px; }
 .touch-pause > span { display: none; }
 body.touch-mode .field-telemetry { right: calc(var(--safe-right) + 60px); }
@@ -477,35 +475,14 @@ body.touch-mode .field-telemetry { display: none; }
   body:not(.touch-mode) #interactionPrompt { margin-bottom: 150px; max-width: 85vw; }
 }
 @media (max-width: 680px) and (orientation: portrait) {
-  .touch-torch { top: calc(var(--safe-top) + 164px); left: var(--safe-left); right: auto; }
-  .touch-map { top: calc(var(--safe-top) + 164px); left: calc(var(--safe-left) + 102px); right: auto; }
-  #touchMove { width: 132px; height: 132px; left: calc(var(--safe-left) - 14px); bottom: calc(var(--safe-bottom) + 18px); }
-  .joystick-ring { width: 92px; height: 92px; }
-  .joystick-ring::before { top: 45px; }
-  .joystick-ring::after { left: 45px; }
-  .touch-button { width: 46px; height: 46px; }
   .touch-button svg { width: 17px; height: 17px; }
-  .touch-fire { width: 69px; height: 69px; right: calc(var(--safe-right) + 2px); bottom: calc(var(--safe-bottom) + 109px); }
   .touch-fire svg { width: 23px; height: 23px; }
-  .touch-aim { right: calc(var(--safe-right) + 128px); bottom: calc(var(--safe-bottom) + 77px); }
-  .touch-jump { right: calc(var(--safe-right) + 80px); bottom: calc(var(--safe-bottom) + 129px); }
-  .touch-crouch { right: calc(var(--safe-right) + 63px); bottom: calc(var(--safe-bottom) + 63px); }
-  .touch-interact { right: calc(var(--safe-right) + 111px); bottom: calc(var(--safe-bottom) + 198px); }
-  .touch-reload { right: calc(var(--safe-right) + 1px); bottom: calc(var(--safe-bottom) + 39px); }
-  .touch-sprint { left: calc(var(--safe-left) + 22px); bottom: calc(var(--safe-bottom) + 179px); }
-  .touch-decoy { left: calc(var(--safe-left) + 9px); bottom: calc(var(--safe-bottom) + 240px); }
-  .touch-laser { left: auto; right: calc(var(--safe-right) + 14px); bottom: calc(var(--safe-bottom) + 190px); }
-  .touch-grenade { left: auto; right: calc(var(--safe-right) + 14px); bottom: calc(var(--safe-bottom) + 242px); }
   .touch-pause { width: 42px; height: 42px; }
   body.touch-mode .field-guidance { width: calc(100vw - 36px); bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
   body.touch-mode #controlsHint { font-size: 8px; max-width: 320px; line-height: 1.5; }
   body.touch-mode #interactionPrompt { bottom: 263px; max-width: calc(100vw - 115px); transform: translateX(35px); font-size: 11px; }
   body.touch-mode #msg { bottom: 47%; max-width: 87%; font-size: 12px; padding: 9px 13px; }
   .touch-look-caption { top: 47%; left: 56%; font-size: 8px; }
-}
-@media (max-width: 350px) and (orientation: portrait) {
-  .touch-aim { bottom: calc(var(--safe-bottom) + 153px); }
-
 }
 @media (max-height: 520px) and (orientation: landscape) {
   :root { --safe-top: max(12px, env(safe-area-inset-top, 0px)); --safe-bottom: max(10px, env(safe-area-inset-bottom, 0px)); --safe-left: max(18px, env(safe-area-inset-left, 0px)); --safe-right: max(18px, env(safe-area-inset-right, 0px)); }
@@ -530,27 +507,9 @@ body.touch-mode .field-telemetry { display: none; }
   .pause-panel .setting select { padding: 7px 8px; font-size: 10px; max-width: 45%; }
   .pause-panel .setting input[type="range"] { width: 105px; min-width: 65px; }
   body.touch-mode #horrorCaption { bottom: 201px; max-width: min(50vw, calc(100vw - 364px)); font-size: 11px; }
-  #touchMove { width: 122px; height: 122px; left: calc(var(--safe-left) - 9px); bottom: calc(var(--safe-bottom) + 1px); }
-  .joystick-ring { width: 90px; height: 90px; }
-  .joystick-ring::before { top: 44px; }
-  .joystick-ring::after { left: 44px; }
-  .touch-button { width: 44px; height: 44px; }
   .touch-button svg { width: 17px; height: 17px; }
-  .touch-button > span { font-size: 6px; }
-  .touch-fire { width: 63px; height: 63px; right: calc(var(--safe-right) + 5px); bottom: calc(var(--safe-bottom) + 72px); }
-  .touch-fire > span { font-size: 8px; }
   .touch-fire svg { width: 23px; height: 23px; }
-  .touch-reload { right: calc(var(--safe-right) + 5px); bottom: calc(var(--safe-bottom) + 13px); }
-  .touch-jump { right: calc(var(--safe-right) + 84px); bottom: calc(var(--safe-bottom) + 85px); }
-  .touch-crouch { right: calc(var(--safe-right) + 66px); bottom: calc(var(--safe-bottom) + 23px); }
-  .touch-aim { right: calc(var(--safe-right) + 123px); bottom: calc(var(--safe-bottom) + 16px); }
-  .touch-interact { right: calc(var(--safe-right) + 138px); bottom: calc(var(--safe-bottom) + 76px); }
-  .touch-sprint { left: calc(var(--safe-left) + 113px); bottom: calc(var(--safe-bottom) + 74px); }
-  .touch-decoy { left: calc(var(--safe-left) + 170px); bottom: calc(var(--safe-bottom) + 22px); }
-  .touch-laser { left: calc(var(--safe-left) + 170px); bottom: calc(var(--safe-bottom) + 78px); }
-  .touch-grenade { left: calc(var(--safe-left) + 222px); bottom: calc(var(--safe-bottom) + 78px); }
   .touch-torch { right: calc(var(--safe-right) + 59px); top: calc(var(--safe-top) + 21px); width: 39px; height: 39px; }
-  .touch-map { right: calc(var(--safe-right) + 159px); top: calc(var(--safe-top) + 21px); width: 39px; height: 39px; }
   .touch-pause { width: 44px; height: 44px; }
   body.touch-mode .field-guidance { width: calc(100vw - 435px); bottom: calc(var(--safe-bottom) + 2px); }
   body.touch-mode #controlsHint { font-size: 7px; }
@@ -698,36 +657,53 @@ body:not(.touch-mode) .touch-setting { display: none; }
 body.touch-mode #msg, body.touch-mode .feedback-stack #msg, body.touch-mode .feedback-stack #interactionPrompt { font-size: 12px; }
 @media (max-width: 680px) and (orientation: portrait) {
   #touchMove { width: 46vw; height: 48%; }
-  .joystick-base { width: 132px; height: 132px; left: calc(var(--safe-left) - 14px); bottom: calc(var(--safe-bottom) + 18px); }
-  .touch-melee { right: calc(var(--safe-right) + 62px); bottom: calc(var(--safe-bottom) + 186px); }
   body.touch-mode .feedback-stack #msg, body.touch-mode .feedback-stack #interactionPrompt { font-size: 11px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   #touchMove { width: min(36vw, 330px); height: 72%; }
-  .joystick-base { width: 122px; height: 122px; left: calc(var(--safe-left) - 9px); bottom: calc(var(--safe-bottom) + 1px); }
-  .touch-button > span { font-size: 8px; letter-spacing: .02em; }
-  .touch-fire { width: 72px; height: 72px; right: calc(var(--safe-right) + 2px); bottom: calc(var(--safe-bottom) + 68px); }
-  .touch-melee { width: 44px; height: 44px; right: calc(var(--safe-right) + 16px); bottom: calc(var(--safe-bottom) + 148px); }
   #touchRotate { display: none; }
   body.touch-mode .feedback-stack #msg, body.touch-mode .feedback-stack #interactionPrompt { font-size: 11px; }
 }
 
 /* ---------- Compact phone HUD ----------
-   Landscape phones: the view comes first. Panels shrink to their numbers and bars, the buttons are icons in a smaller
-   ring (their touch area stays 44 px), and voice sits beside the map instead of over the middle of the screen. */
-@media (max-height: 520px) and (orientation: landscape) {
-
-  body.touch-mode .touch-button { background: none; border-color: transparent; box-shadow: none; isolation: isolate; }
-  body.touch-mode .touch-button::before { content: ""; position: absolute; z-index: -1; inset: 3px; border-radius: 50%; border: 1px solid rgba(232, 230, 208, .26); background: rgba(10, 19, 14, .36); }
+   On a phone the view comes first. Two tight groups in the corners, under the thumbs, and nothing between them but the
+   picker: icons in a small ring (their touch area stays 44 px). Use, laser, frag and decoy show only while they can be
+   used (controls.js), and the small map is its own button. */
+@media (max-height: 520px) and (orientation: landscape), (max-width: 680px) and (orientation: portrait) {
+  body.touch-mode .touch-button { width: 44px; height: 44px; background: none; border-color: transparent; box-shadow: none; isolation: isolate; }
+  body.touch-mode .touch-button::before { content: ""; position: absolute; z-index: -1; inset: 4px; border-radius: 50%; border: 1px solid rgba(232, 230, 208, .24); background: rgba(10, 19, 14, .3); }
   body.touch-mode .touch-button.pressed::before, body.touch-mode .touch-button.is-on::before { border-color: #d4b393; background: rgba(133, 103, 67, .58); }
-  body.touch-mode .touch-fire::before { inset: 0; border-color: rgba(222, 183, 135, .55); background: rgba(77, 55, 34, .42); }
-  body.touch-mode .touch-laser::before { border-color: rgba(255, 118, 96, .6); background: rgba(70, 14, 10, .45); }
-  body.touch-mode .touch-laser.is-empty::before { border-color: rgba(232, 230, 208, .18); background: rgba(10, 19, 14, .3); }
+  body.touch-mode .touch-button svg { width: 17px; height: 17px; }
+  body.touch-mode .touch-fire { width: 68px; height: 68px; }
+  body.touch-mode .touch-fire::before { inset: 0; border-color: rgba(222, 183, 135, .55); background: rgba(77, 55, 34, .36); }
+  body.touch-mode .touch-fire svg { width: 23px; height: 23px; }
+  body.touch-mode .touch-laser::before { border-color: rgba(255, 118, 96, .6); background: rgba(70, 14, 10, .4); }
+  body.touch-mode .touch-grenade::before { border-color: rgba(170, 186, 110, .6); background: rgba(34, 44, 18, .4); }
   body.touch-mode .touch-pause::before { border-radius: 9px; }
-  body.touch-mode .touch-button:not(.touch-laser):not(.touch-grenade) > span, body.touch-mode .joystick-label, body.touch-mode .touch-look-caption { display: none; }
+  body.touch-mode .touch-button:not(.touch-laser):not(.touch-grenade) > span, body.touch-mode .joystick-label { display: none; }
   body.touch-mode .touch-laser, body.touch-mode .touch-grenade { gap: 1px; }
-  body.touch-mode .touch-grenade::before { border-color: rgba(170, 186, 110, .6); background: rgba(34, 44, 18, .45); }
-
+  body.touch-mode .touch-laser b { display: none; }   /* the count is enough */
+  .touch-button > span { font-size: 8px; letter-spacing: .02em; }
+  .joystick-base { width: 122px; height: 122px; left: calc(var(--safe-left) - 14px); bottom: calc(var(--safe-bottom) - 8px); }
+  .joystick-ring { width: 86px; height: 86px; }
+  .joystick-ring::before { top: 42px; }
+  .joystick-ring::after { left: 42px; }
+  /* Right thumb. */
+  .touch-fire { right: calc(var(--safe-right) - 4px); bottom: calc(var(--safe-bottom) + 46px); }
+  .touch-reload { right: calc(var(--safe-right) + 6px); bottom: var(--safe-bottom); }
+  .touch-crouch { right: calc(var(--safe-right) + 54px); bottom: var(--safe-bottom); }
+  .touch-aim { right: calc(var(--safe-right) + 67px); bottom: calc(var(--safe-bottom) + 47px); }
+  .touch-jump { right: calc(var(--safe-right) + 65px); bottom: calc(var(--safe-bottom) + 95px); }
+  .touch-melee { width: 44px; height: 44px; right: calc(var(--safe-right) + 6px); bottom: calc(var(--safe-bottom) + 117px); }
+  .touch-interact { right: calc(var(--safe-right) + 114px); bottom: calc(var(--safe-bottom) + 72px); }
+  .touch-seat { width: 44px; height: 44px; right: calc(var(--safe-right) + 114px); bottom: calc(var(--safe-bottom) + 122px); }
+  /* Left thumb: above the stick, along the edge. */
+  .touch-laser { left: calc(var(--safe-left) - 4px); bottom: calc(var(--safe-bottom) + 104px); }
+  .touch-grenade { left: calc(var(--safe-left) - 4px); bottom: calc(var(--safe-bottom) + 152px); }
+  .touch-decoy { left: calc(var(--safe-left) + 44px); bottom: calc(var(--safe-bottom) + 128px); }
+  .touch-sprint { left: calc(var(--safe-left) + 44px); bottom: calc(var(--safe-bottom) + 176px); }
+}
+@media (max-height: 520px) and (orientation: landscape) {
   body.touch-mode:not(:has(#hud[hidden])) #voice { left: calc(50% + 36px); right: auto; top: var(--safe-top); align-items: flex-start; }
   body.touch-mode:not(:has(#hud[hidden])) .voice-bar { gap: 4px; }
   body.touch-mode:not(:has(#hud[hidden])) .voice-bar button { width: 32px; height: 32px; background: rgba(8, 12, 11, .45); }
@@ -846,7 +822,7 @@ body.touch-mode #downHud { top: 10%; font-size: 10px; }
 .ammoRow span { font: 500 17px/1 var(--hud-serif); color: var(--hud-dim); }
 /* The gun picker (gunpicker.js): the gun in hand in the middle, one on each side, the rounds under it. --dial-w sets
    every size; on touch #touchGuns lies over it (controls.js). */
-:root { --dial-w: 400px; --dial-x: 0px; }
+:root { --dial-w: 400px; }
 #gunDial { position: relative; width: 100%; height: calc(var(--dial-w) * .205); }
 .dial-gun { position: absolute; left: 50%; top: 50%; width: 43.5%; aspect-ratio: 384 / 168; margin: calc(var(--dial-w) * -.095) 0 0 -21.75%; background: url("textures/hud/guns.webp") 0 0 / 400% 500% no-repeat; will-change: transform, opacity; }
 .dial-gun.dry { filter: grayscale(1) brightness(.7); }
@@ -910,8 +886,9 @@ body .feedback-stack #msg { padding: 5px 18px; }
 }
 
 /* Phones and tablets: where and body top left, the map small at the top centre, the gun picker with its rounds at the
-   bottom centre between the thumbs; the touch buttons carry the laser and grenades, so those leave the gun panel. */
-body.touch-mode { --dial-w: 304px; }
+   very bottom between the thumbs. The gun's name comes up only while the picker turns. The touch buttons carry the
+   laser and grenades, so those leave the gun panel. */
+body.touch-mode { --dial-w: 236px; --dial-low: max(8px, env(safe-area-inset-bottom, 0px)); }
 body.touch-mode .vitals-panel::before { display: none; }
 body.touch-mode .hud-brief { position: absolute; top: var(--safe-top); left: var(--safe-left); display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
 body.touch-mode .hud-brief .mission-panel, body.touch-mode .hud-brief .vitals-panel { position: static; }
@@ -921,17 +898,29 @@ body.touch-mode #healthText, body.touch-mode #armorText, body.touch-mode #carTex
 body.touch-mode .map-frame { position: fixed; top: var(--safe-top); left: 50%; transform: translateX(-50%); }
 body.touch-mode .map-caption, body.touch-mode .map-legend { display: none; }
 body.touch-mode #map { width: 72px; height: 72px; }
+/* A tap on the small map opens it; the button over it shows itself only then, to close it. */
+body.touch-mode .touch-map { left: calc(50% - 36px); top: var(--safe-top); width: 72px; height: 72px; border-radius: 4px; }
+body.touch-mode .touch-map:not(.is-on) { background: none; border-color: transparent; box-shadow: none; }
+body.touch-mode .touch-map:not(.is-on)::before, body.touch-mode .touch-map:not(.is-on) > * { display: none; }
 body.touch-mode #map.expanded, body.touch-mode #map.large { width: min(55vw, 55vh); height: min(55vw, 55vh); }
-body.touch-mode .map-frame:has(#map.expanded), body.touch-mode .map-frame:has(#map.large) { top: 50%; transform: translate(-50%, -50%); }
+body.touch-mode .map-frame:has(#map.expanded), body.touch-mode .map-frame:has(#map.large) { right: auto; top: 50%; transform: translate(-50%, -50%); }
 body.touch-mode .map-frame:has(#map.expanded) .map-legend, body.touch-mode .map-frame:has(#map.large) .map-legend { display: flex; font-size: 11px; }
-body.touch-mode #ammo { left: calc(50% + var(--dial-x) - var(--dial-w) / 2); right: auto; }
+body.touch-mode #ammo { left: calc(50% - var(--dial-w) / 2); right: auto; bottom: var(--dial-low); }
 body.touch-mode .laser-count, body.touch-mode .dial-gun kbd { display: none; }
-body.touch-mode .weapon-panel { gap: 1px; }
-body.touch-mode .weapon-panel::before { inset: -14px -26px -34px; }
-body.touch-mode .ammoRow b { font-size: 28px; }
-body.touch-mode .ammoRow span { font-size: 15px; }
-/* Where a thumb turns the picker (controls.js): all of it, name to rounds. */
-#touchGuns { position: absolute; left: calc(50% + var(--dial-x)); bottom: var(--safe-bottom); width: var(--dial-w); height: calc(var(--dial-w) * .205 + 52px); transform: translateX(-50%); padding: 0; border: 0; border-radius: 10px; background: none; pointer-events: auto; touch-action: none; }
+body.touch-mode .weapon-panel { gap: 0; }
+body.touch-mode .weapon-panel::before { inset: -8px -14px -20px; opacity: .55; }
+body.touch-mode .weapon-top { position: static; }
+body.touch-mode #weaponName { position: absolute; left: 50%; bottom: calc(100% + 3px); max-width: none; transform: translateX(-50%); font-size: 10px; opacity: 0; transition: opacity .4s; }
+body.touch-mode .dial-live #weaponName { opacity: 1; transition-duration: .1s; }
+body.touch-mode #ammoLbl { left: calc(50% + 38px); top: auto; bottom: 4px; }
+body.touch-mode #gunTicks { position: absolute; left: 0; right: 0; bottom: -7px; height: 5px; gap: 4px; }
+body.touch-mode #gunTicks i { height: 3px; }
+body.touch-mode #gunTicks i.on { height: 5px; }
+body.touch-mode .ammoRow { gap: 4px; }
+body.touch-mode .ammoRow b { font-size: 21px; }
+body.touch-mode .ammoRow span { font-size: 12px; }
+/* Where a thumb turns the picker (controls.js): the guns and the rounds, and down to the edge of the screen. */
+#touchGuns { position: absolute; left: 50%; bottom: 0; width: calc(var(--dial-w) + 12px); height: calc(var(--dial-low) + var(--dial-w) * .205 + 22px); transform: translateX(-50%); padding: 0; border: 0; border-radius: 10px 10px 0 0; background: none; pointer-events: auto; touch-action: none; }
 #touchGuns:focus { outline: none; }
 #touchGuns:focus-visible { outline: 2px solid var(--ember); }
 body.cinematic #touchGuns { visibility: hidden; }
@@ -946,12 +935,11 @@ body.touch-mode #horrorCaption { font-size: 13px; }
 @media (max-width: 680px) and (orientation: portrait) {
   body.touch-mode .map-frame { left: auto; right: var(--safe-right); top: calc(var(--safe-top) + 74px); transform: none; }
   body.touch-mode #map { width: 64px; height: 64px; }
-  /* The picker has the bottom of the screen; the thumbs' buttons, the stick and the messages stand above it. */
-  body.touch-mode { --dial-w: min(330px, calc(100vw - 24px)); }
-  body.touch-mode #touchControls { --safe-bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 84px); }
-  .touch-torch { top: calc(var(--safe-top) + 114px); }
-  body.touch-mode #touchControls #touchGuns { bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
-  body.touch-mode .feedback-stack { bottom: calc(var(--safe-bottom) + 334px); }
+  body.touch-mode .touch-map { left: auto; right: var(--safe-right); top: calc(var(--safe-top) + 74px); width: 64px; height: 64px; }
+  /* The picker has the bottom of the screen; the thumbs' groups and the messages stand above it. */
+  body.touch-mode { --dial-w: 210px; }
+  body.touch-mode #touchControls { --safe-bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 66px); }
+  .touch-torch { top: calc(var(--safe-top) + 114px); left: var(--safe-left); right: auto; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   body.touch-mode .hud-brief { gap: 5px; }
@@ -962,11 +950,11 @@ body.touch-mode #horrorCaption { font-size: 13px; }
   body.touch-mode .vital-health .bar, body.touch-mode .vital-armor .bar, body.touch-mode .vital-car .bar { height: 3px; }
   body.touch-mode #objectiveText { font-size: 14px; }
   body.touch-mode #map { width: 56px; height: 56px; }
-  body.touch-mode #weaponName { font-size: 10px; }
+  body.touch-mode { --dial-w: 190px; --dial-low: max(6px, env(safe-area-inset-bottom, 0px)); }
+  body.touch-mode .touch-map { left: calc(50% - 28px); width: 56px; height: 56px; }
   body.touch-mode .ride-count { top: calc(var(--safe-top) + 62px); }
   body.touch-mode .ride-speed { font-size: 16px; }
   body.touch-mode .ride-stats { font-size: 7.5px; letter-spacing: .06em; }
-  body.touch-mode .touch-seat { right: calc(var(--safe-right) + 72px); bottom: calc(var(--safe-bottom) + 158px); }
   /* Short landscape screens: settings in two columns, the buttons in a row under them. */
   .screen#pause .panel.pause-panel { display: flex; flex-direction: column; padding: 10px 16px 8px; gap: 8px; max-width: 760px; }
   #pause .pause-panel > .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(12px, 3vw, 28px); }
@@ -978,15 +966,7 @@ body.touch-mode #horrorCaption { font-size: 13px; }
   #pause .pause-panel > .note { margin-top: -2px; }
 }
 
-@media (min-width: 681px) and (max-width: 820px) and (orientation: portrait) { body.touch-mode { --dial-w: 276px; } }   /* an upright tablet: clear of AIM */
-@media (max-height: 520px) and (orientation: landscape) { #touchGuns { height: 80px; } }   /* below the buttons on either side */
-/* Small phones held sideways: the picker is narrower and stands between the decoy and AIM buttons. */
-@media (max-width: 780px) and (max-height: 520px) and (orientation: landscape) {
-  body.touch-mode { --dial-w: 236px; --dial-x: 24px; }
-  #touchGuns { height: 76px; }
-  body.touch-mode .weapon-panel::before { inset: -8px -10px -30px; }
-}
-@media (max-width: 620px) and (max-height: 520px) and (orientation: landscape) { body.touch-mode { --dial-w: 152px; } }
+@media (max-width: 620px) and (max-height: 520px) and (orientation: landscape) { body.touch-mode { --dial-w: 170px; } }
 
 /* Drama (drama.js): the level's title card over its establishing shot, and the heartbeat-dark edge of a survivor
    who is down or nearly dead. game.js toggles #dramaTitle.on and sets #dramaPulse's opacity only when the post
