@@ -4149,7 +4149,10 @@ function runOver(v){
     const side=vehicles.touches(v.id,e.pos.x,e.pos.z,r);if(!side||(runHits.get(e)??-9)>t-.8)continue;
     const hp=e.K?.hp||e.maxHp||e.max||0,speed=Math.abs(v.speed),knock=VEH.ram(v.speed,{hp,boss:!!(e.boss||e.K?.boss)});if(!knock)break;
     runHits.set(e,t);v.speed=knock.speed;
-    world.hit(e,knock.damage,_bDir.set(fx,0,fz).clone());
+    // A kill counts like any other, but without the short freeze: a row of them would make the drive stutter.
+    const freeze=hitstopT;
+    if(world.hit(e,knock.damage,_bDir.set(fx,0,fz).clone()))dopaKill(e,false,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));
+    hitstopT=freeze;
     if(knock.kills){
       // Ahead with the car, and out to the side it was struck on.
       const out=side*(.2+Math.random()*.3)*speed;if(thrown.length<24)thrown.push({e,x:fx*speed*.8+Math.cos(v.yaw)*out,z:fz*speed*.8-Math.sin(v.yaw)*out,t:0});

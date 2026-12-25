@@ -40,6 +40,7 @@ test('a car runs monsters over and drives on, a boss is hurt and throws it back,
   await page.evaluate(()=>HollowTest.vehicle(1,{speed:7}));await key(page,'KeyW',true);
   await expect.poll(()=>up(page,dead),{timeout:60000}).toEqual([]);
   const after=await car(page);expect(after.speed,'it drives on').toBeGreaterThan(5);expect(after.hp).toBeLessThan(280);expect(after.hp).toBeGreaterThan(240);
+  expect(await page.evaluate(()=>HollowGame.snapshot().dopamine.kills),'every one of them counts').toBe(dead.length);
   await shot(page,'1-run-over');
   // The Congregation: 100 health.
   await page.evaluate(()=>HollowTest.vehicle(1,{x:-8.5,z:106,yaw:0,speed:18}));const boss=await row(page,['colossus'],14);
