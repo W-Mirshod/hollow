@@ -251,7 +251,7 @@
     let air = null; const BOX = 104, FAR = 208, AIR = MAX.mist + MAX.banks + MAX.columns;
     function makeAir() {
       air = sheet('air', AIR, 6, 10, 4, () => {
-        const m = near(veil()), vP = varyingProperty('vec3', 'vAirAt'), vQ = varyingProperty('vec2', 'vAirIn'), vF = varyingProperty('vec4', 'vAirForm'), vS = varyingProperty('vec3', 'vAirShow'), kind = flat(vec2(iC.x, iB.w), 'vAirKind');
+        const m = near(veil()), vP = varyingProperty('vec3', 'vAirAt'), vQ = varyingProperty('vec2', 'vAirIn'), vF = varyingProperty('vec4', 'vAirForm'), vS = varyingProperty('vec3', 'vAirShow'), vT = varyingProperty('vec4', 'vAirTone'), kind = flat(vec2(iC.x, iB.w), 'vAirKind');
         m.positionNode = Fn(() => {
           const u = positionGeometry.x.mul(2), v = uv().y, at = vec3(iA.xyz).toVar(), q = vec2(0).toVar(), form = vec4(0).toVar(), show = vec3(0).toVar();
           If(iC.x.lessThan(1.5), () => {
@@ -262,28 +262,45 @@
             at.assign(select(lies, vec3(mid.x.add(ax.mul(c)).add(az.mul(s)), iA.w, mid.y.add(az.mul(c)).sub(ax.mul(s))), vec3(mid.x.add(r.x.mul(u).mul(iA.z)), v.mul(iA.w).sub(.1), mid.y.add(r.y.mul(u).mul(iA.z)))));
             q.assign(select(lies, at.xz.div(17), vec2(u.mul(iA.z).div(17).add(iB.y.mul(9)), v.mul(iA.w).div(8))).add(uDrift.zw));
             form.assign(select(lies, vec4(1.5, .12, .75, 1), vec4(1.35, .16, .9, 0))); show.assign(vec3(thick.mul(select(lies, fall(38, 51, far), fall(76, 98, far).mul(smoothstep(14, 26, far)))), 1, 0));
+            at.assign(select(show.x.greaterThan(.002), at, vec3(mid.x, -9, mid.y)));                     // (one that shows nothing is a point under the ground)
           }).Else(() => {
             const t = v.pow(1.25), s = iB.y.mul(17.3), away = length(iA.xz.sub(uEye.xz)), wide = mix(iB.x.mul(.18).add(.1), iB.x, t.pow(.75)), bend = t.pow(1.6).mul(iA.w).mul(.55), sway = sin(t.mul(6).sub(T.mul(.7)).add(s)).mul(t).mul(wide).mul(.35), r = right(iA.xz);
             at.addAssign(vec3(uWind.x.mul(bend).add(r.x.mul(u.mul(wide).add(sway))), t.mul(iA.w), uWind.y.mul(bend).add(r.y.mul(u.mul(wide).add(sway)))));
             q.assign(vec2(u.mul(.24).add(s), TSL.log2(t.mul(9).add(1)).mul(.62).sub(T.mul(mix(float(.24), float(.13), iB.w)))));
             form.assign(vec4(1.9, t.mul(.42).add(.02), .62, 0)); show.assign(vec3(iB.z.mul(smoothstep(0, .08, t)).mul(fall(.35, 1, t)).mul(smoothstep(.8, 3, away)), 0, t));
           });
-          vP.assign(at); vQ.assign(q); vF.assign(form); vS.assign(show); return at;
+          vP.assign(at); vQ.assign(q); vF.assign(form); vS.assign(show);
+          // its own colour, and how much of that the air before it lets through: both change so slowly that a corner's worth will do
+          const cold = fogColor.mul(1.3).add(vec3(.02, .032, .037)); vT.assign(vec4(select(iC.x.greaterThan(1.5), mix(cold.mul(1.5).add(vec3(.02, .03, .034)), vec3(.03, .035, .036), iB.w), cold), clear(length(at.sub(uEye)), .8))); return at;
         })();
         const across = varying(positionGeometry.xy.mul(2), 'vAirAcross');
+        // Most of a card shows nothing: its corners, what is too near, what the noise tears away, what a wall cuts off. So each
+        // step asks first what the one before has left, and the light's pictures, the dearest, are read for what can be seen only.
         m.colorNode = Fn(() => {
-          const p = vP, way = uEye.sub(p), dist = length(way).toVar(), big = texture(field, vQ), fine = texture(field, vQ.mul(2.6).add(big.r.mul(.22)).sub(uDrift.zw.mul(1.4))), n = mix(big.r.mul(.62).add(fine.g.mul(.38)), big.b.mul(.5).add(fine.b.mul(.5)), kind.x.greaterThan(1.5).select(1, 0));
-          const core = float(1).sub(across.x.mul(across.x)).sub(across.y.mul(across.y).mul(vF.w.max(select(kind.x.greaterThan(1.5), float(0), float(.35))))).toVar(), body = smoothstep(0, vF.z, core.mul(1.1).add(n.sub(.6).mul(vF.x)).sub(vF.y)).mul(core.mul(3).clamp(0, 1)).toVar();
-          // nothing of it stands in a house: under a roof it ends, and thins out before a wall, or it would be cut off there
-          const inA = texture(lightA, p.xz.div(WINDOW)), inB = texture(lightB, p.xz.div(WINDOW)), roof = m => fall(.1, .9, texture(lightB, p.xz.sub(way.xz.div(dist).mul(m)).div(WINDOW)).z.mul(16).sub(p.y)), open = fall(.1, .9, inB.z.mul(16).sub(p.y)).mul(roof(.7).add(roof(1.8)).add(roof(3.2)).div(3));
-          // lying mist is as thick as the way through it is long; there is none before one's eyes, and seen from its edge it is no line
-          const slant = abs(way.y).div(dist), lying = float(1).sub(exp(body.mul(-.1).div(max(slant, .05)))).mul(smoothstep(.006, .075, slant)).mul(smoothstep(1.6, 7, dist)).mul(.62), stand = body.mul(.3).mul(fall(.35, 1, across.y.mul(.5).add(.5))).mul(smoothstep(8, 20, dist)), k = kind.x;
-          const cover = select(k.lessThan(.5), lying, select(k.lessThan(1.5), stand, body)).mul(vS.x).mul(select(k.lessThan(1.5), open, float(1))).toVar();
-          const above = p.y.sub(inA.w.mul(16)).max(0), lit = lamplight(inA).mul(mix(float(1), beat(vec3(p.x, 0, p.z).add(uOrigin)), inB.w)).div(above.mul(above).mul(.6).add(1)).mul(fall(6, 11, p.y)).toVar();
-          const lamp = lit.div(max(max(lit.r, lit.g), lit.b).mul(.6).add(1)).mul(select(kind.y.greaterThan(.98), float(.3), float(1))).toVar();   // (it takes the lamps' colour, never more light than it can hold)
-          const cold = fogColor.mul(1.3).add(vec3(.02, .032, .037)), grey = mix(cold.mul(1.5).add(vec3(.02, .03, .034)), vec3(.03, .035, .036), kind.y), fire = vec3(.55, .13, .02).mul(fall(.0, .16, vS.z)).mul(step(.98, kind.y));
-          const tone = select(k.greaterThan(1.5), grey, cold).mul(n.mul(.7).add(.65)).add(lamp.mul(select(k.greaterThan(1.5), float(.3), float(.36))).mul(n.mul(.5).add(.75))).add(fire);
-          return vec4(mix(fogColor, tone, clear(dist, .8)).mul(cover), cover);
+          const p = vP, k = kind.x, column = k.greaterThan(1.5), way = uEye.sub(p).toVar(), dist = length(way).toVar(), slant = abs(way.y).div(dist).toVar(), dx = TSL.dFdx(vQ).toVar(), dy = TSL.dFdy(vQ).toVar(), out = vec4(0).toVar();
+          const core = float(1).sub(across.x.mul(across.x)).sub(across.y.mul(across.y).mul(vF.w.max(select(column, float(0), float(.35))))).toVar();
+          // lying mist: there is none before one's eyes, and seen from its edge it is no line
+          const there = vS.x.mul(select(column, float(1), select(k.lessThan(.5), smoothstep(.006, .075, slant).mul(smoothstep(1.6, 7, dist)).mul(.62), fall(.35, 1, across.y.mul(.5).add(.5)).mul(smoothstep(8, 20, dist)).mul(.3)))).toVar();
+          If(core.greaterThan(0).and(there.greaterThan(.002)), () => {
+            const big = texture(field, vQ).grad(dx, dy).toVar(), fine = texture(field, vQ.mul(2.6).add(big.r.mul(.22)).sub(uDrift.zw.mul(1.4))).grad(dx.mul(2.7), dy.mul(2.7)).toVar(), n = select(column, big.b.mul(.5).add(fine.b.mul(.5)), big.r.mul(.62).add(fine.g.mul(.38))).toVar();
+            const body = smoothstep(0, vF.z, core.mul(1.1).add(n.sub(.6).mul(vF.x)).sub(vF.y)).mul(core.mul(3).clamp(0, 1)).toVar();
+            // (it is as thick as the way through it is long)
+            const cover = select(k.lessThan(.5), float(1).sub(exp(body.mul(-.1).div(max(slant, .05)))), body).mul(there).toVar();
+            If(cover.greaterThan(.003), () => {
+              // nothing of it stands in a house: under a roof it ends, and thins out before a wall, or it would be cut off there
+              const inB = textureLevel(lightB, p.xz.div(WINDOW), 0).toVar(), ends = y => fall(.1, .9, y.mul(16).sub(p.y));
+              If(column.not(), () => { cover.mulAssign(ends(inB.z)); If(cover.greaterThan(.003), () => { const to = way.xz.div(dist), roof = m => ends(textureLevel(lightB, p.xz.sub(to.mul(m)).div(WINDOW), 0).z); cover.mulAssign(roof(.7).add(roof(1.8)).add(roof(3.2)).div(3)); }); });
+              If(cover.greaterThan(.003), () => {
+                const inA = textureLevel(lightA, p.xz.div(WINDOW), 0).toVar(), falters = float(1).toVar(); If(inB.w.greaterThan(.002), () => { falters.assign(mix(float(1), beat(vec3(p.x, 0, p.z).add(uOrigin)), inB.w)); });
+                const above = p.y.sub(inA.w.mul(16)).max(0), lit = lamplight(inA).mul(falters).div(above.mul(above).mul(.6).add(1)).toVar(), tone = vT.rgb.mul(n.mul(.7).add(.65)).toVar(), share = float(.36).toVar();
+                // (only smoke and steam rise out of the lamps' reach, and only smoke comes from a fire)
+                If(column, () => { const burns = step(.98, kind.y); share.assign(mix(float(.3), float(.09), burns)); lit.mulAssign(fall(6, 11, p.y)); tone.addAssign(vec3(.55, .13, .02).mul(fall(.0, .16, vS.z)).mul(burns)); });
+                tone.addAssign(lit.mul(share).mul(n.mul(.5).add(.75)).div(max(max(lit.r, lit.g), lit.b).mul(.6).add(1)));        // (it takes the lamps' colour, never more light than it can hold)
+                out.assign(vec4(mix(fogColor, tone, vT.w).mul(cover), cover));
+              });
+            });
+          });
+          TSL.Discard(out.a.lessThanEqual(0)); return out;
         })();
         return m;
       });
