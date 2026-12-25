@@ -228,3 +228,21 @@ test('what is in view is on the list, what is not is passed over, and no detail 
     const before = packs.map(p => p.level.slice()); pace(); pace(); let flips = 0; packs.forEach((p, i) => p.level.forEach((l, j) => { if (l !== before[i][j]) flips++; })); assert.equal(flips, 0, `${flips} things flicker between two details`);
   }
 });
+
+test('a shape is painted from its skin inwards, whole and in its old order within a layer', () => {
+  // a box in a box in a box, the innermost first in the file: squares of two triangles, looking outwards
+  const pos = [], from = [], box = (x, y, z, r) => { for (const [a, b, c] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) for (const side of [-1, 1]) {
+    const k = pos.length / 3, mid = [x, y, z]; for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const p = mid.slice(); p[c] += r * side; p[a] += r * u; p[b] += r * w * side; pos.push(...p); } from.push(k, k + 1, k + 2, k, k + 2, k + 3); } };
+  const spare = 5; for (const r of [1, 2.5, 4]) box(3, 5, -2, r); const at = 6, to = new Uint32Array(at + from.length), shifted = [...new Array(spare * 3).fill(99), ...pos];
+  P.outside(from, shifted, spare, to, at); assert.deepEqual([...to.subarray(0, at)], [0, 0, 0, 0, 0, 0]);
+  const tri = (l, i) => l.slice(i * 3, i * 3 + 3).join(), was = Array.from({ length: from.length / 3 }, (_, i) => tri(from.map(k => k + spare), i)), is = was.map((_, i) => tri([...to.subarray(at)], i));
+  assert.deepEqual([...is].sort(), [...was].sort(), 'no triangle is lost or turned round');
+  assert.deepEqual(is, [...was.slice(24), ...was.slice(12, 24), ...was.slice(0, 12)]);
+});
+
+test('the nearest wall counts, not the middle: how far off each thing of the list is', () => {
+  const kinds = [{ far: 400, d1: 100, d2: 200, r: 8, mid: 3, casts: false, first: 0, levels: 1, top: 6, wide: Math.hypot(6, 5), sideX: 6, sideZ: 5 }], out = new Float32Array(64 * 8), list = P.lister({ kinds, order: [0], out }), pack = P.packer(kinds);
+  const data = [40, 0, 20, 1, 0, 0, 0, .5, 40, 0, 60, 1, Math.PI / 2, 0, 0, .5], see = { x: 40, y: 1.7, z: 0, fx: 0, fy: 0, fz: 1, angle: 1 };
+  assert.equal(list.make([pack(0, 0, B, [{ kind: 0, data }])], 1, see, null, 0, 0), 2);
+  const near = [...list.away.subarray(0, 2)].map(v => Math.round(v)); assert.deepEqual(near.sort((a, b) => a - b), [15, 54]); assert.equal(Math.round(list.close[0]), 15);
+});

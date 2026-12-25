@@ -95,7 +95,7 @@
     id: 'town', min: { x: -40 * BLOCK, z: -40 * BLOCK }, max: { x: 40 * BLOCK, z: 48 * BLOCK },
     edge: { depth, wall: 1.2, clear: 6 }, regions: LANDS, warp: .3, roads,
     channels: ['asphalt', 'cobble', 'pave', 'gravel', 'wet', 'grass', 'mud', 'yard'], sets: ['grass'], ground: { grass: .7, wet: .3, mud: .1 }, ceiling: 130,
-    tiers: { high: { lean: true, ones: 800, view: 380, speck: 3.2, aniso: 3 }, medium: { lean: true, ones: 800, view: 300, speck: 5, aniso: 2 }, low: { lean: true, bare: true, flashes: 1, ones: 800, view: 190, range: .45, speck: 12, lod: Object.freeze([0, 7]), aniso: 1 } }
+    tiers: { high: { lean: true, ones: 1600, view: 380, speck: 3.2, aniso: 3, lod: Object.freeze([9, 26]) }, medium: { lean: true, ones: 1600, view: 300, speck: 5, aniso: 2, lod: Object.freeze([6.5, 19]) }, low: { lean: true, bare: true, flashes: 1, ones: 800, view: 190, range: .45, speck: 12, lod: Object.freeze([0, 7]), aniso: 1 } }
   });
 
   // Each kind of thing in view is a draw of its own, and each that throws a shadow a second one; in a town there are many
