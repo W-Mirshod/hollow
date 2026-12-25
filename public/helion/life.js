@@ -229,7 +229,7 @@
 
     /* ---------- draws ---------- */
     const meshes = [];
-    const attr = (g, name, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(THREE.DynamicDrawUsage); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
+    const attr = (g, name, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
     // Marks elements from .. from + n for upload (one window an attribute: the smallest that holds all that changed).
     function push(a, from, n) {
       if (n <= 0) return;
