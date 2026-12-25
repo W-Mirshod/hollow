@@ -9,9 +9,9 @@
 // is what happens in it. The first half is pure rules and runs in node for tests/city.test.js; create() hosts the world
 // (stream, sky, ground, life, sound), moves the creatures and shows the night on the game's own scene.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) { require('./plain/light.js'); require('./plain/nav.js'); module.exports = factory(require('./town/all.js')); }
-  else root.HollowCity = factory(root.HollowTown);
-})(typeof self !== 'undefined' ? self : this, function (P) {
+  if (typeof module === 'object' && module.exports) { require('./plain/light.js'); require('./plain/nav.js'); module.exports = factory(require('./town/all.js'), require('./difficulty.js')); }
+  else root.HollowCity = factory(root.HollowTown, root.HollowDifficulty);
+})(typeof self !== 'undefined' ? self : this, function (P, D) {
   'use strict';
 
   /* ================================================================ rules */
@@ -24,6 +24,12 @@
   const RIDE = 13;                                   // seconds the town is seen from above before the night is over
   const PAD_R = 4.2;                                 // reach of the landing pad
   const ROLL = Object.freeze({ first: 5, every: 120, window: 32, marked: 24 }); // first: after the first fuse is in hand
+  // By the level's place in the run (difficulty.js), first without one: seconds at the mast alone, and seconds to reach a lit house.
+  const PLACE = Object.freeze({ hold: Object.freeze([HOLD.solo, 45, 60, 75, 90]), window: Object.freeze([ROLL.window, 40, 32, 26, 20]) });
+  // The tricks of the harder places. AMBUSH: a Grinner drives a survivor down the street while a Lurker has gone round and stands at
+  // its far end (`far` metres off, in sight), until they are `near` it or `wait` seconds are over. SIEGE: whoever stays `stay` seconds
+  // in one lit house has a Lurker at its wall, heard for `beat` seconds; then that lamp is out.
+  const AMBUSH = Object.freeze({ far: [17, 32], near: 10, wait: 16 }), SIEGE = Object.freeze({ stay: 34, beat: 4.2, look: .5 });
   // The Lurker breaking a lamp; lit houses it leaves within so many metres. Its first one is broken before somebody's eyes: a
   // house so near and so far down the street they look along; until `show` seconds of the night it waits for such a one.
   const LURK = Object.freeze({ first: 32, every: [38, 60], keep: 3, round: 95, eyes: [8, 23], show: 110, flick: [.4, .5, 1, 1.18, 1.3, 1.5] });
@@ -118,13 +124,13 @@
   }
 
   /* ---------- the night ---------- */
-  function initialState(S, players = 1) {
-    return { seed: S.seed, players, stage: 'search', clock: 0, map: 0, key: 0, breaker: 0, fuses: S.fuses.map(() => 0), flares: S.flares.map(() => 0), hold: 0, evacLeft: EVAC, landT: 0, boardT: 0, goneT: 0, aboard: [], calls: 0,
+  function initialState(S, players = 1, tier = D.PLAIN) {
+    return { seed: S.seed, players, tier, stays: new Map(), stayT: 0, stage: 'search', clock: 0, map: 0, key: 0, breaker: 0, fuses: S.fuses.map(() => 0), flares: S.flares.map(() => 0), hold: 0, evacLeft: EVAC, landT: 0, boardT: 0, goneT: 0, aboard: [], calls: 0,
       roll: { next: Infinity, open: 0, n: 0 }, marked: [], lurk: LURK.first, lurks: 0, mimic: MIMIC.after, dip: 0, doors: new Map(), wake: S.wake, wakeT: 0 };
   }
   const count = l => { let n = 0; for (const v of l) if (v) n++; return n; };
   const fusesTaken = st => count(st.fuses);
-  const holdFor = st => st.players > 1 ? HOLD.coop : HOLD.solo;
+  const holdFor = st => Math.round(PLACE.hold[st.tier.place] * (st.players > 1 ? HOLD.coop / HOLD.solo : 1)), windowFor = st => PLACE.window[st.tier.place];
   // What burns, group by group: the street lamps go out while the roll is called, and for good when the helicopter comes (it
   // cannot see the pad then); what hangs on the breaker (the tunnels and the streets round the waterworks) is dark until somebody
   // throws it, comes on lamp by lamp, and is gone again for a moment when a fuse is pulled down there (dip): then even the tunnels'
@@ -175,6 +181,15 @@
   }
   // The Lurker's own hand on a lamp: it is out for good, for everybody.
   function snuff(world, l) { world.setLamp(l.id, false); return { type: 'lamp', id: l.id, x: l.x, z: l.z }; }
+  // No light lasts: who has been in the same lit house for long gets a Lurker at its wall, for the lamp over their head. Never while
+  // the roll is called, never the last light about, nor one the story spares. (They leave, or go out and meet it.)
+  function linger(S, st, world, targets, dt, lurk, ev) {
+    for (const t of targets) {
+      const l = isUnder(t.z) ? null : lampOver(world, t.x, t.z); let s = st.stays.get(t.id); if (!s) st.stays.set(t.id, s = { lamp: '', t: 0 });
+      if (!l || world.strength(l) <= .3 || spared(S, st, l)) { s.lamp = ''; s.t = 0; continue; } if (s.lamp !== l.id) { s.lamp = l.id; s.t = 0; } s.t += dt;
+      if (s.t < SIEGE.stay / st.tier.tempo || litNear(world, t.x, t.z, LURK.round).length < 2) continue; s.t = 0; if (lurk) lurk(l, false, true); else ev.push(snuff(world, l));
+    }
+  }
   const above = list => { for (const t of list) if (!isUnder(t.z)) return true; return false; };
   // One step of the night on the host (or solo). targets: the survivors [{ id, x, z, hidden }]. Returns what happened, for
   // present() to show. lurk: who breaks lamps (create()'s creature); without one they go out by themselves.
@@ -203,18 +218,19 @@
       if (rc.open > 0) {
         rc.open -= dt;
         if (rc.open <= 0) {
-          rc.open = 0; rc.next = ROLL.every; rc.n++;
+          rc.open = 0; rc.next = ROLL.every / st.tier.tempo; rc.n++;
           const out = targets.filter(t => !t.hidden && !isUnder(t.z) && !inLight(world, t)).map(t => String(t.id));
           st.marked = out.map(id => ({ id, t: ROLL.marked })); ev.push({ type: 'rollEnd', out });
         }
-      } else if (rc.next < Infinity) { rc.next = Math.max(up ? -1 : 2, rc.next - dt); if (rc.next <= 0) { rc.open = ROLL.window; ev.push({ type: 'roll', n: rc.n + 1 }); } }
+      } else if (rc.next < Infinity) { rc.next = Math.max(up ? -1 : 2, rc.next - dt); if (rc.next <= 0) { rc.open = windowFor(st); ev.push({ type: 'roll', n: rc.n + 1 }); } }
     }
     if (st.marked.length) { for (const m of st.marked) m.t -= dt; if (st.marked.some(m => m.t <= 0)) st.marked = st.marked.filter(m => m.t > 0); }
     st.lurk -= dt;
     if (st.lurk <= 0) {
-      const rnd = P.dice((st.seed + Math.floor(st.clock * 10)) | 0); st.lurk = LURK.every[0] + rnd() * (LURK.every[1] - LURK.every[0]);
+      const rnd = P.dice((st.seed + Math.floor(st.clock * 10)) | 0); st.lurk = (LURK.every[0] + rnd() * (LURK.every[1] - LURK.every[0])) / st.tier.tempo;
       const l = prey(S, st, world, targets, rnd); if (l === undefined) st.lurk = 1.5; else if (l) { const first = !st.lurks++ && st.clock < LURK.show; if (lurk) lurk(l, first); else ev.push(snuff(world, l)); }
     }
+    if (st.tier.tricks > 1 && st.stage === 'search' && !(rc.open > 0) && (st.stayT += dt) >= SIEGE.look) { linger(S, st, world, targets, st.stayT, lurk, ev); st.stayT = 0; }
     st.mimic -= dt;
     if (ev.length || st.stage === 'gone') power(st, world);
     return ev;
@@ -282,6 +298,9 @@
     let vis = 0, frameN = 0, nextId = 1, lastTargets = [], quiet = false, rush = 1, baseline = false;   // baseline: host by handoff, a partner's first hit report sets their totals (adopt)
     const bodies = [], dealt = new Map(), applied = new Map(), shotSeen = new Map(), heard = [];
     let spawnT = 30, waveT = 12, mimicT = 0, butcher = null;
+    // How hard it is here (difficulty.js): T is the level's tier, D.PLAIN for the night played by itself; tide: how a fight builds and rests.
+    let T = D.PLAIN, tide = D.tide(T), drives = 0;
+    const setTier = t => { if (t === T) return; T = t; tide = D.tide(T); if (st) st.tier = T; };
 
     /* ---------- the town ---------- */
     // Shapes, sky, ground, life and sound (public/town), made when the level is first loaded and given back when it is left.
@@ -599,8 +618,8 @@
     function spawn(type, x, z, id, state = 'rise', name = '') {
       const K = KINDS[type], g = new THREE.Group(), inner = new THREE.Group(), head = new THREE.Object3D(); g.add(inner, head); live.add(g); head.position.set(0, K.head, .15 * K.size / 2); g.userData.head = head; g.userData.headHeight = K.head;
       const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, city: true, boss: !!K.boss, g, inner, name, stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height }, deathLine: K.death,
-        pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.hp, max: K.hp, state, t: 0, goal: { x, z, on: false }, wander: { x, z, t: 0 }, lost: 99, prey: null, preyD: 0, hush: null,
-        attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, cr: null, rig: null, stuck: 0, bashT: 0, bashDoor: null, via: null, viaT: 0, stare: 0, trail: null, creep: null, wait: null, march: false, alone: 0 };
+        pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.boss ? K.hp : K.hp * T.health, max: K.boss ? K.hp : K.hp * T.health, state, t: 0, goal: { x, z, on: false }, wander: { x, z, t: 0 }, lost: 99, prey: null, preyD: 0, hush: null,
+        attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, cr: null, rig: null, stuck: 0, bashT: 0, bashDoor: null, via: null, viaT: 0, stare: 0, trail: null, creep: null, wait: null, post: null, march: false, alone: 0 };
       dress(e); bodies.push(e); if (state === 'rise' && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7, type); return e;
     }
     function removeBody(e) {
@@ -608,19 +627,40 @@
       if (e.cr) { const h = e.g.userData.head; if (h.parent !== e.g) e.g.add(h); e.cr.mixer.stopAllAction(); e.cr.model.removeFromParent(); pools.get(e.type).push(e.cr); e.cr = e.mixer = null; }
     }
     function clearEnemies() { for (const e of bodies) removeBody(e); bodies.length = 0; }
-    const aliveN = () => { let n = 0; for (const e of bodies) if (e.state !== 'dead') n++; return n; }, cap = () => (quality() === 'low' ? 6 : 8) + Math.min(2, players - 1);
+    const aliveN = () => { let n = 0; for (const e of bodies) if (e.state !== 'dead') n++; return n; }, low = () => quality() === 'low', cap = () => D.crowd(T, (low() ? 6 : 8) + Math.min(2, players - 1), low(), players);
     // Something comes out of the dark near a survivor, never in their sight: out of a doorway, a drain, an alley (the world's
-    // `graves`), or where there is room.
+    // `graves`), or where there is room. way: from that side (radians), if there is room on it.
     const _p = { x: 0, z: 0 };
-    function emerge(type, targets, from = 24, to = 44, at = null) {
+    function emerge(type, targets, from = 24, to = 44, at = null, way = null) {
       const t = at || (targets.length ? targets[Math.random() * targets.length | 0] : null); if (!t || aliveN() >= cap() && !KINDS[type].boss) return null;
       for (let i = 0; i < 14; i++) {
-        const a = rand(0, TAU), d = rand(from, to), x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d; if (isUnder(z) !== isUnder(t.z)) continue;
+        const a = way === null ? rand(0, TAU) : way + rand(-1, 1) * (.3 + i * .09), d = rand(from, to), x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d; if (isUnder(z) !== isUnder(t.z)) continue;
         const g = world.grave(x, z, 10); _p.x = g ? g[0] : x; _p.z = g ? g[1] : z; if (!world.clear(_p.x, _p.z, .5) || !g && lampOver(world, x, z)) continue;
         let seen = false; for (const q of targets) { const far = gap(q, _p); if (far < from * .75 || far < 60 && nav.sees(q, _p)) { seen = true; break; } }
         if (!seen) return spawn(type, _p.x, _p.z, 0, type === 'mimic' ? 'roam' : 'rise');
       }
       return null;
+    }
+    // So many together round one of the survivors, from as many sides as the level has; they know where to. kind: (i) -> which.
+    function band(n, kind, targets, from, to) {
+      const t = targets[Math.random() * targets.length | 0]; if (!t) return 0; let came = 0;
+      const ways = D.sides(T, n, rand(0, TAU)); for (let i = 0; i < n; i++) { const e = emerge(kind(i), targets, from, to, t, ways[i]); if (e) { came++; sic(e, t); } } return came;
+    }
+    const sic = (e, t) => { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; };
+    // Drive and wait: down the street ahead of a survivor a Lurker takes its stand, and behind them a Grinner comes running.
+    const _end = { x: 0, z: 0 };
+    function drive(targets) {
+      const t = targets[Math.random() * targets.length | 0]; if (!t || isUnder(t.z)) return false; const w = went.get(t.id), go = w && Math.hypot(w.mx, w.mz) > .004 ? Math.atan2(w.mz, w.mx) : Math.atan2(-Math.cos(t.yaw || 0), -Math.sin(t.yaw || 0)); let found = false;
+      for (let i = 0; !found && i < 7; i++) for (let d = AMBUSH.far[1]; !found && d >= AMBUSH.far[0]; d -= 3) { const a = go + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .3; _end.x = t.x + Math.cos(a) * d; _end.z = t.z + Math.sin(a) * d; found = nav.open(_end.x, _end.z) && !lampOver(world, _end.x, _end.z) && nav.sees(t, _end); }
+      if (!found) return false; const x = _end.x, z = _end.z, l = emerge('lurker', targets, 14, 30, _end); if (!l) return false; l.post = { x, z, t: 0, there: false };
+      const g = emerge('grinner', targets, 26, 42, t, go + Math.PI); if (g) sic(g, t); return true;
+    }
+    // The one that waits: along the houses to its place, there upright and still, its face to whoever is being driven.
+    function waitOn(e, dt, targets) {
+      const p = e.post; let t = null, d = 1e9; for (const q of targets) if (!q.hidden && isUnder(q.z) === isUnder(e.pos.z)) { const v = gap(q, e.pos); if (v < d) { d = v; t = q; } } p.t += dt;
+      if (!t || d < AMBUSH.near || p.t > (p.there ? AMBUSH.wait : 14)) { e.post = null; if (t) { sic(e, t); e.then = null; e.state = 'hunt'; env.voice(KINDS[e.type].kind, 'spot', e.pos.x, KINDS[e.type].head, e.pos.z, .9, e.type); } return; }
+      if (!p.there) { if (gap(p, e.pos) > .8 && e.stuck < 1.2) { stride(e, p, KINDS[e.type].chase * .85, dt, false); return; } p.there = true; p.t = 0; if (!cry('strain', e.pos.x, e.pos.z, { gain: 2.4 })) env.voice(KINDS[e.type].kind, 'idle', e.pos.x, KINDS[e.type].head, e.pos.z, .9, e.type); }
+      e.still = true; e.yaw = angle(e.yaw, Math.atan2(t.x - e.pos.x, t.z - e.pos.z), Math.min(1, dt * 6));
     }
     // A noise: whoever hunts here and hears it goes to see.
     function hear(x, z, r) { if (heard.length < 12) heard.push({ x, z, r }); }
@@ -656,15 +696,15 @@
       // Whom it can see (looked for ten times a second); the marked it always knows.
       if ((frameN + e.id) % 6 === 0 || e.prey === null && (frameN + e.id) % 3 === 0) {
         e.prey = null; let bd = 1e9; for (const t of targets) {
-          if (t.hidden || isUnder(t.z) !== isUnder(e.pos.z)) continue; const d = gap(t, e.pos), sight = e.march ? 15 : e.creep && e.creep.bold ? 6 : K.vision;
+          if (t.hidden || isUnder(t.z) !== isUnder(e.pos.z)) continue; const d = gap(t, e.pos), sight = e.march ? 15 : e.creep && (e.creep.bold || e.creep.siege) || e.post ? 6 : K.vision * T.senses;
           if (d < bd && (isMarked(t.id) || d < sight && (d < 2.2 || nav.sees(e.pos, t)))) { bd = d; e.prey = t.id; }
         }
       }
       let best = null, bd = 1e9; if (e.prey !== null) for (const t of targets) if (t.id === e.prey) { best = t; bd = gap(t, e.pos); }
-      if (best) { e.goal.x = best.x; e.goal.z = best.z; e.goal.on = true; e.lost = 0; e.march = false; if (e.state === 'roam') { e.state = 'hunt'; e.creep = null; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9, e.type); } }
+      if (best) { e.goal.x = best.x; e.goal.z = best.z; e.goal.on = true; e.lost = 0; e.march = false; if (e.state === 'roam') { e.state = 'hunt'; e.creep = e.post = null; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9, e.type); } }
       else {
         e.lost += dt;
-        for (const n of heard) if (isUnder(n.z) === isUnder(e.pos.z) && gap(n, e.pos) < n.r * K.hearing) { if (e.march) continue; e.goal.x = n.x; e.goal.z = n.z; e.goal.on = true; if (e.state === 'roam') e.state = 'hunt'; e.lost = Math.min(e.lost, 2); }
+        for (const n of heard) if (isUnder(n.z) === isUnder(e.pos.z) && gap(n, e.pos) < n.r * K.hearing * T.senses) { if (e.march || e.post || e.creep && e.creep.siege) continue; e.goal.x = n.x; e.goal.z = n.z; e.goal.on = true; if (e.state === 'roam') e.state = 'hunt'; e.lost = Math.min(e.lost, 2); }
         if (e.state === 'hunt' && (e.lost > 9 || e.goal.on && gap(e.goal, e.pos) < 1.2 && e.lost > 1)) { e.state = 'roam'; e.goal.on = false; }
       }
       if (e.state === 'attack') {
@@ -673,20 +713,21 @@
       }
       if (best && bd < K.reach && (bd < 1 || nav.sees(e.pos, best, 1.2))) {
         e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 10));
-        if (e.cool <= 0) { e.cool = K.cooldown; e.struck = 0; e.state = 'attack'; e.t = 0; env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9, e.type); } return;
+        if (e.cool <= 0) { e.cool = K.cooldown * T.react; e.struck = 0; e.state = 'attack'; e.t = 0; env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9, e.type); } return;
       }
       if (e.state === 'attack') return;
       // Caught in a survivor's eyes across the street: it stops dead and stares, then comes on in a lurch.
       if (CAI && e.state === 'hunt' && e.type !== 'hound' && best) {
-        if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? 1.2 : CAI.CAUGHT.budget);
+        if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? 1.2 : T.tricks > 2 ? .45 : CAI.CAUGHT.budget * T.react);
         if (e.caught.still) { e.still = true; e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 8)); return; }
       }
       if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (!e.creep) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6, e.type); }
+      if (e.creep && e.creep.siege) { if (e.state !== 'hunt') { creepOn(e, dt, targets); return; } letGo(e); } if (e.post && e.state === 'roam') { waitOn(e, dt, targets); return; }
       // At a shut door: it stands there and beats on it until it gives.
       if (e.state === 'bash') {
         const d = e.bashDoor; if (!d || st.doors.get(d.id)) { e.state = 'hunt'; e.t = 0; e.via = null; return; } const was = e.bashT; e.bashT += dt; e.yaw = angle(e.yaw, Math.atan2(midX(d) - e.pos.x, midZ(d) - e.pos.z), Math.min(1, dt * 8));
         if (Math.floor(e.bashT / .62) !== Math.floor(was / .62)) { e.attackN++; hear(d.x, d.z, NOISE.bash); }
-        if (e.bashT > (e.boss ? 1.3 : 4.4)) { setDoor(d.id, 2); present({ type: 'broken', id: d.id }, true); e.state = 'hunt'; e.t = 0; e.via = null; }
+        if (e.bashT > (e.boss ? 1.3 : 4.4 * T.react)) { setDoor(d.id, 2); present({ type: 'broken', id: d.id }, true); e.state = 'hunt'; e.t = 0; e.via = null; }
         else if (e.lost > 9) { e.state = 'roam'; e.via = null; } return;
       }
       if (e.march) {                                 // (down the middle, and only at the square over to the pad)
@@ -719,7 +760,7 @@
     // The Lurker on its way to a lamp, along the walls, still as long as anybody looks; then the house goes dark. The first of the
     // night (bold) lets itself be watched: it walks up to the lit front, looks in, the light in there flutters, and it reaches.
     function creepOn(e, dt, targets) {
-      const K = KINDS.lurker, c = e.creep; c.t += dt; if ((frameN + e.id) % 5 === 0 && !c.bold) c.seen = lookedAt(e, targets, 34); if (c.seen && !c.done) { e.still = true; c.stare += dt; if (c.stare > 3.2) { e.creep = null; e.state = 'hunt'; const t = targets[0]; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; } } return; }
+      const K = KINDS.lurker, c = e.creep; c.t += dt; if (c.siege) { besiege(e, c, dt, targets); return; } if ((frameN + e.id) % 5 === 0 && !c.bold) c.seen = lookedAt(e, targets, 34); if (c.seen && !c.done) { e.still = true; c.stare += dt; if (c.stare > 3.2) { e.creep = null; e.state = 'hunt'; const t = targets[0]; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; } } return; }
       if (c.t > (c.bold ? 40 : 60) || world.strength(c.lamp) <= 0 && !c.done) { if (c.bold && !c.done) out(c.lamp); e.creep = null; return; }
       const near = c.bold ? gap(c.at, e.pos) < .7 || e.stuck > 1.5 && gap(c.at, e.pos) < 3 : within(c.lamp.house, e.pos.x, e.pos.z, 1.1) || gap(c.lamp, e.pos) < 2.4; if (!near && !c.done) { stride(e, c.bold ? c.at : c.lamp, K.walk * (c.bold ? 2.2 : 1.7), dt, false); return; }
       e.yaw = angle(e.yaw, Math.atan2(c.lamp.x - e.pos.x, c.lamp.z - e.pos.z), Math.min(1, dt * 6)); e.still = true; if (c.bold && !c.wait) cry('strain', e.pos.x, e.pos.z, { gain: 2.4 }); c.wait += dt; const long = c.bold ? 2.2 : 1.1;
@@ -727,10 +768,20 @@
       if (c.wait > long - .4 && !c.arm) { c.arm = true; e.attackN++; e.seenAttack = e.attackN; } if (c.wait > long && !c.done) { c.done = true; out(c.lamp); }
       if (c.wait > long + 1.5) { e.creep = null; e.wander.t = 0; }
     }
+    // At the wall of a house somebody will not leave: it beats on it, the light in there flutters, and then that is out. It waits
+    // as long as the roll is called, and lets go of the lamp when it is shot.
+    function letGo(e) { const l = e.creep.lamp; e.creep = null; if (world.strength(l) > 0) { world.setLamp(l.id, 1); note('l', l.id, 1); } }
+    function besiege(e, c, dt, targets) {
+      const K = KINDS.lurker, l = c.lamp, there = gap(c.at, e.pos) < .9 || within(l.house, e.pos.x, e.pos.z, 1.1); if (c.t > 45 || world.strength(l) <= 0) { letGo(e); e.state = 'roam'; return; }
+      if (e.state === 'roam' && !there) { stride(e, c.at, K.walk * 2.4, dt, false); if (e.stuck < 2) return; e.creep = null; return; }
+      e.state = 'bash'; e.still = false; e.yaw = angle(e.yaw, Math.atan2(l.x - e.pos.x, l.z - e.pos.z), Math.min(1, dt * 6)); const was = c.wait; if (st.roll.open > 0) { e.still = true; return; } c.wait += dt;
+      if (Math.floor(c.wait / .7) !== Math.floor(was / .7)) { e.attackN++; const v = c.beat++ % 2 ? 1 : .55; world.setLamp(l.id, v); note('l', l.id, v); present({ type: 'flutter', x: l.x, z: l.z }, true); }
+      if (c.wait < SIEGE.beat) return; e.creep = null; out(l); e.state = 'hunt'; e.t = 0; let t = null; for (const q of targets) if (!t || gap(q, e.pos) < gap(t, e.pos)) t = q; if (t) { sic(e, t); e.then = null; }
+    }
     const out = l => { const ev = snuff(world, l); note('l', l.id, 0); present(ev, true); };
-    function sendLurker(l, first = false) {
-      let best = null, bd = 60; if (!first) for (const e of bodies) if (e.type === 'lurker' && e.state === 'roam' && !e.creep) { const d = gap(e.pos, l); if (d < bd) { bd = d; best = e; } }
-      if (!best) best = emerge('lurker', lastTargets, first ? 8 : 14, 30, l); if (best) best.creep = { lamp: l, at: sill(l), t: 0, wait: 0, stare: 0, seen: false, arm: false, done: false, bold: first, beat: 0 }; else out(l);
+    function sendLurker(l, first = false, siege = false) {
+      let best = null, bd = 60; if (!first) for (const e of bodies) if (e.type === 'lurker' && e.state === 'roam' && !e.creep && !e.post) { const d = gap(e.pos, l); if (d < bd) { bd = d; best = e; } }
+      if (!best) best = emerge('lurker', lastTargets, first ? 8 : 14, 30, l); if (best) best.creep = { lamp: l, at: sill(l), t: 0, wait: 0, stare: 0, seen: false, arm: false, done: false, bold: first, siege, beat: 0 }; else if (!siege) out(l);
     }
     // The Mimic: walks like one of you, stops in doorways and looks at you. Come close, or hold your eyes on it too long, and it
     // comes apart. Or it waits behind a door in a house with a light on, and knocks from inside.
@@ -762,7 +813,7 @@
       const t = targets.length ? targets[Math.random() * targets.length | 0] : null; if (!t || isUnder(t.z)) return false; let best = null, bd = 60;
       for (const d of doorsNear(world, t.x, t.z, 50).slice()) { if (st.doors.get(d.id) || S.sealed.doors.includes(d.id)) continue; const x = midX(d), z = midZ(d), far = Math.hypot(x - t.x, z - t.z); if (far < 9 || far > bd) continue; const l = houseBehind(d); if (!l || world.strength(l) < .3 || targets.some(q => within(l.house, q.x, q.z, 1))) continue; bd = far; best = { d, l, x, z }; }
       if (!best) return false; const { d, l, x, z } = best, s = Math.sin(d.yaw), c = Math.cos(d.yaw), side = (l.house[0] - x) * s + (l.house[1] - z) * c > 0 ? 1 : -1; _p.x = x + s * side * 1.25; _p.z = z + c * side * 1.25; world.resolve(_p, .32);
-      const e = mimicOut() || spawn('mimic', _p.x, _p.z, 0, 'roam', wornName()); e.pos.x = _p.x; e.pos.z = _p.z; e.wait = { door: d, yaw: Math.atan2(s * side, c * side), t: 1.5, left: ROLL.window - 4, knocks: 0, met: 0 }; e.yaw = e.wait.yaw; return true;
+      const e = mimicOut() || spawn('mimic', _p.x, _p.z, 0, 'roam', wornName()); e.pos.x = _p.x; e.pos.z = _p.z; e.wait = { door: d, yaw: Math.atan2(s * side, c * side), t: 1.5, left: windowFor(st) - 4, knocks: 0, met: 0 }; e.yaw = e.wait.yaw; return true;
     }
     const houseBehind = d => { _lamps.length = 0; world.spots('lamps', d.x, d.z, 14, _lamps); for (const l of _lamps) if (l.house && within(l.house, midX(d), midZ(d), .7)) return l; return null; };
 
@@ -793,7 +844,7 @@
     const queue = [], later = (t, fn) => { queue.push({ t, fn }); };
     const say = text => { if (!quiet) env.msg(text, 3.2); }, announce = (title, kicker, tone, duration = 3) => { if (!quiet) env.banner(title, { tone, kicker, duration }); };
     // From one step to the next there is more of them, and it is worse.
-    const wave = (n, type, from, to) => { for (let i = 0; i < n; i++) { const e = emerge(typeof type === 'function' ? type(i) : type, lastTargets, from, to); if (e) { const t = lastTargets[i % Math.max(1, lastTargets.length)]; e.state = 'rise'; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; } } } };
+    const wave = (n, type, from, to) => { if (T.place) { band(Math.max(1, Math.round(n * T.most / 10)), typeof type === 'function' ? type : () => type, lastTargets, from, to); return; } for (let i = 0; i < n; i++) { const e = emerge(typeof type === 'function' ? type(i) : type, lastTargets, from, to); if (e) { const t = lastTargets[i % Math.max(1, lastTargets.length)]; e.state = 'rise'; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; } } } };
     // The town's own small tricks (life.js), where the story wants one: near a place, or wherever it fits.
     const trick = (after, ...kinds) => later(after, () => { const l = scenery.life; if (l && l.scare) for (const [kind, x, z] of kinds) if (l.scare(kind, x, z)) break; });
     function present(ev, host) {
@@ -818,7 +869,7 @@
       else if (t === 'gone') { if (!ev.aboard || !ev.aboard.includes(String(me()))) announce('IT LEFT WITHOUT YOU', 'The mast can call it back', 'danger', 4); else later(2.4, () => groan(1)); }
       else if (t === 'dark') breakers();
       else if (t === 'again') say('Power the mast again');
-      else if (t === 'roll') { announce('WHO IS ALIVE?', `Get inside a lit house. ${ROLL.window} seconds`, 'danger', 3.6); siren(ROLL.window); if (host && ev.n > 1) later(5, () => mimicWaits(lastTargets)); }
+      else if (t === 'roll') { announce('WHO IS ALIVE?', `Get inside a lit house. ${windowFor(st)} seconds`, 'danger', 3.6); siren(windowFor(st)); if (host && ev.n > 1) later(5, () => mimicWaits(lastTargets)); }
       else if (t === 'rollEnd') {
         const out = ev.out.includes(String(me())); later(1.2, () => cry('doors', undefined, undefined, { near: out })); if (out) { announce('YOU DID NOT ANSWER', 'They know where you are now. Run', 'danger', 3.2); later(.5, () => env.shake(.3)); } else announce('ANSWERED', ev.out.length ? `${ev.out.length} of you stayed in the dark` : 'Everyone is in the light. For now', 'objective', 2.4);
         if (host && ev.out.length) later(1, () => wave(1 + Math.min(2, st.roll.n), i => i === 1 ? 'lurker' : 'grinner', 20, 36));
@@ -852,10 +903,10 @@
     }
     const went = new Map();                          // where each survivor stood last: who went down a hatch, and what goes after them
     function follow(t) {
-      let w = went.get(t.id); if (!w) went.set(t.id, w = { x: t.x, z: t.z, under: isUnder(t.z) }); const under = isUnder(t.z);
+      let w = went.get(t.id); if (!w) went.set(t.id, w = { x: t.x, z: t.z, mx: 0, mz: 0, under: isUnder(t.z) }); const under = isUnder(t.z); w.mx += (t.x - w.x - w.mx) * .04; w.mz += (t.z - w.z - w.mz) * .04;   // (m: which way they have been going)
       if (under !== w.under) {
         let h = null, hd = 25; for (const q of S.hatches) { const p = w.under ? q.down : q, d = (p.x - w.x) ** 2 + (p.z - w.z) ** 2; if (d < hd) { hd = d; h = q; } }
-        if (h) { const from = w.under ? h.down : h, to = w.under ? h.up : h.down; let n = 0; for (const e of bodies) if (e.state === 'hunt' && !e.boss && !e.trail && e.type !== 'mimic' && n < 2 && gap(from, e.pos) < 15) { e.trail = { t: 1.4 + gap(from, e.pos) / 4 + n * 1.3, from, to }; n++; } }
+        if (h) { const from = w.under ? h.down : h, to = w.under ? h.up : h.down; let n = 0; for (const e of bodies) if (e.state === 'hunt' && !e.boss && !e.trail && e.type !== 'mimic' && n < Math.max(2, T.group) && gap(from, e.pos) < 15) { e.trail = { t: 1.4 + gap(from, e.pos) / 4 + n * 1.3, from, to }; n++; } }
       }
       w.x = t.x; w.z = t.z; w.under = under;
     }
@@ -865,15 +916,16 @@
         const t = targets[i], shots = t.shots || 0, was = shotSeen.has(t.id) ? shotSeen.get(t.id) : shots; if (shots > was) hear(t.x, t.z, NOISE.shot); if (shots !== was || !shotSeen.has(t.id)) shotSeen.set(t.id, shots); follow(t);
         if (frameN % 15 === 0) { const r = t.crouching || t.crouch ? NOISE.crouch : t.running || t.run ? NOISE.run : t.moving ? NOISE.walk : 0; if (r) hear(t.x, t.z, r); }
       }
-      _in.dt = dt; _in.targets = targets; for (const ev of step(S, st, world, _in)) { if (ev.type === 'lamp') note('l', ev.id, 0); present(ev, true); }
+      _in.dt = dt; _in.targets = targets; for (const ev of step(S, st, world, _in)) { if (ev.type === 'lamp') note('l', ev.id, 0); if (ev.type === 'roll' || ev.type === 'evac') tide.wake(); present(ev, true); }
       if (targets.length && st.stage !== 'gone') {
         // The town fills slowly; every errand done adds to it. The call brings them in waves.
         const below = !above(targets), want = Math.min(cap(), 2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker);
-        spawnT -= dt; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; if (aliveN() < want) emerge(below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker', targets, 30, 48); }
-        if (st.stage !== 'search') {
-          waveT -= dt; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; for (let i = 0; i < (players > 1 ? 2 : 1) + (st.stage === 'evac' ? 1 : 0); i++) { const e = emerge(Math.random() < .6 ? 'grinner' : 'lurker', targets, 26, 44); if (e) { e.goal.x = S.mast.x; e.goal.z = S.mast.z; e.goal.on = true; e.then = 'hunt'; e.lost = 0; } } }
-          if (!butcher && st.stage === 'call' && st.hold > 16) sendButcher(targets);
+        if (T.place) press(dt, targets, below);
+        else {
+          spawnT -= dt; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; if (aliveN() < want) emerge(below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker', targets, 30, 48); }
+          if (st.stage !== 'search') { waveT -= dt; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; for (let i = 0; i < (players > 1 ? 2 : 1) + (st.stage === 'evac' ? 1 : 0); i++) { const e = emerge(Math.random() < .6 ? 'grinner' : 'lurker', targets, 26, 44); if (e) sic(e, S.mast); } } }
         }
+        if (!butcher && st.stage === 'call' && st.hold > 16) sendButcher(targets);
         mimicT -= dt; if (st.mimic <= 0 && mimicT <= 0) { mimicT = MIMIC.again; if (!mimicOut()) { const e = emerge('mimic', targets, 26, 46); if (e) e.name = wornName(); else mimicT = 5; } }
       }
       for (let i = 0; i < bodies.length; i++) { const e = bodies[i]; if (e.then && e.state === 'roam') { e.state = e.then; e.then = null; } think(e, dt, targets); }
@@ -883,6 +935,15 @@
         if (e.boss || (frameN + e.id) % 30) continue; let d = 1e9; for (const t of targets) if (isUnder(t.z) === isUnder(e.pos.z)) d = Math.min(d, gap(t, e.pos));   // (nobody near for a while: it is somewhere else now)
         e.alone = d > 95 ? e.alone + 30 * dt : 0; if (e.alone > 9 && targets.length) { removeBody(e); bodies.splice(i, 1); }
       }
+    }
+    // The same by the level's place: they come together and from its sides, faster the later it is, and not at all in the rest after a
+    // fight. A machine that shows fewer of them is sent the next ones sooner.
+    function press(dt, targets, below) {
+      let near = 0; for (const e of bodies) if (e.state === 'hunt' || e.state === 'attack' || e.state === 'bash') for (const t of targets) if (gap(t, e.pos) < 45) { near++; break; }
+      const most = cap(), go = tide.step(dt, near / most), haste = T.tempo * Math.sqrt(D.crowd(T, 8, false, players) / most) * go, call = st.stage !== 'search', want = Math.min(most, Math.round((2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker) * T.most / 8));
+      const n = Math.max(1, Math.round(T.group * rand(.6, 1))), kind = () => below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker';
+      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; const room = want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= most && !below && !call && drives++ % 2 === 0 && drive(targets))) band(Math.min(n, room), kind, targets, 30, 48); }
+      if (call) { waveT -= dt * haste; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; band(n + (players > 1 ? 1 : 0) + (st.stage === 'evac' ? 1 : 0), kind, targets, 26, 44); } }
     }
     // While it is dark in the tunnels: as the light comes back, something stands before whoever pulled the fuse, and looks at them.
     function intrude() {
@@ -899,7 +960,7 @@
     function update(dt, ctx = {}) {
       if (!shown || !world) return;
       dt = Math.min(dt, .1); frameN++; vis += dt; const targets = ctx.targets || [], eye = ctx.viewer || env.local(), mine = ctx.local || null;
-      lastTargets = targets; authoritative = ctx.authoritative !== false; players = Math.max(1, ctx.players || 1); st.players = players; rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1;
+      lastTargets = targets; authoritative = ctx.authoritative !== false; players = Math.max(1, ctx.players || 1); st.players = players; rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1; setTier(ctx.tier || env.tier?.() || D.PLAIN);
       for (let i = queue.length - 1; i >= 0; i--) { const q = queue[i]; q.t -= dt; if (q.t <= 0) { queue.splice(i, 1); q.fn(); } }
       swingStep(dt);
       if (authoritative) rule(dt, targets);
@@ -998,12 +1059,12 @@
     }
     function hit(e, damage, dir) {
       if (!e || !e.city || e.state === 'dead' || e.state === 'down') return false; e.hitAt = vis; env.blood(e.pos.x, KINDS[e.type].height * .6, e.pos.z, dir, Math.min(2, damage * .5));
-      if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; } return wound(e, damage);
+      if (!authoritative) { const sum = (dealt.get(e.id) || 0) + damage; dealt.delete(e.id); dealt.set(e.id, sum); return false; } return wound(e, damage);
     }
     function wound(e, damage) {
       const K = KINDS[e.type]; if (e.type === 'mimic') { reveal(e); return false; } e.hp -= damage; let near = null; for (const t of lastTargets) if (!near || gap(t, e.pos) < gap(near, e.pos)) near = t;
-      if (near && e.state !== 'attack' && e.state !== 'rise') { e.goal.x = near.x; e.goal.z = near.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; e.march = false; e.creep = null; } if (e.hp > 0) return false;
-      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1, e.type); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: 'Not for long', duration: 2.2 }); return true;
+      if (near && e.state !== 'attack' && e.state !== 'rise') { e.goal.x = near.x; e.goal.z = near.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; e.march = false; if (e.creep && e.creep.siege) letGo(e); e.creep = e.post = null; } if (e.hp > 0) return false;
+      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = e.post = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1, e.type); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: 'Not for long', duration: 2.2 }); return true;
     }
     function laser(x, z, range) {
       const out = [], at = { x, z }; for (const e of bodies) if (e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic' && gap(at, e.pos) < range && nav.sees(at, e.pos) && wound(e, e.boss ? 14 : 99)) out.push(e); hear(x, z, NOISE.laser); return out;
@@ -1020,12 +1081,14 @@
     //   errands (map | key << 1 | breaker << 2 | flare i << 3 + i), landing*10, marked ids, bodies [[id, kind, x*10, z*10, yaw*100, state,
     //   attacks, hp*10, name]], ride*10, aboard ids, calls, changes so far, the last of them [[n, 'l' | 'd' | 's' (slammed), id, value]], all of them]
     // The last is world.story(), every lamp and door that is not as it was built: every two seconds, for whoever joins or missed one.
+    const MOST = 28, REPORT = 24;        // bodies a frame carries at most, the living first; creatures a partner's hits are told of
+    const toTell = () => { const near = bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)); return near.length > MOST ? [...near.filter(e => e.state !== 'dead'), ...near.filter(e => e.state === 'dead')].slice(0, MOST) : near; };
     let frames = 0, told = 0;
     function frame() {
       const full = frames++ % 20 === 0 && !swings.length;
       return [STAGES.indexOf(st.stage), Math.round(st.clock * 10), st.fuses.reduce((b, v, i) => b | (v ? 1 << i : 0), 0), Math.round(st.hold * 10), Math.round(st.evacLeft * 10), [st.roll.next === Infinity ? -1 : Math.round(st.roll.next * 10), Math.round(st.roll.open * 10), st.roll.n],
         (st.map ? 1 : 0) | (st.key ? 2 : 0) | (st.breaker ? 4 : 0) | st.flares.reduce((b, v, i) => b | (v ? 8 << i : 0), 0), Math.round(st.landT * 10), st.marked.map(m => m.id).slice(0, 4),
-        bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)).slice(0, 16).map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10), e.type === 'mimic' ? String(e.name || '').slice(0, 18) : '']),
+        toTell().map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10), e.type === 'mimic' ? String(e.name || '').slice(0, 18) : '']),
         Math.round(st.goneT * 10), st.aboard.slice(0, 8), st.calls, logN, log.slice(-6), full ? world.story() : 0];
     }
     const num = v => Number.isFinite(v) ? v : 0, isId = v => typeof v === 'string' && v.length < 48;
@@ -1047,7 +1110,7 @@
       }
       if (all && n >= told && Array.isArray(all.lamps) && Array.isArray(all.doors)) { retell(all); power(st, world); told = logN = n; }
       if (ev.length > 6 && st.breaker) st.wakeT = 99; if (ev.length || st.stage === 'gone') power(st, world); quiet = ev.length > 6; for (const e of ev) present(e, false); quiet = false;
-      for (const v of data[9].slice(0, 16)) {
+      for (const v of data[9].slice(0, MOST)) {
         if (!Array.isArray(v) || v.length < 8 || !v.slice(0, 8).every(Number.isFinite)) continue; const type = KIND_IDS[v[1]]; if (!type) continue; let e = bodies.find(o => o.id === v[0]);
         if (!e) { e = spawn(type, v[2] / 10, v[3] / 10, v[0], STATES[v[5]] || 'roam', typeof v[8] === 'string' ? v[8] : ''); e.seenAttack = v[6]; if (e.boss) butcher = e; }
         reckonFrame(e, v[2] / 10, v[3] / 10, ts); e.tx = v[2] / 10; e.tz = v[3] / 10; e.tyaw = v[4] / 100; e.told = frameN; const s = STATES[v[5]] || 'roam';
@@ -1062,12 +1125,12 @@
       const doors = all.doors.filter(d => Array.isArray(d) && isId(d[0]) && d[1] && typeof d[1] === 'object'); world.tell({ lamps: all.lamps.filter(l => Array.isArray(l) && isId(l[0])).map(l => [l[0], num(l[1])]), doors });
       swings.length = 0; for (const [id, how] of doors) st.doors.set(id, how.solid === false ? how.tx ? 2 : 1 : 0);
     }
-    function report() { if (!dealt.size) return null; return [...dealt].slice(-8).map(([id, total]) => [id, Math.round(total * 10)]); }
+    function report() { if (!dealt.size) return null; return [...dealt].slice(-REPORT).map(([id, total]) => [id, Math.round(total * 10)]); }
     function applyHits(peer, list) {
       if (!Array.isArray(list)) return;
       // The first report from each partner after taking the town over (adopt) only sets where their totals stand.
       let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
-      for (const v of list.slice(0, 8)) {
+      for (const v of list.slice(0, REPORT)) {
         if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue; if (first) { done.set(v[0], v[1] / 10); continue; }
         const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue; done.set(v[0], total); const e = bodies.find(o => o.id === v[0]); if (e && e.state !== 'dead' && e.state !== 'down') wound(e, extra);
       }
@@ -1083,7 +1146,7 @@
     /* ---------- on and off ---------- */
     function build(worldSeed) {
       clearEnemies(); const seed = worldSeed | 0 || 1;
-      world = P.world(seed); nav = P.nav(world, { patient: true }); S = plot(seed, world); st = initialState(S, players); 
+      world = P.world(seed); nav = P.nav(world, { patient: true }); S = plot(seed, world); st = initialState(S, players); T = null; setTier(env.tier?.() || D.PLAIN); drives = 0;
       power(st, world); nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); went.clear(); came.clear(); heard.length = queue.length = swings.length = log.length = 0; logN = told = frames = 0; butcher = null;
       spawnT = 14; waveT = 10; mimicT = 0; usedAt = -1; hereT = 0;
       for (const p of parts) p.use?.(world); if (sound && sound.use) sound.use(world); if (things) lay(); if (plain && loaded) plain.prepare(S.START.x, S.START.z);
@@ -1106,7 +1169,7 @@
       if (!shown) return () => {}; const hidden = [], made = [], eye = env.camera.position, at = env.local(); if (world) { for (let i = 0; i < 9; i++) ways(at); for (let i = 0; i < 40; i++) { nav.steer(at, { x: at.x + i, z: at.z - 30 }, .4, _way); nav.settle(); nav.sees(at, { x: at.x + i, z: at.z - 40 }); } } if (plain && loaded) plain.fill(eye, env.camera.getWorldDirection(facing));
       group.traverse(o => { if (o.visible === false) { o.visible = true; hidden.push(o); } }); coneLevel.value = .01;
       if (CR && loaded) for (const type of KIND_IDS) {
-        const K = KINDS[type], rig = K.model && rigs.get(K.model); if (!rig) continue; const pool = pools.get(type), n = type === 'brute' ? 1 : quality() === 'low' ? 2 : 3; while (pool.length < n) pool.push(dressed(type));
+        const K = KINDS[type], rig = K.model && rigs.get(K.model); if (!rig) continue; const pool = pools.get(type), n = type === 'brute' ? 1 : low() ? T.place > 1 ? 3 : 2 : Math.max(3, Math.ceil(T.most * .4)); while (pool.length < n) pool.push(dressed(type));
         for (const b of pool.slice()) { CR.cull(b, false); for (const m of [...b.near, ...b.far]) { m.visible = true; m.castShadow = quality() !== 'low'; } const g = new THREE.Group(); g.position.set(eye.x, -40, eye.z); g.scale.setScalar(K.size / rig.src); g.add(b.model); live.add(g); made.push({ b, g }); }
       }
       shadeLists = -1;
@@ -1189,5 +1252,5 @@
     };
   }
 
-  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, create });
+  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, PLACE, AMBUSH, SIEGE, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, holdFor, windowFor, linger, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, create });
 });

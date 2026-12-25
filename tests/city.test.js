@@ -3,7 +3,7 @@
 // tests/town.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const C = require('../public/city.js'), P = require('../public/town/all.js');
+const C = require('../public/city.js'), P = require('../public/town/all.js'), D = require('../public/difficulty.js');
 
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const SEEDS = [1, 7, 12345, 99999], worlds = new Map();
@@ -123,15 +123,15 @@ test('nonsense from the wire changes nothing', () => {
 
 /* ---------- the level itself, on one machine and on two (no page: nothing is drawn) ---------- */
 const nothing = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : nothing(), apply: () => nothing(), set: () => true });
-async function machine(id, at) {
+async function machine(id, at, tier, calm = true) {
   const root = '../node_modules/three/build/three.', THREE = await import(root + 'webgpu.js'), TSL = await import(root + 'tsl.js');
   globalThis.document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => nothing(), style: {} }) }; globalThis.location ??= { href: 'http://127.0.0.1/' };
-  const said = [], struck = [], scene = new THREE.Scene(), plain = c => new THREE.Color(c); scene.fog = new THREE.FogExp2(0, .01); const warn = console.warn, info = console.info; console.warn = console.info = () => {};
-  const c = C.create({ THREE, TSL, scene, camera: new THREE.PerspectiveCamera(70, 1.6, .1, 200), renderer: { toneMappingExposure: 1 }, sky: { visible: true }, lights: { hemi: new THREE.HemisphereLight(), sun: new THREE.DirectionalLight() }, lin: plain, untone: plain, physical: l => l, setLight(l, v) { l.intensity = v; }, label: () => new THREE.Mesh(), quality: () => 'high', audio: () => null, voice() {}, local: () => at,
+  const m = { quality: 'high' }, said = [], struck = [], scene = new THREE.Scene(), plain = c => new THREE.Color(c); scene.fog = new THREE.FogExp2(0, .01); const warn = console.warn, info = console.info; console.warn = console.info = () => {};
+  const c = C.create({ THREE, TSL, scene, camera: new THREE.PerspectiveCamera(70, 1.6, .1, 200), renderer: { toneMappingExposure: 1 }, sky: { visible: true }, lights: { hemi: new THREE.HemisphereLight(), sun: new THREE.DirectionalLight() }, lin: plain, untone: plain, physical: l => l, setLight(l, v) { l.intensity = v; }, label: () => new THREE.Mesh(), quality: () => m.quality, tier: tier && (() => tier), audio: () => null, voice() {}, local: () => at,
     banner: t => said.push(t), msg: t => said.push(t), shake() {}, blood() {}, onKill(e) { said.push('killed ' + e.type); }, myId: () => id, names: () => ['Ana'], hurt: (e, d) => struck.push([e, d]) });
   // (settle: here a second passes in a millisecond, and a field is spread by the clock on the wall)
-  const m = { c, at, id, said, struck, host: true, others: [], shots: 0, go(s, f) { for (let k = 0; k < s * 30; k++) { f?.(k); c.nav.settle(); c.update(1 / 30, { viewer: at, local: at, authoritative: m.host, players: 1 + m.others.length, targets: [m, ...m.others].map(o => ({ id: o === m && m.host ? 'me' : o.id, x: o.at.x, z: o.at.z, yaw: o.at.yaw, shots: o.shots, moving: true })) }); } } };
-  c.guest(id !== 'me'); c.build(7); c.show(); await c.load(); c.cheat('calm'); console.warn = warn; console.info = info; return m;
+  Object.assign(m, { c, at, id, said, struck, host: true, others: [], shots: 0, go(s, f) { for (let k = 0; k < s * 30; k++) { f?.(k); c.nav.settle(); c.update(1 / 30, { viewer: at, local: at, authoritative: m.host, players: 1 + m.others.length, targets: [m, ...m.others].map(o => ({ id: o === m && m.host ? 'me' : o.id, x: o.at.x, z: o.at.z, yaw: o.at.yaw, shots: o.shots, moving: true })) }); } } });
+  c.guest(id !== 'me'); c.build(7); c.show(); await c.load(); if (calm) c.cheat('calm'); console.warn = warn; console.info = info; return m;
 }
 const close = m => { for (const e of m.c.bodies()) { e.state = 'dead'; e.deadT = 99; } };
 
@@ -178,4 +178,68 @@ test('down a hatch and up again; what hunts comes after', async () => {
 test('the whole cast costs next to nothing a frame', async t => {
   const m = await machine('me', { x: 0, y: 0, z: 60, yaw: 0 }), { c } = m, time = []; for (const [i, k] of ['grinner', 'lurker', 'hound', 'grinner', 'lurker', 'hound', 'grinner', 'brute'].entries()) c.qaSpawn(k, -14 + i * 4, 20 + i % 3 * 4, 'hunt');
   m.go(4); for (let k = 0; k < 600; k++) { m.at.z = 60 + Math.sin(k / 60) * 9; const t0 = performance.now(); m.go(1 / 30); time.push(performance.now() - t0); } time.sort((a, b) => a - b); const mid = time[300], most = time[570]; t.diagnostic(`eight of them: ${mid.toFixed(2)} ms a frame, 19 in 20 under ${most.toFixed(2)} ms`); assert.ok(mid < 1.5, `${mid.toFixed(2)} ms`);
+});
+
+/* ---------- by the level's place in the run (docs/DIFFICULTY.md) ---------- */
+const T = D.TIERS;
+test('the later the level, the longer the stand at the mast and the shorter the way to the light; the night by itself is as it was', () => {
+  const at = tier => C.initialState(night(7).S, 1, tier), hold = [D.PLAIN, ...T].map(t => C.holdFor(at(t))), win = [D.PLAIN, ...T].map(t => C.windowFor(at(t)));
+  assert.deepEqual(hold, [C.HOLD.solo, 45, 60, 75, 90]); assert.deepEqual(win, [C.ROLL.window, 40, 32, 26, 20]); const two = C.initialState(night(7).S, 2); assert.equal(C.holdFor(two), C.HOLD.coop);
+  for (const tier of T) { const n = night(7), { S, st } = n; st.tier = tier; st.lurk = 1e9; C.use(S, st, 'fuse:0'); const me = [{ id: 'me', x: P.START.x, z: P.START.z }]; run(n, C.ROLL.first + .5, me); assert.ok(Math.abs(st.roll.open - C.windowFor(st)) <= 1); assert.equal(of(run(n, C.windowFor(st) + .5, me), 'rollEnd').length, 1); }
+});
+
+test('from the third level no light lasts: who stays long in one house loses its lamp, who moves on does not, and never during the roll', () => {
+  const stay = (tier, seconds, prepare) => { const n = night(7), home = homes(n)[0]; n.st.tier = tier; n.st.lurk = n.st.mimic = 1e9; prepare?.(n); return of(run(n, seconds, [{ id: 'me', x: home.x, z: home.z }]), 'lamp').map(e => [e.id === home.l.id]); }, long = C.SIEGE.stay / T[2].tempo + 2;
+  assert.deepEqual([D.PLAIN, T[0], T[1]].map(t => stay(t, 200).length), [0, 0, 0]); assert.equal(stay(T[2], long - 6).length, 0); assert.deepEqual(stay(T[2], long), [[true]]); assert.deepEqual(stay(T[3], long), [[true]]);
+  assert.equal(stay(T[2], 20, n => { n.st.roll.open = 25; n.st.stays.set('me', { lamp: homes(n)[0].l.id, t: 99 }); }).length, 0, 'the lamp went out over somebody who answered');
+  const n = night(7), h = homes(n); n.st.tier = T[2]; n.st.lurk = 1e9; for (let i = 0; i < 6; i++) { const q = h[i % 2]; assert.equal(of(run(n, long * .6, [{ id: 'me', x: q.x, z: q.z }]), 'lamp').length, 0); }
+});
+
+// A street to stand in, and what came and from where while one stood there.
+async function held(tier, seconds, more = {}) {
+  let seed = 4321; const random = Math.random; Math.random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  try {
+    const m = await machine('me', { x: 0, y: 0, z: 60, yaw: 0 }, tier, !more.awake), { c } = m, met = new Map(); m.quality = more.quality || 'high'; close(m); more.start?.(m); let most = 0, near = 99;
+    m.go(seconds, k => { let n = 0; for (const e of c.bodies()) { if (e.state === 'dead') continue; n++; if (!met.has(e.id) && e.type !== 'mimic') { met.set(e.id, { t: k / 30, x: e.pos.x - m.at.x, z: e.pos.z - m.at.z }); near = Math.min(near, Math.hypot(e.pos.x - m.at.x, e.pos.z - m.at.z)); } } most = Math.max(most, n); if (more.shoot && k % 45 === 0) { const e = c.enemies()[0]; if (e) c.hit(e, 99); } });
+    return { m, c, met: [...met.values()], most, near };
+  } finally { Math.random = random; }
+}
+const calling = m => { m.at.x = -21; m.at.z = -12; m.c.cheat('fuses'); m.c.state.hold = 0; m.c.use('mast'); };
+
+test('more of them come the later the level is, together and from more sides, and never beside somebody', async () => {
+  const runs = []; for (const t of T) runs.push(await held(t, 40, { start: calling, shoot: true })); const came = runs.map(r => r.met.length); for (let i = 1; i < 4; i++) assert.ok(came[i] > came[i - 1], String(came));
+  for (const [i, r] of runs.entries()) { assert.ok(r.most <= T[i].most + 2, `${r.most} at once at ${i + 1}`); assert.ok(r.near > 10, `one ${r.near.toFixed(1)} m away`); }
+  const pairs = r => r.met.filter((a, i) => r.met.some((b, j) => j !== i && Math.abs(a.t - b.t) < .05)).length; assert.ok(pairs(runs[3]) > pairs(runs[0]) && pairs(runs[1]) > 1, 'they come one by one');
+});
+
+test('a phone draws no more of them than it did', async () => { for (const t of T) { const r = await held(t, 40, { start: calling, quality: 'low' }); assert.ok(r.most <= 6 + 1, `${r.most} at once`); } });
+
+test('drive and wait: a Lurker takes its stand down the street, a Grinner comes from behind, and then the Lurker comes too', async () => {
+  let seen = 0; for (const [tier, more] of [[T[1], true], [T[0], false]]) {
+    const { c, m } = await held(tier, .1, { awake: true }); let trap = null, hunts = false, stood = 0; m.struck.length = 0;
+    m.go(120, () => { const e = c.bodies().find(e => e.post); if (e && !trap) trap = { e, at: { ...e.post }, from: Math.hypot(e.pos.x - m.at.x, e.pos.z - m.at.z) }; if (trap?.e.post?.there) { stood++; assert.ok(trap.e.still); } if (trap && !trap.e.post && trap.e.state === 'hunt') hunts = true; });
+    if (!more) { assert.equal(trap, null, 'the easy level has the trap'); continue; } assert.ok(trap, 'no trap in two minutes'); const d = Math.hypot(trap.at.x - m.at.x, trap.at.z - m.at.z); assert.ok(d >= C.AMBUSH.far[0] - 1 && d <= C.AMBUSH.far[1] + 1 && trap.from > 10); assert.ok(c.clear(m.at.x, m.at.z, trap.at.x, trap.at.z), 'it waits out of sight'); assert.ok(stood > 0 || hunts); assert.ok(hunts, 'it stands there for ever'); seen++;
+  }
+  assert.equal(seen, 1);
+});
+
+test('the Lurker at the wall is heard before the lamp goes, and gives it up when it is shot', async () => {
+  const { m, c } = await held(T[2], .1), w = c.world; c.cheat('calm'); let went = 0, saved = 0;
+  for (const l of C.litNear(w, 0, 40, 200).filter(l => w.clear(l.house[0], l.house[1], .4) && !l.id.startsWith('mark') && l.id !== c.layout().key.lamp)) {
+    if (went > 1 && saved > 1) break; c.clearEnemies(); m.at.x = l.house[0]; m.at.z = l.house[1]; c.state.stays.set('me', { lamp: l.id, t: 99 }); const shot = went > saved; let first = 0, beats = 0, dark = 0, fell = 0;
+    m.go(20, k => { const e = c.bodies().find(e => e.creep?.siege && e.state === 'bash'); if (e) { if (!first) first = k; beats = e.attackN; if (shot && !fell && k - first > 45) { c.hit(e, 99); fell = k; } } if (!dark && w.strength(l) <= .3) dark = k; if (dark || fell) c.state.stays.clear(); });
+    if (!first) continue; if (shot) { assert.equal(dark, 0); assert.equal(w.strength(l), 1, 'its light flutters for ever'); saved++; } else if (dark) { assert.ok(beats > 3); assert.ok(dark - first > 100, 'without a warning'); went++; }
+  }
+  assert.ok(went > 1 && saved > 1, `${went} dark, ${saved} saved`);
+});
+
+test('at the last level a stare holds them no longer', async () => {
+  const self0 = globalThis.self, still = []; globalThis.self = { HollowCreatureAI: require('../public/creature-ai.js') };
+  try { for (const tier of [undefined, T[1], T[3]]) { const { m, c } = await held(tier, .1); c.cheat('calm'); const e = c.qaSpawn('grinner', 0, 46, 'hunt'); let n = 0; m.go(2.5, () => { if (e.still) n++; }); still.push(n / 30); } } finally { globalThis.self = self0; }
+  assert.ok(Math.abs(still[0] - still[1]) < .1 && still[0] > 1.2, String(still)); assert.ok(still[2] < .7 && still[2] > .2, String(still));
+});
+
+test('two machines, the last level: the guest is shown all of them, and the same seconds', async () => {
+  const host = await machine('me', { x: -21, y: 0, z: -12, yaw: 0 }, T[3]), guest = await machine('g1', { x: -20, y: 0, z: -10, yaw: 0 }, T[3]); guest.host = false; host.others = [{ id: 'g1', at: guest.at, shots: 0 }]; guest.others = [{ id: 'me', at: host.at, shots: 0 }]; close(host); for (let i = 0; i < 20; i++) host.c.qaSpawn('grinner', -40 + i * 2, 40);
+  let ts = 0; for (let k = 0; k < 10; k++) { host.go(.1); ts += .1; guest.c.apply(JSON.parse(JSON.stringify(host.c.frame())), ts); guest.go(.1); } assert.ok(host.c.enemies().length >= 20); assert.equal(guest.c.enemies().length, host.c.enemies().length); assert.equal(guest.c.status().holdFor, host.c.status().holdFor); assert.equal(host.c.status().holdFor, 120);
 });
