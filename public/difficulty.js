@@ -40,9 +40,9 @@
       most: 8, tempo: .75, health: .9, boss: make({ hp: 60, blow: 28 }), rests: 1.3, senses: .8, react: 1.3, sides: 1, group: 1, calm: 16, tricks: 0 }),
     make({ place: 2, name: 'Advanced', hurt: 1, breath: 1.05, speed: 1, grace: 10, packs: .6, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1,
       most: 10, tempo: 1, health: 1, boss: make({ hp: 90, blow: 42 }), rests: 1, senses: 1, react: 1, sides: 2, group: 2, calm: 10, tricks: 1 }),
-    make({ place: 3, name: 'Hard', hurt: 1.25, breath: .9, speed: 1.05, grace: 8, packs: .35, heal: 35, back: 90, ammo: .65, rounds: .85, refill: 80, lasers: .7,
+    make({ place: 3, name: 'Hard', hurt: 1.15, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7,
       most: 13, tempo: 1.25, health: 1.05, boss: make({ hp: 140, blow: 58 }), rests: .8, senses: 1.15, react: .85, sides: 3, group: 3, calm: 6, tricks: 2 }),
-    make({ place: 4, name: 'Nearly impossible', hurt: 1.5, breath: .8, speed: 1.1, grace: 6, packs: .2, heal: 30, back: 0, ammo: .5, rounds: .75, refill: 0, lasers: .5,
+    make({ place: 4, name: 'Nearly impossible', hurt: 1.3, breath: .85, speed: 1.1, grace: 6, packs: .35, heal: 35, back: 0, ammo: .6, rounds: .8, refill: 0, lasers: .5,
       most: 16, tempo: 1.55, health: 1.1, boss: make({ hp: 250, blow: 80 }), rests: .6, senses: 1.3, react: .7, sides: 4, group: 5, calm: 3, tricks: 3 })
   ]);
   function at(place) { const n = Math.round(Number(place)); return TIERS[Math.max(1, Math.min(TIERS.length, Number.isFinite(n) ? n : 1)) - 1]; }
