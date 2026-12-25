@@ -1,4 +1,4 @@
-// The Hollow: six things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
+// The Hollow: seven things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
 import { LightsNode, Matrix4, NodeFrame, NodeUpdateType, Object3D, Skeleton, SkinnedMesh, Vector3, WebGPURenderer } from 'three/webgpu';
 import { If, length } from 'three/tsl';
 
@@ -120,3 +120,36 @@ NodeFrame.prototype.updateNode = function (node) {
   if (when === NodeUpdateType.RENDER) { if (done.renderId !== this.renderId && node.update(this) !== false) done.renderId = this.renderId; }
   else if (done.frameId !== this.frameId && node.update(this) !== false) done.frameId = this.frameId;
 };
+
+/* 7. What was looked up for the last picture is looked up only once.
+   For each thing drawn the engine goes through dictionaries within dictionaries to what it built for it (by the thing, its
+   material, the picture and the lamps), to whether its groups of numbers are up to date, and to one key that is the same for
+   everything in a picture. All three answers are nearly always last time's, so they are kept where they are asked for. */
+const init = WebGPURenderer.prototype.init, PLAIN = 4;
+WebGPURenderer.prototype.init = async function () { const done = await init.call(this); if (this._objects && this._nodes) remember(this._objects, this._nodes, this.info); return done; };
+function remember(objects, nodes, info) {
+  if (objects._quick) return; objects._quick = true;
+  const chain = objects.getChainMap, dressed = new WeakSet();
+  objects.getChainMap = function (pass) { const m = chain.call(this, pass); if (!dressed.has(m)) { dressed.add(m); quick(m); } return m; };
+  // (the picture's scene, its lamps and its number)
+  const key = nodes.getCacheKey; let scene = null, lights = null, call = -1, last = 0;
+  nodes.getCacheKey = function (s, l) { if (s !== scene || l !== lights || info.calls !== call) { last = key.call(this, s, l); scene = s; lights = l; call = info.calls; } return last; };
+  // (the note is the group's own: a copy of a group starts without one)
+  nodes.updateGroup = function (group) {
+    const node = group.groupNode; if (node.updateType === NodeUpdateType.OBJECT) return true;
+    if (group._noteOf === group && group._noteBy === node && group._note === node.version) return false;
+    group._noteOf = group; group._noteBy = node; group._note = node.version; return true;
+  };
+}
+// Each thing remembers what was built for it last, once for its own material and once for one that stands in for it (shadows).
+function quick(map) {
+  const { get, set, delete: drop } = map;
+  map.get = function (keys) {
+    const o = keys[0], name = keys.length === PLAIN ? '_built' : '_builtOver', b = o[name];
+    if (b && b.map === map && b.a === keys[1] && b.b === keys[2] && b.c === keys[3] && b.d === keys[4]) return b.it;
+    const it = get.call(this, keys); if (it === undefined) return it;
+    const n = b || (o[name] = {}); n.map = map; n.a = keys[1]; n.b = keys[2]; n.c = keys[3]; n.d = keys[4]; n.it = it; return it;
+  };
+  map.set = function (keys, it) { keys[0]._built = keys[0]._builtOver = null; return set.call(this, keys, it); };
+  map.delete = function (keys) { if (keys[0]) keys[0]._built = keys[0]._builtOver = null; return drop.call(this, keys); };
+}
