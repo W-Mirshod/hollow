@@ -159,10 +159,14 @@
   const STATES = Object.freeze(['rise', 'roam', 'hunt', 'search', 'attack', 'burn', 'down', 'descend', 'gone']);
   // How many at once. want: Shades round one survivor in town by the stage (and `more` while the lens burns); far out in the
   // country; the run at dawn.
-  const MANY = Object.freeze({ solo: 12, coop: 18, few: 8, fewCoop: 12, want: Object.freeze([4, 6, 8, 9]), more: 4, out: Object.freeze([0, 1, 1, 2]), run: 5 });
+  const MANY = Object.freeze({ solo: 12, coop: 18, few: 8, fewCoop: 12, want: Object.freeze([4, 6, 8, 9]), more: 4, out: Object.freeze([0, 1, 1, 2]), run: 5,
+    part: Object.freeze([.5, .65, .8, .9]), full: .25 });      // (told its tier: which part of all it may be round one survivor in town, by the stage; and more while the lens burns)
   // Together (tier.tricks): how far from somebody in the light they still count to those round them, how close to the light's
   // edge they stand, how far apart (radians, seen from the survivor), and for how long the front stays the front.
   const POST = Object.freeze({ reach: 34, near: 4.5, off: .7, apart: .5, turns: 9, tries: 7 });
+  // And in the dark: nobody goes alone. From how far to how near they gather, how long the first waits for the others at most, and
+  // for how long a pack that has set out is a pack.
+  const GATHER = Object.freeze({ from: 27, to: 17, stand: 21, wait: 7, go: 9 });
   const FIRST = 20;                                  // seconds of quiet for whoever has just arrived
 
   /* ================================================================ a run of it, without a picture */
@@ -173,7 +177,7 @@
   //   voice(kind, cue, x, y, z, volume), low() (a weak machine)
   //   point(x, z)         what a creature keeps its place in         kill(e)  one that this machine had shot is dead on the host
   const LOST = 92, CAMP_LOST = 210;                  // metres from everybody at which one of them is given up; and one of a landmark's own
-  const MOST = 24;                                   // bodies a frame carries at most
+  const MOST = 28, REPORT = 24;                      // bodies a frame carries at most; creatures a partner's hits are told of
   // How near a wall one of them comes: the field (P.nav) leads through whatever a man's hips pass, so shoulders may brush.
   const girth = r => r > .5 ? .74 : .27;
 
@@ -236,7 +240,7 @@
         pos: o.point ? o.point(x, z) : { x, y: 0, z }, yaw: rand(0, TAU), hp: K.hp, max: K.hp, state: '', t: 0, dead: false, attackN: 0, seenAttack: 0, struck: false, cool: 1, voiceT: rand(2, 6), hitAt: -9, owed: 0, still: false,
         prey: null, eyeT: 0, lost: 99, heard: false, hx: 0, hz: 0, goal: false, gx: x, gz: z, wanderT: 0, home: null, lure: 0, light: 0, beam: false, lightT: 0, edgeT: 0, held: false, holdT: 0, ex: 0, ez: 0, awayT: 0,
         led: false, side: id & 1, feelT: 0, feelX: x, feelZ: z, stuck: 0, tx: x, tz: z, tyaw: 0, vx: 0, vz: 0, age: 0,
-        post: null, behind: false, pa: 0, pr: 0, px: 0, pz: 0, postT: 0, loose: 0, dash: 0, off: 0, back: 0 };
+        post: null, behind: false, pa: 0, pr: 0, px: 0, pz: 0, postT: 0, loose: 0, dash: 0, off: 0, back: 0, waits: false, waited: 0, go: 0 };
       if (!e.boss) e.hp = e.max = K.hp * tier.health; bodies.push(e); if (e.boss) boss = e; if (o.born) o.born(e); enter(e, state); return e;
     }
     // Every change of what one of them does goes through here, on the host and on whoever is shown it.
@@ -290,8 +294,8 @@
         if (graded) {
           // By the level's place: fewer or more of them, in groups, with a rest after every fight. Whoever is on the move mostly
           // meets the first of a group ahead; in the Wheel each group turns its sides a little further.
-          const much = tier.most / MANY.solo, want = Math.max(1, Math.round(much * (st.free ? MANY.run : town ? MANY.want[s] + (burning && inWheel(t) ? MANY.more : 0) : MANY.out[s])));
-          const n = Math.min(want - about, 1 + (Math.random() * tier.group | 0)), size = Math.max(1, n); wants = want * players; spawnT *= (size + 1) / 2 / tier.tempo;
+          const want = Math.max(1, Math.round(tier.most * (st.free ? .4 : town ? MANY.part[s] + (burning && inWheel(t) ? MANY.full : 0) : MANY.out[s] / MANY.solo)));
+          const n = Math.min(want - about, tier.group > 1 && Math.random() < .35 ? tier.group - 1 : tier.group), size = Math.max(1, n); wants = want * players; spawnT *= (size + 1) / 2 / tier.tempo;
           if (st.free) { if (n > 0 && st.since > 4 && entered === 'start' && town && t.z < 90) for (let k = 0; k < n; k++) riser(t.x, t.z, 17, 34, Math.atan2(GATE.x - t.x, GATE.z - t.z) + rand(-.5, .5)); }
           else if (!flows) spawnT = Math.min(spawnT, 1); else if (n > 0 && (town || MANY.out[s])) { if (burning) waveA += 2.1; group(t.x, t.z, n, 24, burning ? 48 : 52, burning ? waveA : t.moving && Math.random() < .65 ? (t.yaw || 0) + Math.PI : undefined); }
         } else if (st.free) {
@@ -355,13 +359,20 @@
           const e = bodies[j]; if (e.boss || e.prey !== k) continue; const d = dist(e.pos, t); if (!lit || e.state !== 'hunt' || e.lure > 0 || e.loose > clock || d > POST.reach) { e.post = null; continue; }
           pack.push(e); if (d < nd) { nd = d; near = e; }
         }
-        if (pack.length < 2) { if (pack.length) pack[0].post = null; continue; }
+        if (!lit && tier.tricks > 1 && !st.free) muster(t, k); if (pack.length < 2) { if (pack.length) pack[0].post = null; continue; }
         // Where the nearest stood is the front, for a while.
         let f = fronts.get(k); if (!f) fronts.set(k, f = { a: 0, till: -1 }); if (clock > f.till) { f.a = Math.atan2(near.pos.x - t.x, near.pos.z - t.z); f.till = clock + POST.turns; }
         for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.off = wrapped(Math.atan2(e.pos.x - t.x, e.pos.z - t.z) - f.a); } pack.sort(byFront);
         const front = Math.ceil(pack.length / 2); for (let j = 0; j < pack.length; j++) { const e = pack[j]; e.back = j < front ? 0 : 1; if (e.back) e.off = wrapped(e.off - Math.PI); } pack.sort(bySide);
         part(t, k, f.a, 0, front, false); part(t, k, f.a + Math.PI, front, pack.length, true);
       }
+    }
+    // Where no light holds them off they still come together: whoever is there first waits, just out of reach, until there are
+    // enough of them; then they hiss and run. Come too near and they do not wait.
+    function muster(t, k) {
+      let n = 0, some = 0, long = 0; for (let j = 0; j < bodies.length; j++) { const e = bodies[j]; if (e.boss || e.prey !== k || e.state !== 'hunt') { e.waits = false; continue; } if (e.go > clock) continue; const d = dist(e.pos, t); e.waits = d > GATHER.to && d < GATHER.from; if (e.waits) { n++; long = Math.max(long, e.waited += .4); } else if (d <= GATHER.to) some++; }
+      if (!n || !some && n < tier.group && long < GATHER.wait) return;
+      for (let j = 0; j < bodies.length; j++) { const e = bodies[j]; if (e.prey === k && e.waits) { e.waits = false; e.waited = 0; e.go = clock + GATHER.go; } } if (n > 1) { omens++; hiss(); }
     }
     // Places for those of the pack from i0 to i1, side by side round the bearing a.
     function part(t, k, a, i0, i1, behind) {
@@ -422,6 +433,7 @@
       if (prey && pd < K.reach && e.cool <= 0) { enter(e, 'attack'); return; }
       if (prey && pd < K.stand) { face(e, prey.x, prey.z, dt * 8); return; }   // near enough to strike: it waits there, not inside you
       if (e.state === 'roam' && ((e.wanderT -= dt) <= 0 || !e.goal || gap(e.gx, e.gz, e.pos.x, e.pos.z) < 1.5)) stroll(e);
+      if (e.waits && prey && pd > GATHER.to && pd < GATHER.stand) { e.still = true; face(e, prey.x, prey.z, dt * 6); return; }
       if (e.post !== null && prey && st.blink <= 0) { stand(e, prey, pd, dt); return; }
       const v = (e.state === 'hunt' ? K.hunt * (st.stage === 3 ? 1.12 : 1) : e.state === 'search' ? K.hunt * .7 : K.walk) * rush;
       walk(e, e.gx, e.gz, e.dash > clock ? Math.max(v, Math.min(K.rush, v * 1.2)) : v, dt, K, e.state !== 'roam', !st.free);     // (whoever runs is still faster)
@@ -506,20 +518,20 @@
       e.hp = 0; enter(e, 'down'); return true;
     }
     // A shot of this machine's own: a guest keeps the sum of what it did to each, and tells the host.
-    function hit(e, damage) { if (!e || e.dead) return false; if (host) return wound(e, damage); e.hitAt = clock; dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; }
+    function hit(e, damage) { if (!e || e.dead) return false; if (host) return wound(e, damage); e.hitAt = clock; const sum = (dealt.get(e.id) || 0) + damage; dealt.delete(e.id); dealt.set(e.id, sum); return false; }
     // The burst of a laser: Shades burn away, the Eclipsed is cut. Returns whom it felled.
     function laser(x, z, range) {
       const down = [];
       if (host) { for (const e of bodies) if (upright(e) && gap(e.pos.x, e.pos.z, x, z) < range && sees(x, z, e.pos.x, e.pos.z) && wound(e, e.boss ? ECLIPSED.laser : 99)) down.push(e); noise(x, z, NOISE.laser); } return down;
     }
-    const report = () => dealt.size ? [...dealt].slice(-8).map(([id, total]) => [id, Math.round(total * 10)]) : null;
+    const report = () => dealt.size ? [...dealt].slice(-REPORT).map(([id, total]) => [id, Math.round(total * 10)]) : null;
     const byId = id => id === 0 ? GREAT : bodies.find(q => q.id === id);
     function applyHits(peer, list) {
       if (!Array.isArray(list)) return;
       // The first report from each partner after taking the level over (adopt) only says where their sums stand: the host
       // before already counted those hits.
       let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
-      for (const v of list.slice(0, 8)) {
+      for (const v of list.slice(0, REPORT)) {
         if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue; const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue;
         done.set(v[0], total); if (first) continue; const e = byId(v[0]); if (e && !e.dead) wound(e, extra);
       }
@@ -531,7 +543,7 @@
     //   how often those who wait have hissed]
     const tenths = v => Math.round(v * 10), cents = v => Math.round(v * 100);
     function frame() {
-      const who = [], put = e => who.push([e.id, e.boss ? 1 : 0, tenths(e.pos.x), tenths(e.pos.z), cents(e.yaw), STATES.indexOf(e.state), e.attackN, tenths(e.hp)]); if (boss) put(boss); for (const e of bodies) if (e !== boss && who.length < MOST) put(e);
+      const who = []; for (const up of [true, false]) for (const e of bodies) if (upright(e) === up && who.length < MOST) who.push([e.id, e.boss ? 1 : 0, tenths(e.pos.x), tenths(e.pos.z), cents(e.yaw), STATES.indexOf(e.state), e.attackN, tenths(e.hp)]);
       return [Math.round(st.k * 1e4), st.stage, st.mirrors.map(v => v >= 1 ? 100 : Math.min(99, cents(v))), (st.engaged[0] ? 1 : 0) | (st.engaged[1] ? 2 : 0) | (st.engaged[2] ? 4 : 0) | (st.lit ? 8 : 0) | (st.free ? 16 : 0) | (st.held ? 32 : 0), Math.round(st.burn * 1000), Math.round(st.dawn * 1000), cents(st.gate),
         tenths(Math.min(99, st.bell)), st.byMirror ? -st.slips : st.slips, tenths(st.clock), who, omens];
     }
