@@ -203,3 +203,16 @@ test('nothing climbs out at anybody\'s feet, and there are never more than there
     for (const b of born) if (!b.fly) assert.ok(b.d > 6, `${tier.name}: ${b.type} came up ${b.d.toFixed(1)} m away`);
   }
 }));
+
+test('with partners about, nothing climbs out at the feet of any of them', () => dice(4, async () => {
+  for (const tier of D.TIERS) {
+    const it = await stage({ seed: 5, tier, players: 3 }), all = [{ x: 0, y: 0, z: 9, yaw: 0 }, { x: 0, y: 0, z: -7, yaw: 0 }, { x: 13, y: 0, z: 3, yaw: 2 }], seen = new Set(); let nearest = 99, n = 0;
+    it.level.activate(); while (it.level.phase === 'ritual') it.step(.05, all); for (const e of it.level.enemies()) seen.add(e.id);
+    for (let i = 0; i < 20 * 134; i++) {
+      it.step(.05, all);
+      for (const e of it.level.enemies()) if (!seen.has(e.id)) { seen.add(e.id); if (!e.K.fly) { n++; for (const p of all) nearest = Math.min(nearest, away(e, p)); } }
+      if (i % 10 === 0) for (const e of it.alive()) if (all.some(p => away(e, p) < 6)) it.level.hit(e, 60, null);
+    }
+    assert.ok(n > 10 && nearest > 6, `${tier.name}: ${nearest.toFixed(1)} m from somebody (${n} came)`);
+  }
+}));
