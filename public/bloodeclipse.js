@@ -464,7 +464,7 @@
     // To the place it has set its mind on, straight, and no further than the first wall.
     function rushes(e, dt) {
       const R = ECLIPSED.rush; if (e.t < R.wind) { const t = closest(e); if (t) { face(e, t.x, t.z, dt * 8); e.gx = t.x; e.gz = t.z; } return; } if (e.t > R.wind + R.slide) return;
-      const x = e.gx - e.pos.x, z = e.gz - e.pos.z, d = Math.sqrt(x * x + z * z), left = Math.max(dt, R.wind + R.slide - e.t + dt), go = Math.min(R.far / R.slide * rush * dt, Math.max(0, d - 1.4) * dt / left);
+      const x = e.gx - e.pos.x, z = e.gz - e.pos.z, d = Math.sqrt(x * x + z * z), left = Math.max(dt, R.wind + R.slide - e.t + dt), go = Math.min(R.far / R.slide * rush * dt, Math.max(0, d - 2) * dt / left);
       if (go > 0) { e.pos.x += x / d * go; e.pos.z += z / d * go; world.resolve(e.pos, girth(ECLIPSED.radius)); if (machines) machines.push(e.pos, girth(ECLIPSED.radius)); e.pos.y = floorAt(e.pos.x, e.pos.z); }
     }
     function eclipsed(e, dt) {
