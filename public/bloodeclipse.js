@@ -208,7 +208,7 @@
 
   function play(o = {}) {
     const bodies = [], stones = [], awake = [], foes = [], EV = [], camps = FAR.map(l => ({ x: l.x, z: l.z, r: l.r, met: false })), shots = new Map(), dealt = new Map(), applied = new Map(), RULE = { dt: 0, targets: NOBODY };
-    const say = (e, cue, volume) => { if (o.voice) o.voice(e.voiceKind, cue, e.pos.x, e.stats.head, e.pos.z, volume); }, tell = (ev, quiet = false) => { if (o.moment) o.moment(ev, quiet); };
+    const say = (e, cue, volume) => { if (o.voice) o.voice(e.voiceKind, cue, e.pos.x, e.stats.head, e.pos.z, volume, e.type); }, tell = (ev, quiet = false) => { if (o.moment) o.moment(ev, quiet); };
     let world = null, way = null, nav = null, machines = null, st = initialState(1), host = true, players = 1, rush = 1, targets = NOBODY, boss = null, baseline = false, fresh = true, entered = 'start';
     let frameN = 0, nextId = 1, clock = 0, noiseT = 0, spawnT = 0, wakeT = 0, campT = 0, waveA = 0, behindT = 60, behindN = 0;
     const keyOf = t => t.id || (t.local ? 'me' : 'x');

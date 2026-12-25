@@ -772,7 +772,7 @@ function buildMaze(){
     try{if(o.material&&o.userData.own){if(o.material.map)o.material.map.dispose();o.material.dispose();}}catch(e){}
   });
   scene.remove(maze);maze.clear();scene.add(maze);
-  hall.visible=!ownWorld();
+  hall.visible=!ownWorld();if(AC)audioPlace();
   if(!isHeart())heartWorld?.hide();
   if(!isCity())cityWorld?.hide();
   if(isCity()){eclipseWorld?.hide();ossuaryWorld?.hide();buildCity();return;}
@@ -851,8 +851,8 @@ function openHooks(own){
     get renderer(){return renderer;},   // (another one after a lost device)
     THREE,TSL:window.TSL,scene,camera,sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
     quality:()=>qualityLevel,
-    audio:()=>AC?{ac:AC,out:master,noise:noiseBuf}:null,
-    voice:(kind,cue,x,y,z,volume)=>sVoice(kind,cue,x,y,z,volume),
+    audio:()=>AC?{ac:AC,out:worldBus,noise:noiseBuf}:null,
+    voice:(kind,cue,x,y,z,volume,species)=>sVoice(kind,cue,x,y,z,volume,species),
     local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
     banner:(title,options)=>hud.banner(title,options),
     msg:showMsg,
@@ -2665,7 +2665,7 @@ function updateContinue(){
 }
 
 /* ---------- audio ---------- */
-let AC=null,master,hurtLP=null,hurtOut=null,noiseBuf,creatureAudio=null,playerAudio=null,weaponAudio=null,score=null,droneFilter,droneGain=null;
+let AC=null,master,worldBus=null,samples=null,hurtLP=null,hurtOut=null,noiseBuf,creatureAudio=null,playerAudio=null,weaponAudio=null,score=null,droneFilter,droneGain=null;
 function initAudio(){
   if(AC){if(AC.state==='suspended')AC.resume();return;}
   try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){AC=null;return;}
@@ -2677,11 +2677,11 @@ function initAudio(){
   [36.7,37.1,55.2].forEach(f=>{const o=AC.createOscillator();o.type='sawtooth';o.frequency.value=f;o.connect(droneFilter);o.start();});
   const air=noiseSrc(true),af=AC.createBiquadFilter();af.type='bandpass';af.frequency.value=260;af.Q.value=0.7;
   const ag=AC.createGain();ag.gain.value=0.25;air.connect(af);af.connect(ag);ag.connect(droneGain);air.start();
-  creatureAudio=HollowAudio.create({context:AC,output:master,noiseBuffer:noiseBuf});
-  creatureAudio.loadBank(new URL('audio/creatures/',document.baseURI).href,url=>window.HollowStamp?HollowStamp(url,ASSET_QUERY):url+ASSET_QUERY).catch(e=>console.warn('[The Hollow] creature voices unavailable:',e));
-  playerAudio=HollowPlayerAudio.create({context:AC,output:bodyOut(),noiseBuffer:noiseBuf});
-  weaponAudio=HollowWeaponAudio.create({context:AC,output:master,noiseBuffer:noiseBuf});
-  scoreInit();
+  worldBus=AC.createGain();worldBus.connect(master);samplesInit();
+  creatureAudio=HollowAudio.create({context:AC,output:master,noiseBuffer:noiseBuf,samples});
+  playerAudio=HollowPlayerAudio.create({context:AC,output:bodyOut(),noiseBuffer:noiseBuf,samples});
+  weaponAudio=HollowWeaponAudio.create({context:AC,output:master,noiseBuffer:noiseBuf,samples});
+  scoreInit();audioPlace();
 }
 function noiseSrc(loop){const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=!!loop;return s;}
 function makePanner(ref,roll){const p=AC.createPanner();p.panningModel='HRTF';p.distanceModel='exponential';p.refDistance=ref||2;p.rolloffFactor=roll||1.3;p.maxDistance=60;p.connect(master);return p;}
@@ -2695,7 +2695,7 @@ function updateListener(){
 function env(g,now,a,peak,dec){g.gain.setValueAtTime(0.0001,now);g.gain.exponentialRampToValueAtTime(peak,now+a);g.gain.exponentialRampToValueAtTime(0.0001,now+a+dec);}
 function fadeTo(g,v,time){if(!AC)return;const n=AC.currentTime;g.gain.cancelScheduledValues(n);g.gain.setValueAtTime(g.gain.value,n);g.gain.linearRampToValueAtTime(v,n+time);}
 function sStep(vol,kind){
-  if(!AC)return;const n=AC.currentTime,s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();
+  if(!AC||recordedStep(vol,kind))return;const n=AC.currentTime,s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();
   f.type='lowpass';f.frequency.value=kind==='carpet'||kind==='grass'?rnd(250,380):rnd(380,700);
   s.connect(f);f.connect(g);g.connect(master);env(g,n,0.006,vol,0.13);s.start(n,Math.random());s.stop(n+0.2);
   if(kind==='metal'&&Math.random()<0.5){const o=AC.createOscillator(),og=AC.createGain();o.type='triangle';o.frequency.value=rnd(380,520);o.connect(og);og.connect(master);env(og,n,0.002,vol*0.08,0.25);o.start(n);o.stop(n+0.3);}
@@ -2706,7 +2706,7 @@ function sThud(x,y,z,vol,freq){
   const o=AC.createOscillator(),og=AC.createGain();o.frequency.setValueAtTime(70,n);o.frequency.exponentialRampToValueAtTime(35,n+0.25);o.connect(og);og.connect(p);env(og,n,0.01,vol*0.8,0.3);o.start(n);o.stop(n+0.4);
 }
 function sCreature(m,cue,volume=1){
-  const kind=m.voiceKind||m.kind,id=sVoice(kind,cue,m.pos.x,cue==='step'?.15:m.stats.head,m.pos.z,cue==='step'?volume*(STEP_LEVEL[kind]||1):volume);
+  const kind=m.voiceKind||m.kind,id=sVoice(kind,cue,m.pos.x,cue==='step'?.15:m.stats.head,m.pos.z,cue==='step'?volume*(STEP_LEVEL[kind]||1):volume,m.nemesis?'follower':m.type);
   if(id!=null){vox(m).said[cue]=t;if(cue!=='step')m.voiceId=id;}
   return id;
 }
@@ -3930,7 +3930,15 @@ function clearBetween(a,x,y,z){
   return true;
 }
 function sBoom(x,y,z,size,kind){
-  if(!AC)return;const n=AC.currentTime,p=makePanner(6,1);setPos(p,x,y,z);
+  if(!AC)return;const n=AC.currentTime;
+  // The recorded blast, its echo off the place, and the world holding its breath after one too close.
+  if(kind!=='smoke'&&samples?.has('guns')){
+    const d=Math.hypot(P.pos.x-x,P.pos.z-z);
+    samples.at('guns','boom',x,y,z,{gain:Math.min(2.4,1.9*size),rate:(kind==='flash'?1.35:1)*rnd(.94,1.05),ref:9,rolloff:1,priority:4,wet:samples.wetness(d)*1.2,lowpass:d>30?Math.max(900,9000-d*110):0});
+    if(d<9&&kind!=='flash')hush(.5,.25);
+    if(kind!=='flash')return;size*=.45;
+  }
+  const p=makePanner(6,1);setPos(p,x,y,z);
   const flash=kind==='flash',s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();f.type='lowpass';
   f.frequency.setValueAtTime(flash?6000:2000,n);f.frequency.exponentialRampToValueAtTime(flash?1200:140,n+.9);
   s.connect(f);f.connect(g);g.connect(p);env(g,n,.004,Math.min(1,.9*size),flash?.4:1.2);s.start(n,Math.random());s.stop(n+1.7);
@@ -5922,7 +5930,7 @@ const survivorSnapshot=()=>SURV?{...SURV.snapshot(),partners:RIGS.filter(o=>o.ow
 const myGraveLabel={labelCv:cv(256,64)[0]};myGraveLabel.labelTex=new THREE.CanvasTexture(myGraveLabel.labelCv);
 const myGrave=makeGrave(myGraveLabel.labelTex);let myGraveName='';
 
-function sStepAt(x,z,vol){if(!AC)return;const n=AC.currentTime,p=makePanner(1.8,1.2);setPos(p,x,0.1,z);const s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();
+function sStepAt(x,z,vol){if(!AC||samples?.at('steps',stepSound(openLevel()?.footing?undefined:stepKind()),x,.1,z,{gain:vol*4,rate:samples.rand(.93,1.07),ref:1.8,priority:0}))return;const n=AC.currentTime,p=makePanner(1.8,1.2);setPos(p,x,0.1,z);const s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();
   f.type='lowpass';f.frequency.value=rnd(380,700);s.connect(f);f.connect(g);g.connect(p);env(g,n,0.006,vol,0.13);s.start(n,Math.random());s.stop(n+0.2);}
 
 // Voice chat for the room (voice.js): it lives as long as the room does, through lobby, floors, pause and spectating.
@@ -6874,9 +6882,10 @@ function dramaScan(dt){
       if(drama.sight(e,d,dramaSees(ex,ey,ez,lx,ly,lz,e.pos.x,(e.pos.y||0)+h*.6,e.pos.z,d,13),true,step))dramaReveal(e.type||e.kind);
     }
   }
-  drama.setDread(dramaHold>=0?dramaHold:dread*dread*(3-2*dread));
+  drama.setDread(dramaHold>=0?dramaHold:Math.max(dread*dread*(3-2*dread),tension?tension.dread*(isEclipse()?.55:1):0));
 }
 function dramaReveal(kind){
+  hush(.4,.2);strikeFree=t+3;
   audioAfter(.16,()=>{if(preferences.effects)playStinger('reveal',kind);});
   if(preferences.motion)camFX.addTrauma(.12);
 }
@@ -6916,7 +6925,8 @@ function dramaEclipse(s){
   if(!drama)return;
   const wave=s.phase==='night'?s.wave:0,boss=!!s.boss;
   if(state==='play'){if(dramaBoss&&!boss)dramaClimax('boss');else if(wave>dramaWave&&dramaWave>0)dramaClimax('wave');
-    if(wave>dramaWave)audioAfter(dramaWave>0?3.5:0,()=>scoreSwell('horde'));if(boss&&!dramaBoss)scoreSwell('boss');}
+    if(wave>dramaWave){audioAfter(dramaWave>0?3.5:0,()=>{scoreSwell('horde');samples?.play('danger','low',{gain:.6,priority:4});});if(dramaWave>0)audioAfter(.7,()=>samples?.play('danger','riser',{nth:0,gain:.45,priority:4}));}
+    if(boss&&!dramaBoss){hush(.8,.12);audioAfter(.35,()=>{scoreSwell('boss');samples?.play('danger','riser',{nth:0,gain:.55,priority:4});});audioAfter(3.1,()=>samples?.play('danger','low',{gain:.9,priority:4}));}}
   dramaWave=wave;dramaBoss=boss;
 }
 function dramaSnapshot(){
@@ -6977,13 +6987,13 @@ function runSummary(r){return [(r.escaped?'escaped in ':'lasted ')+fmtTime(r.tim
 // Creature voices (audio.js), the player's body (player-audio.js) and the weapons (weapon-audio.js) are driven from
 // here; call sites elsewhere only make short calls into this section.
 if(!window.HollowPlayerAudio||!window.HollowWeaponAudio)throw new Error('A local game asset could not be loaded.');
-const VOICE_PRIORITY={breath:0,step:1,whisper:2,moan:2,chatter:2,notice:3,laugh:3,growl:3,howl:3,snarl:3,attack:4,death:4,scream:4,wake:4,cry:4};
+const VOICE_PRIORITY={breath:0,step:1,idle:2,pain:2,spot:3,chase:3,whisper:2,moan:2,chatter:2,notice:3,laugh:3,growl:3,howl:3,snarl:3,attack:4,death:4,scream:4,wake:4,cry:4};
 // Footsteps by weight: the Warden's tread carries, the others creep about 3-4.5 dB under it.
 const STEP_LEVEL={warden:1,stalker:.85,crawler:.85,shrieker:.85};
 const audioLater=[],audioLog=[],shotHit={headshot:false,armored:false,heavy:false};
 const bodyIn={active:false,stamina:1,exhausted:false,running:false,moving:false,danger:0,chase:false,health:100,effects:true,hidden:false};
 // A threat call ducks the player's body bus (heartbeat, grunts, chase music): [max distance m, gain, hold s].
-const DUCK={scream:[30,.4,1.4],wake:[30,.45,1.4],notice:[20,.65,.9],howl:[45,.7,1.2],snarl:[10,.6,.8],laugh:[12,.7,1],whisper:[10,.7,1.2]};
+const DUCK={spot:[20,.65,.9],scream:[30,.4,1.4],wake:[30,.45,1.4],notice:[20,.65,.9],howl:[45,.7,1.2],snarl:[10,.6,.8],laugh:[12,.7,1],whisper:[10,.7,1.2]};
 let reloadEmpty=false,audioFault=false,audioSeq=0,bodyBus=null,duckFree=0,duckDepth=1,duckEnd=0;
 // Master safety limiter: a fast high-ratio compressor (its automatic makeup gain trimmed back out), then a soft
 // ceiling at -0.63 dBFS, so a pile-up of shots, screams and stingers never clips. Returns the chain's input.
@@ -7018,35 +7028,144 @@ function playStinger(cue,kind){
 const SCORE_ON=new URLSearchParams(location.search).get('music')!=='0'&&preferences.music!==false;
 function scoreInit(){
   if(!window.HollowScore||score)return;
-  try{score=HollowScore.create({context:AC,output:master});score.setEnabled(SCORE_ON);}catch(e){score=null;console.warn('[The Hollow] score unavailable:',e);}
+  try{musicBus=AC.createGain();musicBus.connect(master);score=HollowScore.create({context:AC,output:musicBus});score.setEnabled(SCORE_ON);}catch(e){score=null;console.warn('[The Hollow] score unavailable:',e);}
 }
 function scoreSwell(kind,k){if(score&&score.swell(kind,k)!=null)logCue('score',kind);}
 function scoreFrame(dt,active,chase){
-  if(score)score.update(dt,{active,paused:state==='pause',danger,dread:bodyIn.dread||0,chase,effects:preferences.effects});
+  if(score)score.update(dt,{active,paused:state==='pause',danger:tension?Math.max(danger*.8,tension.threat):danger,dread:bodyIn.dread||0,chase,effects:preferences.effects});
 }
 // A short ring buffer of played cues for QA (HollowGame.snapshot().audioLog).
 function logCue(src,cue,kind){audioLog.push({n:++audioSeq,t:Math.round(t*1000)/1000,src,cue,kind:kind||null});if(audioLog.length>96)audioLog.shift();}
 function audioAfter(delay,fn){if(AC)audioLater.push({at:AC.currentTime+delay,fn});}
 
+/* recorded sounds (samples.js) and the danger director (tension.js) */
+// Phones decode at 24 kHz and do without the shared echo. ?samples=0 keeps every sound synthesized.
+const SAMPLES_ON=!!window.HollowSamples&&new URLSearchParams(location.search).get('samples')!=='0';
+const tension=window.HollowTension?HollowTension.create():null;
+let musicBus=null,murmurFree=0,strikeFree=0,tensionT=0,oldVoices=false,feetAt=new Map();
+const soundUrl=url=>window.HollowStamp?HollowStamp(url,ASSET_QUERY):url+ASSET_QUERY;
+function samplesInit(){
+  if(!SAMPLES_ON||samples)return;
+  const low=qualityLevel==='low';
+  try{samples=HollowSamples.create({context:AC,output:master,rate:low?24000:32000,space:!low}).from(new URL('audio/fx/',document.baseURI).href,soundUrl);}
+  catch(e){samples=null;console.warn('[The Hollow] recorded sounds unavailable:',e);}
+}
+// The older voice banks: the mazes' monsters, and any monster whose own recording did not come.
+function loadOldVoices(){
+  if(oldVoices||!creatureAudio)return;oldVoices=true;
+  creatureAudio.loadBank(new URL('audio/creatures/',document.baseURI).href,soundUrl).catch(e=>console.warn('[The Hollow] creature voices unavailable:',e));
+}
+// Every place: who lives there (their throats are loaded, the last place's let go) and the air it has.
+function soundPlace(){
+  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed','mourner']]:
+    isHeart()?['cave',['ringer','drowned','mother']]:isCity()?['city',['lurker','hound','brute','mimic']]:['hall',[]];
+}
+const THROAT_PACKS=['dead','wet','hound','giant','shade','wing','stalk'];
+function audioPlace(){
+  feetAt.clear();tension?.reset();
+  if(!AC||!ownWorld()||!samples)loadOldVoices();
+  if(!samples)return;
+  const [air,kinds]=soundPlace(),want=samples.throats(kinds.concat(NEM_ON?'follower':[]));
+  samples.space(air);samples.drop(...THROAT_PACKS.filter(name=>!want.includes(name)));
+  samples.load('guns','foley','steps','danger',...want,'dread').then(()=>{if(want.some(name=>!samples.has(name)))loadOldVoices();});
+}
+// The world and the music hold their breath for a moment before something strikes: silence is what makes it loud.
+function hush(seconds,depth=.15){
+  if(!AC||state!=='play')return;const now=AC.currentTime;
+  for(const bus of [worldBus,musicBus])if(bus){const g=bus.gain;g.cancelScheduledValues(now);g.setValueAtTime(g.value,now);g.linearRampToValueAtTime(depth,now+.07);g.setValueAtTime(depth,now+Math.max(.08,seconds));g.setTargetAtTime(1,now+Math.max(.08,seconds),.35);}
+}
+// What is underfoot, by the country: the plain is ash and earth, the white city's soft ground is salt.
+function stepSound(kind){return kind==='grass'?(isEclipse()||isHeart()?'dirt':isOssuary()?'gravel':'grass'):kind==='carpet'||kind==='wood'||kind==='metal'?kind:'stone';}
+let stepSide=1;
+function recordedStep(vol,kind){
+  if(!samples)return false;stepSide=-stepSide;
+  return !!samples.play('steps',stepSound(kind),{gain:vol*STEP_GAIN,rate:rnd(.94,1.06),pan:stepSide*.12,priority:1});
+}
+const STEP_GAIN=2.6;
+// Monsters on foot: the nearest few are heard walking, each stride where the body is. Fliers and robes make no steps.
+const FEET={zombie:['bare',.8,1],ghoul:['bare',1,.82],burnt:['bare',.95,1.1],crawler:['claw',.7,1],colossus:['tread',2.6,.8],
+  shade:['bare',.95,.94],eclipsed:['tread',1.9,.86],ringer:['bare',1,.86],drowned:['claw',.75,.9],ashen:['bare',.95,1.05],mother:['tread',2.2,.9],
+  lurker:['bare',1,.9],grinner:['bare',.9,1.08],hound:['claw',.7,1.05],brute:['tread',1.25,1.1]};
+const _near=[];
+function monsterFeet(){
+  if(!samples||!samples.has('steps'))return;
+  _near.length=0;
+  for(const o of threatList)if(o.d<26&&FEET[o.e.type]&&o.e.pos.y<1.5)_near.push(o);
+  _near.sort((a,b)=>a.d-b.d);
+  for(let i=0;i<_near.length&&i<5;i++){
+    const e=_near[i].e,[sound,stride,rate]=FEET[e.type];let f=feetAt.get(e);
+    if(!f){feetAt.set(e,{x:e.pos.x,z:e.pos.z,walked:Math.random()*stride});continue;}
+    const moved=Math.hypot(e.pos.x-f.x,e.pos.z-f.z);f.x=e.pos.x;f.z=e.pos.z;if(moved>3)continue;
+    if((f.walked+=moved)<stride)continue;f.walked%=stride;
+    const heavy=sound==='tread',behind=!_near[i].seen;
+    samples.at('steps',sound,e.pos.x,.1,e.pos.z,{gain:(heavy?1.4:1.5)*(behind?1.25:1)*rnd(.8,1),rate:rate*rnd(.93,1.07),ref:heavy?5:2.4,rolloff:heavy?1:1.25,hrtf:behind&&qualityLevel!=='low',priority:heavy?2:0,wet:samples.wetness(_near[i].d)*.4});
+    if(e.boss&&_near[i].d<22&&preferences.motion)camFX.addTrauma(.1*(1-_near[i].d/22));
+  }
+  if(feetAt.size>40)feetAt.clear();
+}
+/* Ten times a second: who is near, who hunts, who is behind. The answer drives the drums, the music and the dread, and
+   now and then a moment worth a sound of its own. Only true things are told: a sting always has a monster in it. */
+const threatList=[],FLY_HUNT=new Set(['warn','dive']),ROAMS=new Set(['roam','search','rise','circle','retreat']);
+function threatOf(e,id,x,y,z,hunting,weight){
+  const cp=Math.cos(P.pitch),dx=x-P.pos.x,dz=z-P.pos.z,d=Math.hypot(dx,dz);if(d>45)return;
+  const ahead=d<.6||(-dx*Math.sin(P.yaw)-dz*Math.cos(P.yaw))*cp/d>.62;
+  threatList.push({e,id,d,x,y,z,hunting,seen:ahead,weight});
+}
+function tensionFrame(dt,active){
+  if(!tension||(tensionT+=dt)<.1)return;
+  const step=tensionT;tensionT=0;threatList.length=0;
+  if(active&&ownWorld()){
+    const lw=levelWorld(),under=lw.open?.isUnder,mine=under?under(P.pos.z):false;
+    if(lw.enemies)for(const e of lw.enemies()){
+      if(e.dead||e.state==='down'||e.state==='gone'||under&&under(e.pos.z)!==mine)continue;
+      const fly=!!e.K?.fly;
+      threatOf(e,e,e.pos.x,(e.pos.y||0)+(e.stats?.head||1.6)*.8,e.pos.z,fly?FLY_HUNT.has(e.state):!ROAMS.has(e.state),e.boss?1.6:1);
+    }
+    if(nem?.g?.visible)threatOf(nem,nem,nem.pos.x,1.4,nem.pos.z,nem.state==='chase'||nemLastPhase==='windup',1.2);
+    // Is it truly in sight? Only worth a look for the nearest few.
+    threatList.sort((a,b)=>a.d-b.d);
+    for(let i=0;i<threatList.length&&i<6;i++){const o=threatList[i];if(o.seen)o.seen=sightLine(P.pos.x,P.pos.y+P.eye,P.pos.z,o.x,o.y,o.z);}
+  }
+  for(const e of tension.update(step,{active,safe:grace>3||cinematic()||!localInDanger(),threats:threatList}))tensionMoment(e);
+  if(active)monsterFeet();
+}
+function tensionMoment(e){
+  logCue('danger',e.type,e.id?.type||null);
+  if(e.type==='omen'){
+    const a=e.bearing;samples?.at('dread','omen',P.pos.x+Math.cos(a)*e.distance,6,P.pos.z+Math.sin(a)*e.distance,{gain:1.5,ref:22,rolloff:.9,priority:2,wet:.35});return;
+  }
+  if(e.type==='release'){samples?.play('danger','low',{gain:.2,rate:.8,priority:1});return;}
+  if(!preferences.effects||t<strikeFree)return;
+  strikeFree=t+4;
+  if(e.type==='contact'){hush(.5,.12);audioAfter(.42,()=>playStinger('chase','contact'));return;}
+  // Something close and unseen: the world drops away, and its own voice comes from where it is.
+  hush(.7,.2);audioAfter(.12,()=>playStinger('behind',e.id?.type));
+  audioAfter(.3,()=>{const m=e.id;if(m&&!m.dead)sVoice(m.voiceKind||'stalker','growl',m.pos.x,1.4,m.pos.z,1,m.nemesis?'follower':m.type);});
+}
+
 /* creature voices */
 // One creature cue at a world position, gated by distance, the effects setting and the voice budget; walls muffle it.
-function sVoice(kind,cue,x,y,z,volume=1){
+// species: which monster it is, for the recorded throats (samples.js THROATS).
+function sVoice(kind,cue,x,y,z,volume=1,species=null){
   if(!creatureAudio)return null;
   const spectating=state==='spect'||state==='pause'&&prevState==='spect',viewer=spectating?watched().pos:P.pos,d=Math.hypot(viewer.x-x,viewer.z-z);
   if(d>(cue==='breath'?16:cue==='whisper'?10:cue==='chatter'?14:cue==='scream'||cue==='howl'?60:cue==='wake'||cue==='cry'?48:38))return null;
   if(!preferences.effects){
-    if(cue==='notice'||cue==='attack'||cue==='scream'||cue==='laugh'||cue==='howl'||cue==='wake'||cue==='cry'){if(d>38)return null;cue='breath';volume*=.65;}
-    else if(cue==='whisper'||cue==='moan'||cue==='growl'||cue==='snarl'||cue==='chatter')volume*=.5;
+    if(cue==='notice'||cue==='spot'||cue==='attack'||cue==='scream'||cue==='laugh'||cue==='howl'||cue==='wake'||cue==='cry'){if(d>38)return null;cue='breath';volume*=.65;}
+    else if(cue==='whisper'||cue==='moan'||cue==='idle'||cue==='growl'||cue==='chase'||cue==='snarl'||cue==='chatter')volume*=.5;
   }
+  // A horde murmurs one at a time: a voice you can place frightens more than thirty at once.
+  if(species&&VOICE_PRIORITY[cue]<=2&&cue!=='step'&&cue!=='pain'){if(AC.currentTime<murmurFree)return null;murmurFree=AC.currentTime+(d<9?.3:rnd(.6,1.3));}
+  if(cue==='step'&&species==='follower'&&samples?.at('steps','bare',x,y,z,{gain:1.5*volume,rate:.84*rnd(.95,1.05),ref:2.6,hrtf:qualityLevel!=='low',priority:1})){logCue('creature',cue,kind);return null;}
   if(!voiceRoom(cue))return null;
   const eye=spectating?(watched().raw.y||0)+(watched().raw.crouch?1:EYE):P.pos.y+P.eye;
-  const id=creatureAudio.play(kind,cue,{x,y,z,volume,occluded:!sightLine(viewer.x,eye,viewer.z,x,y,z)});
+  const id=creatureAudio.play(kind,cue,{x,y,z,volume,species,distance:d,occluded:!sightLine(viewer.x,eye,viewer.z,x,y,z)});
   if(id!=null){logCue('creature',cue,kind);duckBody(cue,d);}
   return id;
 }
 // A full mix gives up its oldest lowest-priority voice: a growl, laugh or scream must never take a rush's notice.
 function voiceRoom(cue){
-  if(VOICE_PRIORITY[cue]<3||cue==='notice'||cue==='attack'||cue==='death'||cue==='wake'||cue==='cry')return true;
+  if(VOICE_PRIORITY[cue]<3||cue==='notice'||cue==='spot'||cue==='attack'||cue==='death'||cue==='wake'||cue==='cry')return true;
   const s=creatureAudio.snapshot();if(s.activeVoices<s.maxVoices)return true;
   let victim=null;for(const v of s.voices)if(!victim||VOICE_PRIORITY[v.cue]<VOICE_PRIORITY[victim.cue])victim=v;
   return !victim||victim.cue!=='notice';
@@ -7107,10 +7226,11 @@ function audioOnLunge(m){
 function audioOnHit(info){
   const m=info&&info.m;if(!m||m.dead||info.kill)return;
   const v=vox(m);if(t-v.painAt<1.5)return;
-  v.painAt=t;sCreature(m,'growl',m.kind==='warden'?.6:.85);m.voiceT=Math.max(m.voiceT,1.2);
+  v.painAt=t;sCreature(m,m.type?'pain':'growl',m.kind==='warden'?.6:.85);m.voiceT=Math.max(m.voiceT,1.2);
 }
 function audioOnKill(info){
   const m=info&&info.m;if(!m)return;const v=vox(m);if(v.killed)return;v.killed=true;
+  if(m.pos)samples?.at('foley','gore',m.pos.x,1.1,m.pos.z,{gain:info.headshot?1.5:.9,rate:rnd(.88,1.08),ref:4,priority:2});
   const r=info.result;playStinger(info.headshot?'headshot':'kill',m.kind);
   if(r&&(r.count>=2||r.label==='WARDEN DOWN'))playStinger('streak',r.label);
 }
@@ -7168,7 +7288,7 @@ function sSpark(x,y,z){
 /* weapons */
 function sShot(){
   if(!weaponAudio)return;const w=weaponDefs[weaponIndex],floor=stepKind();
-  if(weaponAudio.shot(w.id,{aiming,ammo:mag,capacity:w.capacity,indoor:floor==='grass'?0:1,effects:preferences.effects})!=null)logCue('weapon','shot',w.id);
+  if(weaponAudio.shot(w.id,{aiming,ammo:mag,capacity:w.capacity,indoor:ownWorld()&&samples?(isCity()&&floor==='wood'?.7:0):floor==='grass'?0:1,effects:preferences.effects})!=null)logCue('weapon','shot',w.id);
   weaponAudio.casing(w.id,{surface:floor});
 }
 function sShotAt(x,z,weapon){
@@ -7211,9 +7331,10 @@ function audioFrame(dt){
     const active=state==='play';
     let chase=false;
     if(active)for(const m of monsters)if(!m.dead&&m.state==='chase'&&Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z)<32){chase=true;break;}
+    tensionFrame(dt,active);if(ownWorld())chase=!!tension?.chase;
     if(!playerAudio)return;
     bodyIn.active=active;bodyIn.stamina=P.stamina;bodyIn.exhausted=P.exhausted;bodyIn.running=P.running;bodyIn.moving=P.moving;
-    bodyIn.danger=danger;bodyIn.chase=chase;bodyIn.health=P.health;bodyIn.effects=preferences.effects;bodyIn.hidden=P.hidden;
+    bodyIn.danger=tension?Math.max(danger,tension.threat):danger;bodyIn.chase=chase;bodyIn.health=P.health;bodyIn.effects=preferences.effects;bodyIn.hidden=P.hidden;
     playerAudio.update(dt,bodyIn);
     scoreFrame(dt,active,chase);
   }catch(error){if(!audioFault){audioFault=true;console.warn('[The Hollow] Audio update failed:',error);}}
@@ -7222,7 +7343,9 @@ function audioFrame(dt){
 function stopAudio(keepTails){
   eclipseWorld?.stopSound();ossuaryWorld?.stopSound();heartWorld?.stopSound();cityWorld?.stopSound();
   if(weaponAudio)weaponAudio.stop();
+  tension?.reset();
   if(keepTails)return;
+  samples?.stop();
   if(creatureAudio)creatureAudio.stop();if(playerAudio)playerAudio.stop();score?.stop();audioLater.length=0;
 }
 // A co-op pause keeps the shared world audible but holds the reload, which no longer advances.
@@ -7328,7 +7451,7 @@ function snapshot(){return {
   camera:{...camFX.snapshot(),y:camFX.pose.pos.y,x:camFX.pose.pos.x,roll:camFX.pose.rot.roll,pitch:camFX.pose.rot.pitch,fovAdd:camFX.pose.fov,fov:camera.fov,weaponZ:camFX.pose.weapon.z},
   kill:killSnapshot(),
   injury:RULES.injuryLevel(P.health),audio:creatureAudio?creatureAudio.snapshot():null,
-  playerAudio:playerAudio?playerAudio.snapshot():null,score:score?score.snapshot():null,weaponAudio:weaponAudio?weaponAudio.snapshot():null,audioLog:audioLog.slice(),bodyDuck:bodyBus&&AC.currentTime<duckEnd?duckDepth:1,
+  playerAudio:playerAudio?playerAudio.snapshot():null,score:score?score.snapshot():null,weaponAudio:weaponAudio?weaponAudio.snapshot():null,audioLog:audioLog.slice(),samples:samples?samples.snapshot():null,tension:tension?tension.snapshot():null,bodyDuck:bodyBus&&AC.currentTime<duckEnd?duckDepth:1,
     horror:{...horror.snapshot(),effects:preferences.effects,notesRead:readNotes.size},
       flashes:{muzzle:!!muzzleFlash?.visible,world:muzzleLight.userData.level,weapon:fpFlash.userData.level,partner:Math.max(0,...RIGS.map(o=>o.flash.userData.level))},
     records:caseNotes.map(n=>({id:n.id,x:n.x,z:n.z,title:n.title})),
@@ -7541,7 +7664,9 @@ loop();
 window.HollowReady=true;try{performance.mark('hollow:ready');}catch(e){}window.dispatchEvent(new Event('hollow:ready'));
 // The creature voices are decoded on the first tap or key (audio needs one); their bytes come now, while the menu is
 // up, under the same stamped URLs, so that first Play finds them in the browser's cache.
-setTimeout(()=>{if(!window.HollowStamp||typeof fetch!=='function')return;const base=new URL('audio/creatures/',document.baseURI).href,stamp=url=>HollowStamp(url,ASSET_QUERY);
+setTimeout(()=>{if(!window.HollowStamp||typeof fetch!=='function')return;const stamp=url=>HollowStamp(url,ASSET_QUERY);
+  if(SAMPLES_ON){const fx=new URL('audio/fx/',document.baseURI).href;(async()=>{for(const file of ['index.json','guns.mp3','foley.mp3','steps.mp3','danger.mp3','dead.mp3'])await fetch(stamp(fx+file)).then(r=>r.arrayBuffer());})().catch(()=>{});if(!new URLSearchParams(location.search).get('b1'))return;}
+  const base=new URL('audio/creatures/',document.baseURI).href;
   fetch(stamp(base+'bank.json')).then(r=>r.ok?r.json():{}).then(index=>Object.keys(index).forEach(name=>fetch(stamp(base+name+'.mp3')).then(r=>r.arrayBuffer()).catch(()=>{}))).catch(()=>{});},1500);
 } catch(error) {
   console.error('[The Hollow] Startup failed:',error);

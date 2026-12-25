@@ -581,7 +581,7 @@
       const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, city: true, boss: !!K.boss, g, inner, name, stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height }, deathLine: K.death,
         pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.hp, max: K.hp, state, t: 0, goal: { x, z, on: false }, wander: { x, z, t: 0 }, lost: 99, prey: null, preyD: 0, hush: null,
         attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, cr: null, rig: null, stuck: 0, bashT: 0, bashDoor: null, via: null, viaT: 0, stare: 0, trail: null, creep: null, wait: null, march: false, alone: 0 };
-      dress(e); bodies.push(e); if (state === 'rise' && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7); return e;
+      dress(e); bodies.push(e); if (state === 'rise' && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7, type); return e;
     }
     function removeBody(e) {
       live.remove(e.g); if (e.body && env.releaseMimic) env.releaseMimic(e.body); e.body = null;
@@ -628,11 +628,11 @@
     function think(e, dt, targets) {
       const K = KINDS[e.type]; e.t += dt; e.cool -= dt; e.voiceT -= dt; e.moving = false;
       if (e.state === 'dead') { e.deadT += dt; return; }
-      if (e.state === 'down') { if (e.t > K.down) { e.state = 'rise'; e.t = 0; e.hp = Math.round(K.hp * .45); e.dead = false; env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1); } return; }
+      if (e.state === 'down') { if (e.t > K.down) { e.state = 'rise'; e.t = 0; e.hp = Math.round(K.hp * .45); e.dead = false; env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1, e.type); } return; }
       if (e.state === 'rise') { if (e.t > 1.5) { e.state = 'roam'; e.t = 0; } return; }
       e.still = false; if (e.type === 'mimic') return mimicThink(e, dt, targets);
       // Down a hatch after somebody: it takes its time, and then it is there too.
-      if (e.trail) { const h = e.trail; h.t -= dt; if (h.t > 0) { stride(e, h.from, K.chase * .8, dt, false); return; } e.trail = null; e.pos.x = h.to.x; e.pos.z = h.to.z; world.resolve(e.pos, K.radius); e.state = 'rise'; e.t = .3; e.goal.on = false; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9); return; }
+      if (e.trail) { const h = e.trail; h.t -= dt; if (h.t > 0) { stride(e, h.from, K.chase * .8, dt, false); return; } e.trail = null; e.pos.x = h.to.x; e.pos.z = h.to.z; world.resolve(e.pos, K.radius); e.state = 'rise'; e.t = .3; e.goal.on = false; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9, e.type); return; }
       // Whom it can see (looked for ten times a second); the marked it always knows.
       if ((frameN + e.id) % 6 === 0 || e.prey === null && (frameN + e.id) % 3 === 0) {
         e.prey = null; let bd = 1e9; for (const t of targets) {
@@ -641,7 +641,7 @@
         }
       }
       let best = null, bd = 1e9; if (e.prey !== null) for (const t of targets) if (t.id === e.prey) { best = t; bd = gap(t, e.pos); }
-      if (best) { e.goal.x = best.x; e.goal.z = best.z; e.goal.on = true; e.lost = 0; e.march = false; if (e.state === 'roam') { e.state = 'hunt'; e.creep = null; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9); } }
+      if (best) { e.goal.x = best.x; e.goal.z = best.z; e.goal.on = true; e.lost = 0; e.march = false; if (e.state === 'roam') { e.state = 'hunt'; e.creep = null; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9, e.type); } }
       else {
         e.lost += dt;
         for (const n of heard) if (isUnder(n.z) === isUnder(e.pos.z) && gap(n, e.pos) < n.r * K.hearing) { if (e.march) continue; e.goal.x = n.x; e.goal.z = n.z; e.goal.on = true; if (e.state === 'roam') e.state = 'hunt'; e.lost = Math.min(e.lost, 2); }
@@ -653,7 +653,7 @@
       }
       if (best && bd < K.reach && (bd < 1 || nav.sees(e.pos, best, 1.2))) {
         e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 10));
-        if (e.cool <= 0) { e.cool = K.cooldown; e.struck = 0; e.state = 'attack'; e.t = 0; env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9); } return;
+        if (e.cool <= 0) { e.cool = K.cooldown; e.struck = 0; e.state = 'attack'; e.t = 0; env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9, e.type); } return;
       }
       if (e.state === 'attack') return;
       // Caught in a survivor's eyes across the street: it stops dead and stares, then comes on in a lurch.
@@ -661,7 +661,7 @@
         if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? 1.2 : CAI.CAUGHT.budget);
         if (e.caught.still) { e.still = true; e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 8)); return; }
       }
-      if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (!e.creep) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6); }
+      if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (!e.creep) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6, e.type); }
       // At a shut door: it stands there and beats on it until it gives.
       if (e.state === 'bash') {
         const d = e.bashDoor; if (!d || st.doors.get(d.id)) { e.state = 'hunt'; e.t = 0; e.via = null; return; } const was = e.bashT; e.bashT += dt; e.yaw = angle(e.yaw, Math.atan2(midX(d) - e.pos.x, midZ(d) - e.pos.z), Math.min(1, dt * 8));
@@ -784,7 +784,7 @@
       }
       else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(true); env.shake(.3); later(2.4, siren); later(6, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(3, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
       else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${holdFor(st)} seconds to find you`, 'danger', 4); radio(); later(5, () => groan(1)); if (host) { hear(S.mast.x, S.mast.z, NOISE.mast); waveT = 6; } }
-      else if (t === 'butcher') { announce('THE BUTCHER', 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1); }
+      else if (t === 'butcher') { announce('THE BUTCHER', 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1, 'brute'); }
       else if (t === 'evac') { announce('THE LAMPS ARE OUT', `It cannot see the pad. Light the ${FLARES} flares`, 'objective', 4); breakers(); }
       else if (t === 'flare') { const f = S.flares[ev.id]; hiss(f.x, f.z); announce(`FLARE ${ev.n} / ${FLARES}`, ev.n < FLARES ? 'Everything can see it' : 'It sees you. It is coming down', ev.n < FLARES ? 'warn' : 'objective', 2.6); if (host) hear(f.x, f.z, NOISE.door * 3); }
       else if (t === 'landed') announce('IT IS ON THE PAD', 'Get aboard. Now', 'objective', 3);
@@ -954,7 +954,7 @@
     function wound(e, damage) {
       const K = KINDS[e.type]; if (e.type === 'mimic') { reveal(e); return false; } e.hp -= damage; let near = null; for (const t of lastTargets) if (!near || gap(t, e.pos) < gap(near, e.pos)) near = t;
       if (near && e.state !== 'attack' && e.state !== 'rise') { e.goal.x = near.x; e.goal.z = near.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; e.march = false; e.creep = null; } if (e.hp > 0) return false;
-      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: 'Not for long', duration: 2.2 }); return true;
+      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1, e.type); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: 'Not for long', duration: 2.2 }); return true;
     }
     function laser(x, z, range) {
       const out = [], at = { x, z }; for (const e of bodies) if (e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic' && gap(at, e.pos) < range && nav.sees(at, e.pos) && wound(e, e.boss ? 14 : 99)) out.push(e); hear(x, z, NOISE.laser); return out;

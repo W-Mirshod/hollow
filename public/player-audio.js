@@ -10,10 +10,10 @@
   const MAX_VOICES = 12, LOOKAHEAD = .12, CONTROL = 1 / 30, FADE = .025, BPM = 130;
   const HEART = .16, BED = .16, DREAD = .14;
   const PRIORITY = { heart: 1, pickup: 1, land: 2, surge: 2, hurt: 3, kill: 3, headshot: 3,
-    fuse: 3, chase: 4, streak: 4, wave: 4, nearmiss: 4, scare: 5, reveal: 5, adrenaline: 5, climax: 5, down: 5 };
+    fuse: 3, behind: 3, chase: 4, streak: 4, wave: 4, nearmiss: 4, scare: 5, reveal: 5, adrenaline: 5, climax: 5, down: 5 };
   // The last six are drama.js's moments: a hunter seen close, a claw that missed, the blow under a quarter health,
   // a boss falling, a wave beaten, going down.
-  const STINGERS = ['chase', 'kill', 'headshot', 'streak', 'fuse', 'pickup', 'scare',
+  const STINGERS = ['chase', 'behind', 'kill', 'headshot', 'streak', 'fuse', 'pickup', 'scare',
     'reveal', 'nearmiss', 'adrenaline', 'climax', 'wave', 'down'];
   const FLAGS = ['exhausted', 'running', 'moving', 'chase', 'hidden'];
   const LADDER = [0, 2, 4, 7, 9, 12], EMPTY = Object.freeze({});
@@ -49,7 +49,7 @@
     return limiterCurve;
   }
 
-  function create({ context, output, noiseBuffer, random } = {}) {
+  function create({ context, output, noiseBuffer, random, samples = null } = {}) {
     const methods = ['createGain', 'createBufferSource', 'createOscillator', 'createPeriodicWave',
       'createBiquadFilter', 'createDynamicsCompressor', 'createWaveShaper'];
     if (!context || methods.some(method => typeof context[method] !== 'function') ||
@@ -409,7 +409,8 @@
     function steer(now) {
       const group = bed, i = music.intensity, soft = !input.effects;
       const chase = input.active && input.chase;
-      music.level = BED * Math.pow(i, 1.25) * (soft ? .6 : 1);
+      // The recorded drums carry the chase; the synthesized bed steps back under them.
+      music.level = BED * Math.pow(i, 1.25) * (soft ? .6 : 1) * (samples && samples.has('danger') ? .55 : 1);
       write(group, 'out', group.out.gain, music.level, 1e-4, now);
       write(group, 'body', group.body.frequency, 140 + 820 * i, 4, now);
       write(group, 'sweep', group.sweep.gain, 60 + 300 * i, 4, now);
@@ -431,6 +432,21 @@
       param.linearRampToValueAtTime(level * .45, at + .02);
       param.linearRampToValueAtTime(0, at + .06);
     }
+    /* The war drums: recorded skins struck on the bed's own clock, so they can follow the danger. Eighths in a two-bar
+       pattern; [index, drum, how much danger it takes, level]. Low danger is one heavy step a bar, high is a charge. */
+    const DRUMS = [[0, 'drum', 0, 1], [3, 'drum', .5, .7], [4, 'tom', .72, .5], [6, 'drum', .38, .8], [7, 'tom', .6, .55], [8, 'drum', 0, .95], [10, 'tom', .68, .6],
+      [11, 'drum', .5, .72], [12, 'tom', .8, .6], [13, 'tom', .85, .7], [14, 'drum', .42, .85], [15, 'tom', .55, .7]];
+    function drum(at, index) {
+      const beat = index % 16, level = music.intensity, soft = !input.effects;
+      if (!samples || !samples.has('danger')) return;
+      for (const [on, name, from, loud] of DRUMS) {
+        if (on !== beat || level < from) continue;
+        const gain = .24 * loud * (.45 + .55 * level) * (soft ? .5 : 1) * (input.hidden ? .4 : 1) * rand(.88, 1);
+        samples.play('danger', name, { gain, delay: at - context.currentTime, rate: rand(.985, 1.015), to: connectBus().mix, priority: 3, length: name === 'tom' ? .7 : 1.1 });
+      }
+      // Every fourth bar the low brass leans on it.
+      if (level > .55 && index % 32 === 0) samples.play('danger', 'low', { gain: .2 * level * (soft ? .5 : 1), delay: at - context.currentTime, to: connectBus().mix, priority: 3 });
+    }
     function score(step, now) {
       if (!bed && live && (music.target > .02 || music.intensity > .01)) buildBed();
       const group = bed;
@@ -443,7 +459,7 @@
       const period = 30 / BPM;
       if (group.startedAt + group.tick * period < now) group.tick = Math.ceil((now - group.startedAt) / period);
       for (let at = group.startedAt + group.tick * period; at <= now + LOOKAHEAD; at = group.startedAt + group.tick * period) {
-        if (input.active && input.chase && group.last.ticks > .002) tick(group, at, group.tick);
+        if (input.active && input.chase && group.last.ticks > .002) { tick(group, at, group.tick); drum(at, group.tick); }
         group.tick++;
       }
     }
@@ -459,11 +475,12 @@
       dread = group;
       try {
         const out = group.out = amp(group, connectBus().mix, 0);
-        const tremolo = amp(group, out, .8);
+        const recorded = !!samples && samples.has('dread');
+        const tremolo = amp(group, out, .8), pure = amp(group, tremolo, recorded ? .45 : 1);
         for (const [frequency, detune] of [[36.71, 0], [36.71, 7], [55, -4]]) {
           const source = add(group, context.createOscillator());
           source.type = 'sine'; source.frequency.value = frequency; source.detune.value = detune;
-          source.connect(tremolo); play(group, source, start, Infinity);
+          source.connect(pure); play(group, source, start, Infinity);
         }
         const lfo = add(group, context.createOscillator());
         lfo.type = 'sine'; lfo.frequency.value = .25;
@@ -479,7 +496,10 @@
           source.type = 'sine'; source.frequency.value = frequency;
           source.connect(thin); play(group, source, start, Infinity);
         }
-        Object.assign(group, { lfo, depth, band, thin });
+        // Recorded low brass and bowed strings that never resolve, once they are loaded.
+        const bed = samples ? samples.loop('dread', 'bed', 8, out) : null, knot = samples ? samples.loop('dread', 'knot', 6, out) : null;
+        for (const voice of [bed, knot]) if (voice) { add(group, voice.gain); add(group, voice.source); watch(group, voice.source); }
+        Object.assign(group, { lfo, depth, band, thin, bedGain: bed && bed.gain, knotGain: knot && knot.gain });
       } catch (error) {
         release(group, true);
         dread = null;
@@ -492,7 +512,9 @@
       write(group, 'lfo', group.lfo.frequency, .22 + 1.1 * d, .01, now);
       write(group, 'depth', group.depth.gain, .15 + .45 * d, .005, now);
       write(group, 'band', group.band.frequency, 140 + 380 * d, 3, now);
-      write(group, 'thin', group.thin.gain, soft ? 0 : .02 * ease(.55, 1, d), 1e-4, now);
+      write(group, 'thin', group.thin.gain, soft || group.knotGain ? 0 : .02 * ease(.55, 1, d), 1e-4, now);
+      if (group.bedGain) write(group, 'bed', group.bedGain.gain, .6, 1e-3, now);
+      if (group.knotGain) write(group, 'knot', group.knotGain.gain, soft ? 0 : 1 * ease(.4, 1, d), 1e-3, now);
     }
     function dreadScore(step, now) {
       if (!dread && live && input.dread > .02) buildDread();
@@ -752,6 +774,11 @@
         }
         if (!soft) for (const frequency of [880, 1318.5]) tone(voice, voice.out, 'sine', start + .25, 0, .04, strike(.01, 1.2), [[0, frequency]]);
       },
+      // Something close and unseen: one thin pair of notes rubbing, over a dead low thud.
+      behind(voice, start, soft) {
+        tone(voice, voice.out, 'sine', start, 0, .7, strike(.004, .5), [[0, 70], [.4, 38]]);
+        if (!soft) for (const frequency of [932.33, 987.77]) tone(voice, filter(voice, voice.out, 'bandpass', 1400, .8), 'sawtooth', start, 1.1, .16, SHAPES.hold, [[0, frequency], [1.1, frequency * .98]]);
+      },
       // Going down: the floor comes up hard, the breath is knocked out, a long dull ring in the ears.
       down(voice, start, soft) {
         tone(voice, filter(voice, voice.out, 'lowpass', 300, .8), 'sine', start, 0, .7, strike(.003, .5), [[0, 90], [.45, 34]]);
@@ -761,9 +788,22 @@
         if (!soft) tone(voice, voice.out, 'sine', start + .1, 2.2, .04, [[.05, 1], [.4, .7], [1, 0]], [[0, 1046.5], [2.2, 1040]]);
       }
     };
-    const LEVELS = { chase: [.36, .55], kill: [.3, .8], headshot: [.34, .8], streak: [.36, .8], fuse: [.34, .8],
+    const LEVELS = { behind: [.34, .4], chase: [.36, .55], kill: [.3, .8], headshot: [.34, .8], streak: [.36, .8], fuse: [.34, .8],
       pickup: [.24, 1], scare: [.5, .35], reveal: [.5, .4], nearmiss: [.42, .5], adrenaline: [.5, .5], climax: [.55, .5],
       wave: [.4, .6], down: [.45, .5] };
+    // The recorded hits (samples.js 'danger'): brass, war drums, scraped strings. [sound, level, softened].
+    // `from`: seconds of a slow start to leave out, where the hit has to land on a moment.
+    const STRUCK = { chase: ['chase', .4, .5], scare: ['scare', .62, .3], reveal: ['reveal', .55, .4, 1.25], nearmiss: ['nearmiss', .5, .5],
+      adrenaline: ['adrenaline', .5, .5], climax: ['climax', .6, .5, .9], wave: ['wave', .55, .55, .6], down: ['down', .55, .5], behind: ['behind', .42, .35] };
+    function struck(voice, start, name, soft, from = 0) {
+      const take = samples ? samples.take('danger', name) : null;
+      if (!take) return false;
+      const source = add(voice, context.createBufferSource());
+      source.buffer = take.buffer;
+      source.connect(soft ? filter(voice, voice.out, 'lowpass', 1800, .6) : voice.out);
+      play(voice, source, start, start + take.length - from, take.at + from);
+      return true;
+    }
     function stinger(kind) {
       if (typeof kind !== 'string' || !STINGERS.includes(kind)) return null;
       const soft = !input.effects, [level, softened] = LEVELS[kind], now = context.currentTime;
@@ -771,7 +811,10 @@
       // Quick multi-kills climb a pentatonic ladder.
       const step = confirm && now - combo.at < 2.5 ? Math.min(combo.step + 1, LADDER.length - 1) : 0;
       const ratio = Math.pow(2, LADDER[step] / 12);
-      const id = oneShot(kind, level * (soft ? softened : 1), (voice, start) => KITS[kind](voice, start, soft, ratio));
+      const hit = STRUCK[kind] && samples && samples.has('danger') ? STRUCK[kind] : null;
+      const id = oneShot(kind, hit ? hit[1] * (soft ? hit[2] : 1) : level * (soft ? softened : 1), (voice, start) => {
+        if (!hit || !struck(voice, start, hit[0], soft, hit[3])) KITS[kind](voice, start, soft, ratio);
+      });
       if (id !== null && confirm) { combo.step = step; combo.at = now; }
       if (id !== null && kind === 'chase' && live) music.intensity = Math.max(music.intensity, .5);
       return id;

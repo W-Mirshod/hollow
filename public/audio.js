@@ -27,7 +27,7 @@
   // Every voiced fundamental is held at or below this (Hz): screams, howls, sobs and laughs scale their whole contour
   // down to fit, so no creature ever sounds like a woman or a child.
   const VOICE_CEILING = 170;
-  const SAMPLE_LEVEL = 1.7, LOUDNESS_HZ = 50, BANK_RATE = 32000;
+  const SAMPLE_LEVEL = 1.7, RECORDED_LEVEL = 1.45, LOUDNESS_HZ = 50, BANK_RATE = 32000;
   // Priority tiers: breath < steps < ambient voices < engagement < violence. Ties retire the oldest.
   // `ref`/`rolloff` shape distance: whispers stay intimate, moans and screams carry down corridors.
   const CUES = {
@@ -50,6 +50,8 @@
     // Something that has found you, weeping as it comes: carries well down a corridor.
     cry: { gain: .44, priority: 4, ref: 3.5, rolloff: .95 }
   };
+  // What the open worlds call it, and the cue whose level, reach and synthesized voice it borrows.
+  const ALIAS = { spot: 'notice', chase: 'growl', idle: 'moan', pain: 'growl' };
   // Uneven openings/closures replace steady buzzes and metronomic tremolo.
   const ENVELOPES = {
     breath: [[.17, .24], [.36, 1], [.51, .23], [.68, .66], [.87, .12], [1, 0]],
@@ -151,7 +153,7 @@
   const random = (min, max) => min + Math.random() * (max - min);
   const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-  function create({ context, output, noiseBuffer } = {}) {
+  function create({ context, output, noiseBuffer, samples = null } = {}) {
     const methods = ['createGain', 'createBufferSource', 'createOscillator', 'createPeriodicWave',
       'createBiquadFilter', 'createPanner', 'createDynamicsCompressor', 'createWaveShaper'];
     if (!context || methods.some(method => typeof context[method] !== 'function') ||
@@ -249,12 +251,18 @@
       } else panner.setPosition(x, y, z);
       gain.connect(wall); wall.connect(panner); panner.connect(bus.input);
       voice.panner = panner;
-      const take = voice.cue === 'step' ? null : pickTake(voice.kind, voice.cue);
+      const take = voice.cue === 'step' ? null : voice.recording || pickTake(voice.kind, voice.cue);
       if (take) {
+        // The place answers: the farther the voice, the more of it is echo.
+        const air = voice.recording && samples.space();
+        if (air) {
+          const send = node(context.createGain());
+          send.gain.value = samples.wetness(voice.distance); panner.connect(send); send.connect(air.input);
+        }
         const source = node(context.createBufferSource()), level = node(context.createGain());
         const rate = take.rate * random(.94, 1.05);
         source.buffer = take.buffer; source.loop = false; source.playbackRate.value = rate;
-        level.gain.value = SAMPLE_LEVEL; source.connect(level); level.connect(gain);
+        level.gain.value = voice.recording ? RECORDED_LEVEL : SAMPLE_LEVEL; source.connect(level); level.connect(gain);
         voice.take = take; voice.rate = rate;
         voice.sources.add(source); voice.layers++;
         voice.endsAt = voice.startedAt + take.length / rate;
@@ -881,7 +889,9 @@
 
     // Returns a voice id, or null for a muted/invalid cue, inactive realtime context
     // or full higher-priority mix. Positions are world-space, fixed per one-shot.
-    function play(kind, cue, { x = 0, y = 0, z = 0, occluded = false, volume = 1 } = {}) {
+    // `species` names the monster itself: its own recorded throat (samples.js) speaks when it has one, else the kind's.
+    function play(kind, call, { x = 0, y = 0, z = 0, occluded = false, volume = 1, species = null, distance = 8 } = {}) {
+      const cue = typeof call === 'string' && owns(ALIAS, call) ? ALIAS[call] : call;
       // Offline contexts start suspended; realtime cues must not queue for resume.
       const inactive = context.state === 'closed' || context.state === 'interrupted' ||
         (context.state === 'suspended' && typeof context.startRendering !== 'function');
@@ -906,7 +916,8 @@
         gain: definition.gain * KINDS[kind].balance * clamp(volume, 0, 1) * (1 - .72 * obstruction),
         lowpass: cutoff(10000 * Math.pow(.075, obstruction)),
         startedAt: context.currentTime + .008, endsAt: context.currentTime + .008,
-        sources: new Set(), nodes: new Set(), layers: 0, closed: false
+        sources: new Set(), nodes: new Set(), layers: 0, closed: false,
+        recording: samples && species ? samples.voice(species, call) : null, distance: Number.isFinite(distance) ? distance : 8
       };
       voices.set(voice.id, voice);
       try { build(voice); }

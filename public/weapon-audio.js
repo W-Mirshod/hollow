@@ -299,6 +299,9 @@
       empty: [[.92, 'b', 2900, .0005, .015, .55]],
       full: [[.9, 'a', 800, .01, .04, .2]] }
   };
+  // Recorded takes (samples.js) stand in for the crack and body of a shot, the clicks and thunks of handling, brass and
+  // hits, at these levels; the timing, the pumps, the low-ammo ping and the room stay the ones above.
+  const RECORDED = Object.freeze({ shot: 1.5, action: 1.5, foley: 2.2, brass: 9, flesh: 1.6, metal: 1.5, concrete: 1.7, wood: .9 });
   const MARKER = { level: .31, headshot: .8, armored: .92, heavy: 1.12 };
   const DRY_LEVEL = .3, EQUIP_LEVEL = .3;
   // The shared corridor: a ~1.45 s stereo impulse with sparse early reflections and a darkening diffuse tail, plus a slapback.
@@ -369,7 +372,7 @@
     return channels;
   }
 
-  function create({ context, output, noiseBuffer, random } = {}) {
+  function create({ context, output, noiseBuffer, random, samples = null } = {}) {
     const methods = ['createGain', 'createBufferSource', 'createOscillator', 'createBiquadFilter', 'createWaveShaper',
       'createDynamicsCompressor', 'createPanner', 'createConvolver', 'createDelay', 'createBuffer'];
     if (!context || methods.some(method => typeof context[method] !== 'function') ||
@@ -582,6 +585,7 @@
     }
     // Finite foley on three lanes sharing one noise source: a = handling band, b = click band, c = metal ring.
     function foley(voice, start, events, destination) {
+      events = handling(voice, start, events, destination);
       const lanes = { a: [], b: [], c: [] };
       for (const [at, lane, frequency, attack, decay, peak] of events) lanes[lane].push({ at: start + at, frequency, attack, decay, peak });
       for (const lane of Object.values(lanes)) lane.sort((first, second) => first.at - second.at);
@@ -639,8 +643,51 @@
     // Air absorbs the highs over distance; a wall leaves only the low boom.
     const muffle = (distance, occluded) => hz(clamp(16000 * Math.exp(-distance / 24), 1300, 16000) * Math.pow(.07, occluded));
 
+    /* ---------- recorded takes ---------- */
+    // One recorded take inside a voice; false while its pack is not there, and the caller goes on synthesizing.
+    function recorded(voice, pack, name, at, gain, destination, { rate = 1, length = Infinity, lowpass = 0 } = {}) {
+      const take = samples ? samples.take(pack, name) : null;
+      if (!take) return false;
+      const source = add(voice, context.createBufferSource()), speed = clamp(rate * take.rate, .3, 3);
+      const span = Math.min(take.length / speed, length), level = gainNode(voice, gain, lowpass ? filterNode(voice, 'lowpass', lowpass, .6, destination) : destination);
+      source.buffer = take.buffer; source.playbackRate.value = speed; source.connect(level);
+      if (span < take.length / speed) { level.gain.setValueAtTime(gain, at + span * .7); level.gain.linearRampToValueAtTime(0, at + span); }
+      play(voice, source, at, at + span, take.at);
+      return true;
+    }
+    // Handling strikes as real metal: hard clicks and slams, and the dull knocks under them. Cloth and rings stay synthesized.
+    function handling(voice, start, events, destination) {
+      if (!samples || !samples.has('foley')) return events;
+      return events.filter(([at, lane, frequency, , decay, peak]) => {
+        const loud = peak * RECORDED.foley;
+        if (lane === 'b') {
+          const hard = peak >= .6;
+          return !recorded(voice, 'foley', hard ? 'clack' : 'click', start + at, loud, destination, { rate: Math.pow(frequency / (hard ? 2600 : 3200), .4) * rand(.96, 1.04) });
+        }
+        return !(lane === 'a' && frequency < 1000 && decay >= .04 && peak >= .3 &&
+          recorded(voice, 'foley', 'thunk', start + at, loud * .8, destination, { rate: Math.pow(frequency / 560, .35) * rand(.95, 1.05) }));
+      }).map(event => event[1] === 'c' ? [...event.slice(0, 5), event[5] * .5] : event);
+    }
+    // The place's own echo (samples.space()) for a shot under open sky, where the corridor has no business.
+    function answer(voice, from, amount) {
+      const air = samples && amount > .01 ? samples.space() : null;
+      if (air) from.connect(gainNode(voice, amount, air.input));
+    }
+
     /* ---------- gunshots ---------- */
-    function blast(voice, gun, start, { aim = false, effects = true, remote = false, ratio = NaN, last = false }) {
+    // The recorded shot, then the pump or bolt worked with real metal. False: no recording, blast() synthesizes it.
+    function crackOff(voice, id, gun, start, { effects, remote }) {
+      if (!samples || !samples.has('guns') || !recorded(voice, 'guns', id, start, RECORDED.shot * (effects ? 1 : .7), voice.out, { rate: rand(.965, 1.035), lowpass: effects ? 0 : 5200 })) return false;
+      if (!remote) for (const [delay, frequency, , peak] of gun.mech) {
+        if (delay > .1) recorded(voice, 'foley', 'clack', start + delay + rand(-.004, .004), peak * RECORDED.action, voice.out, { rate: Math.pow(frequency / 2300, .4) * rand(.97, 1.03) });
+      }
+      return true;
+    }
+    function blast(voice, id, gun, start, { aim = false, effects = true, remote = false, ratio = NaN, last = false }) {
+      if (crackOff(voice, id, gun, start, { effects, remote })) {
+        if (!remote) lowAmmo(voice, gun, start, ratio, last);
+        return;
+      }
       const pitch = 1 + rand(-.04, .04), color = rand(.95, 1.05), stretch = rand(.92, 1.08), out = voice.out;
       const [shelfHz, boost, crackLength, crackPeak] = gun.crack, [from, to, q, decay, bodyPeak] = gun.body;
       const [punch, sub, glide, boom, thumpPeak] = gun.thump;
@@ -684,15 +731,18 @@
       }
       const source = noiseSource(voice, start, noiseEnd + .004, pitch);
       for (const sink of sinks) source.connect(sink);
+      if (!remote) lowAmmo(voice, gun, start, ratio, last);
+    }
+    function lowAmmo(voice, gun, start, ratio, last) {
       // Low ammo: a mechanical ping rising as the magazine empties; the last round rings twice, higher and longer.
       // Single-shot guns (crossbow, flare pistol) have no magazine to ring, so their ping is 0.
-      if (!remote && gun.ping && ratio <= .25) {
+      if (gun.ping && ratio <= .25) {
         const rise = clamp(1 - ratio / .25, 0, 1), at = start + rand(.014, .02), ring = .05 + .03 * rise;
         const ping = gun.ping * (last ? 1.42 : 1 + .4 * rise) * rand(.985, 1.015);
         const glide = last ? [[0, ping], [.049, ping * 1.01], [.05, ping * 1.335], [.2, ping * 1.32]] : [[0, ping], [ring, ping * .99]];
         const rings = last ? [{ at, attack: .0006, decay: .045, peak: .13 }, { at: at + .05, attack: .0006, decay: .16, peak: .15 }]
           : [{ at, attack: .0006, decay: ring, peak: .05 + .06 * rise }];
-        tone(voice, out, 'triangle', at, glide, rings);
+        tone(voice, voice.out, 'triangle', at, glide, rings);
       }
     }
     function shot(id, options) {
@@ -707,7 +757,8 @@
         voice.out.connect(voice.bus.mix);
         // The tail lives in the shared corridor bus; the voice itself stays short.
         if (indoor > 0) voice.out.connect(gainNode(voice, gun.send * indoor * (aim ? .85 : 1), voice.bus.verb));
-        blast(voice, gun, start, { aim, effects, ratio, last: ammo <= 0 });
+        answer(voice, voice.out, (1 - indoor) * gun.send);
+        blast(voice, id, gun, start, { aim, effects, ratio, last: ammo <= 0 });
       });
       if (voice) lastShot = voice.start;
       return voice ? voice.id : null;
@@ -722,8 +773,9 @@
         voice.out.gain.value = gun.level * .9 * decibels(rand(-1.5, 1.5)) * (1 - .45 * place.occluded);
         voice.out.connect(wall); wall.connect(panner); panner.connect(voice.bus.mix);
         // Far or walled-off shots arrive mostly as corridor reverb.
-        wall.connect(gainNode(voice, gun.send * (.7 + .6 * far) / (1 + distance / 35) * (1 + .2 * place.occluded), voice.bus.verb));
-        blast(voice, gun, start, { remote: true });
+        const echo = gun.send * (.7 + .6 * far) / (1 + distance / 35) * (1 + .2 * place.occluded), air = samples && samples.space();
+        wall.connect(gainNode(voice, echo, air ? air.input : voice.bus.verb));
+        blast(voice, id, gun, start, { remote: true });
       });
       return voice ? voice.id : null;
     }
@@ -917,6 +969,13 @@
       if (recent.length >= 4 || recent.filter(entry => entry.surface === surface).length >= 2) return 0;
       return [1, .8, .68, .58][recent.length];
     }
+    // What the round hit, recorded: wet meat, a skull going, steel, stone, planks.
+    function strikeRecorded(voice, surface, start, variant, weight) {
+      if (!samples || !samples.has('foley')) return false;
+      const name = surface === 'flesh' ? variant === 'bone' ? 'bone' : 'flesh' : surface === 'concrete' ? 'stone' : surface;
+      const rate = (surface === 'flesh' ? variant === 'meaty' ? .84 : variant === 'squelch' ? .92 : 1 : 1) * Math.pow(weight, -.12) * rand(.93, 1.07);
+      return recorded(voice, 'foley', name, start, RECORDED[surface] * (surface === 'flesh' ? .8 + .2 * weight : 1), voice.out, { rate });
+    }
     function impact(surface, options) {
       const place = position(options);
       if (!owns(IMPACTS, surface) || !place || inactive()) return null;
@@ -931,7 +990,7 @@
         voice.out.gain.value = setting.level * thin * decibels(rand(-1.5, 1.5)) * (1 - .5 * place.occluded) * (.75 + .25 * weight);
         voice.out.connect(wall); wall.connect(panner); panner.connect(voice.bus.mix);
         wall.connect(gainNode(voice, setting.send / (1 + distance / 30), voice.bus.verb));
-        HITS[surface](voice, start, voice.out, variant, weight);
+        if (!strikeRecorded(voice, surface, start, variant, weight)) HITS[surface](voice, start, voice.out, variant, weight);
       });
       if (voice) recent.push({ at: now, surface });
       return voice ? voice.id : null;
@@ -951,6 +1010,9 @@
           pan.pan.value = rand(.15, .45);
           voice.out.connect(pan); pan.connect(voice.bus.mix);
         } else voice.out.connect(voice.bus.mix);
+        // Real brass, but not for the plastic hulls. On earth and carpet it only lands once.
+        if (samples && samples.has('foley') && brass.partials[0] > 1000 && recorded(voice, 'foley', 'brass', start + rand(...brass.delay), RECORDED.brass, voice.out,
+          { rate: Math.pow(brass.partials[0] / 4600, .5) * floor.tone * rand(.94, 1.06), length: floor.ring < .5 ? .14 : Infinity, lowpass: floor.ring < .5 ? 3200 : 0 })) return;
         const [base, ratio, second] = brass.partials, f = base * floor.tone * rand(.96, 1.04), rings = [], clicks = [];
         let at = start + rand(...brass.delay), gap = rand(.085, .13), level = 1;
         for (let index = 0; index < brass.bounces; index++) {

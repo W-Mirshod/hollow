@@ -231,7 +231,7 @@
     };
   }
   function play(o = {}) {
-    const say = (e, cue, volume) => { if (o.voice) o.voice(e.voiceKind, cue, e.pos.x, KINDS[e.type].head, e.pos.z, volume); };
+    const say = (e, cue, volume) => { if (o.voice) o.voice(e.voiceKind, cue, e.pos.x, KINDS[e.type].head, e.pos.z, volume, e.type); };
     const tell = (ev, quiet = false) => { if (o.moment) o.moment(ev, quiet); };
     const bodies = [], queue = [], shots = new Map(), dealt = new Map(), applied = new Map();
     let world = null, nav = null, st = initialState(1), host = true, players = 1, rush = 1, targets = [], mother = null, baseline = false;

@@ -498,7 +498,7 @@
       e.fallDir = d && d.x * Math.sin(e.yaw) + d.z * Math.cos(e.yaw) > .2 ? 1 : -1;
       e.fallA = 0; e.fallV = 0;
       if (e.body.actions.death) play(e.body, 'death', .1, true, 1);
-      if (!quiet) env.voice(e.kind, 'death', e.pos.x, e.K.fly ? e.pos.y : e.K.size * .8, e.pos.z, 1);
+      if (!quiet) env.voice(e.kind, 'death', e.pos.x, e.K.fly ? e.pos.y : e.K.size * .8, e.pos.z, 1, e.type);
       if (e === boss) { boss = null; bossDone = true; }
     }
 
@@ -674,7 +674,7 @@
       const to = Math.atan2(tg.x - e.pos.x, tg.z - e.pos.z);
       e.cooldown = Math.max(0, e.cooldown - dt);
       e.voiceT -= dt;
-      if (e.voiceT <= 0) { e.voiceT = rand(3.5, 9) * (phase === 'dawn' ? 10 : 1); env.voice(e.kind, K.fly ? 'howl' : best < 6 ? 'snarl' : 'moan', e.pos.x, K.fly ? e.pos.y : K.size * .8, e.pos.z, .8); }
+      if (e.voiceT <= 0) { e.voiceT = rand(3.5, 9) * (phase === 'dawn' ? 10 : 1); env.voice(e.kind, K.fly ? 'howl' : best < 6 ? 'snarl' : 'moan', e.pos.x, K.fly ? e.pos.y : K.size * .8, e.pos.z, .8, e.type); }
       if (K.fly) {
         e.tstate = (e.tstate || 0) + dt;
         if (e.state === 'circle') {
@@ -683,7 +683,7 @@
           const dx = (ox - e.pos.x) * k, dz = (oz - e.pos.z) * k;
           e.pos.x += dx; e.pos.z += dz; e.pos.y += (e.height - e.pos.y) * k;
           e.yaw = angle(e.yaw, Math.atan2(dx, dz), Math.min(1, dt * 4));
-          if (e.tstate > e.wait && phase === 'night') { e.state = 'warn'; e.tstate = 0; env.voice(e.kind, 'scream', e.pos.x, e.pos.y, e.pos.z, 1); tone('sawtooth', 900, 380, .8, .05, 0); }
+          if (e.tstate > e.wait && phase === 'night') { e.state = 'warn'; e.tstate = 0; env.voice(e.kind, 'scream', e.pos.x, e.pos.y, e.pos.z, 1, e.type); tone('sawtooth', 900, 380, .8, .05, 0); }
         } else if (e.state === 'warn') {
           e.yaw = angle(e.yaw, to, Math.min(1, dt * 8)); e.pos.y += dt * .9;
           if (e.tstate > .85) { e.state = 'dive'; e.tstate = 0; whoosh(500, .9, .2, 0, 1.2, 1600); }
@@ -701,7 +701,7 @@
       }
       if (e.state === 'rise') {
         e.yaw = to;
-        if (e.t >= K.rise) { e.state = 'walk'; e.t = 0; if (phase !== 'dawn' || e.id % 10 === 0) env.voice(e.kind, 'wake', e.pos.x, K.size * .8, e.pos.z, 1); if (K.boss) { boom(0, .5); env.shake(.8); } }
+        if (e.t >= K.rise) { e.state = 'walk'; e.t = 0; if (phase !== 'dawn' || e.id % 10 === 0) env.voice(e.kind, 'wake', e.pos.x, K.size * .8, e.pos.z, 1, e.type); if (K.boss) { boom(0, .5); env.shake(.8); } }
         return;
       }
       // The horde stands and watches until its time.
@@ -714,7 +714,7 @@
         if (e.t >= end) { e.state = 'walk'; e.t = 0; e.cooldown = rand(.35, .9); }
         return;
       }
-      if (best < reach && e.cooldown <= 0) { e.state = 'attack'; e.t = 0; e.struck = false; env.voice(e.kind, 'attack', e.pos.x, K.size * .8, e.pos.z, 1); return; }
+      if (best < reach && e.cooldown <= 0) { e.state = 'attack'; e.t = 0; e.struck = false; env.voice(e.kind, 'attack', e.pos.x, K.size * .8, e.pos.z, 1, e.type); return; }
       if (best <= reach * .94) { e.yaw = angle(e.yaw, to, Math.min(1, dt * 6)); return; }
       // Straight at them, sliding off graves; one that stops making ground steps round for a moment.
       let heading = to;
@@ -978,7 +978,7 @@
         clock += dt;
         beat('fire', 1, () => { env.flash(); env.shake(.7); env.banner('ARMOUR ON', { tone: 'objective', kicker: 'Health restored · +100 shield', duration: 2.8 }); });
         beat('toll', 3.2, () => { bell(0, .16); bell(2.4, .13); });
-        beat('dark', 7.6, () => { boom(0, .7); env.shake(.5); bell(.6, .16); env.voice('warden', 'howl', me.x, 2, me.z - 6, 1); });
+        beat('dark', 7.6, () => { boom(0, .7); env.shake(.5); bell(.6, .16); env.voice('warden', 'howl', me.x, 2, me.z - 6, 1, 'colossus'); });
         beat('banner', 8.3, () => env.banner('THE ECLIPSE', { tone: 'danger', kicker: 'The dead are rising', duration: 3.6 }));
         beat('rise', 9.2, () => {
           if (!authoritative) return;
@@ -1004,7 +1004,7 @@
         dawn += dt;
         if (authoritative && loaded && dawn >= HORDE.from) raiseHorde(ctx.targets);
         if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: 'A hundred rise behind you · take a car', duration: 4 }); }
-        if (was < HORDE.charge && dawn >= HORDE.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', hordeAt.x, 2, hordeAt.z, 1); env.banner('RUN', { tone: 'danger', kicker: 'North, to the gate', duration: 3 }); }
+        if (was < HORDE.charge && dawn >= HORDE.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', hordeAt.x, 2, hordeAt.z, 1, 'colossus'); env.banner('RUN', { tone: 'danger', kicker: 'North, to the gate', duration: 3 }); }
         if (authoritative && dawn >= HORDE.charge) { if (settled) wander(dt, ctx.targets); else chase(dt, ctx.targets); }
         if (dawn > 4 && !gateOpen) { gateOpen = world.gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('RUN', 3); }
       } else if (authoritative) wander(dt, ctx.targets);
@@ -1076,7 +1076,7 @@
       }
       if (phase !== 'day' && !settled) {
         ambientT -= dt;
-        if (ambientT <= 0) { ambientT = rand(4, 9); const pick = Math.random(); if (pick < .35) env.voice('shrieker', 'howl', me.x + rand(-30, 30), 3, me.z + rand(-30, 30), .7); else if (pick < .6) bell(0, .05); else whoosh(rand(150, 420), 3.5, .07, 0, 5, rand(90, 600)); }
+        if (ambientT <= 0) { ambientT = rand(4, 9); const pick = Math.random(); if (pick < .35) env.voice('shrieker', 'howl', me.x + rand(-30, 30), 3, me.z + rand(-30, 30), .7, Math.random() < .5 ? 'maw' : 'zombie'); else if (pick < .6) bell(0, .05); else whoosh(rand(150, 420), 3.5, .07, 0, 5, rand(90, 600)); }
       } else {
         // The plain by day: wind over the grass, and something far away that is not wind.
         ambientT -= dt;
@@ -1123,7 +1123,7 @@
     // What the plain does that can be heard (life.js).
     function heard(what, x, y, z) {
       const me = watcher, d = me ? Math.hypot(x - me.x, z - me.z) : 40, near = 1 / (1 + d / 18);
-      if (what === 'crows') { for (let i = 0; i < 4; i++) whoosh(rand(900, 1500), .16, .06 * near, i * .11 + rand(0, .05), 6, 700); env.voice('crawler', 'snarl', x, y, z, .25 * near); }
+      if (what === 'crows') { for (let i = 0; i < 4; i++) whoosh(rand(900, 1500), .16, .06 * near, i * .11 + rand(0, .05), 6, 700); env.voice('crawler', 'snarl', x, y, z, .25 * near, 'skull'); }
       else if (what === 'river') { whoosh(700, 6, .12, 0, 1.2, 1500); whoosh(240, 7, .1, .4, .8, 420); }
       else if (what === 'pyre') whoosh(260, 1.6, .3 * near, 0, .7, 900);
     }
