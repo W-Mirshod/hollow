@@ -10,7 +10,9 @@ import { RenderPipeline, RenderTarget, HalfFloatType, DataTexture, RGBAFormat, R
 import { Fn, If, Loop, PassNode, float, vec2, vec3, vec4, uvec2, ivec2, uniform, uv, texture, textureLoad, textureSize, screenCoordinate, mix, smoothstep,
   clamp, max, min, dot, cross, length, normalize, select, sin, acos, sqrt, floor, exp, exp2, step, hash, rand, abs, rtt, interleavedGradientNoise, acesFilmicToneMapping,
   agxToneMapping, neutralToneMapping, sRGBTransferOETF, pow } from 'three/tsl';
-import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+
+// The page's stamp for the file, so that it comes from the same download as the preload in index.html.
+const { bloom, PASSES: BLOOM_PASSES } = await import(window.HollowStamp ? window.HollowStamp('./bloom.mjs', new URL(import.meta.url).search) : './bloom.mjs');
 
 // bloomScale = bloom resolution vs. the drawing buffer, capped so the bloom chain never exceeds bloomMax pixels wide.
 // ao: GTAO at aoScale of the drawing buffer (occlusion() below), then a 3x3 depth-aware blur that cancels its noise tile.
@@ -73,14 +75,6 @@ function oncePerRender(node, ctx) {
   node.updateBefore = frame => { if (seen !== ctx.serial) { seen = ctx.serial; update(frame); } };
   return node;
 }
-
-// Soft-knee bright pass on the peak channel (saturated red exit signs still bloom; lit walls below threshold do not).
-const softKneeHighPass = Fn(({ input, threshold, smoothWidth }) => {
-  const c = input.rgb, peak = max(c.r, max(c.g, c.b));
-  const soft = clamp(peak.sub(threshold).add(smoothWidth), 0, smoothWidth.mul(2));
-  const w = max(soft.mul(soft).div(smoothWidth.mul(4).add(1e-4)), peak.sub(threshold)).div(max(peak, 1e-4));
-  return vec4(c.mul(w), 1);
-});
 
 // Procedural lens grime (no external assets): soft smudges, a few bokeh rings and finger smears.
 function makeDirtTexture() {
@@ -278,10 +272,8 @@ function buildChain(ctx, tierName) {
   const sceneAt = q => withGun(worldAt(q), q);
   const blurTaps = fpTex ? tier.blur | 0 : 0;
 
-  const bloomNode = bloom(vec4(min(sceneAt(uv()).mul(exposure), vec3(16)), 1), D.glow, I.bloomRadius, I.bloomThreshold);
-  oncePerRender(bloomNode, ctx);
-  bloomNode.highPassFn = softKneeHighPass; bloomNode.smoothWidth = I.bloomKnee; bloomNode.setResolutionScale(tier.bloomScale);
-  [[1, 1, 1], [1, 0.98, 0.95], [1.03, 0.95, 0.88], [1.06, 0.92, 0.8], [1.1, 0.9, 0.74]].forEach((c, i) => bloomNode.bloomTintColors[i].set(...c));
+  const bloomNode = oncePerRender(bloom(vec4(min(sceneAt(uv()).mul(exposure), vec3(16)), 1), { strength: D.glow, radius: I.bloomRadius, threshold: I.bloomThreshold, knee: I.bloomKnee,
+    tints: [[1, 1, 1], [1, 0.98, 0.95], [1.03, 0.95, 0.88], [1.06, 0.92, 0.8], [1.1, 0.9, 0.74]].map(c => new Vector3(...c)) }), ctx).setResolutionScale(tier.bloomScale);
   const bloomTex = bloomNode.getTextureNode();
   const dirtTex = tier.dirt ? ctx.dirt() : null;
   const toneMap = TONEMAPS[ctx.toneMapping] || acesFilmicToneMapping;
@@ -379,7 +371,7 @@ function buildChain(ctx, tierName) {
   pipeline.outputColorTransform = false;
   return {
     tier, pipeline, scenePass, bloomNode, blurTaps,
-    passes: (scenePass.fpTarget ? 2 : 1) + 12 + (aoRaw ? 2 : 0) + (aaTex ? 2 : 0) + 1,
+    passes: (scenePass.fpTarget ? 2 : 1) + BLOOM_PASSES + (aoRaw ? 2 : 0) + (aaTex ? 2 : 0) + 1,
     dispose() {
       pipeline.dispose(); scenePass.dispose(); bloomNode.dispose();
       for (const t of [aoRaw, aoBlur, gradedTex, aaTex]) if (t) { t.renderTarget.dispose(); t.dispose(); }
