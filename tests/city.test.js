@@ -212,6 +212,10 @@ test('more of them come the later the level is, together and from more sides, an
   const pairs = r => r.met.filter((a, i) => r.met.some((b, j) => j !== i && Math.abs(a.t - b.t) < .05)).length; assert.ok(pairs(runs[3]) > pairs(runs[0]) && pairs(runs[1]) > 1, 'they come one by one');
 });
 
+test('on the way there are half as many as in a big fight', async () => {
+  for (const t of T) { const { m, c } = await held(t, .1, { awake: true }); c.use('map'); c.use('breaker'); for (let i = 0; i < 4; i++) c.state.fuses[i] = 1; c.state.lurk = c.state.mimic = 1e9; c.state.roll.next = Infinity; let most = 0; m.go(100, () => { most = Math.max(most, c.enemies().length); }); assert.ok(most <= Math.ceil(t.most / 2) + 1 && most > 1, `${most} on the way at ${t.place}`); }
+});
+
 test('a phone draws no more of them than it did', async () => { for (const t of T) { const r = await held(t, 40, { start: calling, quality: 'low' }); assert.ok(r.most <= 6 + 1, `${r.most} at once`); } });
 
 test('drive and wait: a Lurker takes its stand down the street, a Grinner comes from behind, and then the Lurker comes too', async () => {
