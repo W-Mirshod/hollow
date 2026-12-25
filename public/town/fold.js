@@ -138,9 +138,10 @@
     const A = attribute('iA', 'vec4'), B = attribute('iB', 'vec4'), from = A.xyz.sub(eyeU), D = length(from), view = mat3(cameraViewMatrix);
     // iA: where, how wide; iB: its colour, and 1 for a lamp that goes out with the town's
     const glow = sheet(GLOWS, 4, { blending: THREE.AdditiveBlending }), r = uv().sub(.5).length().mul(2), soft = float(1).sub(r).max(0), near = smoothstep(A.w.mul(.7), A.w.mul(3), D);
+    const soft2 = soft.mul(soft), tight = soft2.mul(soft2).mul(soft2).mul(soft);      // (to the seventh)
     glow.m.setupPositionView = () => view.mul(from.mul(float(1).sub(min(A.w.mul(A.w).mul(.011).add(.5), D.mul(.05)).div(D)))).add(vec3(positionGeometry.xy.mul(max(A.w, D.mul(.0125))), 0));
     const air = max(exp(D.mul(.00095).pow(2).negate()), exp(D.div(-2500)).mul(.4)), beat = sin(clock.mul(7).add(A.x.mul(3.1))).mul(.05).add(.95);
-    glow.m.colorNode = varying(B.xyz.mul(air).mul(beat).mul(near).mul(float(1).sub(B.w.mul(darkU).mul(.8))).mul(nightU), 'vFoldGlow').mul(soft.pow(7).mul(1.9).add(soft.pow(2.4).mul(.3)));
+    glow.m.colorNode = varying(B.xyz.mul(air).mul(beat).mul(near).mul(float(1).sub(B.w.mul(darkU).mul(.8))).mul(nightU), 'vFoldGlow').mul(tight.mul(1.9).add(soft.pow(2.4).mul(.3)));
     // iA: where, how wide; iB: how high, how thick, its own number, how much of the town's light is in it
     const cloud = sheet(CLOUDS, 3, {}), drift = sin(clock.mul(.05).add(B.z)).mul(7);
     cloud.m.setupPositionView = () => view.mul(from.add(vec3(drift, 0, drift.mul(.6)))).add(vec3(positionGeometry.x.mul(A.w), positionGeometry.y.mul(B.x), 0));

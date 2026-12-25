@@ -674,7 +674,7 @@
       const flick = varying(sin(time.mul(9).add(iA.x.mul(3))).mul(.12).add(sin(time.mul(23).add(iA.z)).mul(.08)).add(.85), 'vFlick');
       m.setupPositionView = () => (highp || TSL.modelViewMatrix).mul(vec4(iA.xyz, 1)).xyz.add(vec3(positionGeometry.xy.mul(iA.w), 0));
       const fade = varying(exp(length(iA.xz.sub(eyeU.xz)).mul(fogDensity).mul(.8).pow(2).negate()), 'vLampFade');
-      const soft = float(1).sub(r).max(0), core = soft.pow(6).mul(2.4).add(soft.pow(2).mul(.34));
+      const soft = float(1).sub(r).max(0), soft2 = soft.mul(soft), core = soft2.mul(soft2).mul(soft2).mul(2.4).add(soft2.mul(.34));
       let shine = iB.xyz; if (live) shine = shine.mul(mix(float(1), live(TSL.modelWorldMatrix.mul(vec4(iA.xyz, 1)).xyz), iB.w));
       m.colorNode = varying(shine, 'vLamp').mul(core).mul(flick).mul(fade).mul(night.mul(.9).add(.25));
       m.customProgramCacheKey = () => NAME + '-lamps';
