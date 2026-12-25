@@ -108,7 +108,7 @@ const spotTarget=new THREE.Object3D();spotTarget.position.set(0,-0.25,-6);camera
 const bounce=physical(new THREE.PointLight(0xffe7c4,0,4.5),2,1);camera.add(bounce);
 // Without the hand torch its two lamps are never lit: hidden, no material has to work them out (nor the torch's shadow).
 spot.visible=bounce.visible=TORCH;
-const muzzleLight=physical(new THREE.PointLight(0xffb060,0,12),5,1);muzzleLight.position.set(0.18,-0.1,-1.0);camera.add(muzzleLight);
+const muzzleLight=physical(new THREE.PointLight(0xffb060,0,12),5,1);const MUZZLE_AT=new THREE.Vector3(0.18,-0.1,-1.0);muzzleLight.position.copy(MUZZLE_AT);camera.add(muzzleLight);
 // Atmosphere (light shafts, dust, torch beam, beacons, tracers, blood, sparks): optional, the game runs without it.
 const _atmDir=new THREE.Vector3(),_atmMz=new THREE.Vector3(),_atmNd=new THREE.Vector3(),_atmIn={cameraPosition:camera.position,cameraDirection:_atmDir,torchOn:false,danger:0,flicker:1};
 let atm=null,atmBeam=null,atmBeacons=[];
@@ -151,8 +151,8 @@ skipHidden(scene);for(const name of ['vehicles','ordnance','arsenal'])skipHidden
 const GKINDS=ORD?ORD.ORDER:['frag','fire','flash','sticky','smoke','holy'];
 const freshGrenades=()=>({frag:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
 const SEAT_DROP=.42;   // how far a seated teammate's body sinks below the seat mark (a crouched body reads as sitting)
-let grenades=freshGrenades(),grenadeKind='frag',grenadeCD=0,grenadeHeld=-1,jumpHeld=false,ride=null,rideNet=0,spinT=0,gunshipT=0,gunshipHeat=0,rocketT=0,flameNet=0,engine=null;
-const foeBurn=[],runHits=new WeakMap();
+let grenades=freshGrenades(),grenadeKind='frag',grenadeCD=0,grenadeHeld=-1,jumpHeld=false,ride=null,stowedGun=-1,rideNet=0,spinT=0,gunshipT=0,gunshipHeat=0,rocketT=0,flameNet=0,engine=null;
+const foeBurn=[],runHits=new WeakMap(),thrown=[];
 
 /* ---------- environments ---------- */
 const ENV={
@@ -936,7 +936,7 @@ function takeDamage(damage){
 function eclipseHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0||cinematic())return;
   // Inside a car or a helicopter the blows land on the hull first.
-  if(ride&&vehicles){const v=vehicles.get(ride.id);if(v&&!v.wreck){damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}return;}}
+  if(hullBlow(damage))return;
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
@@ -1119,7 +1119,7 @@ function buildOssuary(){
 // the hull first.
 function ossuaryHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
-  if(heartHull(damage))return;
+  if(hullBlow(damage))return;
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
@@ -1197,19 +1197,13 @@ function buildHeart(){
 // A creature's blow: as in the Ossuary, face to face when it is the last one.
 function heartHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
-  if(heartHull(damage))return;
+  if(hullBlow(damage))return;
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
   sThud(P.pos.x,1,P.pos.z,.16,90);dopaHurt(m);
   if(P.health<=0){killKind=m.type==='drowned'?'crawler':m.type==='mother'?'warden':m.type==='ashen'?'shrieker':'stalker';caught(m);killKind=null;return;}
   playerAudio?.hurt(damage);
-}
-// Inside a car it lands on the hull first.
-function heartHull(damage){
-  const v=ride&&vehicles?vehicles.get(ride.id):null;if(!v||v.wreck)return false;
-  damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}
-  return true;
 }
 // The level's own dangers (fire from the vents, stone from the vault, the last of the collapse): no creature to take the
 // survivor, so no kill camera; fire and stone hurt like a blow, the collapse ends it.
@@ -1218,7 +1212,7 @@ const HEART_DEATHS={fire:'The vents of the Belfry of Ash burned you where you st
 function heartHarm(damage,cause,x,z){
   if(!localInDanger()||state!=='play')return;
   const fatal=cause==='buried';
-  if(!fatal){if(damageT>0||grace>0||heartHull(damage))return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
+  if(!fatal){if(damageT>0||grace>0||hullBlow(damage))return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
     const dx=x-P.pos.x,dz=z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.4);
     if(P.health>0){playerAudio?.hurt(damage);return;}}
   P.health=0;heartCause=cause;heartDeath(cause);
@@ -1308,7 +1302,7 @@ function buildCity(){
 function cityHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0||!damage||cityLid||cinematic())return;
   // In a car the blows land on the body of it first.
-  if(ride&&vehicles){const v=vehicles.get(ride.id);if(v&&!v.wreck){damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}return;}}
+  if(hullBlow(damage))return;
   takeDamage(damage);damageT=1.05;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
@@ -1967,8 +1961,8 @@ createPostFX();
 function selectWeapon(index,step,force){
   if(!force&&(downRec&&downRec.down||carryPeer&&!carryVeh))return;
   const n=weaponDefs.length;index=(index+n)%n;
-  if(step)for(let k=0;k<n&&!owned[index];k++)index=(index+step+n)%n;
-  if(!owned[index]||index===weaponIndex)return;
+  if(step)for(let k=0;k<n&&!canHold(index);k++)index=(index+step+n)%n;
+  if(!canHold(index)||index===weaponIndex)return;
   weapons[weaponIndex].mag=mag;weapons[weaponIndex].reserve=reserve;
   gun.visible=false;weaponIndex=index;gun=weaponModels[index];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;
   mag=weapons[index].mag;reserve=weapons[index].reserve;reloadT=0;fireT=.24;gunKick=0;flashT=0;semiFired=false;shotT=9;weaponAudio?.equip(weaponDefs[index].id);
@@ -1999,7 +1993,7 @@ function aimScan(){
 }
 // The creature under the help this frame, or null. The scan runs ten times a second; sight lines only for the pick.
 function aimPick(){
-  const ex=P.pos.x,ey=P.pos.y+P.eye,ez=P.pos.z,view={x:ex,y:ey,z:ez,yaw:P.yaw,pitch:P.pitch};
+  const c=atWheel()?camera.position:null,ex=c?c.x:P.pos.x,ey=c?c.y:P.pos.y+P.eye,ez=c?c.z:P.pos.z,view={x:ex,y:ey,z:ez,yaw:P.yaw,pitch:P.pitch};
   if(simulationTime-aimScanT>.1||simulationTime<aimScanT){aimScanT=simulationTime;aimScan();}
   for(let tries=0;tries<3;tries++){
     const sel=AIM.pick(view,aimTargets,aiming);if(!sel)return null;
@@ -2033,7 +2027,7 @@ function updatePuffs(dt,sdt=dt){for(const sp of puffs){if(!sp.visible)continue;s
   if(arsenal){arsenal.setQuality(qualityLevel);arsenal.setEffects(preferences.effects);flareEvents(arsenal.update(sdt,camera.position));}
   if(ordnance){ordnance.setQuality(qualityLevel);ordnance.setEffects(preferences.effects);applyOrdnance(ordnance.update(sdt,ORDNANCE_CTX));}
   updateFoeBurn(sdt);
-  if(vehicles){vehicles.setQuality(qualityLevel);if(drives())vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:openLevel().darkness>.3,aimPitch:P.pitch,eye:camera.position});}
+  if(vehicles){vehicles.setQuality(qualityLevel);if(thrown.length)throwBodies(sdt);if(drives())vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:openLevel().darkness>.3,aimPitch:P.pitch,eye:camera.position});}
   if(ride)updateEngine(vehicles&&vehicles.get(ride.id));
   updateBurning(sdt);
   hurtFX.update(dt);
@@ -2412,7 +2406,7 @@ function freshKit(){
 }
 function currentKit(){
   weapons[weaponIndex]={mag,reserve};
-  return {health:Math.max(1,P.health),armor:P.armor,armorUsed:P.armorUsed,owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:weaponIndex,decoys,lasers,battery,items:carried.slice(),grenades:{...grenades}};
+  return {health:Math.max(1,P.health),armor:P.armor,armorUsed:P.armorUsed,owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:stowedGun>=0?stowedGun:weaponIndex,decoys,lasers,battery,items:carried.slice(),grenades:{...grenades}};
 }
 function resetSurvivor(kit){
   kit=kit||freshKit();downReset();
@@ -2425,6 +2419,7 @@ function resetSurvivor(kit){
   if(arsenal)arsenal.clear();burning.length=0;meleeT=meleeCD=0;
   if(ordnance)ordnance.clear();foeBurn.length=0;grenades=cleanGrenades(kit.grenades);grenadeCD=0;grenadeHeld=-1;jumpHeld=false;spinT=0;gunshipT=gunshipHeat=0;
   if(ride){ride=null;stopEngine();}
+  stowedGun=-1;thrown.length=0;
   mag=weapons[weaponIndex].mag;reserve=weapons[weaponIndex].reserve;reloadT=0;fireT=.3;gunKick=0;mouseDown=false;fireQueued=false;flashT=0;hitMarkerT=0;setLight(muzzleLight,0);setLight(fpFlash,0);
   stowOwnedWeapons();
 }
@@ -3596,8 +3591,9 @@ function startReload(){
   const w=weaponDefs[weaponIndex];
   if(state!=='play'||reloadT>0||mag>=w.capacity)return;
   if(reserve<=0&&!infiniteAmmo()){showMsg('0',1.5);return;}
-  if(gunRig)gunRig.reload(w.id,w.reload,mag<=0);
-  if(gunFx&&GFX.DUMPS[w.id])gunFx.dump(w.id,{count:w.capacity-mag,delay:w.reload*GFX.DUMPS[w.id].at});
+  const inHand=!atWheel();
+  if(gunRig&&inHand)gunRig.reload(w.id,w.reload,mag<=0);
+  if(gunFx&&inHand&&GFX.DUMPS[w.id])gunFx.dump(w.id,{count:w.capacity-mag,delay:w.reload*GFX.DUMPS[w.id].at});
   reloadT=w.reload;aiming=false;sReload();
 }
 const _pierceO=new THREE.Vector3(),_o=new THREE.Vector3(),_d=new THREE.Vector3(),_shotDir=new THREE.Vector3(),_shotQuat=new THREE.Quaternion(),_shotEuler=new THREE.Euler(0,0,0,'YXZ');
@@ -3631,6 +3627,7 @@ function fire(){
   else openLevel()?.startle?.(P.pos.x,P.pos.z,w.noise*2);
   _o.set(P.pos.x,P.pos.y+P.eye,P.pos.z);
   _shotQuat.setFromEuler(_shotEuler.set(P.pitch,P.yaw,0,'YXZ'));_shotDir.set(0,0,-1).applyQuaternion(_shotQuat);
+  const wheel=atWheel();if(wheel)wheelShot(_o,_shotDir);
   const spread=(w.spread*(aiming?.4:1)*(P.crouching?.65:1)+(P.moving?.008:0))*(GFX?GFX.bloomSpread(spreadBloom):1);
   burstN=burstQuiet<.3?burstN+1:0;burstQuiet=0;if(GFX)spreadBloom=GFX.bloomStep(spreadBloom,w,0,true);
   // The launcher's shell, the rocket and the flamethrower's stream are not bullets (ordnance.js).
@@ -3647,9 +3644,9 @@ function fire(){
   // Phase 1 traces every pellet (regions, damage, a running tally per creature); phase 2 plays what they did.
   const struck=[],targets=[],foes=new Map();
   const rigMuzzle=rigOn&&!!gunRig.muzzle(_atmMz);
-  if(atm&&!rigMuzzle&&gun.userData.muzzlePosition)_atmMz.copy(gun.userData.muzzlePosition).applyEuler(gun.rotation).add(gun.position);
-  const eject=gunRig?gunRig.fire(w.id,w.interval,w.recoil):-1;
-  if(gunFx)gunFx.shot(w.id,{eject:rigOn?eject:0,interval:w.interval,velocity:P.vel,ground:P.groundY,flash:rigOn&&preferences.effects});
+  if(atm&&!wheel&&!rigMuzzle&&gun.userData.muzzlePosition)_atmMz.copy(gun.userData.muzzlePosition).applyEuler(gun.rotation).add(gun.position);
+  const eject=gunRig&&!wheel?gunRig.fire(w.id,w.interval,w.recoil):-1;
+  if(gunFx&&!wheel)gunFx.shot(w.id,{eject:rigOn?eject:0,interval:w.interval,velocity:P.vel,ground:P.groundY,flash:rigOn&&preferences.effects});
   if(w.pellets>1)fxFlash=.55;
   for(let pellet=0;pellet<w.pellets;pellet++){
     _d.copy(_shotDir);_d.x+=rnd(-spread,spread);_d.y+=rnd(-spread,spread);_d.z+=rnd(-spread,spread);_d.normalize();
@@ -3667,7 +3664,7 @@ function fire(){
       const y=_o.y+_d.y*at;if(y<.06||y>m.stats.height)continue;distance=at;best={m,y};
     }
     // Friendly fire: the partner is a 0.3 m upright cylinder (lower when crouched); a locker hides them.
-    if(NET.inGame)for(const R of REMOTES.values()){if(!liveRemote(R)||R.raw.hidden||!R.rig||!R.rig.avatar.visible)continue;
+    if(NET.inGame)for(const R of REMOTES.values()){if(!liveRemote(R)||R.raw.hidden||ride&&R.rd&&R.rd[0]===ride.id||!R.rig||!R.rig.avatar.visible)continue;
       const ox=_o.x-R.pos.x,oz=_o.z-R.pos.z,a=_d.x*_d.x+_d.z*_d.z,b=2*(ox*_d.x+oz*_d.z),c=ox*ox+oz*oz-.09,disc=b*b-4*a*c;
       if(a>.00001&&c>0&&disc>=0){const at=(-b-Math.sqrt(disc))/(2*a),y=_o.y+_d.y*at-(R.raw.y||0),top=R.raw.crouch?1.2:1.8;
         if(at>0&&at<distance&&y>.06&&y<top){distance=at;best={mate:R,y,head:y>top-.26};}}
@@ -3678,7 +3675,7 @@ function fire(){
     if(!pellet){firstHit=hit;firstBest=best;firstWall=wallDistance;}
     // A flare and a bolt are seen in flight or where they land, not as a tracer.
     const streak=(w.pellets===1||pellet%3===0)&&!w.flare&&!w.bolt;
-    if(atm&&streak)atm.tracer(_o.x,_o.y,_o.z,hit.x,hit.y,hit.z,rigMuzzle||gun.userData.muzzlePosition?{muzzle:_atmMz}:undefined);
+    if(atm&&streak)atm.tracer(_o.x,_o.y,_o.z,hit.x,hit.y,hit.z,wheel?{muzzle:null}:rigMuzzle||gun.userData.muzzlePosition?{muzzle:_atmMz}:undefined);
     if(best&&best.nem!==undefined){
       didHit=true;nemDamage+=RULES.weaponDamage(w.id,best.nem,distance,'stalker');if(atm)atm.blood(hit.x,hit.y,hit.z,{dir:_d,amount:w.pellets>1?.4:1});else puff(hit,true);
       continue;
@@ -3748,7 +3745,8 @@ function fire(){
 function launchFlare(hit,best){
   if(!arsenal||!hit)return;
   // The gun rides the first-person layer in the camera's frame, so its muzzle is carried into the world by the camera.
-  if(rigOn&&gunRig.muzzle(_flFrom)){camera.updateMatrixWorld();camera.localToWorld(_flFrom);}
+  if(atWheel())_flFrom.copy(_o);
+  else if(rigOn&&gunRig.muzzle(_flFrom)){camera.updateMatrixWorld();camera.localToWorld(_flFrom);}
   else if(gun.userData.muzzlePosition){_flFrom.copy(gun.userData.muzzlePosition).applyEuler(gun.rotation).add(gun.position);camera.updateMatrixWorld();camera.localToWorld(_flFrom);}else _flFrom.copy(_o);
   let follow=null;
   if(best&&best.m){const m=best.m,y=Math.max(.3,Math.min(best.y,m.stats.height*.75));follow=()=>m.g&&m.g.visible?{x:m.pos.x,y:m.dormant?.25:y,z:m.pos.z}:null;ignite(m);}
@@ -4035,7 +4033,8 @@ function onZone(ev){
 // Cars and helicopters (The Eclipse only). E gets in beside one (behind someone else's wheel, as a passenger) and E
 // gets out (a helicopter must be down first). Driving: W and S throttle, A and D steer, Space the handbrake. Flying:
 // W, A, S and D move, Space climbs, C sinks, and it turns where you look; the gunship's nose gun fires with the mouse.
-// The camera rides behind. A car runs the dead down; enough knocks and it is a wreck, which burns and throws you out.
+// The camera rides behind. A car runs the dead over; enough knocks and it is a wreck, which burns and throws you out.
+// Its health stands under the survivor's own while they are in it.
 // The driver tells partners where it is ten times a second ('vh'), twenty while teammates ride along.
 // Seats: every car and helicopter carries two to four. Seat 1 drives (or flies); the others ride along, free to look
 // round and shoot. E takes the wheel if it is free, else the first free seat. In a vehicle, 1 to 4 move to that seat
@@ -4057,7 +4056,7 @@ const seatName=(K,i)=>i===0?(K.type==='heli'?'Pilot':'Driver'):'Seat '+(i+1);
 function seatHint(K,seat){
   if(seat)return `${K.name} · ${seatName(K,seat).toUpperCase()} · ${(controls?controls.touch:IS_TOUCH)?'SEAT':'1-'+K.seats.length} TO MOVE`;
   if(controls?controls.touch:IS_TOUCH)return K.name;
-  return K.name+(K.type==='heli'?' · SPACE UP · S DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE');
+  return K.name+(K.type==='heli'?' · SPACE UP · S DOWN · FIRE TO SHOOT'+(K.rockets?' · AIM FOR ROCKETS':''):' · W/S · A/D · SPACE BRAKE · FIRE TO SHOOT');
 }
 function enterVehicle(v){
   if(!vehicles||!v||v.wreck||state!=='play')return;
@@ -4065,7 +4064,7 @@ function enterVehicle(v){
   if(seat<0){showMsg(K.name.toUpperCase()+' · FULL',1.4);sDry();return;}
   ride={id:v.id,seat,kind:v.kind};
   aiming=false;mouseDown=false;fireQueued=false;spinT=0;
-  if(seat===0){v.driver='me';P.yaw=v.yaw;P.pitch=K.type==='heli'?-.14:-.1;}
+  if(seat===0){v.driver='me';P.yaw=v.yaw;P.pitch=K.type==='heli'?-.14:-.1;takeWheel();}
   rideNet=0;startEngine();sMetal(0,240,.14);sMetal(.12,180,.1);
   showMsg(seatHint(K,seat),2.8);
   if(NET.inGame)sendNet(true);
@@ -4080,7 +4079,7 @@ function switchSeat(to){
   if(ride.seat===0&&K.type==='heli'&&v.y>2.5){showMsg('LAND FIRST',1.4);return false;}
   if(ride.seat===0){v.driver=null;sendVehicle(v,true);}
   ride.seat=to;aiming=false;mouseDown=false;fireQueued=false;
-  if(to===0){v.driver='me';v.net=null;rideNet=0;}
+  if(to===0){v.driver='me';v.net=null;rideNet=0;takeWheel();}else leaveWheel();
   sMetal(0,260,.08);showMsg(seatHint(K,to),2.2);
   if(NET.inGame)sendNet(true);
   return true;
@@ -4092,7 +4091,7 @@ function leaveVehicle(){
 }
 // Out by the driver's side, on clear ground.
 function stepOut(v){
-  const seat=ride?ride.seat:0;ride=null;stopEngine();
+  const seat=ride?ride.seat:0;ride=null;stopEngine();leaveWheel();
   if(NET.inGame)sendNet(true);
   if(!v)return;
   if(seat===0){v.driver=null;sendVehicle(v,true);}
@@ -4110,7 +4109,7 @@ function wreckVehicle(v){
 }
 function rideStep(dt,ix,iz){
   const v=vehicles&&vehicles.get(ride.id);
-  if(!v||!drives()){ride=null;stopEngine();return;}
+  if(!v||!drives()){ride=null;stopEngine();leaveWheel();return;}
   if(v.wreck){wreckVehicle(v);return;}
   const K=VEH.KINDS[v.kind];
   // Two teammates took the same seat at once: the one with the lower id keeps it, the other moves (or gets out).
@@ -4119,7 +4118,7 @@ function rideStep(dt,ix,iz){
     const taken=seatsTaken(v),to=VEH.pickSeat(v.kind,taken),was=ride.seat;
     if(to<0){stepOut(v);showMsg(K.name.toUpperCase()+' · FULL',1.4);return;}
     if(was===0)v.driver=null;
-    ride.seat=to;if(to===0){v.driver='me';v.net=null;}showMsg(seatHint(K,to),2);sendNet(true);
+    ride.seat=to;if(to===0){v.driver='me';v.net=null;takeWheel();}else leaveWheel();showMsg(seatHint(K,to),2);sendNet(true);
   }
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.moving=false;P.running=false;P.crouching=false;P.strafe=0;slideT=0;
   P.noise=Math.min(1,.45+Math.abs(v.speed)/18);
@@ -4129,7 +4128,7 @@ function rideStep(dt,ix,iz){
     else res=vehicles.drive(v.id,{forward:Math.max(0,iz),strafe:ix,lift:(jumpHeld||keys.Space?1:0)-(iz<-.3||crouchHeld||keys.KeyC||keys.AltLeft||keys.AltRight?1:0),yaw:P.yaw},dt,RIDE_WORLD);
     if(res.impact>6){if(vehicles.damage(v.id,(res.impact-6)*3)){wreckVehicle(v);return;}camFX.addTrauma(Math.min(.8,res.impact/25));sThud(v.x,1,v.z,Math.min(1,res.impact/15),110);}
     if(res.landing>5){if(vehicles.damage(v.id,(res.landing-5)*14)){wreckVehicle(v);return;}camFX.addTrauma(.5);sThud(v.x,.5,v.z,.8,90);}
-    if(Math.abs(v.speed)>4&&v.y<1.6&&runOver(v))return;
+    if(Math.abs(v.speed)>VEH.RAM.slow&&v.y<1.6&&runOver(v))return;
     if(K.gun&&(mouseDown||fireQueued))gunshipFire(v,K.gun);
     if(K.rockets&&aiming)fireRocket(v,K.rockets);
     fuelWatch(v,K,dt);
@@ -4138,21 +4137,100 @@ function rideStep(dt,ix,iz){
   }
   const s=vehicles.seat(v.id,ride.seat);P.pos.set(s.x,s.y,s.z);P.groundY=s.y;P.eye=K.eyes?K.eyes[ride.seat]||.74:ride.seat?.74:.62;   // a passenger sits up to see out and shoot; the pickup's bed riders kneel up over the cab
 }
-// A car (or a helicopter skimming the ground) knocks down the walking dead in its way; a big one hurts the car.
+// A moving car (or a helicopter skimming the ground) runs the walking dead over: they die and are thrown aside, and it
+// drives on. A boss or one as big is hurt, stays up and throws the car back (vehicles.js ram). The Follower is none of
+// the level's creatures: nothing here touches it.
 function runOver(v){
-  const b=vehicles.bumper(v.id),world=levelWorld();if(!b||!world)return false;
-  const speed=Math.abs(v.speed);
+  const world=levelWorld();if(!world)return false;
+  const dir=Math.sign(v.speed)||1,fx=-Math.sin(v.yaw)*dir,fz=-Math.cos(v.yaw)*dir;
   for(const e of world.enemies()){
-    const boss=!!e.K?.boss;
-    if(e.dead||e.K?.fly&&e.pos.y>2.2||Math.hypot(e.pos.x-b.x,e.pos.z-b.z)>b.r+(e.K?.r||e.stats?.radius||.45))continue;
-    if((runHits.get(e)||-9)>t-.6)continue;runHits.set(e,t);
-    _bDir.set(-Math.sin(v.yaw),0,-Math.cos(v.yaw)).multiplyScalar(Math.sign(v.speed)||1);
-    world.hit(e,speed*.55*(boss?.35:1),_bDir.clone());
-    v.speed*=boss?.2:.92;
-    sThud(e.pos.x,1,e.pos.z,Math.min(1,speed/12),120);camFX.addTrauma(boss?.5:.15);hitMarkerT=.16;
-    if(vehicles.damage(v.id,boss?speed*4:speed*.5)){wreckVehicle(v);return true;}
+    const r=e.K?.r||e.stats?.radius||.45;
+    if(e.dead||Math.abs((e.pos.y||0)-v.y)>2.2)continue;
+    const side=vehicles.touches(v.id,e.pos.x,e.pos.z,r);if(!side||(runHits.get(e)??-9)>t-.8)continue;
+    const hp=e.K?.hp||e.maxHp||e.max||0,speed=Math.abs(v.speed),knock=VEH.ram(v.speed,{hp,boss:!!(e.boss||e.K?.boss)});if(!knock)break;
+    runHits.set(e,t);v.speed=knock.speed;
+    world.hit(e,knock.damage,_bDir.set(fx,0,fz).clone());
+    if(knock.kills){
+      // Ahead with the car, and out to the side it was struck on.
+      const out=side*(.2+Math.random()*.3)*speed;if(thrown.length<24)thrown.push({e,x:fx*speed*.8+Math.cos(v.yaw)*out,z:fz*speed*.8-Math.sin(v.yaw)*out,t:0});
+      v.pitch-=.035;v.roll+=side*.03;
+    }
+    sThud(e.pos.x,1,e.pos.z,Math.min(1,.35+speed/16),knock.kills?95:60);if(!knock.kills)sMetal(0,140,.3);
+    weaponAudio?.impact('flesh',{x:e.pos.x,y:1,z:e.pos.z,distance:3});
+    camFX.addTrauma(knock.kills?.14:.6);hitMarkerT=.16;controls?.haptic('hurt');
+    if(vehicles.damage(v.id,knock.hull)){wreckVehicle(v);return true;}
+    if(!knock.kills)return false;
   }
   return false;
+}
+// Whoever was run over slides on from the blow while it falls (a guest waits for the host's word that it is dead).
+function throwBodies(dt){
+  for(let i=thrown.length-1;i>=0;i--){
+    const b=thrown[i],e=b.e;b.t+=dt;
+    if(b.t>1.2){thrown.splice(i,1);continue;}if(!e.dead)continue;
+    const k=Math.exp(-dt*3.2);e.pos.x+=b.x*dt;e.pos.z+=b.z*dt;b.x*=k;b.z*=k;
+    if(!(e.pos.y>1))levelWorld()?.resolve(e.pos,.3);
+    if(e.tx!==undefined){e.tx=e.pos.x;e.tz=e.pos.z;}
+  }
+}
+// A creature's blow on whoever sits in a vehicle lands on the vehicle. Its driver keeps its health: a passenger tells
+// them ('vd'), and the next report brings the new figure back.
+function hullBlow(damage){
+  const v=ride&&vehicles?vehicles.get(ride.id):null;if(!v||v.wreck)return false;
+  damageT=.6;const blow=damage*.6;
+  if(ride.seat>0&&v.net&&v.driver!=null)NET.g?.emit('vd',[NET.gen,v.id,r2(blow)]);
+  else if(vehicles.damage(v.id,blow)){wreckVehicle(v);return true;}
+  else if(ride.seat>0)sendVehicle(v,true);
+  sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);
+  return true;
+}
+function onHullBlow(d,peer){
+  if(!Array.isArray(d)||d.length!==3||d[0]!==NET.gen||!NET.inGame||!d.every(Number.isFinite)||!(d[2]>0&&d[2]<=60))return;
+  // (one blow may reach two seats: the driver has felt it already)
+  if(!ride||ride.seat!==0||ride.id!==d[1]||damageT>0)return;
+  const v=vehicles.get(ride.id),R=REMOTES.get(peer);if(!v||v.wreck||!R||!R.rd||R.rd[0]!==v.id)return;
+  damageT=.6;if(vehicles.damage(v.id,d[2]))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}
+}
+
+// Shooting at the wheel of a car: one hand steers, so only one-handed guns (RULES.ONE_HANDED) can be drawn. A bigger gun
+// in hand is put by on taking the wheel and comes back on leaving it. A helicopter's pilot has the helicopter's guns.
+const atWheel=()=>!!ride&&ride.seat===0&&VEH.KINDS[ride.kind].type==='car';
+const oneHanded=i=>RULES.ONE_HANDED.includes(weaponDefs[i].id);
+function canHold(i){return !!owned[i]&&(!atWheel()||oneHanded(i));}
+function takeWheel(){
+  if(!atWheel()||oneHanded(weaponIndex))return;
+  // The best one with rounds in it; the sidearm is always carried.
+  const have=RULES.ONE_HANDED.map(id=>weaponDefs.findIndex(w=>w.id===id)).filter(i=>i>=0&&owned[i]);if(!have.length)return;
+  const loaded=i=>weapons[i].mag+weapons[i].reserve>0,was=weaponIndex;
+  selectWeapon(have.find(i=>weaponDefs[i].id==='smg'&&loaded(i))??have.find(loaded)??have[0]);stowedGun=was;
+}
+function leaveWheel(){
+  const i=stowedGun;stowedGun=-1;if(i>=0&&owned[i])selectWeapon(i);
+}
+// The gun hand is out of the window on the side aimed at. The camera hangs behind the car, so the shot goes from the
+// window to whatever lies under the crosshair.
+const _wheelMz=new THREE.Vector3();
+function wheelShot(from,dir){
+  const v=vehicles.get(ride.id),K=VEH.KINDS[v.kind],right=dir.x*Math.cos(v.yaw)-dir.z*Math.sin(v.yaw),c=camera.position;
+  const m=VEH.pointAt(v,[(right>.25?1:-1)*(K.width/2+.25),1.32,-.75]);
+  let far=60;const skip=Math.max(1,Math.hypot(m.x-c.x,m.z-c.z)-1);
+  for(let s=skip;s<60;s+=.4)if(blocksRay(c.x+dir.x*s,c.y+dir.y*s,c.z+dir.z*s)){far=s;break;}
+  // (from beside the car on: what stands between it and the camera is not the target)
+  from.copy(c).addScaledVector(dir,skip);
+  const foe=levelWorld()?.trace(from,dir,far-skip);if(foe)far=skip+foe.distance;
+  const nemAt=nemesisTrace(from,dir,far-skip);if(nemAt>=0)far=skip+nemAt;
+  from.set(m.x,m.y,m.z);dir.multiplyScalar(far).add(c).sub(from).normalize();_wheelMz.copy(from).addScaledVector(dir,.35);
+}
+// updateGun for a driver: the trigger, the reload and the flash at the window.
+function wheelGun(dt){
+  const w=weaponDefs[weaponIndex],loaded=mag;fireT-=dt;
+  if((mouseDown||fireQueued)&&fireT<=0&&(w.automatic||!semiFired)&&oneHanded(weaponIndex))fire();
+  shotT=mag<loaded?0:shotT+dt;reloadStep(dt,w);flashT-=dt;
+  burstQuiet+=dt;if(GFX)spreadBloom=GFX.bloomStep(spreadBloom,w,dt,false);
+  if(burstQuiet>.12&&recoilOwed>0){const back=recoilOwed*(1-Math.exp(-dt*9));recoilOwed-=back;P.pitch=Math.max(-1.35,P.pitch-back);}
+  if(mag<loaded&&preferences.effects){puff(_wheelMz,false);atm?.smoke?.(_wheelMz.x,_wheelMz.y,_wheelMz.z,{amount:.4});}
+  if(flashT>0&&preferences.effects){camera.updateMatrixWorld();camera.worldToLocal(muzzleLight.position.copy(_wheelMz));setLight(muzzleLight,3);}
+  else muzzleLight.position.copy(MUZZLE_AT);
 }
 // The gunship's nose gun: fast and heavy, aimed where the camera looks, and it overheats.
 function gunshipFire(v,G){
@@ -4207,7 +4285,7 @@ function fuelWatch(v,K,dt){
 }
 function sendVehicle(v,left){
   if(!NET.inGame||!NET.g||!vehicles)return;const p=vehicles.pose(v.id);if(!p)return;
-  NET.g.emit('vh',[NET.gen,v.id,r2(p.x),r2(p.y),r2(p.z),r3(p.yaw),r3(p.pitch),r3(p.roll),r2(p.speed),r2(p.rotor),r2(p.steer),Math.round(p.hp),Math.round(p.fuel),left?0:1]);
+  NET.g.emit('vh',[NET.gen,v.id,r2(p.x),r2(p.y),r2(p.z),r3(p.yaw),r3(p.pitch),r3(p.roll),r2(p.speed),r2(p.rotor),r2(p.steer),Math.ceil(p.hp),Math.round(p.fuel),left?0:1]);
 }
 function onVehicle(d,peer){
   if(!drives()||!Array.isArray(d)||d.length!==14||d[0]!==NET.gen||!NET.inGame||!REMOTES.get(peer))return;
@@ -4532,16 +4610,19 @@ function sRumble(x,z,duration){
 }
 // Seconds since the drawn gun last fired: the bolt-action and the revolver work their bolt and cylinder by it.
 let shotT=9;
+function reloadStep(dt,w){
+  if(reloadT>0){reloadT=Math.max(0,reloadT-dt);if(reloadT===0){const take=infiniteAmmo()?w.capacity-mag:Math.min(w.capacity-mag,reserve);mag+=take;if(!infiniteAmmo())reserve-=take;weapons[weaponIndex]={mag,reserve};}}
+}
 function updateGun(dt){
   meleeCD=Math.max(0,meleeCD-dt);meleeT=Math.max(0,meleeT-dt);
   grenadeCD=Math.max(0,grenadeCD-dt);gunshipT=Math.max(0,gunshipT-dt);rocketT=Math.max(0,rocketT-dt);if(!(mouseDown&&ride&&ride.seat===0))gunshipHeat=Math.max(0,gunshipHeat-dt*.32);
   // Held a moment, the grenade key picks the next kind carried instead of throwing.
   if(grenadeHeld>=0&&state==='play'){grenadeHeld+=dt;if(grenadeHeld>=.45){grenadeHeld=-2;cycleGrenade();}}
-  // At the wheel or the controls both hands are busy: no gun.
+  // At the wheel or the controls no gun is held up to the eye (a driver's shots leave the car's window: wheelGun).
   const visible=gunOut&&!(ride&&ride.seat===0)&&!(carryPeer&&!carryVeh)&&!(downRec&&downRec.down&&weaponDefs[weaponIndex].id!=='pistol')&&['play','caught','pause'].includes(state);
   weaponModels.forEach((model,i)=>{model.visible=visible&&i===weaponIndex;if(!model.visible)model.userData.muzzleFlash.visible=false;});
   if(gunOut)torch.visible=false;
-  if(!visible){if(gunRig)gunRig.update(dt,{visible:false});rigOn=false;if(gunFx)gunFx.update(dt,{flash:false,rig:false,ground:P.groundY,scope:false});setLight(muzzleLight,0);setLight(fpFlash,0);laserLight(0);return;}
+  if(!visible){if(gunRig)gunRig.update(dt,{visible:false});rigOn=false;if(gunFx)gunFx.update(dt,{flash:false,rig:false,ground:P.groundY,scope:false});setLight(muzzleLight,0);setLight(fpFlash,0);laserLight(0);if(atWheel()&&gunOut&&state==='play')wheelGun(dt);return;}
   if(state==='pause'){if(rigOn)gun.visible=false;if(gunFx)gunFx.update(0,{flash:false,rig:rigOn,scope:false,paused:true});return;}
   const w=weaponDefs[weaponIndex];fireT-=dt;
   // The rig in the hands follows the gun in hand; every carried gun's rig is fetched in the background, one at a time.
@@ -4555,7 +4636,7 @@ function updateGun(dt){
   if(shooting)gun.userData.run=0;
   if(state==='play'&&(mouseDown||fireQueued)&&fireT<=0&&(w.automatic||!semiFired)&&(!w.spin||spinT>=w.spin||mag<=0))fire();
   shotT=mag<loaded?0:shotT+dt;
-  if(reloadT>0){reloadT=Math.max(0,reloadT-dt);if(reloadT===0){const take=infiniteAmmo()?w.capacity-mag:Math.min(w.capacity-mag,reserve);mag+=take;if(!infiniteAmmo())reserve-=take;weapons[weaponIndex]={mag,reserve};}}
+  reloadStep(dt,w);
   gunKick*=Math.exp(-dt*15);flashT-=dt;
   const progress=reloadT>0?1-reloadT/w.reload:0,rp=reloadT>0?Math.sin(Math.PI*progress):0;
   gun.userData.run=lerp(gun.userData.run||0,P.running&&!shooting?1:0,1-Math.exp(-dt*8));
@@ -5232,24 +5313,26 @@ function updateHUD(){
   put($('armorRow'),'hidden',!(P.armor>0));if(P.armor>0){$('armorBar').style.width=P.armor+'%';put($('armorText'),'text',String(Math.ceil(P.armor)));}
   put($('batBar'),'width',(battery*100).toFixed(1)+'%');put($('batBar'),'background',battery<.2?'var(--hp-bad)':'');
   put($('stamBar'),'width',(P.stamina*100).toFixed(1)+'%');put($('stamBar'),'background',P.exhausted?'var(--hp-bad)':'');
-  // Contextual vitals: stamina while it is being spent or refilled, the torch once it runs low, noise while there is any.
-  vital($('stamRow'),P.stamina>.985&&!P.exhausted);vital($('batRow'),!TORCH||battery>.35);vital($('noiseRow'),P.noise<.06&&!P.crouching);
+  // Contextual vitals: stamina while it is being spent or refilled, the torch once it runs low, the car's health while in one.
+  vital($('stamRow'),P.stamina>.985&&!P.exhausted);vital($('batRow'),!TORCH||battery>.35);
   vital($('healthRow'),P.health>=100&&P.armor<=0);
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
   {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';put($('healthBar'),'width',P.health+'%');put($('healthBar'),'background',hp);put($('healthText'),'text',Math.ceil(P.health)+'%');put($('healthText'),'color',hp);const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}
-  put($('noiseBar'),'width',Math.round(P.noise*100)+'%');
   if(!ownWorld())put($('objectiveText'),'text',String(exitOpen?'RUN':bossHolds()||exitPowered?'':`${fuses} / 3`));
   if(!ownWorld()){const pips=$('objectivePips').children;for(let i=0;i<pips.length;i++)pips[i].classList.toggle('on',i<fuses);put($('objectivePips'),'hidden',!!(exitOpen||bossHolds()));if($('legendObj').textContent!==T.one)put($('legendObj'),'text',String(T.one));}
   put($('floorText'),'text',String(FLOOR().code));
   put($('fpsText'),'text',Math.round(1000/frameAverage)+' FPS');
   put($('laserTxt'),'text',String((touch?'':'G ')+`×${lasers}`));$('laserTxt').classList.toggle('empty',!lasers);
   {const el=$('grenadeTxt');if(el&&ORD){put(el,'text',(touch?'':'X ')+`${ORD.GRENADES[grenadeKind].short} ×${grenades[grenadeKind]||0}`);el.classList.toggle('empty',!grenadeCount());}}
+  {const v=ride&&vehicles?vehicles.get(ride.id):null,row=$('carRow');vital(row,!v);
+    if(v){const K=VEH.KINDS[v.kind],hull=Math.max(0,Math.ceil(v.hp/K.hp*100)),tone=hull<35?'var(--hp-bad)':hull<60?'var(--hp-warn)':'';
+      put($('carName'),'text',K.type==='heli'?'Heli':'Car');put($('carText'),'text',hull+'%');put($('carBar'),'width',hull+'%');put(row,'color',tone);}}
   {const el=$('rideTxt'),v=ride&&vehicles?vehicles.get(ride.id):null;if(el){put(el,'hidden',!v);if(v){const K=VEH.KINDS[v.kind];
     const crew=seatsTaken(v).size+1;
-    // One compact gauge: speed large, then crew, hull, fuel (and height, gun heat, rockets where the vehicle has them).
+    // One compact gauge: speed large, then crew, fuel (and height, gun heat, rockets where the vehicle has them).
     if(!el.firstElementChild)el.innerHTML='<b class="ride-speed"></b><small>km/h</small><span class="ride-stats"></span>';
     put(el.children[0],'text',String(Math.round(Math.abs(v.speed)*3.6)));
-    put(el.children[2],'text',`${K.name} ${crew}/${K.seats.length}${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · hull ${Math.round(v.hp/K.hp*100)} · fuel ${Math.round(v.fuel/K.fuel*100)}${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)}`:''}${K.rockets?` · rkt ${v.rockets}`:''}`);
+    put(el.children[2],'text',`${K.name} ${crew}/${K.seats.length}${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · fuel ${Math.round(v.fuel/K.fuel*100)}${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)}`:''}${K.rockets?` · rkt ${v.rockets}`:''}`);
     el.classList.toggle('low',v.fuel<K.fuel*VEH.PUMP.low);}}}
   put($('weaponName'),'text',w.name);put($('magTxt'),'text',String(mag));put($('resTxt'),'text','/ '+(infiniteAmmo()?'∞':reserve));put($('magTxt'),'color',mag===0?'var(--hp-bad)':!infiniteAmmo()&&mag<=Math.ceil(w.capacity*.25)?'var(--hp-warn)':'');
   $('ammoLbl').classList.toggle('busy',reloadT>0);
@@ -5408,7 +5491,7 @@ function nemesisStrikes(strikeN,visible){
   nemesisHurt(nem.stats.damage);
 }
 function nemesisHurt(damage){
-  if(ride&&vehicles){const v=vehicles.get(ride.id);if(v&&!v.wreck){damageT=.6;if(vehicles.damage(v.id,damage*.6))wreckVehicle(v);else{sThud(v.x,1,v.z,.25,140);camFX.addTrauma(.2);}return;}}
+  if(hullBlow(damage))return;
   takeDamage(damage);damageT=1.05;nem.anim.attack();
   if(P.health>0)hurtHit(nem);
   else{camFX.addTrauma(.45);}
@@ -5975,7 +6058,7 @@ async function joinRoom(code,role){
   NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ht:NET.ht,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
-  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle),NET.g.on('bm',onBloodMoon));
+  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle),NET.g.on('vd',onHullBlow),NET.g.on('bm',onBloodMoon));
   NET.unsubs.push(NET.g.on('o',onOssuaryFrame),NET.g.on('oh',onOssuaryHits));
   NET.unsubs.push(NET.g.on('wx',onWeatherFrame));
   NET.unsubs.push(NET.g.on('hf',onHeartFrame),NET.g.on('hx',onHeartHits));
@@ -6479,11 +6562,11 @@ function netTick(dt){
       const still=R.dn&&(R.cb||R.iv),seat=seated&&!R.dn?seatPose(rv,R.rd[1]):'',body=seat&&seat!=='kneel'&&rigDressed(o)?rv.yaw:R.yaw;
       if(body!==R.yaw&&!R.dn)o.avatar.rotation.y=body;
       o.avatar.userData.animate({vx:still?0:R.vx,vz:still?0:R.vz,yaw:body,pitch:R.pitch,turn:angLerp(0,R.yaw-body,1),crouch:seated||R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload,
-        down:!!R.dn&&!dying,carried:!!R.cb,seat,revive:!!R.rg,carrying:!!R.cr&&!R.cv,dead:dying},dt);
+        down:!!R.dn&&!dying,carried:!!R.cb,seat,shoot:t-(R.shotAt??-9)<1.4,revive:!!R.rg,carrying:!!R.cr&&!R.cv,dead:dying},dt);
       if(!R.dn)o.label.position.y=2.12-o.avatar.userData.state.crouch*.32;}
     setLight(o.spot,TORCH&&R.al&&!R.out&&R.raw.torch?2.4:0);
     R.stepD+=moved;if(R.stepD>(R.raw.run?1.1:0.75)){R.stepD=0;if(R.al&&!R.out)sStepAt(R.pos.x,R.pos.z,R.raw.run?0.3:0.13);}
-    if(R.sh>R.lastSh){const n=Math.min(3,R.sh-R.lastSh),wid=R.raw.weapon;R.lastSh=R.sh;for(let q=0;q<n;q++)setTimeout(()=>sShotAt(R.pos.x,R.pos.z,wid),q*90);setLight(o.flash,preferences.effects?2.5:0);if(preferences.effects)o.avatar.userData.fire();
+    if(R.sh>R.lastSh){const n=Math.min(3,R.sh-R.lastSh),wid=R.raw.weapon;R.lastSh=R.sh;R.shotAt=t;for(let q=0;q<n;q++)setTimeout(()=>sShotAt(R.pos.x,R.pos.z,wid),q*90);setLight(o.flash,preferences.effects?2.5:0);if(preferences.effects)o.avatar.userData.fire();
       if(NET.role==='host'){const noise=weaponDefs[R.raw.weapon]?.noise||30;alertMonsters(noise,R.raw.x,R.raw.z,0);rouseByShot(R.raw.x,R.raw.z,noise);}}
     setLight(o.flash,o.flash.userData.level*Math.max(0,1-dt*30));placeRigLights(o);
     if(R.rv<R.rvApplied)R.rvApplied=R.rv;else if(R.rv>R.rvApplied){R.rvApplied=R.rv;if((NET.myAl===false||downRec&&downRec.down)&&!NET.myOut&&!NET.over)coopRevived(R);}
@@ -7600,6 +7683,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     vehicles:()=>vehicles?vehicles.list().map(v=>({id:v.id,kind:v.kind,x:v.x,y:v.y,z:v.z,yaw:v.yaw,speed:v.speed,hp:v.hp,wreck:v.wreck})):[],
     ride:id=>{const v=vehicles&&vehicles.get(id);if(v)enterVehicle(v);return ride?{...ride}:null;},
     vehicle:(id,patch)=>{const v=vehicles&&vehicles.get(id);if(!v)return null;for(const k of ['x','y','z','yaw','rotor','fuel','rockets','speed'])if(patch&&Number.isFinite(patch[k]))v[k]=patch[k];return {id:v.id,x:v.x,y:v.y,z:v.z,fuel:v.fuel,rockets:v.rockets,rotor:v.rotor};},
+    // hullBlow(damage): a creature's blow on the vehicle ridden; partnerShots(): shots heard from partners this round.
+    hullBlow,partnerShots:()=>[...REMOTES.values()].reduce((n,R)=>n+(R.lastSh||0),0),
     unride:()=>{if(ride)stepOut(vehicles&&vehicles.get(ride.id));return ride;},riding:()=>ride?{...ride}:null,
     // seat(i): move to seat i (none: the next free); crew(id): who holds each seat, as this survivor sees it.
     me:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw,pitch:P.pitch}),

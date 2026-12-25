@@ -169,7 +169,7 @@ No creature uses a woman's or a child's voice: the recorded creature voices keep
 - **Deaths** carry the killing blow: a blast throws the body back, a destroyed head drops it where it stood, a body shot through the legs pitches forward, and with effects on it twitches once it is down. Flesh impacts sound wetter on the body, crack on a headshot and thud under a shotgun; a headshot or a gib gets a heavier hit marker and, in solo, a short hitstop.
 - **Getting hit.** A creature's blow jolts the view toward where it came from and slows your legs for a moment, throws blood onto the screen on that side (raking gashes from Stalkers and Shriekers, a bite from below from a Crawler, heavy blunt splats from the Warden and the Gravekeeper) and, after a heavy blow, leaves your ears ringing and the world briefly dull.
 - Directional creature audio uses irregular whispers, claw scrapes, guttural bursts, heavy creaks, and Shrieker wails, built from public-domain (CC0) recordings (`public/audio/creatures/`, sources in its `CREDITS.html`); footsteps, and any sound that fails to load, are synthesized. Quiet stalks avoid an immediate warning roar. Walls muffle the sounds, with a bounded, volume-limited mix rather than a continuous breathing loop for every monster.
-- Movement, gunfire, and light affect detection; the HUD reports noise and contextual interactions.
+- Movement, gunfire, and light affect detection; the HUD shows contextual interactions.
 
 The Warden takes 28 carbine body hits at full health. Ammunition is limited: retreat into a shelter, close and lock its door, crouch, and turn off your torch. Standing in an open doorway is not hiding. Use the bottom-of-screen prompt to see the current door or object action.
 

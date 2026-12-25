@@ -12,7 +12,7 @@
    HollowVehicles.create({ THREE, scene, quality }) returns
      spawn(list) list() get(id) nearest(p, range) drive(id, input, dt, world) apply(id, pose) pose(id) seat(id, i)
      (seat 0 drives; the rest carry teammates: pickSeat and nextSeat choose one, given the seats others hold)
-     damage(id, amount) bumper(id) clear() snapshot() dispose().
+     damage(id, amount) touches(id, x, z, r) clear() snapshot() dispose().
    A vehicle's state: { id, kind, x, y, z, yaw, speed, vx, vy, vz, steer, rotor, hp, fuel, wreck, driver, pitch, roll }.
    yaw: the direction it faces, the camera's convention: forward is (-sin yaw, -cos yaw). */
 (function (root, factory) {
@@ -215,13 +215,25 @@
     for (let k = 1; k < n; k++) { const i = (f + k) % n; if (!holds(taken, i)) return i; }
     return n ? f : -1;
   }
-  // The front bumper (cars) or the skids (helicopters): what a moving vehicle runs into. { x, z, r }.
-  function bumperAt(v) {
-    const K = KINDS[v.kind];
-    if (!K) return null;
-    if (K.type === 'heli') return { x: v.x, z: v.z, r: K.width };
-    const fx = -Math.sin(v.yaw) * Math.sign(v.speed || 1), fz = -Math.cos(v.yaw) * Math.sign(v.speed || 1);
-    return { x: v.x + fx * (K.length / 2 - .3), z: v.z + fz * (K.length / 2 - .3), r: K.width * .75 };
+  // Does a moving vehicle run into (or over) a body of radius r at (x, z)? 0: no. Otherwise which side of its middle
+  // the body is on, 1 right or -1 left. A car hits with its whole footprint, save what it is already pulling away from.
+  function touches(v, x, z, r) {
+    const K = KINDS[v && v.kind]; if (!K) return 0;
+    const dx = x - v.x, dz = z - v.z, c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+    const right = dx * c - dz * sn, ahead = -(dx * sn + dz * c) * Math.sign(v.speed || 1), side = right < 0 ? -1 : 1;
+    if (K.type === 'heli') return Math.hypot(dx, dz) <= K.width + r ? side : 0;
+    return Math.abs(right) <= K.width / 2 + r * .7 && ahead <= K.length / 2 + r * .7 && ahead >= -K.length * .3 ? side : 0;
+  }
+  // What a knock at `speed` (m/s) does. foe: { hp (at full health), r, boss }. Returns null when it is too slow to hurt,
+  // else { kills, damage (to the body), hull (to the vehicle), speed (what is left of the vehicle's) }. The dead go under
+  // the wheels; a boss, or one as big, takes a heavy blow, stays up and throws the car back.
+  const RAM = Object.freeze({ slow: 3, tough: 20, kill: 30, blow: .8, dent: 2.5, bounce: -.25 });
+  function ram(speed, foe) {
+    const s = Math.abs(finite(speed, 0)), f = foe || {};
+    if (s < RAM.slow) return null;
+    if (f.boss || f.hp >= RAM.tough) return { kills: false, damage: s * RAM.blow, hull: s * RAM.dent, speed: speed * RAM.bounce };
+    const heavy = f.hp >= 6;
+    return { kills: true, damage: RAM.kill, hull: heavy ? 3.5 : 1.5, speed: speed * (heavy ? .92 : .97) };
   }
 
   // A point in the vehicle's own frame ([x right, y up, z back]) in the world: { x, y, z }.
@@ -618,11 +630,11 @@
       spawn, clear, drive, apply, pose, update, nearest, damage, snapshot, dispose,
       list: () => [...vehicles.values()], get: id => vehicles.get(id) || null,
       seat: (id, i) => { const v = vehicles.get(id); return v ? seatAt(v, i) : null; },
-      bumper: id => { const v = vehicles.get(id); return v ? bumperAt(v) : null; },
+      touches: (id, x, z, r) => { const v = vehicles.get(id); return v ? touches(v, x, z, r) : 0; },
       setQuality: q => { if (q) quality = q; }, root, load, light,
       dressed: () => [...vehicles.values()].filter(v => v.shape).map(v => v.kind)
     });
   }
 
-  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, bumperAt, pointAt, pumpFor, refuel, fuelStops, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
+  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, touches, ram, RAM, pointAt, pumpFor, refuel, fuelStops, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
 });

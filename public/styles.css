@@ -760,7 +760,7 @@ body.touch-mode #msg, body.touch-mode .feedback-stack #msg, body.touch-mode .fee
 #iosFull[hidden], body:not(:has(#hud[hidden])) #iosFull { display: none; }
 
 /* Minimal text: icons, bars, numbers and buttons carry the HUD and menus; labels and prose stay out of the way. */
-.vital-top span, #stanceText, #locationText, #wingText, .telemetry-rule, .map-legend, #controlsHint, .touch-look-caption,
+.vital-top span, #locationText, #wingText, .telemetry-rule, .map-legend, #controlsHint, .touch-look-caption,
 #objectivePips, #deadText, #winText, #descendNote, .hfx-banner-kicker { display: none !important; }
 #interactionPrompt { min-width: 2.2em; padding: 6px 12px; font: 700 18px/1.2 var(--font-ui); text-align: center; }
 .menu-shell { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "foot"; }
@@ -791,12 +791,12 @@ body.touch-mode #downHud { top: 10%; font-size: 10px; }
 /* ---------- In-game HUD: compact, frameless, contextual ----------
    No cards: text and hairline bars sit straight on the picture over a soft corner shade (one static gradient per
    corner, painted once). Persistent: where you are, health and the magazine. Everything else is contextual:
-   stamina while it is spent, the torch when it runs low, noise while you make any, armour while you wear it
+   stamina while it is spent, the torch when it runs low, the car's health while you are in it, armour while you wear it
    (game.js vital() toggles .idle). Numbers use the menu's Cormorant; labels are tiny tracked caps. Only opacity and
    transform animate, and game.js put() writes a value to the DOM only when it changed. */
 #hud, #ammo { --hud-ink: #ece5d8; --hud-dim: rgba(236, 229, 216, .58); --hud-faint: rgba(236, 229, 216, .16);
   --hud-serif: "Cormorant", Georgia, "Times New Roman", serif; --hud-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 10px rgba(0, 0, 0, .55);
-  --hp-good: #e4dccb; --hp-warn: #e2a85c; --hp-bad: #e5483c; --obj: #e3b46f; --stam: #9fb6c4; --torch: #e3cf8c; --noise: #cf7d52; --armor: #a9c2dd; }
+  --hp-good: #e4dccb; --hp-warn: #e2a85c; --hp-bad: #e5483c; --obj: #e3b46f; --stam: #9fb6c4; --torch: #e3cf8c; --car: #f2d4ad; --armor: #a9c2dd; }
 .mission-panel, .vitals-panel, .weapon-panel { font-family: var(--font-ui); color: var(--hud-ink); text-shadow: var(--hud-shadow); }
 .vitals-panel::before, #ammo::before { content: ""; position: absolute; z-index: -1; pointer-events: none; width: 340px; height: 220px; }
 .vitals-panel::before { left: -90px; bottom: -70px; background: radial-gradient(closest-side, rgba(3, 3, 3, .5), transparent); }
@@ -819,20 +819,20 @@ body.touch-mode #downHud { top: 10%; font-size: 10px; }
 .vital-icon { flex: 0 0 12px; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 1px #000); }
 .vital-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .vital-top { order: 2; display: none; margin: 0; }
-.vital-health .vital-top, .vital-armor .vital-top { display: block; }
+.vital-health .vital-top, .vital-armor .vital-top, .vital-car .vital-top { display: block; }
 .bar { position: relative; flex: 1; height: 2px; overflow: hidden; background: var(--hud-faint); box-shadow: 0 0 0 .5px rgba(0, 0, 0, .5); }
 .bar i { position: absolute; inset: 0 auto 0 0; width: 100%; max-width: 100%; background: var(--hud-ink); transition: width .15s linear, background-color .3s; }
 .vital-health { color: var(--hp-good); }
 .vital-health .vital-icon { stroke: none; fill: currentColor; }
-.vital-health .bar, .vital-armor .bar { height: 4px; }
-#healthText, #armorText { min-width: 2.6em; text-align: right; font: 600 19px/1 var(--hud-serif); font-variant-numeric: lining-nums tabular-nums; }
+.vital-health .bar, .vital-armor .bar, .vital-car .bar { height: 4px; }
+#healthText, #armorText, #carText { min-width: 2.6em; text-align: right; font: 600 19px/1 var(--hud-serif); font-variant-numeric: lining-nums tabular-nums; }
 #healthBar { background: var(--hp-good); }
 .vital-armor { color: var(--armor); }
 #armorText { color: var(--armor); }
 #armorBar { background: linear-gradient(90deg, #5d7a9c, #c4d8ee); }
 .vital-stam { color: var(--stam); } #stamBar { background: var(--stam); }
 .vital-torch { color: var(--torch); } #batBar { background: var(--torch); }
-.vital-noise { color: var(--noise); } #noiseBar { width: 0%; background: var(--noise); }
+.vital-car { color: var(--car); } #carBar { background: currentColor; }
 
 /* Gun: the magazine large, its name and slots small; laser and grenades as dot counters. */
 #ammo { position: fixed; right: var(--safe-right); bottom: var(--safe-bottom); z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
@@ -925,7 +925,7 @@ body.touch-mode .hud-brief { position: absolute; top: var(--safe-top); left: var
 body.touch-mode .hud-brief .mission-panel, body.touch-mode .hud-brief .vitals-panel { position: static; }
 body.touch-mode .vitals-panel { width: 140px; gap: 5px; }
 body.touch-mode .vital.idle { margin-top: -5px; }
-body.touch-mode #healthText, body.touch-mode #armorText { font-size: 16px; }
+body.touch-mode #healthText, body.touch-mode #armorText, body.touch-mode #carText { font-size: 16px; }
 body.touch-mode .map-frame { position: fixed; top: var(--safe-top); left: 50%; transform: translateX(-50%); }
 body.touch-mode .map-caption, body.touch-mode .map-legend { display: none; }
 body.touch-mode #map { width: 72px; height: 72px; }
@@ -956,8 +956,8 @@ body.touch-mode #horrorCaption { font-size: 13px; }
   body.touch-mode .vitals-panel { width: 118px; gap: 4px; }
   body.touch-mode .vital.idle { margin-top: -4px; }
   body.touch-mode .vital-icon { flex-basis: 10px; width: 10px; height: 10px; }
-  body.touch-mode #healthText, body.touch-mode #armorText { font-size: 14px; }
-  body.touch-mode .vital-health .bar, body.touch-mode .vital-armor .bar { height: 3px; }
+  body.touch-mode #healthText, body.touch-mode #armorText, body.touch-mode #carText { font-size: 14px; }
+  body.touch-mode .vital-health .bar, body.touch-mode .vital-armor .bar, body.touch-mode .vital-car .bar { height: 3px; }
   body.touch-mode #objectiveText { font-size: 14px; }
   body.touch-mode #map { width: 56px; height: 56px; }
   body.touch-mode #ammo { top: calc(var(--safe-top) + 58px); gap: 6px; }
