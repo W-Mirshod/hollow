@@ -161,20 +161,22 @@ test('the houses of the story\'s quarter: the light is behind their doors, and o
 
 test('what the houses hide is hidden, and nothing else', t => {
   // The list with walls against the list without, from random places in the streets; then for each thing left out: is there a
-  // wall between the eye and every corner of its top, from where the eye is and from half a step beside it?
+  // wall between the eye and every corner of its top, from where the eye is and from half a step beside it? Every other time
+  // the walls were looked at from nearly a step away, as they are while one walks: then also from there, and from half way.
   require('../public/plain/stream.js'); const w = seven, r = dice(5), kinds = [], order = [], of = new Map(); let hidden = 0, open = 0;
   for (const p of P.PARTS.values()) { const [a, h, d] = p.size; of.set(p, kinds.length); order.push(kinds.length); kinds.push({ part: p, far: Math.min(p.far, 340), d1: 1e9, d2: 1e9, r: Math.hypot(a, h, d) / 2, mid: (p.hangs ? -h : h) / 2, top: p.macro ? 0 : h, wide: Math.hypot(a, d) / 2, casts: false, first: kinds.length, levels: 1 }); }
   const out = [0, 1].map(() => new Float32Array(16384 * 8)), [all, some] = out.map(o => P.lister({ kinds, order, out: o, screens: true })), pack = P.packer(kinds);
   const read = (l, o) => { const m = new Map(); kinds.forEach((k, g) => { for (let i = 0; i < l.n0[g]; i++) { const v = o.subarray((l.start[g] + i) * 8, (l.start[g] + i) * 8 + 8); m.set([g, ...Array.from(v.subarray(0, 3), x => x.toFixed(2))].join(), [k, Array.from(v)]); } }); return m; };
-  for (let n = 0; n < 24; n++) {
+  for (let n = 0; n < 32; n++) {
     let x, z; do { x = (r() - .5) * 1600; z = (r() - .5) * 1600; } while (Math.hypot(...Object.values(w.resolve({ x, z }, .5)).slice(0, 2).map((v, k) => v - [x, z][k])) > .01);
+    const far = n % 2 ? 1.85 : 0, way = r() * TAU, sx = Math.cos(way) * far, sz = Math.sin(way) * far, spots = far ? [[0, 0], [sx / 2, sz / 2], [sx, sz]] : [[0, 0], [.8, 0], [-.8, 0], [0, .8], [0, -.8]];
     const blocks = [], packs = [], a = r() * TAU, y = 1.7, walls = [], see = { x, y, z, fx: Math.sin(a), fy: 0, fz: Math.cos(a), angle: 1.1 };
     for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const b = w.block(Math.floor(x / B) + i, Math.floor(z / B) + j); b.screens = P.screens(b); blocks.push(b); packs.push(pack(b.x0, b.z0, B, b.items.map(it => ({ kind: of.get(it.part), data: it.data })))); for (let o = 0; o < b.screens.length; o += 5) walls.push(b.screens.subarray(o, o + 5)); }
-    all.make(packs, packs.length, see, null, 0, 0); some.skyline(blocks, blocks.length, x, y, z); some.make(packs, packs.length, see, null, 0, 0);
+    all.make(packs, packs.length, see, null, 0, 0); some.skyline(blocks, blocks.length, x + sx, y, z + sz); some.make(packs, packs.length, see, null, 0, 0);
     const kept = read(some, out[1]);
     for (const [id, [k, v]] of read(all, out[0])) if (!kept.has(id)) {
       hidden++; const [wide, high, deep] = k.part.size, c = Math.cos(v[4]) * v[3] / 2, s = Math.sin(v[4]) * v[3] / 2, top = v[1] + (k.part.hangs ? 0 : high * v[3]);
-      const free = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].some(([p, q]) => [[0, 0], [.8, 0], [-.8, 0], [0, .8], [0, -.8]].some(([ex, ez]) => {
+      const free = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].some(([p, q]) => spots.some(([ex, ez]) => {
         const dx = v[0] + p * wide * c + q * deep * s - x - ex, dz = v[2] + q * deep * c - p * wide * s - z - ez;
         return !walls.some(([x0, z0, x1, z1, h]) => { const ux = x1 - x0, uz = z1 - z0, D = dx * uz - dz * ux, ax = x0 - x - ex, az = z0 - z - ez, T = (ax * uz - az * ux) / D, S = (ax * dz - az * dx) / D; return T > 0 && T < 1 && S >= 0 && S <= 1 && y + (top - y) * T < h; });
       })); if (free) open++;
