@@ -965,7 +965,7 @@ function eclipseStep(dt){
 function takeKit(){
   const world=eclipseLevel();
   if(!world.loaded){showMsg('…',2);world.load();return;}
-  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('k',[NET.gen]);return;}
+  if(NET.inGame&&NET.role==='guest'){askHost('kit');return;}
   world.activate();
 }
 // Sideways limits of a survivor's position on this floor (what a partner's snapshot may say).
@@ -1052,7 +1052,6 @@ const eclipseFrom=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isEcli
 // by the host's clock is applied.
 const levelFrameTs=(r,key,d)=>{const ts=Number(d[2]);if(!Number.isFinite(ts))return NaN;if(ts<=(r[key]||0))return null;r[key]=ts;return ts/1000;};
 function onEclipseFrame(d,peer){const r=eclipseFrom(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'eTs',d);if(ts!==null)eclipseWorld.apply(d[1],ts);}
-function onEclipseKit(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host'&&eclipseWorld.canTake({x:r.raw.x,z:r.raw.z},8))eclipseWorld.activate();}
 function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='host')eclipseWorld.applyHits(peer,d[1]);}
 
 /* ---------- weather ---------- */
@@ -1141,11 +1140,11 @@ function ossuaryStep(dt){
 }
 // E at a mirror's crank, or at the altar with all three turned. A guest asks the host, who checks where they stand.
 function takeRelic(i){
-  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('oq',[NET.gen,i]);return;}
+  if(NET.inGame&&NET.role==='guest'){askHost('mirror',i);return;}
   ossuaryWorld.take(i);
 }
 function startBoneGate(){
-  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('og',[NET.gen]);return;}
+  if(NET.inGame&&NET.role==='guest'){askHost('altar');return;}
   ossuaryWorld.start();
 }
 function ossuaryHUD(){
@@ -1169,9 +1168,6 @@ function ossuaryNet(){
 }
 const ossuaryPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isOssuary()&&ossuaryWorld?REMOTES.get(peer):null;
 function onOssuaryFrame(d,peer){const r=ossuaryPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'oTs',d);if(ts!==null)ossuaryWorld.apply(d[1],ts);}
-function onOssuaryRelic(d,peer){const r=ossuaryPeer(d,peer),i=Array.isArray(d)?d[1]:-1;
-  if(r&&NET.role==='host'&&Number.isInteger(i)&&i>=0&&i<3&&HollowOssuary.canTake(HollowOssuary.RELICS[i],{x:r.raw.x,z:r.raw.z},3))ossuaryWorld.take(i);}
-function onOssuaryGate(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host'&&ossuaryWorld.canStart({x:r.raw.x,z:r.raw.z},3))ossuaryWorld.start();}
 function onOssuaryHits(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host')ossuaryWorld.applyHits(peer,d[1]);}
 /* ---------- L5 · The Hollow Heart ---------- */
 // The level itself is heart.js (the story, its creatures) and public/abyss (ten kilometres of country round the Heart, as an
@@ -1257,7 +1253,7 @@ function heartStep(dt){
 // E at a bell, a winch, the sluice or a chime. A guest asks the host, who checks where they stand.
 const HEART_LOCKED={chains:'The bell hangs high on its chains. Wind the three winches to lower it.',water:'The bell lies under the lake. Open the sluice on the dam.'};
 function heartUse(id){
-  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('hu',[NET.gen,id]);return;}
+  if(NET.inGame&&NET.role==='guest'){askHost('heart',id);return;}
   heartWorld.use(id);
 }
 function heartHUD(){
@@ -1280,8 +1276,6 @@ function heartNet(){
 }
 const heartPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isHeart()&&heartWorld?REMOTES.get(peer):null;
 function onHeartFrame(d,peer){const r=heartPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'hTs',d);if(ts!==null)heartWorld.apply(d[1],ts);}
-function onHeartUse(d,peer){const r=heartPeer(d,peer),id=Array.isArray(d)?d[1]:null;
-  if(r&&NET.role==='host'&&typeof id==='string'&&id.length<12&&heartWorld.usable({x:r.raw.x,z:r.raw.z},3)===id)heartWorld.use(id);}
 function onHeartHits(d,peer){const r=heartPeer(d,peer);if(r&&NET.role==='host')heartWorld.applyHits(peer,d[1]);}
 
 /* ---------- Who is alive? · the co-op town ---------- */
@@ -1349,7 +1343,7 @@ function cityUse(id){
   if(kind==='down'||kind==='up'){
     if(cityLid)return;const to=cityWorld.use(id);if(!to)return;
     cityLid={to,k:0,ready:false,there:false,wait:0};to.ready.then(()=>{if(cityLid?.to===to)cityLid.ready=true;});sMetal(0,120,.3);return;}
-  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('cu',[NET.gen,id]);return;}
+  if(NET.inGame&&NET.role==='guest'){askHost('town',id);return;}
   cityWorld.use(id);
 }
 // Through a hatch: the lid falls to over the eyes, the tunnel (or the street) is there, and they open again.
@@ -1382,8 +1376,6 @@ function cityNet(){
 }
 const cityPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isCity()&&cityWorld?REMOTES.get(peer):null;
 function onCityFrame(d,peer){const r=cityPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'cTs',d);if(ts!==null)cityWorld.apply(d[1],ts);}
-function onCityUse(d,peer){const r=cityPeer(d,peer),id=Array.isArray(d)?d[1]:null;
-  if(r&&NET.role==='host'&&typeof id==='string'&&id.length<48&&cityWorld.reaches(id,{x:r.raw.x,z:r.raw.z}))cityWorld.use(id);}
 function onCityHits(d,peer){const r=cityPeer(d,peer);if(r&&NET.role==='host')cityWorld.applyHits(peer,d[1]);}
 
 /* ---------- rooms, supplies, powered exit and real lockable doors ---------- */
@@ -1724,6 +1716,23 @@ function ammoText(amounts){
 function queueAction(action){
   if(NET.actions.length>=32){showMsg('…',2);return false;}
   NET.actions.push({...action,n:++NET.actionSeq});return true;
+}
+// A guest's E at something of the level's own: a crank, an altar, a bell, a door in the town. Only the host decides what
+// comes of it, so it goes the way of the doors and the loot: said again until the host has answered, and a hiccup of the
+// connection costs no press. It says where the guest stood, who may have walked on before it arrives. Pressing again
+// while the host has not answered yet is the same press.
+function askHost(use,id=0){
+  if(!NET.actions.some(a=>a.type==='use'&&a.use===use&&a.id===id))queueAction({type:'use',use,id,x:r2(P.pos.x),z:r2(P.pos.z)});
+}
+// The host's side: whether they stood near enough, by the level's own rules.
+function hostUse({use,id,x,z}){
+  const at={x,z};if(!Number.isFinite(x)||!Number.isFinite(z))return;
+  if(use==='kit'){if(isEclipse()&&eclipseWorld.canTake(at,8))eclipseWorld.activate();}
+  else if(use==='mirror'){if(isOssuary()&&ossuaryWorld&&[0,1,2].includes(id)&&HollowOssuary.canTake(HollowOssuary.RELICS[id],at,3))ossuaryWorld.take(id);}
+  else if(use==='altar'){if(isOssuary()&&ossuaryWorld?.canStart(at,3))ossuaryWorld.start();}
+  else if(typeof id!=='string'||id.length>47)return;
+  else if(use==='heart'){if(isHeart()&&heartWorld?.usable(at,3)===id)heartWorld.use(id);}
+  else if(use==='town'){if(isCity()&&cityWorld?.reaches(id,at))cityWorld.use(id);}
 }
 function interact(){
   if(state!=='play')return;interaction=findInteraction();if(!interaction||interaction.type==='revive')return;
@@ -5966,11 +5975,11 @@ async function joinRoom(code,role){
   NET.g.presence({v:4,nm:(playerName||'Guest').slice(0,18),role,ht:NET.ht,ph:'lobby',gn:0}).catch(()=>{});
   NET.unsubs.push(NET.g.onPeers(onPeers,()=>{coopErr('The connection to the game was lost.');if(NET.inGame&&!NET.over)coopShowEnd('Connection lost','Your connection was interrupted. Return to the menu to reconnect.',true);}));
   NET.unsubs.push(NET.g.on('s',onFast));
-  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('k',onEclipseKit),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle),NET.g.on('bm',onBloodMoon));
-  NET.unsubs.push(NET.g.on('o',onOssuaryFrame),NET.g.on('oq',onOssuaryRelic),NET.g.on('og',onOssuaryGate),NET.g.on('oh',onOssuaryHits));
+  NET.unsubs.push(NET.g.on('e',onEclipseFrame),NET.g.on('h',onEclipseHits),NET.g.on('fl',onFlare),NET.g.on('gr',onOrdnance),NET.g.on('vh',onVehicle),NET.g.on('bm',onBloodMoon));
+  NET.unsubs.push(NET.g.on('o',onOssuaryFrame),NET.g.on('oh',onOssuaryHits));
   NET.unsubs.push(NET.g.on('wx',onWeatherFrame));
-  NET.unsubs.push(NET.g.on('hf',onHeartFrame),NET.g.on('hu',onHeartUse),NET.g.on('hx',onHeartHits));
-  NET.unsubs.push(NET.g.on('cf',onCityFrame),NET.g.on('cu',onCityUse),NET.g.on('cx',onCityHits));
+  NET.unsubs.push(NET.g.on('hf',onHeartFrame),NET.g.on('hx',onHeartHits));
+  NET.unsubs.push(NET.g.on('cf',onCityFrame),NET.g.on('cx',onCityHits));
   NET.unsubs.push(NET.g.on('nm',onNemFrame),NET.g.on('nh',onNemHit));
   voiceChat?.attach(NET.g);
   coopErr('');$('coopChoose').hidden=true;$('coopLobby').hidden=false;$('coopCode').textContent=code;
@@ -6425,7 +6434,8 @@ function guestMonsters(dt){
 function hostActions(R){
   for(const a of R.actions){
     if(!a||!Number.isInteger(a.n)||a.n<=R.actionAck)continue;R.actionAck=a.n;
-    if(a.type==='door'){
+    if(a.type==='use')hostUse(a);
+    else if(a.type==='door'){
       const d=roomDoors.find(d=>d.id===a.id);if(!d||Math.hypot(d.box.x-R.raw.x,d.box.z-R.raw.z)>3.5)continue;
       const inside=RULES.insideRoom(d.room,R.raw.x,R.raw.z);
       if(a.action==='lock'&&!inside||a.action==='open'&&d.locked&&!inside)continue;
