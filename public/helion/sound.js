@@ -27,7 +27,6 @@
 //     hiccup      time slips: half a second runs backward; more: how hard, 0..1
 //     slab        seconds it takes, or { seconds, up }
 //     bell        the great bell                                 gate        the Sun Gate's bolts
-//     tear        a weeping statue's tear falls on the marble    mourner     a statue has moved: stone on stone, short
 //     shade-rise, shade-hiss                                     boss-roar
 //     boss-come   seconds until it touches the ground (4.5)      boss-down   it falls; the same stroke without the descent
 //     burn        the lens catches fire                          freed       the moon is torn off the sun
@@ -302,9 +301,6 @@
         }
         b.hiss(0, .045, u => 1.1 * dies(3)(u), 1500, .6); b.hiss(0, .2, u => .5 * dies(5)(u), 260, .8); b.ring(0, 96, .8, .16, { bend: .6, phase: 0 }); return b.done(6);
       }],
-      // One tear: brine on marble, and the ring of the drop closing.
-      tear: [3, 1, 32000, .9, b => { const hz = b.R(1500, 2300); b.hiss(0, .005, u => .7 * (1 - u), 6200, .8); b.ring(.004, hz, 1, .07, { attack: .001, bend: 1.35, over: .07, phase: 0 }); b.ring(.05, hz * 1.62, .35, .05, { attack: .001, bend: 1.3, phase: 0 }); b.ring(.004, hz * 2.02, .12, .7, { attack: .01 }); b.knock(.002, .25, MARBLE, 0); return b.done(.2); }],
-      scrape: [3, 2, 16000, 1.2, b => { const l = b.R(.45, .95); b.slip(.01, l, u => 34 + 50 * hump(u), u => hump(u ** .6), spread(MARBLE.map(([h, a, s]) => [h * .7, a, s]), 1, b.R), { uneven: .45, soft: 2 }); b.hiss(.01, l, u => .4 * hump(u ** .6) * (.6 + .4 * Math.sin(u * 40)), u => 700 + 300 * u, .9); b.ring(l, 74, .7, .16, { bend: .7, phase: 0 }); b.knock(l, .4, MARBLE, .4, 1500); return b.done(.15, .004); }],
       // A shade stands up: everything that lay on the ground there is drawn upward into it.
       rise: [2, 1, 24000, 2.8, (b, i) => { b.hiss(0, 2.5, u => .8 * u ** 2 * (u < .92 ? 1 : (1 - u) / .08), u => (110 + 210 * u * u) * (i ? .85 : 1), 2.4); b.hiss(0, 2.5, u => .45 * u ** 2.6 * (u < .94 ? 1 : (1 - u) / .06), u => 700 + 2600 * u, 1.3); b.many(0, 2.45, u => 12 + 260 * u * u, (t, u) => b.hiss(t, .008, v => b.R(.1, .7) * (.2 + u) * hump(v), 1400 + 3800 * u * b.R(.7, 1.2), 1.5)); b.ring(2.42, 58, 1, .4, { attack: .01, bend: .6, phase: 0 }); b.hiss(2.4, .3, dies(5), 500, .7); return b.done(.15, .05); }],
       // Its warning: salt poured on fire.
@@ -687,8 +683,6 @@
         play('bell', .48, { x, y, z, near: 95, carry: .55, top: 12000, air: 330, send: .75, far: true, most: 2 }); if (was.dawn < .1 && fallAt < 0) play('bell', .24, { x, y: 50, z: 2 * SHORE - z, near: 95, carry: .55, top: 1500, air: 1500, send: .6, far: true, rate: .998, most: 2 });
       },
       gate(x = P.PLACES.gate.x, y = 6, z = P.PLACES.gate.z) { const now = time(); if (now - unbolted < 6) return; unbolted = now; play('bolts', .5, { x, y, z, near: 55, carry: .75, far: true, send: .75 }); },
-      tear(x, y, z) { play('tear', .1, { x, y: 1, z, near: 6, rate: R(.92, 1.08), send: 1 }); },
-      mourner(x, y, z) { play('scrape', .3, { x, y: .2, z, near: 10, rate: R(.85, 1.1), send: .6, most: 3 }); },
       'shade-rise'(x, y, z) { play('rise', .4, { x, y: 1, z, near: 12, rate: R(.9, 1.08), send: .4, most: 3 }); },
       'shade-hiss'(x, y, z) { play('hiss', .4, { x, y: 2, z, near: 11, rate: R(.86, 1.08), send: .35, most: 3 }); },
       'boss-come'(x, y, z, more) { const s = clamp(number(more, 4.5), 0, 9), now = time(); if (now - comeAt < 2) return; comeAt = now; if (s > 1) play('come', .36, { x, y: 30, z, near: 90, carry: .6, rate: clamp(5.15 / s, .6, 2), wait: Math.max(0, s - 5.15 / clamp(5.15 / s, .6, 2)), send: .8 }); play('land', .32, { x, y: .5, z, near: 60, carry: .7, wait: s, send: .7 }); },

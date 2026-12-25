@@ -538,8 +538,8 @@ const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT.graveyard,locked:'The cemetery
 const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT.hollow,wing:'BW / THE GREAT CEMETERY',
   intro:'L1 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
 const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRRORS',one:'mirror',many:'mirrors',wing:'L3 / BLOOD ECLIPSE',
-  areas:['THE SUN ALTAR','THE WEEPING AVENUE','THE SHADOW MARKET'],
-  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. The Mourners move only when unseen. Shades fear light. The way out is the Sun Gate, in the north.'});
+  areas:['THE SUN ALTAR','THE AVENUE OF KINGS','THE SHADOW MARKET'],
+  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. Shades fear light. The way out is the Sun Gate, in the north.'});
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L4 / THE HOLLOW HEART',
   areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
   intro:'L4 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
@@ -5410,7 +5410,7 @@ function updateHUD(){
 // Its memory is kept on the device between levels and runs. ?follower=0 leaves it out.
 const NEM_ON=!!window.HollowNemesis&&new URLSearchParams(location.search).get('follower')!=='0';
 const NEMESIS=window.HollowNemesis,LS_NEMESIS='hollow.follower.v1';
-let nem=null,nemMemory=null,nemBrain=null,nemSaveT=0,nemSentAt=0,nemStrikeSeen=0,nemNet=null,nemAdaptSeen=0,nemWorld=null,nemLastPhase='',nemHeadsSeen=0,nemHeadT=-99,nemHeadD=0,nemHinted=false;
+let nem=null,nemMemory=null,nemBrain=null,nemSaveT=0,nemSentAt=0,nemStrikeSeen=0,nemNet=null,nemAdaptSeen=0,nemWorld=null,nemLastPhase='',nemHeadsSeen=0,nemHeadD=0,nemKiller=null,nemHinted=false;
 const NEM_DAMAGE_SCALE=7; // a gun's per-round damage (creature units) to the Follower's health
 // How many times it was shot in the head on this run, kept through a retry, Continue and a reload (solo; in co-op the
 // host's frames carry it). A new run starts from none.
@@ -5556,11 +5556,29 @@ function nemesisShot(damage,head=false,distance=0){
   if(!nemBrain||!nem.g.visible||nem.dead||!(damage>0))return;
   const d=damage*NEM_DAMAGE_SCALE;
   nem.stagger=Math.min(1,(nem.stagger||0)+.35);
-  if(head){nemHeadT=simulationTime;nemHeadD=distance;hud.hit({headshot:true});}
-  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('nh',[NET.gen,Math.max(1,Math.min(400,Math.round(d))),head?1:0]);return;}
-  nemBrain.hit(d,nemWorld,head);for(const e of nemBrain.state.events)nemesisEvent(e);
+  if(head){nemHeadD=distance;hud.hit({headshot:true});}
+  if(NET.inGame&&NET.role==='guest'){
+    // A shot to its head may not get lost: the running total goes with the presence, which is said again until it
+    // arrives (sendNet; the host's side is nemesisHeadsFrom). A body shot is a passing message.
+    if(head){NET.nk++;sendNet(true);}else NET.g?.emit('nh',[NET.gen,Math.max(1,Math.min(400,Math.round(d)))]);
+    return;}
+  nemesisHit(d,head,NEM_ME);
 }
-function onNemHit(d,peer){const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||NET.role!=='host'||!nemBrain)return;const n=Number(d[1]);if(n>0&&n<=400){nemBrain.hit(n,nemWorld,d[2]===1);for(const e of nemBrain.state.events)nemesisEvent(e);}}
+// Who fired: a name for this page that stays the same when its connection is made again (a peer id does not).
+const NEM_ME=Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(36)).join('');
+// The host's (or a solo run's) creature takes a hit from survivor `who`; who fired the last one has the kill.
+function nemesisHit(damage,head=false,who=null,late=false){
+  if(nemBrain.hit(damage,nemWorld,head,late)&&nemBrain.state.phase==='dead')nemKiller=who;
+  for(const e of nemBrain.state.events)nemesisEvent(e);
+}
+function onNemHit(d,peer){const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||NET.role!=='host'||!nemBrain)return;const n=Number(d[1]);if(n>0&&n<=400)nemesisHit(n);}
+// Shots to its head that the host has not counted yet, from the running total of survivor `who`. What it has counted
+// (NET.nkSeen) goes to everyone with the count itself, so a new host carries on from exactly there.
+function nemesisHeadsFrom(who,total){
+  const n=total-(NET.nkSeen[who]||0);if(!nemBrain||!who||n<=0)return;
+  NET.nkSeen[who]=total;
+  for(let i=Math.min(n,NEMESIS.TUNE.heads);i>0;i--)nemesisHit(1,true,who,true);
+}
 // On every machine: each new shot to its head makes it reel and shows the count, and the last one drops it. Whoever
 // fired that one has the kill. The body stays where it fell for as long as the survivors are on the level.
 function nemesisWounds(heads,phase){
@@ -5569,10 +5587,10 @@ function nemesisWounds(heads,phase){
   const dead=phase==='dead';if(dead===nem.dead)return;
   nemesisLies(dead);if(!dead)return;
   sCreature(nem,'death');playStinger('climax','follower');sThud(nem.pos.x,.3,nem.pos.z,.4,90);camFX.addTrauma(.2);
-  if(simulationTime-nemHeadT<=1.6){hud.hit({headshot:true,kill:true});dopaKill(nem,true,nemHeadD);}
+  if(nemKiller===NEM_ME){hud.hit({headshot:true,kill:true});dopaKill(nem,true,nemHeadD);}
   hud.banner('THE FOLLOWER IS DEAD',{tone:'objective',kicker:'Nothing follows you now',duration:4});
 }
-function nemesisLies(dead){if(nem.dead===dead)return;nem.dead=dead;if(!dead){nem.anim.reset();nem.stagger=0;}}
+function nemesisLies(dead){if(nem.dead===dead)return;nem.dead=dead;if(!dead){nemKiller=null;nem.anim.reset();nem.stagger=0;}}
 // Ray against its head: distance along the ray, or -1. (A little larger than the skull, which is small and never still.)
 const NEM_HEAD_GROW=1.35,NEM_NECK=2.1;
 // Where its head is now ({x, y, z}), for the tests.
@@ -5590,7 +5608,7 @@ function nemesisTrace(o,dir,far){
 function nemesisNet(){
   if(!NET.g||!NET.inGame||NET.over||NET.role!=='host'||!nemBrain)return;
   const now=performance.now();if(now-nemSentAt<100)return;nemSentAt=now;
-  NET.g.emit('nm',[NET.gen,[...nemBrain.frame(0),nemesisMask(),nemBrain.state.heads],Math.round(now)]);
+  NET.g.emit('nm',[NET.gen,[...nemBrain.frame(0),nemesisMask(),nemBrain.state.heads],Math.round(now),nemKiller,NET.nkSeen]);
 }
 function onNemFrame(d,peer){
   const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||r.role!=='host'||NET.role!=='guest')return;
@@ -5600,7 +5618,8 @@ function onNemFrame(d,peer){
   const heads=Math.max(0,Math.min(NEMESIS.TUNE.heads,Number(d[1][10])|0));
   // The count is kept here too, in case this machine becomes the host. What happened before the first frame is not news.
   if(!nemNet){nemHeadsSeen=heads;nemesisLies(f.phase==='dead');}
-  nemBrain.setHeads(heads);
+  nemBrain.setHeads(heads);nemKiller=f.phase==='dead'&&typeof d[3]==='string'?d[3]:null;
+  NET.nkSeen={};if(d[4]&&typeof d[4]==='object')for(const k of Object.keys(d[4]).slice(0,16))NET.nkSeen[k]=Math.floor(finiteNumber(d[4][k],0,0,1e6));
   nemNet={...f,mask:Number(d[1][9])|0,heads};
   if(fresh&&f.visible){nem.pos.set(f.x,0,f.z);nem.yaw=f.yaw;}
 }
@@ -5765,13 +5784,13 @@ function loop(){
 }
 
 /* ---------- co-op (two to four players over the live room) ---------- */
-const NET={room:null,roomState:'loading',g:null,code:null,role:null,inGame:false,recorded:false,gen:0,seed:0,shots:0,tk:[],lk:[],lb:[0,0,0,0],dm:[],ff:{},myPeer:null,sendT:0,slowT:0,slowKey:'',monSig:new Array(MAX_MON).fill(''),monSame:new Array(MAX_MON).fill(0),smp:{x:0,z:0,y:0,yaw:0,pitch:0},joinT:0,over:false,unsubs:[],actions:[],actionSeq:0,actionAck:0,ackSeen:0,claimed:new Set(),joining:false,joinToken:0,spect:null,watched:null,pts:[],ptsKey:'',cp:null,retry:null,rv:{},rvPeer:null,rvT:0,rvSeen:'',
+const NET={room:null,roomState:'loading',g:null,code:null,role:null,inGame:false,recorded:false,gen:0,seed:0,shots:0,nk:0,nkSeen:{},tk:[],lk:[],lb:[0,0,0,0],dm:[],ff:{},myPeer:null,sendT:0,slowT:0,slowKey:'',monSig:new Array(MAX_MON).fill(''),monSame:new Array(MAX_MON).fill(0),smp:{x:0,z:0,y:0,yaw:0,pitch:0},joinT:0,over:false,unsubs:[],actions:[],actionSeq:0,actionAck:0,ackSeen:0,claimed:new Set(),joining:false,joinToken:0,spect:null,watched:null,pts:[],ptsKey:'',cp:null,retry:null,rv:{},rvPeer:null,rvT:0,rvSeen:'',
   // Host handoff: ht is the host's term (it goes up with each handoff); hostHt, hostAcks, hostSf are what the last host
   // said, kept so the next one carries on from there. hadHost: this room has had a host while we were in it.
   ht:0,hostHt:0,hostAcks:null,hostSf:0,hadHost:false,knownRoom:false,hostCheckT:null,hostlessT:0,pendingAdvance:null};
 // Everyone else in the room, keyed by peer id: the host sees every guest, a guest sees the host and the other guests.
 const REMOTES=new Map(),MAX_GUESTS=3;
-function newRemote(peer){return {present:false,peer,role:'',nm:'Partner',lastNm:'',gn:-1,al:1,out:0,sh:0,lastSh:0,ff:0,ffApplied:0,rv:0,rvApplied:0,rg:'',rp:0,tk:[],lk:[],lb:[0,0,0,0],lastLb:0,dm:[],dmApplied:new Array(MAX_MON).fill(0),ph:'',seed:0,mc:0,mon:null,el:0,
+function newRemote(peer){return {present:false,peer,role:'',nm:'Partner',lastNm:'',gn:-1,al:1,out:0,sh:0,lastSh:0,ff:0,ffApplied:0,rv:0,rvApplied:0,rg:'',rp:0,tk:[],lk:[],lb:[0,0,0,0],lastLb:0,nk:0,nkBy:'',dm:[],dmApplied:new Array(MAX_MON).fill(0),ph:'',seed:0,mc:0,mon:null,el:0,
   dn:0,bo:0,lc:0,sf:0,cb:'',iv:0,cr:'',cv:0,dnSeen:0,dnLabel:'',
   raw:{x:0,z:0,y:0,yaw:0,pitch:0,torch:false,run:false,crouch:false,hidden:false,reload:false,aim:false,health:100,weapon:0},pos:new THREE.Vector3(),vx:0,vz:0,yaw:0,pitch:0,stepD:0,seen:false,actions:[],actionAck:0,grants:[],gk:0,rig:null,
   // ts: the sender's clock on the newest pose taken (s); clock, track: when and where to draw them; rt: the sender time drawn this frame
@@ -6231,10 +6250,12 @@ function promoteHost(){
   NET.monSig.fill('');NET.monSame.fill(0);NET.slowKey='';
   if(NET.inGame){
     const w=levelWorld();if(w){w.guest?.(false);w.adopt?.(NET.myPeer);}
+    // A shot of ours to its head that the last host never counted is ours to count now.
+    if(nemNet)nemesisHeadsFrom(NEM_ME,NET.nk);
     // The Follower slips away while it changes hands, and comes back on this machine's brain.
     if(nemBrain&&nemNet){if(nemNet.phase==='dead')nemBrain.state.visible=nemNet.visible;else{nemBrain.banish(12);nem.g.visible=false;}nemNet=null;}
   }
-  NET.g.presence({role:'host',ht:NET.ht,dm:null,actions:null,gk:null}).catch(()=>{});
+  NET.g.presence({role:'host',ht:NET.ht,dm:null,nk:null,actions:null,gk:null}).catch(()=>{});
   onPeers({peers:NET.g.peers()});
   sendNet(true);
   if(state==='descend'&&NET.pendingAdvance){const a=NET.pendingAdvance;NET.pendingAdvance=null;const next=FLOOR_LIST[a.to],seed=LEVELS.seed(a.to)||1+Math.floor(Math.random()*2e9),gen=NET.gen+1;
@@ -6271,7 +6292,7 @@ function readRemote(peer,pr){
   if(NET.inGame&&r.gn===NET.gen&&r.ph==='play')mergeVisited(pr.vm);
   if(Array.isArray(pr.lb)&&pr.lb.length>=3)r.lb=[Math.floor(finiteNumber(pr.lb[0],0,0,1e6)),finiteNumber(pr.lb[1],0,...spanX()),finiteNumber(pr.lb[2],0,...spanZ()),finiteNumber(pr.lb[3],0,0,H)];
   // A guest's hits and requests: the host acts on them; every guest keeps them too, to carry on if it takes over.
-  if(r.role==='guest'){r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
+  if(r.role==='guest'){const nk=Array.isArray(pr.nk)&&typeof pr.nk[0]==='string'&&pr.nk[0].length<=16?pr.nk:['',0];r.nkBy=nk[0];r.nk=Math.floor(finiteNumber(nk[1],0,0,1e6));r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
     r.gk=Math.floor(finiteNumber(pr.gk,0,0));if(r.grants.length)r.grants=r.grants.filter(g=>g.n>r.gk);}
   if(NET.role==='guest'&&r.role==='host'){NET.hostHt=hostTerm({presence:pr});NET.hostAcks=pr.acks&&typeof pr.acks==='object'?pr.acks:null;NET.hostSf=Math.floor(finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1));
     if(was&&wasRole==='guest'){showMsg(`${r.nm} · host`,2.5);if(state==='coopEnd'&&pr.ph!=='play')$('ceWait').textContent=`Waiting for ${r.nm} to start another round.`;}}
@@ -6379,7 +6400,7 @@ function coopAdvance(dir=1){
 // arrive: 'start' at the entrance, or 'back' just inside the way on (the group came back from the level after).
 function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   initAudio();settleQuality();
-  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.pendingAdvance=null;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
+  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.pendingAdvance=null;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.nk=0;NET.nkSeen={};NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
   runToken++;$('ceRank').textContent='';
   rigLights(true);
   NET.actions=[];NET.actionSeq=0;NET.actionAck=0;NET.ackSeen=0;NET.claimed.clear();NET.spect=null;NET.watched=null;NET.rv={};NET.rvPeer=null;NET.rvT=0;NET.rvSeen='';
@@ -6537,7 +6558,7 @@ function sendNet(force){
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
   if(live&&NET.rvPeer){const R=REMOTES.get(NET.rvPeer);pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/reviveTime(R)*10));}else{pk.rg='';pk.rp=0;}
   if(downRec){if(live)downPresence(pk);else{pk.dn=0;pk.cb='';pk.iv=0;pk.cr='';pk.cv=0;}}
-  if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}
+  if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.nk=[NEM_ME,NET.nk];pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}
   if(NET.role==='host'){pk.seed=NET.seed;pk.fl=floor;pk.ar=NET.arrive==='back'?1:0;pk.sf=NET.startFl||0;pk.mc=monCount;pk.pts=NET.pts;
     pk.doors=roomDoors.map(d=>[d.open?1:0,d.locked?1:0,Math.round(d.health)]);pk.fuses=roomLoot.filter(l=>l.type==='fuse'&&l.taken).map(l=>l.id);pk.power=exitPowered?1:0;pk.exitOpen=exitOpen?1:0;
     pk.loot=roomLoot.filter(l=>l.taken&&l.type!=='weapon'&&l.type!=='grenades').map(l=>l.id);
@@ -6654,7 +6675,7 @@ function netTick(dt){
     if(R.lb[0]>R.lastLb){R.lastLb=R.lb[0];if(R.al&&!R.out&&state!=='coopEnd'){const near=Math.hypot(R.lb[1]-R.raw.x,R.lb[2]-R.raw.z)<3;laserBlast(near?R.lb[1]:R.raw.x,R.lb[3]||0,near?R.lb[2]:R.raw.z,R);}}
     // the host applies each guest's hits and actions
     if(NET.role==='host'&&R.role==='guest'){for(let i=0;i<monCount;i++){const tot=Number(R.dm[i])||0,d=tot-(R.dmApplied[i]||0);if(d>0){R.dmApplied[i]=tot;hitMonster(monsters[i],Math.min(d,30),{x:R.raw.x,z:R.raw.z});}}
-      hostActions(R);}
+      nemesisHeadsFrom(R.nkBy,R.nk);hostActions(R);}
   }
   // spectating: the watched partner's torch is the light we see by
   if(state==='spect'){const w=watched();setLight(spot,w.raw.torch&&w.al?2.6:0);}
@@ -7236,7 +7257,7 @@ function loadOldVoices(){
 }
 // Every place: who lives there (their throats are loaded, the last place's let go) and the air it has.
 function soundPlace(){
-  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed','mourner']]:
+  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed']]:
     isHeart()?['cave',['ringer','drowned','mother']]:isCity()?['city',['lurker','hound','brute','mimic']]:['hall',[]];
 }
 const THROAT_PACKS=['dead','wet','hound','giant','shade','wing','stalk'];
@@ -7733,7 +7754,9 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
       if(cmd==='summon'){nemWorld.targets=nemTargets();nemBrain.summon(nemWorld);}
       else if(cmd==='reset'){nemMemory=NEMESIS.createMemory(null);const was=nemBrain.state.levelId;nemBrain=NEMESIS.createBrain(nemMemory,{rnd:Math.random});nemBrain.state.pos=nem.pos;nemBrain.enterLevel(was,false);nemesisSave();nemesisHeadsSave();}
       else if(cmd==='teach')nemMemory.escaped(arg);
-      else if(cmd==='head'){nemBrain.hit(1,nemWorld,true);for(const e of nemBrain.state.events)nemesisEvent(e);}
+      else if(cmd==='banish')nemBrain.banish(600);
+      else if(cmd==='head')nemesisHit(1,true);
+      else if(cmd==='shot')nemesisShot(20,true,6); // (this survivor's own round, met its head)
       else if(cmd==='place'&&arg){if(arg.grace===0)grace=0;nem.pos.set(arg.x,0,arg.z);if(Number.isFinite(arg.yaw))nemBrain.state.yaw=nem.yaw=arg.yaw;if(arg.phase){const b=nemBrain.state,tg=nemTargets();let v=tg[0];for(const t of tg)if(Math.hypot(t.x-arg.x,t.z-arg.z)<Math.hypot(v.x-arg.x,v.z-arg.z))v=t;b.phase=arg.phase;b.timer=arg.timer??30;b.visible=true;b.victim=v?v.id:'local';}}
       const s=nemBrain.state;return {phase:s.phase,visible:s.visible,drawn:nem.g.visible,x:r2(nem.pos.x),z:r2(nem.pos.z),hp:s.hp,timer:r2(s.timer),strikes:s.strikeN,heads:s.heads,dead:nem.dead,head:nemesisHeadAt(),level:s.levelId,
         victim:s.victim,grace:r2(grace),adaptations:nemMemory.adaptations(),tactics:nemMemory.tactics(),spots:nemMemory.spots(s.levelId),meets:nemMemory.meets(),style:nemMemory.style(),
