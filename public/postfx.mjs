@@ -213,7 +213,7 @@ const rcas = (tex, p, sharpness) => {
 // flashes, pulses, flicker and grain (game "effects" preference); motion = 0 removes tearing/shake/zoom.
 function makeSums() {
   const D = {}; for (const k of ['exposure', 'glow', 'tick', 'corner', 'rim', 'tear', 'sway', 'zoom', 'ca', 'slow', 'slowReach', 'aim', 'contrast', 'sat', 'satRed', 'cool', 'warm', 'white', 'vignette', 'breath',
-    'hurtFrom', 'hurt', 'hit', 'scan', 'scanAt', 'flicker', 'grain', 'sharp']) D[k] = uniform(0);
+    'hurtFrom', 'hurt', 'hit', 'scan', 'scanAt', 'flicker', 'grain', 'sharp', 'mood', 'harm', 'dim']) D[k] = uniform(0);
   D.wide = uniform(new Vector2(1, 1)); D.gammaInv = uniform(new Vector3(1, 1, 1)); D.night = uniform(new Vector3(1, 1, 1));
   return D;
 }
@@ -239,6 +239,8 @@ function sumUp(D, U, I, size) {
   D.hurtFrom.value = mixed(0.66, 0.3, injury); D.hurt.value = injury * 0.8 + beat * critical * fx * 0.3; D.hit.value = hit;
   D.night.value.set(mixed(1, 0.75, blackout), mixed(1, 0.82, blackout), 1);
   D.scan.value = surge * fx; D.scanAt.value = (t * 36) % (2 * Math.PI); D.flicker.value = ((Math.imul(tick + 1, 2654435761) >>> 8) % 1000) / 1000 * 0.08;
+  // Most of the time none of these is about: one question each, and not a sum of nothing in every pixel.
+  D.mood.value = Math.max(D.cool.value, D.warm.value, D.white.value); D.harm.value = Math.max(D.breath.value, D.hurt.value, D.hit.value); D.dim.value = Math.max(blackout, D.scan.value);
   D.grain.value = (c01(U.grain.value) + danger * 0.2) * fx * 0.11; D.sharp.value = 2 ** -I.sharpness.value;
 }
 
@@ -346,17 +348,22 @@ function buildChain(ctx, tierName) {
     // reds keep their colour while the rest drains: blood, fire, eyes and exit signs stay where the eye goes
     const red = smoothstep(0.03, 0.2, s.r.sub(max(s.g, s.b))).mul(I.keepReds);
     s.assign(mix(vec3(dot(s, LUMA)), s, mix(D.sat, D.satRed, red)));
-    s.assign(mix(s, s.mul(vec3(0.72, 0.97, 1.3)).add(vec3(0, 0.02, 0.055)), D.cool));
-    s.assign(mix(s, s.mul(vec3(1.12, 1.02, 0.86)).add(vec3(0.04, 0.02, 0)), D.warm));
-    s.assign(mix(s, vec3(1, 0.95, 0.86), D.white));
+    If(D.mood.greaterThan(0), () => {
+      s.assign(mix(s, s.mul(vec3(0.72, 0.97, 1.3)).add(vec3(0, 0.02, 0.055)), D.cool));
+      s.assign(mix(s, s.mul(vec3(1.12, 1.02, 0.86)).add(vec3(0.04, 0.02, 0)), D.warm));
+      s.assign(mix(s, vec3(1, 0.95, 0.86), D.white));
+    });
     // screen-edge treatments: vignette, danger breathing frame, heartbeat health frame, damage pulse
     const rad = rim.mul(D.rim).toVar();
-    s.mulAssign(one.sub(smoothstep(0.3, 1.15, rad).mul(D.vignette)).mul(one.sub(smoothstep(0.2, 1.0, rad).mul(D.breath))));
-    s.assign(mix(s, s.mul(vec3(0.45, 0.04, 0.05)).add(vec3(0.13, 0, 0.012)), smoothstep(D.hurtFrom, 1.1, rad).mul(D.hurt).min(0.92)));
-    s.assign(mix(s, s.mul(vec3(1.06, 0.9, 0.88)), D.hit.mul(0.6)));
-    s.assign(mix(s, s.mul(vec3(0.5, 0.08, 0.07)).add(vec3(0.24, 0, 0.012)), smoothstep(0.32, 1.12, rad).mul(D.hit).mul(0.8)));
+    s.mulAssign(one.sub(smoothstep(0.3, 1.15, rad).mul(D.vignette)));
+    If(D.harm.greaterThan(0), () => {
+      s.mulAssign(one.sub(smoothstep(0.2, 1.0, rad).mul(D.breath)));
+      s.assign(mix(s, s.mul(vec3(0.45, 0.04, 0.05)).add(vec3(0.13, 0, 0.012)), smoothstep(D.hurtFrom, 1.1, rad).mul(D.hurt).min(0.92)));
+      s.assign(mix(s, s.mul(vec3(1.06, 0.9, 0.88)), D.hit.mul(0.6)));
+      s.assign(mix(s, s.mul(vec3(0.5, 0.08, 0.07)).add(vec3(0.24, 0, 0.012)), smoothstep(0.32, 1.12, rad).mul(D.hit).mul(0.8)));
+    });
     // blackout, surge scanlines + low-amplitude flicker (photosensitive-safe)
-    s.mulAssign(D.night.mul(one.sub(D.scan.mul(sin(screenCoordinate.y.mul(1.7).add(D.scanAt)).mul(0.06).add(0.06).add(D.flicker)))));
+    If(D.dim.greaterThan(0), () => { s.mulAssign(D.night.mul(one.sub(D.scan.mul(sin(screenCoordinate.y.mul(1.7).add(D.scanAt)).mul(0.06).add(0.06).add(D.flicker))))); });
     return s;
   })();
 
