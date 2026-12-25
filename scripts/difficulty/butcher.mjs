@@ -46,7 +46,7 @@ export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, 
       if (boss) { if (boss.state === 'call' && was !== 'call') called++; if (boss.state === 'down' && was !== 'down') { falls++; fell ||= us.t; } was = boss.state; } most = Math.max(most, up);
       for (const b of us.bots) { const f = us.fallen(b); if (f) us.lift(b, f, DT); 
         const flare = st.stage === 'evac' ? S.flares.filter(q => !st.flares[q.id]).sort((p, q) => gap(p, b) - gap(q, b))[0] : null, goal = f || (st.stage === 'call' ? M : flare || S.pad); o.hold = st.stage === 'call' && !f ? stand : null;
-        const away = giveWay(b, boss, foes, c, st.stage === 'call' ? M : goal, b.skill === SKILLS.expert ? 6 : 4); if (away) { o.race = true; o.hold = null; b.act(DT, away, .8, foes, o); o.race = false; continue; }
+        const away = st.landT >= C.LAND ? null : giveWay(b, boss, foes, c, st.stage === 'call' ? M : goal); if (away) { o.race = true; o.hold = null; b.act(DT, away, .8, foes, o); o.race = false; continue; }
         b.act(DT, goal, f ? 1.4 : st.stage === 'call' ? 5 : flare ? 1.2 : 2.4, foes, o); if (flare && b.stands && gap(flare, b) < 1.8) c.use('flare:' + flare.id); }
       step(); if (st.stage === 'gone') { for (const b of us.bots) if (b.stands && gap(b, S.pad) < C.PAD_R) b.out = us.t; break; }
       // Blows land as update() has them land: on whoever is in reach when the arm falls.

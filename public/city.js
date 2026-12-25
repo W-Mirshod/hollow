@@ -66,7 +66,7 @@
   //            `street` before the mast has called), from the other side of whoever he is after
   //   bars     he goes to stand between whoever runs for a lit house and its door
   //   siren    he comes at every siren, and knows where the living are while it sounds and once the mast has called
-  const BUTCHER = Object.freeze({ up: .45, near: 34, howl: 2.1, cry: 1.1, first: 1, stuck: 1.4, rest: 1.6, stand: 7, again: 45, siren: [34, 52], street: 3 });
+  const BUTCHER = Object.freeze({ up: .45, near: 34, howl: 2.1, cry: 1.1, first: 1, stuck: 1.4, rest: 1.6, stand: 7, again: 75, siren: [34, 52], street: 3 });
   const always = Object.freeze({ hp: KINDS.brute.hp, damage: KINDS.brute.damage, blows: KINDS.brute.blows, cooldown: KINDS.brute.cooldown, down: KINDS.brute.down, stare: 1.2, lives: Infinity, met: false, half: false, again: 0, bars: false, siren: false });
   function butcherOf(T, players = 1) {
     if (!T.place) return always;
@@ -997,7 +997,7 @@
         e.yaw = angle(e.yaw, Math.atan2(e.goal.x - e.pos.x, e.goal.z - e.pos.z), Math.min(1, dt * 6));
         if (!e.howled && e.t > BUTCHER.cry) { e.howled = true; gather(e, targets); } if (e.t > BUTCHER.howl) { e.state = 'hunt'; e.t = 0; e.march = false; e.lost = -4; } return true;
       }
-      if (!B.met || !afoot(e)) return false; e.callT -= dt;
+      e.callT -= dt; if (!B.met || !afoot(e)) return false;
       if (e.met && !(B.half && !e.halved && e.hp < e.max / 2) && !(B.again && e.callT <= 0) || aliveN() >= cap()) return false;
       const t = nearestUp(targets, e.pos, BUTCHER.near); if (!t || gap(t, e.pos) < K.reach) return false;
       if (e.hp < e.max / 2) e.halved = true; e.met = true; e.howled = false; e.callT = B.again; e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.state = 'call'; e.t = 0; return true;
@@ -1015,7 +1015,7 @@
         if (w.t <= 0 || d < 5 || world.strength(w.lamp) <= .3 || within(w.lamp.house, t.x, t.z, .4)) { w.on = false; w.t = BUTCHER.stand; return false; }
         if (gap(w, e.pos) < .7) { e.yaw = angle(e.yaw, Math.atan2(t.x - e.pos.x, t.z - e.pos.z), Math.min(1, dt * 6)); return true; } e.goal.x = w.x; e.goal.z = w.z; return false;
       }
-      if (w.t > 0 || d < 6) return false; w.t = .4; const m = went.get(t.id), v = m ? Math.hypot(m.mx, m.mz) : 0, runs = v > 2 * dt; if (!runs && !(st.roll.open > 0)) return false;
+      if (w.t > 0 || d < 6) return false; w.t = .4; const m = went.get(t.id), v = m ? Math.hypot(m.mx, m.mz) : 0, runs = v > 2 * dt && v < 9 * dt; if (!runs && !(st.roll.open > 0)) return false;
       let best = null, bd = 45; for (const l of litNear(world, t.x, t.z, 45, _lit)) {
         const x = l.house[0] - t.x, z = l.house[1] - t.z, far = Math.hypot(x, z); if (within(l.house, t.x, t.z)) return false; if (far < bd && (!runs || (x * m.mx + z * m.mz) / (far * v) > .7)) { bd = far; best = l; }
       }
