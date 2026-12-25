@@ -199,6 +199,8 @@ async function pair(browser,run){
     for(const [page,name] of [[host,'Host'],[guest,'Guest']]){
       page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(name=>{localStorage.setItem('hollow.playerName',name);localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));},name);
+      // (window.__silentUntil: until then nothing this browser sends arrives, as when the connection stutters)
+      await page.addInitScript(()=>{const send=WebSocket.prototype.send;window.__silentUntil=0;WebSocket.prototype.send=function(data){if(performance.now()<window.__silentUntil&&/"t":"(emit|presence)"/.test(data))return;return send.call(this,data);};});
       await page.goto('/?qa=1&b1=1');await page.waitForFunction(()=>!!window.HollowTest);
     }
     await host.locator('#coopBtn').click();await host.locator('#coopCreate').click();await expect(host.locator('#coopLobby')).toBeVisible();
@@ -229,6 +231,8 @@ test('co-op: the host runs it, a guest sees it, is struck by it on their own mac
     // And takes the strike on their own machine (the lowest health seen: a pack under foot may heal it back).
     let low=100;
     await expect.poll(async()=>{const h=await guest.evaluate(()=>HollowGame.snapshot().health);low=Math.min(low,h);
+      // (On a slow machine its blow can fall short on the guest's screen, and then it runs: it is put back for another.)
+      await host.evaluate(c=>{if(/flee|gone/.test(HollowTest.follower().phase))HollowTest.follower('place',{x:c.x,z:c.z+4,yaw:Math.PI,phase:'stalk',timer:120});},c);
       await guest.evaluate(c=>{HollowTest.pose({x:c.x,z:c.z,yaw:0});},c);return low;},{timeout:240000,intervals:[250]}).toBeLessThan(100);
     expect(low).toBeGreaterThan(55);
     expect((await host.evaluate(()=>HollowTest.follower())).strikes).toBeGreaterThan(0);
@@ -262,5 +266,44 @@ test('co-op: head shots of both count together, and it falls for both',async({br
     for(const page of [host,guest])await expect.poll(async()=>{const f=await page.evaluate(()=>HollowTest.follower());return f.dead&&f.drawn;},{timeout:30000}).toBe(true);
     expect(await guest.evaluate(()=>HollowGame.snapshot().dopamine.kills),'the kill is the guest\'s, who fired the last one').toBe(1);
     expect(await host.evaluate(()=>HollowGame.snapshot().dopamine.kills)).toBe(0);
+  });
+});
+
+// The Follower on the guest's screen, `heads` shots to the head behind it.
+async function shotBefore(host,guest,heads){
+  for(const page of [host,guest])await page.evaluate(()=>{HollowTest.silence();HollowTest.torch(false);});
+  const c=await corridor(host);
+  await host.evaluate(({c,heads})=>{HollowTest.pose({x:c.x,z:c.z+3,yaw:0});HollowTest.follower('place',{x:c.x,z:c.z-6,yaw:0,phase:'scratch',timer:600});for(let i=0;i<heads;i++)HollowTest.follower('head');},{c,heads});
+  await guest.evaluate(c=>HollowTest.pose({x:c.x,z:c.z,yaw:0}),c);
+  await guest.waitForFunction(n=>HollowTest.follower()?.net?.heads===n&&HollowTest.follower().drawn,heads,{timeout:60000});
+}
+// The guest's own round meets its head, and nothing the guest sends in the next `ms` arrives.
+const shotUnheard=(guest,ms)=>guest.evaluate(ms=>{window.__silentUntil=performance.now()+ms;HollowTest.follower('shot');},ms);
+
+test('co-op: a head shot fired while the connection stutters still counts, and so does its kill',async({browser})=>{
+  test.setTimeout(400000);
+  await pair(browser,async(host,guest)=>{
+    await shotBefore(host,guest,9);
+    await shotUnheard(guest,3000);
+    // By the time the host hears of it, the Follower has got out of sight there.
+    await host.evaluate(()=>HollowTest.follower('banish'));
+    await guest.waitForTimeout(1000);expect((await host.evaluate(()=>HollowTest.follower())).heads).toBe(9);
+    for(const page of [host,guest])await expect.poll(async()=>(await page.evaluate(()=>HollowTest.follower())).dead,{timeout:20000}).toBe(true);
+    expect(await guest.evaluate(()=>HollowGame.snapshot().dopamine.kills)).toBe(1);
+    expect(await host.evaluate(()=>HollowGame.snapshot().dopamine.kills)).toBe(0);
+  });
+});
+
+test('co-op: when the host leaves, the count goes on, with the shot it never heard of',async({browser})=>{
+  test.setTimeout(400000);
+  await pair(browser,async(host,guest)=>{
+    await shotBefore(host,guest,3);
+    await guest.evaluate(()=>HollowTest.follower('shot'));
+    await expect.poll(async()=>(await guest.evaluate(()=>HollowTest.follower())).net?.heads,{timeout:20000}).toBe(4);
+    await shotUnheard(guest,3000);
+    await host.close();
+    await expect.poll(async()=>(await guest.evaluate(()=>HollowGame.snapshot())).network.role,{timeout:40000}).toBe('host');
+    await guest.waitForTimeout(1000);
+    expect((await guest.evaluate(()=>HollowTest.follower())).heads).toBe(5);
   });
 });
