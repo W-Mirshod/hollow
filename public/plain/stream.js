@@ -241,7 +241,7 @@
     let Lean = null, passing = null;
     const brief = n => (n.isPointLightNode || n instanceof THREE.PointLightNode || n instanceof THREE.SpotLightNode) && !n.light.castShadow && !n.light.map && !n.light.colorNode;
     function flashesOf(n) {
-      const V = () => new THREE.Vector4(), slots = Array.from({ length: n }, () => ({ at: V(), color: V(), way: V(), edge: 0, k: 0, l: null })), lights = new Set(), p = new THREE.Vector3(), q = new THREE.Vector3(); let seen = -1;
+      const V = () => new THREE.Vector4(), slots = Array.from({ length: n }, () => ({ at: V(), color: V(), way: V(), edge: 0, on: 0, k: 0, l: null })), lights = new Set(), p = new THREE.Vector3(), q = new THREE.Vector3(); let seen = -1;
       const lit = l => { if (!(l.intensity > 0)) return false; for (let o = l; o; o = o.parent) if (!o.visible) return false; return true; };
       function choose(frame) {
         if (frame.renderId === seen) return; seen = frame.renderId; const camera = frame.camera, eye = camera.matrixWorld.elements; for (const s of slots) { s.k = 0; s.l = null; }
@@ -250,16 +250,16 @@
           for (let i = 0; i < n; i++) if (k > slots[i].k) { for (let j = n - 1; j > i; j--) { slots[j].k = slots[j - 1].k; slots[j].l = slots[j - 1].l; } slots[i].k = k; slots[i].l = l; break; }
         }
         for (const s of slots) {
-          const l = s.l; if (!l) { s.color.set(0, 0, 0, 2); s.at.set(0, 0, 0, 1); s.way.set(0, 0, 1, -3); s.edge = -2; continue; }
+          const l = s.l; s.on = l ? 1 : 0; if (!l) { s.color.set(0, 0, 0, 2); s.at.set(0, 0, 0, 1); s.way.set(0, 0, 1, -3); s.edge = -2; continue; }
           p.setFromMatrixPosition(l.matrixWorld); if (l.isSpotLight) { q.copy(p).sub(p.setFromMatrixPosition(l.target.matrixWorld)).transformDirection(camera.matrixWorldInverse); s.way.set(q.x, q.y, q.z, Math.cos(l.angle)); s.edge = Math.cos(l.angle * (1 - l.penumbra)) + 1e-4; p.setFromMatrixPosition(l.matrixWorld); } else { s.way.set(0, 0, 1, -3); s.edge = -2; }
           p.applyMatrix4(camera.matrixWorldInverse); s.at.set(p.x, p.y, p.z, l.distance > 0 ? 1 / l.distance : 0); s.color.set(l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, l.decay);
         }
       }
-      const of = (s, k) => { const u = uniform(s[k]); u.setGroup(TSL.renderGroup).onRenderUpdate(f => { choose(f); return s[k]; }); return u; };
-      return { lights, slots: slots.map(s => ({ at: of(s, 'at'), color: of(s, 'color'), way: of(s, 'way'), edge: of(s, 'edge') })) };
+      const of = (s, k, type) => { const u = uniform(s[k], type); u.setGroup(TSL.renderGroup).onRenderUpdate(f => { choose(f); return s[k]; }); return u; };
+      return { lights, slots: slots.map(s => ({ at: of(s, 'at'), color: of(s, 'color'), way: of(s, 'way'), edge: of(s, 'edge'), on: of(s, 'on', 'int') })) };
     }
     function sober(m, dull = false) {
-      if (!tier.lean || !THREE.LightingModel) return m;
+      if (!tier.lean || !THREE.LightingModel) return m; m.clearAir = true;
       if (!Lean) {
         const { normalView, positionView, positionViewDirection, diffuseContribution, specularColorBlended, roughness, max } = TSL, one = float(1);
         Lean = class extends THREE.LightingModel {
@@ -269,10 +269,11 @@
             const all = builder.lightsNode.getLightNodes(builder), stay = all.filter(n => !brief(n)), { reflectedLight } = builder.context;
             builder.lightsNode.setupLights(builder, stay); if (stay.length === all.length) { this.indirect(builder); return; }
             if (!passing) passing = new Map(); let set = passing.get(this.flashes); if (!set) passing.set(this.flashes, set = flashesOf(this.flashes)); for (const n of all) if (brief(n)) set.lights.add(n.light);
-            for (const s of set.slots) {
+            // (as a loop of one turn or none: even a machine that walks through both sides of an If passes over it)
+            for (const s of set.slots) TSL.Loop({ start: int(0), end: s.on, type: 'int', condition: '<' }, () => {
               const to = s.at.xyz.sub(positionView).toVar(), d2 = to.dot(to).toVar(), way = to.mul(TSL.inverseSqrt(max(d2, 1e-6))).toVar(), near = d2.mul(s.at.w).mul(s.at.w), left = one.sub(near.mul(near)).clamp();
               this.direct({ lightDirection: way, lightColor: s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, way.dot(s.way.xyz))).div(max(.01, d2.pow(s.color.w.mul(.5))))), reflectedLight });
-            }
+            });
             this.indirect(builder);
           }
           direct({ lightDirection, lightColor, reflectedLight }) {
@@ -306,18 +307,18 @@
     const sunAt = new THREE.Vector3();
     function bare(m, normal = null, rough = null) {
       const { positionView, positionWorld, diffuseColor, max } = TSL;
-      m.setupVariants = () => {}; m.setupNormal = () => vec3(0, 0, 1);
+      m.clearAir = true; m.setupVariants = () => {}; m.setupNormal = () => vec3(0, 0, 1);
       m.setupLighting = builder => {
         const all = builder.lightsNode.getBuiltinLights(), L = lightsAbove(all), field = all.find(l => l.isLampField), n = normal || varying(normalLocal, 'vWay');
         const above = n => mix(L.ground, L.sky, n.y.mul(.5).add(.5)), open = above(n), direct = L.sun.mul(n.dot(L.way).clamp());
         let sky = normal ? open : varying(open, 'vOpen'), light = normal ? direct : varying(direct, 'vSun');
         if (field) { const f = field.at(positionWorld, n); sky = sky.mul(f.open); light = light.add(f.light.mul(max(0, n.dot(f.l.normalize()).mul(.7).add(.3)))); }
-        if (!passing) passing = new Map(); let set = passing.get(1); if (!set) passing.set(1, set = flashesOf(1)); for (const l of all) if ((l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map) set.lights.add(l);
-        for (const s of set.slots) {
+        const flash = vec3(0).toVar(); if (!passing) passing = new Map(); let set = passing.get(1); if (!set) passing.set(1, set = flashesOf(1)); for (const l of all) if ((l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map) set.lights.add(l);
+        for (const s of set.slots) TSL.Loop({ start: int(0), end: s.on, type: 'int', condition: '<' }, () => {      // (one turn or none)
           const to = s.at.xyz.sub(positionView).toVar(), d2 = to.dot(to).toVar(), near = d2.mul(s.at.w).mul(s.at.w), left = float(1).sub(near.mul(near)).clamp();
-          light = light.add(s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, to.mul(TSL.inverseSqrt(max(d2, 1e-6))).dot(s.way.xyz))).mul(.7).div(max(.01, d2.pow(s.color.w.mul(.5))))));
-        }
-        let lit = diffuseColor.rgb.mul(sky.add(light)).mul(1 / Math.PI);
+          flash.addAssign(s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, to.mul(TSL.inverseSqrt(max(d2, 1e-6))).dot(s.way.xyz))).mul(.7).div(max(.01, d2.pow(s.color.w.mul(.5))))));
+        });
+        let lit = diffuseColor.rgb.mul(sky.add(light).add(flash)).mul(1 / Math.PI);
         if (rough) {
           const eye = TSL.cameraPosition.sub(positionWorld).normalize().toVar(), h = L.way.add(eye).normalize().toVar(), a = rough.mul(rough).max(.002).toVar(), a2 = a.mul(a).toVar(), nh = n.dot(h).clamp(), nl = n.dot(L.way).clamp().toVar(), nv = n.dot(eye).clamp().toVar(), k = float(1).sub(eye.dot(h).clamp()).toVar(), k2 = k.mul(k), d = nh.mul(nh).mul(a2.sub(1)).add(1).toVar();
           lit = lit.add(L.sun.mul(nl).mul(a2.mul(.5 / Math.PI)).mul(k2.mul(k2).mul(k).mul(.96).add(.04)).div(d.mul(d).mul(max(1e-4, mix(nl.mul(nv).mul(2), nl.add(nv), a)))));
