@@ -93,31 +93,42 @@
     return o;
   }
 
+  const LAMPS_W = 128, LAMPS_H = 240;                 // squares of 16, 32, 64 and 128 m, one size below the other
+  // Four squares in a texel: rgba (four bytes a square) -> out (four whole numbers a texel). Each size of square repeats in itself.
+  function lampsByFour(rgba, out) {
+    for (let top = 0, many = LAMPS_W; top < LAMPS_H; top += many, many >>= 1) for (let j = 0; j < many; j++) for (let i = 0; i < many; i++) for (let k = 0; k < 4; k++) {
+      const q = ((top + (j + (k >> 1)) % many) * LAMPS_W + (i + (k & 1)) % many) * 4, g = rgba[q + 1]; out[((top + j) * LAMPS_W + i) * 4 + k] = g ? (rgba[q] | rgba[q + 2] << 8 | Math.max(1, Math.round((g / 255) ** 1.6 * 4095)) << 16) >>> 0 : 0;
+    }
+    return out;
+  }
+
   /* ---------------------------------------------------------------- what hangs there */
   function sky(env) {
     const { THREE, TSL, renderer, scene, camera } = env;
-    const { Fn, If, vec2, vec3, vec4, float, int, ivec2, mix, smoothstep, exp, dot, uniform, positionLocal, length, fract, floor, sin, normalize, texture, textureLoad, max, min, sqrt, step, abs, select } = TSL;
+    const { Fn, If, vec2, vec3, vec4, float, int, uint, ivec2, mix, smoothstep, exp, dot, uniform, positionLocal, length, fract, floor, sin, normalize, texture, textureLoad, max, min, sqrt, step, abs, select } = TSL;
     now.quality = env.quality || 'high'; now.under = now.dark = now.gap = 0;
     const group = new THREE.Group(); group.name = 'town-sky'; scene.add(group);
     const U = {
       fog: TSL.reference('color', 'color', scene.fog), eye: uniform(new THREE.Vector3()), at: uniform(new THREE.Vector2()), land: uniform(new THREE.Vector2()), hole: uniform(new THREE.Vector3(0, 0, HOLE)), near: uniform(1), under: uniform(0),
-      front: uniform(-1e4), low: uniform(new THREE.Vector2()), high: uniform(new THREE.Vector2()), time: uniform(0), pixel: uniform(.0015)
+      front: uniform(-1e4), wave: uniform(0), burn: uniform(1), from: uniform(new THREE.Vector3()), past: uniform(new THREE.Vector2()), low: uniform(new THREE.Vector2()), high: uniform(new THREE.Vector2()), time: uniform(0), pixel: uniform(.0015)
     };
-    const make = (name, near) => { const t = new THREE.Texture(); t.name = name; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; if (near) { t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; } else { t.format = name === 'town-cloud' ? THREE.RedFormat : THREE.RGFormat; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; } return t; };
-    const townTex = make('town-overhead'), cloudTex = make('town-cloud'), lampTex = make('town-lamps', true);
+    const make = name => { const t = new THREE.Texture(); t.name = name; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.format = name === 'town-cloud' ? THREE.RedFormat : THREE.RGFormat; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; return t; };
+    const townTex = make('town-overhead'), cloudTex = make('town-cloud');
+    // The lamps, as whole numbers: a texel holds the four squares from its own on (its own, east, south, south-east), so that a pixel
+    // which looks for its lamps in the four round it reads once. Of each lamp: bits 0..7 where it hangs, 8..15 what it is, 16..27 how bright.
+    const lampTex = new THREE.DataTexture(new Uint32Array(LAMPS_W * LAMPS_H * 4), LAMPS_W, LAMPS_H, THREE.RGBAIntegerFormat, THREE.UnsignedIntType); lampTex.name = 'town-lamps'; lampTex.colorSpace = THREE.NoColorSpace; lampTex.needsUpdate = true;
     const planTex = new THREE.DataTexture(plan(), SQUARES, SQUARES, THREE.RGBAFormat); planTex.name = 'town-plan'; planTex.wrapS = planTex.wrapT = THREE.RepeatWrapping; planTex.minFilter = planTex.magFilter = THREE.LinearFilter; planTex.colorSpace = THREE.NoColorSpace; planTex.needsUpdate = true;
     const M = vec3(...MOON), SODIUM = vec3(1, .50, .13), WARM = vec3(1, .66, .32);
 
     // How far off the vault is in a direction: two half pipes, elliptical, one across the other, whichever is nearer.
-    const vault = d => {                             // (far(), below, is the same for one direction on the processor)
-      const e = U.eye, a = v => { const A = d[v].mul(d[v]).div(WIDE * WIDE).add(d.y.mul(d.y).div(HIGH * HIGH)), b = e[v].mul(d[v]).div(WIDE * WIDE).add(e.y.mul(d.y).div(HIGH * HIGH)), c = e[v].mul(e[v]).div(WIDE * WIDE).add(e.y.mul(e.y).div(HIGH * HIGH)).sub(1); return sqrt(max(b.mul(b).sub(A.mul(c)), 0)).sub(b).div(A); };
-      return min(a('x'), a('z'));
+    // What only the eye's place decides is reckoned once a picture: from, past. (far(), below, is the same for one direction on the processor)
+    const vault = d => {
+      const q = d.mul(d).toVar(), A = q.xz.div(WIDE * WIDE).add(q.y.div(HIGH * HIGH)).toVar(), b = U.from.xz.mul(d.xz).add(U.from.y.mul(d.y)).toVar(), t = sqrt(max(b.mul(b).sub(A.mul(U.past)), 0)).sub(b).div(A).toVar();
+      return min(t.x, t.y);
     };
     // two: cloud torn finely, for a second read; four: each pixel asks the four squares round it for their lamps (else its own only).
-    const V = q => (globalThis.__V || '').split(' ').includes(q);
     const paint = (two, four) => Fn(() => {
-      if (V('empty')) return vec4(.01, .01, .01, 1);
-      const d = normalize(positionLocal).toVar(), up = max(d.y, .004).toVar(), v = normalize(vec3(d.x, up, d.z)).toVar();
+      const d = normalize(positionLocal).toVar(), v = vec3(d.x, max(d.y, .004), d.z).toVar();
       const t = vault(v).toVar(), flat = v.xz.mul(t).toVar(), y = U.eye.y.add(v.y.mul(t)).toVar();                         // flat: metres east and south of the eye
       // where the vault comes down it is a street that climbs: metres along it, not metres across the land
       const world = U.eye.xz.add(flat), east = step(abs(world.y), abs(world.x)).toVar(), run = mix(world.y, world.x, east), drop = float(HIGH).sub(y).mul(.75).mul(TSL.sign(run));
@@ -126,11 +137,12 @@
       const quarter = texture(planTex, U.land.add(p).div(LAND)).toVar();
 
       // where two sides of the fold meet, the streets of the one do not go on in those of the other: a bank of cloud lies in the crease
-      const seam = float(1).sub(smoothstep(0, 480, abs(abs(world.x).sub(abs(world.y))))).mul(smoothstep(30, 240, float(HIGH).sub(y))).toVar();
+      const seam = float(0).toVar(); If(y.lessThan(HIGH - 30), () => { seam.assign(float(1).sub(smoothstep(0, 480, abs(abs(world.x).sub(abs(world.y))))).mul(smoothstep(30, 240, float(HIGH).sub(y)))); });
 
-      /* the lamps' wave: whoever lies north of the front is out. Streets fall in one after the other, not in one line */
-      const cell64 = floor(U.at.add(p).div(64)), jit = fract(sin(dot(cell64.mod(32), vec2(12.99, 78.23))).mul(437.58)).sub(.5).mul(220);
-      const burns = smoothstep(-20, 20, p.y.add(jit).sub(U.front)).toVar(), shine = SODIUM.add(vec3(0, .06, .05)).mul(quarter.a.mul(quarter.a).mul(.028).add(quarter.a.mul(.006)).mul(burns.mul(.9).add(.1)).mul(float(1).sub(seam.mul(.85)))).toVar();
+      /* the lamps' wave: whoever lies north of the front is out. Streets fall in one after the other, not in one line. (Nearly always there is none) */
+      const burns = U.burn.toVar();
+      If(U.wave.greaterThan(.5), () => { const cell64 = floor(U.at.add(p).div(64)), jit = fract(sin(dot(cell64.mod(32), vec2(12.99, 78.23))).mul(437.58)).sub(.5).mul(220); burns.assign(smoothstep(-20, 20, p.y.add(jit).sub(U.front))); });
+      const shine = SODIUM.add(vec3(0, .06, .05)).mul(quarter.a.mul(quarter.a).mul(.028).add(quarter.a.mul(.006)).mul(burns.mul(.9).add(.1)).mul(float(1).sub(seam.mul(.85)))).toVar();
       const clear = exp(t.div(-2300)).toVar(), mist = exp(v.y.mul(-15)).toVar(), glare = exp(ang.mul(-5)).toVar();              // how much of it the air lets through; how much of the low haze one looks into
 
       /* torn cloud, lit by whatever quarter hangs over it, pale where the moon is behind it. The hole's draught keeps a gap in it */
@@ -139,41 +151,46 @@
       wool.addAssign(seam.mul(.46)); const cover = smoothstep(.42, .64, wool.sub(exp(ang.mul(ang).mul(-9)).mul(.30))).mul(smoothstep(.03, .15, v.y)).toVar(), thick = smoothstep(.52, .92, wool).toVar(), lining = cover.mul(float(1).sub(cover)).mul(4);
       const c = U.fog.mul(vec3(.86, 1, 1.10)).mul(thick.mul(-.66).add(1.20)).add(shine.mul(thick.mul(-.6).add(.85))).add(vec3(.62, .82, 1).mul(glare).mul(lining.mul(.18).add(thick.mul(-.05).add(.07)))).toVar();
 
-      If(cover.lessThan(V('notown') ? -1 : .985), () => {
+      If(cover.lessThan(.985), () => {
         const slope = run.mul(-HIGH * HIGH / WIDE / WIDE).div(max(y, 25)).toVar(), short = float(1).div(abs(slope).mul(.75).add(1)).toVar();                  // how steeply it comes down here, and metres of land to a metre of street
         const square = abs(v.y.sub(slope.mul(mix(v.z, v.x, east)))).div(sqrt(slope.mul(slope).add(1)));                                                         // how squarely one looks at it
-        const read = (V('noaniso') ? texture(townTex, uv).level(1) : texture(townTex, uv).grad(dx, dy)).toVar(), roof = read.r.toVar(), pool = read.g.toVar(), dry = float(1).sub(quarter.g).toVar(), alive = quarter.r.mul(1.5).mul(quarter.b.mul(1.3).add(1)).mul(dry).toVar();
+        const read = texture(townTex, uv).grad(dx, dy).toVar(), roof = read.r.toVar(), pool = read.g.toVar(), dry = float(1).sub(quarter.g).toVar(), alive = quarter.r.mul(1.5).mul(quarter.b.mul(1.3).add(1)).mul(dry).toVar();
         const town = vec3(.066, .110, .130).mul(roof.mul(roof)).mul(exp(ang.mul(-3.5)).mul(1.1).add(1)).mul(quarter.a.mul(.45).add(.62)).toVar();
         town.assign(mix(town, vec3(.0045, .0105, .0150).mul(glare.mul(9).add(1)), quarter.g));                                 // the river: black, and the moon in it
         town.addAssign(SODIUM.mul(pool.mul(pool)).mul(burns).mul(alive).mul(1.25));
 
         /* every lamp a point, of the picture whose squares are some pixels wide here. In a dark quarter nobody looks for any */
-        If(alive.greaterThan(V('nolamps') ? 99 : .05), () => {
+        If(alive.greaterThan(.05), () => {
           const size0 = float(16).mul(square).div(t.mul(U.pixel)), lod = TSL.log2(float(four ? 3.1 : 4.2).div(size0)).clamp(0, 2.999).toVar(), level = floor(lod).toVar(), rest = lod.sub(level).toVar();
           const wide = TSL.exp2(level).mul(16).toVar(), many = int(float(128).div(TSL.exp2(level))).toVar(), top = int(float(256).sub(float(256).div(TSL.exp2(level)))).toVar();
           const g = U.at.add(p).div(wide).sub(four ? .5 : 0).toVar(), base = floor(g).toVar(), core = max(U.pixel.mul(.85), float(.55).div(t)).toVar(), sum = vec3(0).toVar();
-          for (const [i, j] of four ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]]) {
-            const c1 = base.add(vec2(i, j)), k = ivec2(int(c1.x), int(c1.y)).bitAnd(many.sub(1)), s = textureLoad(lampTex, k.add(ivec2(0, top))).rgb.mul(255).add(.5).floor().toVar();
+          const own4 = ivec2(int(base.x), int(base.y)).bitAnd(many.sub(1)), four4 = textureLoad(lampTex, own4.add(ivec2(0, top))).toVar(), slant = mix(vec2(1, short), vec2(short, 1), east).toVar();
+          for (const [i, j, k] of four ? [[0, 0, 'x'], [1, 0, 'y'], [0, 1, 'z'], [1, 1, 'w']] : [[0, 0, 'x']]) {
+            const s = four4[k], c1 = base.add(vec2(i, j));
             const lamp = () => {
               // (asked alone, a square keeps its lamp near its middle, so that no light is cut at its border)
-              const o = vec2(floor(s.r.div(16)), s.r.mod(16)).add(.5).div(16), off = c1.add(four ? o : o.mul(.44).add(.28)).sub(four ? g.add(.5) : g).mul(wide).toVar();        // metres from here to the lamp, on the vault
-              const pane = step(128, s.b), own = s.b.mod(64), keep = step(64, s.b.mod(128));
+              const o = vec2(float(s.shiftRight(uint(4)).bitAnd(uint(15))), float(s.bitAnd(uint(15)))).add(.5).div(16), off = c1.add(four ? o : o.mul(.44).add(.28)).sub(four ? g.add(.5) : g).mul(wide).toVar();        // metres from here to the lamp, on the vault
+              const near = dot(off, off).toVar(), what = float(s.shiftRight(uint(8)).bitAnd(uint(255))).toVar(), bright = float(s.shiftRight(uint(16))).mul((255 / 190) ** 1.6 / 4095);
               // (as far as it is across the lens: a lamp is round from wherever one sees it. Never past its square's edge)
-              const near = dot(off, off), qx = off.x.mul(mix(float(1), short, east)), qz = off.y.mul(mix(short, 1, east)), q = vec3(qx, slope.mul(mix(qz, qx, east)), qz), along = dot(q, v), a2 = dot(q, q).sub(along.mul(along)).div(t.mul(t)).div(core.mul(core)).toVar();
-              const shape = four ? exp(a2.mul(-.9)).add(exp(a2.mul(-.09)).mul(.10)) : exp(a2.mul(-.8)).mul(1.06), edge = max(float(1).sub(near.div(wide.mul(wide).mul(.25))), 0);
-              const lit = smoothstep(-6, 6, p.y.add(off.y).add(own.sub(32).mul(5)).sub(U.front)), beat = sin(U.time.mul(own.mul(.21).add(3)).add(own)).mul(select(own.greaterThan(60), float(.5), float(.10))).add(.90);
-              // (in a quarter half dark it is every third lamp that burns, not all of them a third as bright)
-              const burn = smoothstep(-.15, .15, alive.sub(fract(own.mul(.381)))).mul(alive.max(.8));
-              sum.addAssign(mix(SODIUM.mul(lit), WARM.mul(.42), pane).mul(s.g.div(190).pow(1.6)).mul(shape).mul(edge).mul(beat).mul(burn).mul(mix(float(1).sub(rest), 1, keep)));
+              If(near.lessThan(wide.mul(wide).mul(.25)), () => {
+                const own = what.mod(64).toVar(), pane = step(128, what), keep = step(64, what.mod(128));
+                const qh = off.mul(slant).toVar(), q = vec3(qh.x, slope.mul(mix(qh.y, qh.x, east)), qh.y).toVar(), along = dot(q, v), a2 = dot(q, q).sub(along.mul(along)).div(t.mul(t)).div(core.mul(core)).toVar();
+                const shape = four ? exp(a2.mul(-.9)).add(exp(a2.mul(-.09)).mul(.10)) : exp(a2.mul(-.8)).mul(1.06), edge = float(1).sub(near.div(wide.mul(wide).mul(.25)));
+                const lit = U.burn.toVar(); If(U.wave.greaterThan(.5), () => { lit.assign(smoothstep(-6, 6, p.y.add(off.y).add(own.sub(32).mul(5)).sub(U.front))); });
+                const beat = sin(U.time.mul(own.mul(.21).add(3)).add(own)).mul(select(own.greaterThan(60), float(.5), float(.10))).add(.90);
+                // (in a quarter half dark it is every third lamp that burns, not all of them a third as bright)
+                const burn = smoothstep(-.15, .15, alive.sub(fract(own.mul(.381)))).mul(alive.max(.8));
+                sum.addAssign(mix(SODIUM.mul(lit), WARM.mul(.42), pane).mul(bright.mul(shape).mul(edge).mul(beat).mul(burn).mul(mix(float(1).sub(rest), 1, keep))));
+              });
             };
-            if (four) If(s.g.greaterThan(V('loads') ? 999 : .5), lamp); else lamp();
+            If(s.greaterThan(uint(0)), lamp);
           }
           town.addAssign(sum.mul(TSL.pow(float(HIGH).div(t), .8)).mul(3.8).div(clear.sqrt()));
         });
 
         /* the hole, the thickness of the ground it is torn through, and the night beyond */
         const h = flat.sub(U.hole.xy).toVar(), r = length(h).toVar(), inside = float(0).toVar();
-        If(r.lessThan(V('nohole') ? -1 : U.hole.z.add(U.near.mul(70))), () => {
+        If(r.lessThan(U.hole.z.add(U.near.mul(70))), () => {
           const turn = TSL.atan(h.y, h.x).toVar(), torn = sin(turn.mul(3).add(1)).mul(4).add(sin(turn.mul(7).add(sin(turn.mul(4)).mul(1.4))).mul(4)).add(sin(turn.mul(19).add(sin(turn.mul(11)).mul(2))).mul(2.2)).add(roof.sub(.5).mul(20)).mul(U.near).toVar(), rim = U.hole.z.add(torn).toVar();
           const r2 = length(flat.mul(1 + 34 / HIGH).sub(U.hole.xy)).sub(U.hole.z).sub(torn.mul(.7)).div(U.near).toVar(), crust = smoothstep(-1, 1.5, r2).toVar(), lip = r.sub(rim).div(U.near).toVar(); inside.assign(smoothstep(1, -1, lip));
           const veil = texture(cloudTex, h.div(U.near.mul(760)).add(U.low).add(vec2(.37, .11))).level(1).r.toVar(), scrap = veil.mul(veil).toVar();         // thin cloud out there
@@ -237,9 +254,15 @@
       for (const [q, p, own] of [[x, a, '#f00'], [y, b, '#0f0']]) { q.drawImage(p, 0, 0, size, size); q.globalCompositeOperation = 'multiply'; q.fillStyle = own; q.fillRect(0, 0, size, size); p.close(); }
       x.globalCompositeOperation = 'lighter'; x.drawImage(d, 0, 0); d.width = d.height = 1; const o = await createImageBitmap(c, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); c.width = c.height = 1; return o;
     }
+    // The lamps' picture (red: where in its square, green: how bright, blue: what it is) as the numbers lampTex wants.
+    async function lamps() {
+      const b = await bitmap('town-lamps'), c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(LAMPS_W, LAMPS_H) : Object.assign(document.createElement('canvas'), { width: LAMPS_W, height: LAMPS_H }), x = c.getContext('2d', { alpha: false, willReadFrequently: true }); x.drawImage(b, 0, 0); b.close();
+      lampsByFour(x.getImageData(0, 0, LAMPS_W, LAMPS_H).data, lampTex.image.data); lampTex.needsUpdate = true; c.width = c.height = 1;
+    }
+    let lampsRead = null;
     const has = new Map();                           // which picture lies in which texture: a quality that needs another one fetches it
-    const image = (t, name) => { if (has.get(t) === name) return null; has.set(t, name); return (t === townTex ? both(name) : bitmap(name)).then(b => { if (has.get(t) !== name) { b.close(); return; } if (t.image) { t.image.close?.(); t.dispose(); } if (t !== lampTex) t.anisotropy = t === townTex ? { low: 1, medium: 2 }[now.quality] || 4 : 1; t.image = b; t.needsUpdate = true; }); };
-    const pictures = q => { const n = q === 'low' ? 1024 : 2048; return Promise.all([image(townTex, n), image(cloudTex, 'town-cloud-' + n / 2), image(lampTex, 'town-lamps')]).catch(e => console.warn('[The Hollow] nothing hangs over the town:', e.message)); };
+    const image = (t, name) => { if (has.get(t) === name) return null; has.set(t, name); return (t === townTex ? both(name) : bitmap(name)).then(b => { if (has.get(t) !== name) { b.close(); return; } if (t.image) { t.image.close?.(); t.dispose(); } t.anisotropy = t === townTex ? { low: 1, medium: 2 }[now.quality] || 4 : 1; t.image = b; t.needsUpdate = true; }); };
+    const pictures = q => { const n = q === 'low' ? 1024 : 2048; return Promise.all([image(townTex, n), image(cloudTex, 'town-cloud-' + n / 2), lampsRead || (lampsRead = lamps().catch(e => { lampsRead = null; throw e; }))]).catch(e => console.warn('[The Hollow] nothing hangs over the town:', e.message)); };
 
     let clock = 0, want = 0, wide = 0, byHand = null, front = 0, high = HIGH; const size = new THREE.Vector2(), START = P.START;
     const pipe = (d, w, e) => { const A = (d / WIDE) ** 2 + (MOON[1] / HIGH) ** 2, b = w * d / WIDE / WIDE + e * MOON[1] / HIGH / HIGH, c = (w / WIDE) ** 2 + (e / HIGH) ** 2 - 1; return (Math.sqrt(Math.max(0, b * b - A * c)) - b) / A; };
@@ -263,11 +286,12 @@
       update(eye, dt) {
         clock += dt; const u = now.under = byHand ?? (P.isUnder(eye.z) ? 1 : 0);
         front += Math.max(-dt / 3, Math.min(dt / 3, want - front)); now.dark = front; now.gap += Math.max(-dt / 3, Math.min(dt / 3, wide - now.gap));
-        dome.position.copy(eye); dome.scale.setScalar(camera.far * .92); U.eye.value.copy(eye); if (u) U.eye.value.set(0, eye.y, 0); U.under.value = u;
+        const e = U.eye.value; dome.position.copy(eye); dome.scale.setScalar(camera.far * .92); U.eye.value.copy(eye); if (u) U.eye.value.set(0, eye.y, 0); U.under.value = u; U.from.value.set(e.x / WIDE / WIDE, e.y / HIGH / HIGH, e.z / WIDE / WIDE); U.past.value.set((e.x / WIDE) ** 2 + (e.y / HIGH) ** 2 - 1, (e.z / WIDE) ** 2 + (e.y / HIGH) ** 2 - 1);
         U.at.value.set(eye.x - Math.floor(eye.x / TILE) * TILE, eye.z - Math.floor(eye.z / TILE) * TILE);
         U.land.value.set(eye.x, eye.z); if (u) U.land.value.set(0, 0);
         // the wave's front runs over the sky at an even pace, seen from where one stands: metres north or south of the eye
         U.front.value = front <= 0 ? -1e5 : front >= 1 ? 1e5 : HIGH * Math.tan((front - .5) * Math.PI * .98);
+        U.wave.value = front > 0 && front < 1 ? 1 : 0; U.burn.value = front <= 0 ? 1 : 0;
         const t = far(U.eye.value), k = U.near.value = t * MOON[1] / HIGH; high = U.eye.value.y + MOON[1] * t; U.hole.value.set(MOON[0] * t + slip(eye.x - START.x) * k, MOON[2] * t + slip(eye.z - START.z) * k, (HOLE + GAP * ease(now.gap)) * k);
         // (the wind turns back every quarter of an hour: nobody sees that, and nothing ever jumps; the clouds stay with the town as one walks)
         const wx = Math.sin(clock * .0068) * WIND, wz = Math.sin(clock * .0047 + .4) * WIND * .6, fx = wx * 1.2 + Math.sin(clock * .013) * 60, fz = wz * 1.2, part = (v, q) => (v / q) % 1;
@@ -278,5 +302,5 @@
       }
     };
   }
-  return Object.assign(P, { sky, skyRecipe: recipe, MOON });
+  return Object.assign(P, { sky, skyRecipe: recipe, MOON, lampsByFour });
 });

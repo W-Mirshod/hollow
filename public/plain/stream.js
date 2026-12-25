@@ -52,6 +52,7 @@
   const ONES = 9e4;                                  // corners (three a triangle) kept for what is there once only
   const BUDGET = 1.5;                                // milliseconds a frame for taking in blocks and painting their ground
   const STEP = 2, TURN = .09, LOOSE = .15;           // metres moved and radians turned before the list is made anew; radians it reaches past the view
+  const SOON = STEP * .8;                            // metres moved after which the walls are looked at for the next list, a frame before it is made
 
   /* ================================================================ the list of what is in view */
   // Things are kept in packs of 4 x 4 cells (a block's 32 m cells; 256 m ones for the towers that belong to no block), so
@@ -97,30 +98,37 @@
     // nearer. What does not reach over that line, all along its width, is behind it. Walls within a ring of the eye do not
     // count (one sees in at their windows and out at the back), and a wall's ends and top are taken back by a STEP: that is
     // how far the eye may go before the list is made anew.
-    const wall = screens ? new Float32Array(AIMS * (RINGS + 1)).fill(LOW) : null, row = screens ? new Float32Array(AIMS) : null, tops = new Float32Array(K), wides = new Float32Array(K), sideX = new Float32Array(K), sideZ = new Float32Array(K); let screened = false;
+    const wall = screens ? new Float32Array(AIMS * (RINGS + 1)).fill(LOW) : null, row = screens ? new Float32Array(AIMS) : null, tops = new Float32Array(K), wides = new Float32Array(K), sideX = new Float32Array(K), sideZ = new Float32Array(K); let screened = false, atX = 0, atY = 0, atZ = 0;      // (at: where the table was made for)
     function skyline(blocks, n, ex, ey, ez) {
-      wall.fill(LOW); screened = false; const turn = AIMS / TAU, end = RINGS * RING;
+      const table = wall, C = COS, S = SIN, END = RINGS * RING, end = END * END; table.fill(LOW); atX = ex; atY = ey; atZ = ez; let any = false;
       for (let q = 0; q < n; q++) {
-        const b = blocks[q], s = b.screens; if (!s || !s.length || Math.max(b.x0 - ex, ex - b.x0 - BLOCK, b.z0 - ez, ez - b.z0 - BLOCK) > end) continue;
+        const b = blocks[q], s = b.screens; if (!s || !s.length || Math.max(b.x0 - ex, ex - b.x0 - BLOCK, b.z0 - ez, ez - b.z0 - BLOCK) > END) continue;
         for (let o = 0; o < s.length; o += 5) {
-          const ax = s[o] - ex, az = s[o + 1] - ez, bx = s[o + 2] - ex, bz = s[o + 3] - ez, dx = bx - ax, dz = bz - az, k = Math.abs(ax * dz - az * dx);
-          if (Math.min(ax * ax + az * az, bx * bx + bz * bz) > end * end) continue;
-          let a = Math.atan2(az, ax) * turn, c = Math.atan2(bz, bx) * turn; if (c - a > AIMS / 2) c -= AIMS; else if (a - c > AIMS / 2) a -= AIMS; if (a > c) { const t = a; a = c; c = t; }
-          const up = s[o + 4] - ey;
-          for (let i = Math.ceil(a); i <= c; i++) {
-            const w = i & AIMS - 1, d = k / Math.abs(COS[w] * dz - SIN[w] * dx), r = Math.floor(d / RING) + 1; if (r < 2 || r > RINGS) continue;
-            const v = up / (up > 0 ? d + STEP : Math.max(1, d - STEP)), at = r * AIMS + w; if (v > wall[at]) wall[at] = v; screened = true;
+          const ax = s[o] - ex, az = s[o + 1] - ez, bx = s[o + 2] - ex, bz = s[o + 3] - ez; if (ax * ax + az * az > end && bx * bx + bz * bz > end) continue;
+          let a = aim(ax, az), c = aim(bx, bz); if (c - a > AIMS / 2) c -= AIMS; else if (a - c > AIMS / 2) a -= AIMS; if (a > c) { const t = a; a = c; c = t; }
+          let i = Math.ceil(a); if (i > c) continue;
+          const dx = bx - ax, dz = bz - az, k = Math.abs(ax * dz - az * dx), up = s[o + 4] - ey;
+          for (; i <= c; i++) {
+            const w = i & AIMS - 1, d = k / Math.abs(C[w] * dz - S[w] * dx); if (!(d >= RING && d < END)) continue;
+            const v = up > 0 ? up / (d + STEP) : up / Math.max(1, d - STEP), at = ((d / RING | 0) + 1) * AIMS + w; if (v > table[at]) table[at] = v; any = true;
           }
         }
       }
+      screened = any; if (!any) return;
       // what is nearer hides what is farther too
-      if (screened) for (let r = 2; r <= RINGS; r++) {
-        const o = r * AIMS, wide = Math.ceil(Math.atan(STEP / ((r - 1) * RING)) * turn); row.set(wall.subarray(o, o + AIMS));
+      for (let r = 2; r <= RINGS; r++) {
+        const o = r * AIMS, wide = Math.ceil(Math.atan(STEP / ((r - 1) * RING)) * AIMS / TAU); for (let i = 0; i < AIMS; i++) row[i] = table[o + i];
         for (let i = 0, low = 0, at = -1e9; i < AIMS; i++) {
           if (at < i - wide) { low = 1e9; for (let j = i - wide; j <= i + wide; j++) { const v = row[j & AIMS - 1]; if (v <= low) { low = v; at = j; } } } else { const v = row[i + wide & AIMS - 1]; if (v <= low) { low = v; at = i + wide; } }
-          const p = wall[o - AIMS + i]; wall[o + i] = p > low ? p : low;
+          const p = table[o - AIMS + i]; table[o + i] = p > low ? p : low;
         }
       }
+    }
+    // The way to (x, z), counted in AIMS: Math.atan2 to a five thousandth of one of them, in a third of the time.
+    function aim(x, z) {
+      const u = x < 0 ? -x : x, v = z < 0 ? -z : z, t = u > v ? v / u : u / (v || 1), q = t * t;
+      let a = t * (.99997726 + q * (-.33262347 + q * (.19354346 + q * (-.11643287 + q * (.05265332 - q * .01172120)))));
+      if (v > u) a = Math.PI / 2 - a; if (x < 0) a = Math.PI - a; return (z < 0 ? -a : a) * (AIMS / TAU);
     }
     // Is what stands at (x, z) from the eye, `wide` to either side, its top so far over the eye, behind the walls?
     function behind(x, z, wide, top) {
@@ -136,7 +144,7 @@
     // see: { x, y, z (the eye), fx, fy, fz (where it looks), angle (radians from the middle of the view to past its corner) }
     // sun: null, or the box shadows are drawn in: { rx, ry, rz, ux, uy, uz (its two axes), cx, cy (its middle along them, from the eye), hw, hh (half its sides), reach (metres on the ground) }
     function make(packs, packN, see, sun, ox, oz) {
-      const { x: ex, y: ey, z: ez, fx, fy, fz } = see, cosA = Math.cos(see.angle), sinA = Math.sin(see.angle), ease = self.ease * self.ease; let n = 0, clipped = 0;
+      const { x: ex, y: ey, z: ez, fx, fy, fz } = see, offX = ex - atX, offY = ey - atY + .3, offZ = ez - atZ, cosA = Math.cos(see.angle), sinA = Math.sin(see.angle), ease = self.ease * self.ease; let n = 0, clipped = 0;
       // which way shadows fall: metres east and south for each metre down
       const high = sun === null ? 1 : Math.max(.1, sun.rz * sun.ux - sun.rx * sun.uz), fallX = sun === null ? 0 : (sun.rz * sun.uy - sun.ry * sun.uz) / high, fallZ = sun === null ? 0 : (sun.ry * sun.ux - sun.rx * sun.uy) / high, fall = Math.sqrt(fallX * fallX + fallZ * fallZ); let hidden = 0;
       n0.fill(0); n1.fill(0); n2.fill(0); close.fill(1e9);
@@ -160,10 +168,10 @@
             }
             if (near && casts[q] === 1 && Math.abs(x * sun.rx + y * sun.ry + z * sun.rz - sun.cx) < sun.hw + r && Math.abs(x * sun.ux + y * sun.uy + z * sun.uz - sun.cy) < sun.hh + r) how |= 1;
             const top = tops[q] > 0 ? (tops[q] + wides[q] * (Math.abs(v[o + 5]) + Math.abs(v[o + 6]))) * s : 0, up = v[o + 1] + top - ey;      // (0: nobody said how high it is, and it always counts as seen)
-            if (screened && top > 0 && how < 4 && behind(x, z, wides[q] * s, up + .3)) { how |= 4; hidden++; }
+            if (screened && top > 0 && how < 4 && behind(x + offX, z + offZ, wides[q] * s, up + offY)) { how |= 4; hidden++; }
             if (how === 5 && top > 0) {                // (only its shadow could be seen: from its foot to where its top's falls)
               const h = top / 2, a = x + fallX * h, b = z + fallZ * h, c = y - h, R = r + h * Math.sqrt(1 + fall * fall), e = a * fx + c * fy + b * fz;
-              if (Math.sqrt(Math.max(0, a * a + b * b + c * c - e * e)) * cosA - e * sinA > R || screened && behind(a, b, wides[q] * s + fall * h, up + .3)) how = 4;
+              if (Math.sqrt(Math.max(0, a * a + b * b + c * c - e * e)) * cosA - e * sinA > R || screened && behind(a + offX, b + offZ, wides[q] * s + fall * h, up + offY)) how = 4;
             }
             if (how === 4) continue;
             if (n === room) { clipped++; continue; }
@@ -265,7 +273,8 @@
     // the strongest few for where one stands (tiers: `flashes`), chosen anew for every picture: no shader is made again for it.
     let Lean = null, passing = null;
     const brief = n => (n.isPointLightNode || n instanceof THREE.PointLightNode || n instanceof THREE.SpotLightNode) && !n.light.castShadow && !n.light.map && !n.light.colorNode;
-    function flashesOf(n, world = false) {            // (world: where they are and shine in the world, not from the eye)
+    // world: false: as the camera sees them. 'eye': the way from the eye, along the world's axes. true: where they are in the world.
+    function flashesOf(n, world = false) {
       const V = () => new THREE.Vector4(), slots = Array.from({ length: n }, () => ({ at: V(), color: V(), way: V(), edge: 0, on: 0, k: 0, l: null })), lights = new Set(), p = new THREE.Vector3(), q = new THREE.Vector3(); let seen = -1;
       const lit = l => { if (!(l.intensity > 0)) return false; for (let o = l; o; o = o.parent) if (!o.visible) return false; return true; };
       function choose(frame) {
@@ -277,7 +286,7 @@
         for (const s of slots) {
           const l = s.l; s.on = l ? 1 : 0; if (!l) { s.color.set(0, 0, 0, 2); s.at.set(0, 0, 0, 1); s.way.set(0, 0, 1, -3); s.edge = -2; continue; }
           p.setFromMatrixPosition(l.matrixWorld); if (l.isSpotLight) { q.copy(p).sub(p.setFromMatrixPosition(l.target.matrixWorld)); if (world) q.normalize(); else q.transformDirection(camera.matrixWorldInverse); s.way.set(q.x, q.y, q.z, Math.cos(l.angle)); s.edge = Math.cos(l.angle * (1 - l.penumbra)) + 1e-4; p.setFromMatrixPosition(l.matrixWorld); } else { s.way.set(0, 0, 1, -3); s.edge = -2; }
-          if (!world) p.applyMatrix4(camera.matrixWorldInverse); s.at.set(p.x, p.y, p.z, l.distance > 0 ? 1 / l.distance : 0); s.color.set(l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, l.decay);
+          if (world === 'eye') { p.x -= eye[12]; p.y -= eye[13]; p.z -= eye[14]; } else if (!world) p.applyMatrix4(camera.matrixWorldInverse); s.at.set(p.x, p.y, p.z, l.distance > 0 ? 1 / l.distance : 0); s.color.set(l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, l.decay);
         }
       }
       const of = (s, k, type) => { const u = uniform(s[k], type); u.setGroup(TSL.renderGroup).onRenderUpdate(f => { choose(f); return s[k]; }); return u; };
@@ -406,9 +415,84 @@
       const setup = m.setup; m.setup = function (builder) { L = lightsAbove(builder.lightsNode.getBuiltinLights()); return setup.call(this, builder); };
       m.customProgramCacheKey = () => m.name + '-short-' + m.id; return m;
     }
+    // The same light as sober()'s, for what stands() has placed, in a third less time: worked out along the world's axes, all from
+    // one number triple, the way from the eye (precise however far out one is), so that no pixel turns anything from the
+    // world to the camera and back. What does nothing where one looks is passed over: the sun and its shadow on the side
+    // turned away from it, the beat of lamps that burn steadily. A world with a light it does not know (a lantern with a
+    // shadow) gets sober()'s. on: what stands() handed over. relief: the normal's x and y, 0..1 (a node), or null. metal: how much of one it
+    // is, or null. glow: what it gives off by itself, and beats: how much of that beats with the lamps. thin: whether it stands through the fog.
+    const lensU = uniform(new THREE.Vector3()).onObjectUpdate(({ camera, object }, u) => { const a = camera.matrixWorld.elements, b = object.matrixWorld.elements; u.value.set(a[12] - b[12], a[13] - b[13], a[14] - b[14]); });    // the camera, from the local origin
+    function brisk(m, { on, relief = null, metal = null, glow, beats = null, thin = false }) {
+      const { cameraPosition, cameraViewMatrix, diffuseColor, inverseSqrt, max, min, abs, dFdx, dFdy, If } = TSL, one = float(1), R = on.from, setupVariants = m.setupVariants, setupLighting = m.setupLighting, setupFog = m.setupFog, air = {};
+      const passes = l => (l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map && !l.colorNode;
+      const known = builder => { let sun = 0; const c = builder.context; return !builder.environmentNode && !c.ambientOcclusion && !c.getGI && builder.lightsNode.getBuiltinLights().every(l => passes(l) || l.isLampField || l.isHemisphereLight || l.isDirectionalLight && !sun++ && (!l.castShadow || l.shadow.filterNode)); };
+      m.setupVariants = builder => { if (known(builder)) m.clearAir = air; else { m.clearAir = true; setupVariants.call(m, builder); } };
+      // where the sun's shadow falls: from the way from the eye straight to the place in its picture
+      const spot = new THREE.Matrix4(), step = new THREE.Matrix4(); let shaded = null;
+      const spotOf = shadow => shaded || (shaded = uniform(spot).setGroup(TSL.renderGroup).onRenderUpdate(({ camera }) => {
+        const e = camera.matrixWorld.elements, s = spot.multiplyMatrices(shadow.matrix, step.makeTranslation(e[12], e[13], e[14])).elements, b = renderer.reversedDepthBuffer ? -shadow.bias : shadow.bias;
+        for (let i = 0; i < 16; i += 4) { s[i + 1] = s[i + 3] - s[i + 1]; s[i + 2] += b * s[i + 3]; } return spot;
+      }));
+      m.setupLighting = builder => {
+        if (!known(builder)) return setupLighting.call(m, builder);
+        const all = builder.lightsNode.getBuiltinLights(), L = lightsAbove(all), lamp = all.find(l => l.isLampField), sun = all.find(l => l.isDirectionalLight), base = diffuseColor.rgb;
+        const far = R.length().toVar(), V = R.div(far).negate().toVar(), P = R.add(cameraPosition).toVar(), N0 = on.way.normalize().toVar();
+        Object.assign(air, { y: P.y, z: cameraViewMatrix.mul(vec4(R, 0)).z, far });
+        const bend = max(abs(dFdx(N0)), abs(dFdy(N0))).toVar(), rough = min(float(m.roughnessNode).add(max(bend.x, max(bend.y, bend.z))), 1), a = rough.mul(rough).toVar(), a2 = a.mul(a).toVar();
+        let N = N0;
+        if (relief) {
+          const px = dFdx(R), py = dFdy(R), ux = dFdx(uv()).toVar(), uy = dFdy(uv()).toVar(), c1 = py.cross(N0).toVar(), c2 = N0.cross(px).toVar(), T = c1.mul(ux.x).add(c2.mul(uy.x)).toVar(), B = c1.mul(ux.y).add(c2.mul(uy.y)).toVar(), d = relief.mul(2).sub(1).toVar();
+          N = T.mul(d.x).add(B.mul(d.y)).mul(inverseSqrt(max(max(T.dot(T), B.dot(B)), 1e-30))).add(N0.mul(TSL.sqrt(max(.02, one.sub(d.dot(d)))))).normalize().toVar();
+        }
+        const side = N.dot(V).toVar(), nv = side.clamp().toVar(), lit = vec3(0).toVar(), shine = vec3(0).toVar(), F0 = metal ? mix(vec3(.04), base, metal).toVar() : vec3(.04);
+        // light that comes along the way D (GGX with Schlick's edge, as in sober(); the way half between D and V is never made:
+        // how far N and V are from it follows from what is known)
+        const from = (D, light, turned = N.dot(D).toVar()) => {
+          const nl = turned.clamp().toVar(), c = V.dot(D).add(1).toVar(), half = inverseSqrt(max(c.mul(2), 1e-6)).toVar(), nh = turned.add(side).mul(half).clamp().toVar(), k = one.sub(c.mul(half).min(1)).toVar(), k2 = k.mul(k).toVar(), f = k2.mul(k2).mul(k).toVar(), d = nh.mul(nh).mul(a2.sub(1)).add(1).toVar(), I = light.mul(nl).toVar();
+          lit.addAssign(I.mul(one.sub(f))); shine.addAssign(I.mul(a2.mul(.5 / Math.PI).div(d.mul(d).mul(max(1e-4, mix(nl.mul(nv).mul(2), nl.add(nv), a))))).mul(mix(F0, vec3(1), f)));
+        };
+        if (sun) {
+          const turned = N.dot(L.way).toVar();
+          If(turned.greaterThan(0), () => {
+            let light = L.sun;
+            if (sun.castShadow && builder.object.receiveShadow && renderer.shadowMap.enabled) {
+              const c = builder.context, was = c.materialLightings; c.materialLightings = []; const node = builder.lightsNode.getLightNodes(builder).find(n => n.light === sun); c.materialLightings = was;
+              node.setupShadow(builder); const { shadow } = sun, by = node.shadowNode, placed = by.setupShadowPosition;
+              // (its node stays, since it is what has the picture taken; only the way there is ours)
+              if (!by.brisk) { by.brisk = true; by.setupShadowPosition = function (b) { if (!b.material.receivedShadowNode) placed.call(this, b); }; }
+              m.receivedShadowNode = () => {
+                const at = spotOf(shadow).mul(vec4(R.add(N.mul(TSL.reference('normalBias', 'float', shadow).setGroup(TSL.renderGroup))), 1)).xyz.toVar();
+                const open = shadow.filterNode({ depthTexture: shadow.map.depthTexture, shadowCoord: at, shadow }), inside = at.x.greaterThanEqual(0).and(at.x.lessThanEqual(1)).and(at.y.greaterThanEqual(0)).and(at.y.lessThanEqual(1)).and(at.z.lessThanEqual(1));
+                return mix(one, inside.select(open, one), TSL.reference('intensity', 'float', shadow).setGroup(TSL.renderGroup));
+              };
+              light = light.mul(by);
+            }
+            from(L.way, light, turned);
+          });
+        }
+        const sky = mix(L.ground, L.sky, N.y.mul(.5).add(.5)), k = one.sub(nv).toVar(), kept = one.sub(k.mul(k).mul(k).mul(one.sub(a.mul(.6))).mul(.5)).mul(1.01); let open = one, round = null, beat = one;
+        const beating = share => { if (live && beat === one) { beat = float(1).toVar(); If(share.greaterThan(0), () => { beat.assign(live(P)); }); } return beat; };
+        if (lamp) {
+          const f = lamp.at(P, N, w => beating(beats ? w.add(beats) : w)), light = f.light.toVar(); open = f.open; round = light.mul(.25);     // (some of it comes from all round: light.js)
+          from(f.l.mul(inverseSqrt(f.l.dot(f.l))), light);
+        }
+        lit.addAssign(sky.mul(kept).mul(open));
+        // the few flashes that burn, in one loop: none, no turn (which one is a sum and not a choice: even a choice never made costs a tenth of all this)
+        const n = tier.flashes || 2, key = 'w' + n; if (!passing) passing = new Map(); let set = passing.get(key); if (!set) passing.set(key, set = flashesOf(n, 'eye')); for (const l of all) if (passes(l)) set.lights.add(l);
+        if (set.lights.size) TSL.Loop({ start: int(0), end: set.slots.reduce((sum, s) => sum ? sum.add(s.on) : s.on, null), type: 'int', condition: '<' }, ({ i }) => {
+          const its = k => set.slots.slice(1).reduce((first, s, j) => mix(first, s[k], float(i.equal(int(j + 1)))), set.slots[0][k]), at = its('at').toVar(), color = its('color').toVar(), way = its('way').toVar(), edge = its('edge').toVar();
+          const to = at.xyz.sub(R).toVar(), d2 = to.dot(to).toVar(), D = to.mul(inverseSqrt(max(d2, 1e-6))).toVar(), near = d2.mul(at.w).mul(at.w).toVar(), left = one.sub(near.mul(near)).clamp().toVar();
+          from(D, color.rgb.mul(left.mul(left).mul(smoothstep(way.w, edge, D.dot(way.xyz))).div(max(.01, d2.pow(color.w.mul(.5))))));
+        });
+        let sum = metal ? lit.mul(one.sub(metal)) : lit; if (round) sum = sum.add(round);
+        return sum.mul(base).mul(1 / Math.PI).add(shine).add(beats ? glow.mul(mix(one, beating(beats), on.beats)) : glow);
+      };
+      if (thin) m.setupFog = (builder, out) => { if (m.clearAir !== air) return setupFog.call(m, builder, out); output.assign(out); return thinFog(output, air.far); };
+      m.customProgramCacheKey = () => m.name + '-brisk-' + m.id; return m;
+    }
     // Towers and the border stand through the fog: it thickens far more slowly for them.
     const THIN = uniform(.34);
-    const thinFog = out => { const d = TSL.positionView.length().mul(fogDensity).mul(THIN); return vec4(mix(out.rgb, fogColor, float(1).sub(exp(d.mul(d).negate())).min(.965)), out.a); };
+    const thinFog = (out, far = TSL.positionView.length()) => { const d = far.mul(fogDensity).mul(THIN); return vec4(mix(out.rgb, fogColor, float(1).sub(exp(d.mul(d).negate())).min(.965)), out.a); };
 
     // One thing's eight numbers. WebGPU steps through them as it draws, from any place in the list; WebGL2 cannot start in
     // the middle, so there they lie in a texture, after a table that says where each draw's things begin.
@@ -451,12 +535,48 @@
         return at.add(vec3(a.x, a.y.mul(grow), a.z));
       })();
     }
+    // The same place for the same numbers, with less work at each corner: they are read once, what neither stirs nor leans is
+    // not turned by those angles, and what is one for a whole thing (its shade) is settled here. It leaves for the pixels:
+    // from (the way from the eye), way (where the surface looks), both along the world's axes, tint (rgb: with the thing's own shade; a: its glow).
+    function stands(macro) {
+      const { property, If } = TSL, from = property('vec3', 'standsFrom'), way = property('vec3', 'standsWay'), tint = property('vec4', 'standsTint'), layer = attribute('_layer', 'vec4');
+      const node = Fn(() => {
+        let a, b;
+        if (webgpu) {
+          a = attribute('iA', 'vec4').toVar(); b = attribute('iB', 'vec4').toVar();
+          if (alone) If(a.w.lessThan(0), () => {
+            const l = layer.mul(255).add(.5), at = int(l.z).mod(int(128)).mul(256).add(int(l.w)).mul(2).toVar(), row = i => textureLoad(alone, ivec2(i.mod(TEXELS), i.div(TEXELS)));
+            a.assign(row(at)); b.assign(row(at.add(1)));
+          });
+        } else [a, b] = numbers().map(v => v.toVar());
+        const flex = layer.y, farU = floor(b.w).toVar(), seed = b.w.sub(farU).toVar(), grow = float(1).sub(smoothstep(farU.mul(.88), farU, length(a.xz.sub(eyeU.xz)))).toVar();
+        const g = positionGeometry.toVar(), n = vec3(normalLocal).toVar(), c = cos(b.x).toVar(), s = sin(b.x).toVar();
+        if (!macro) If(flex.greaterThan(0), () => {     // cloth, reeds and hanging things stir: see placed()
+          const w = sin(time.mul(1.7).add(seed.mul(40)).add(a.x.mul(.3))).add(sin(time.mul(.61).add(seed.mul(17))).mul(.8));
+          g.x.addAssign(w.mul(flex).mul(.09)); g.z.addAssign(sin(time.mul(1.1).add(seed.mul(23))).mul(flex).mul(.07));
+        });
+        g.mulAssign(a.w);
+        If(b.y.abs().add(b.z.abs()).greaterThan(0), () => {     // YXZ, as THREE.Euler: roll, then pitch, then (below) yaw
+          const cx = cos(b.y).toVar(), sx = sin(b.y).toVar(), cz = cos(b.z).toVar(), sz = sin(b.z).toVar();
+          for (const v of [g, n]) { v.assign(vec3(v.x.mul(cz).sub(v.y.mul(sz)), v.x.mul(sz).add(v.y.mul(cz)), v.z)); v.assign(vec3(v.x, v.y.mul(cx).sub(v.z.mul(sx)), v.y.mul(sx).add(v.z.mul(cx)))); }
+        });
+        const yaw = v => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
+        g.assign(yaw(g).mul(vec3(1, grow, 1))); n.assign(yaw(n)); normalLocal.assign(n); way.assign(n);
+        const foot = vec3(a.x, a.y.mul(grow), a.z).toVar(); from.assign(g.add(foot.sub(lensU)));
+        // no two alike: each its own shade, a little warmer or colder (colours are stored halved, so a tint may brighten)
+        const shade = seed.mul(.34).add(.83).toVar(), warm = fract(seed.mul(7.31)).sub(.5).mul(.1).toVar();
+        tint.assign(attribute('color', 'vec4').mul(vec4(vec3(shade.mul(float(1).add(warm)), shade, shade.mul(float(1).sub(warm))).mul(2), 1)));
+        return g.add(foot);
+      })();
+      return { node, from: varying(from, 'vFrom'), way: varying(way, 'vWay'), tint: varying(tint, 'vTint') };
+    }
     // One material per texture set and detail; `flat` drops the normal map (far shapes).
     function solid(arr, { flat = false, macro = false } = {}) {
       if (tier.bare) return short(arr, macro);
       const m = precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 }));
       m.name = NAME + '-' + (macro ? 'macro' : flat ? 'far' : 'near');
-      m.positionNode = placed(macro);
+      const on = tier.lean && !tier.bare && (flat || macro || tier.shadows) && THREE.LightingModel ? stands(macro) : null;     // (high and medium of a world that keeps its light short: brisk())
+      m.positionNode = on ? on.node : placed(macro);
       const layer = varying(attribute('_layer', 'vec4').x.mul(255), 'vLayer').setInterpolation('flat'), seed = varying(fract(numbers()[1].w), 'vSeed').setInterpolation('flat');
       const kind = metals || lives ? varying(alone ? TSL.step(.5, attribute('_layer', 'vec4').zw) : attribute('_layer', 'vec4').zw, 'vKind').setInterpolation('flat') : null;   // (x: its glow is `live`; y: how much of a metal it is)
       const tint = varying(attribute('color', 'vec4').mul(vec4(2, 2, 2, 1)), 'vTint');   // (stored halved, so a tint may brighten)
@@ -464,7 +584,7 @@
       const col = arr ? texture(arr.color, uv()).depth(L) : vec4(.5, .5, .5, 1), det = arr ? texture(arr.detail, uv()).depth(L) : vec4(.5, .5, .85, 1);   // (color.a: how rough; detail: the normal's x and y)
       // no two alike: each its own shade, a little warmer or colder
       const shade = seed.mul(.34).add(.83), warm = fract(seed.mul(7.31)).sub(.5).mul(.1);
-      const base = col.rgb.mul(tint.rgb).mul(vec3(shade.mul(float(1).add(warm)), shade, shade.mul(float(1).sub(warm))));
+      const base = on ? col.rgb.mul(on.tint.rgb) : col.rgb.mul(tint.rgb).mul(vec3(shade.mul(float(1).add(warm)), shade, shade.mul(float(1).sub(warm))));
       m.colorNode = base;
       m.roughnessNode = (arr ? col.a : float(.85)).mul(.75).add(.25);
       if (!flat && arr) {
@@ -472,9 +592,10 @@
         m.normalNode = TSL.normalMap(vec3(det.r, det.g, z.mul(.5).add(.5)), float(1));
       }
       if (metals) m.metalnessNode = kind.y;
-      const glow = base.mul(tint.a).mul(night.mul(5).add(.8));
+      const glow = base.mul(on ? on.tint.a : tint.a).mul(night.mul(5).add(.8));
       m.emissiveNode = lives ? glow.mul(mix(float(1), live(TSL.positionWorld), kind.x)) : glow;
       if (macro) { m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; m.customProgramCacheKey = () => NAME + '-macro-' + m.id; }
+      if (on) return brisk(sober(m), { on: { ...on, beats: lives ? kind.x : null }, relief: !flat && arr ? det.xy : null, metal: metals ? kind.y : null, glow, beats: lives ? kind.x.mul(on.tint.a) : null, thin: macro });
       return sober(m, !tier.shadows && flat);
     }
     let mats = null, wardrobe = null; const made = new Set(); let metals = false, lives = false;   // (whether any surface of the kit is a metal, any part `live`)
@@ -738,18 +859,22 @@
     }
     // The nearest lamps, as many as the quality allows: counted by distance first, so none is sorted.
     function lightLamps(ex, ez, ox, oz) {
-      const rings = lamps.far, a = lamps.data.array; rings.fill(0); let n = 0;
-      const ring = v => { const dx = v.x - ex, dz = v.z - ez; return Math.min(33, Math.sqrt(dx * dx + dz * dz) / LAMP_FAR * 33 | 0); };
-      for (let i = 0; i < activeN; i++) { const l = active[i].lamps; for (let k = 0; k < l.length; k++) rings[ring(l[k])]++; }
-      let limit = 0; for (let sum = 0; limit < 33 && (sum += rings[limit]) <= tier.lamps; limit++);
+      const rings = lamps.far, a = lamps.data.array, most = tier.lamps; rings.fill(0); lampsAt.x = ex; lampsAt.z = ez; let n = 0, m = 0;
+      // (the ring of each lamp in reach, in the order of the blocks; one out of reach is in none)
       for (let i = 0; i < activeN; i++) {
-        const l = active[i].lamps;
-        for (let k = 0; k < l.length && n < tier.lamps; k++) { const v = l[k]; if (ring(v) >= limit) continue; const on = world.strength(v); if (on <= 0) continue; const c = colorOf(v.color), o = n++ * 8; a[o] = v.x - ox; a[o + 1] = v.y; a[o + 2] = v.z - oz; a[o + 3] = v.size * 1.6; a[o + 4] = c[0] * on; a[o + 5] = c[1] * on; a[o + 6] = c[2] * on; a[o + 7] = +v.live || 0; }
+        const b = active[i], l = b.lamps; if (l.length === 0 || edgeDistance(b.bx, b.bz, ex, ez) > LAMP_FAR + 16) continue; if (m + l.length > ringOf.length) { const more = new Uint8Array((m + l.length) * 2); more.set(ringOf); ringOf = more; }
+        for (let k = 0; k < l.length; k++) { const v = l[k], dx = v.x - ex, dz = v.z - ez, r = Math.min(33, Math.sqrt(dx * dx + dz * dz) / LAMP_FAR * 33 | 0); ringOf[m++] = r; rings[r]++; }
+      }
+      let limit = 0; for (let sum = 0; limit < 33 && (sum += rings[limit]) <= most; limit++); m = 0;
+      for (let i = 0; i < activeN && n < most; i++) {
+        const b = active[i], l = b.lamps; if (l.length === 0 || edgeDistance(b.bx, b.bz, ex, ez) > LAMP_FAR + 16) continue;
+        for (let k = 0; k < l.length && n < most; k++) { if (ringOf[m + k] >= limit) continue; const v = l[k], on = world.strength(v); if (on <= 0) continue; const c = colorOf(v.color), o = n++ * 8; a[o] = v.x - ox; a[o + 1] = v.y; a[o + 2] = v.z - oz; a[o + 3] = v.size * 1.6; a[o + 4] = c[0] * on; a[o + 5] = c[1] * on; a[o + 6] = c[2] * on; a[o + 7] = +v.live || 0; }
+        m += l.length;
       }
       if (!n) a[3] = 0;                               // (one of no size stays, so its pipeline exists from the start)
       lamps.mesh.geometry.instanceCount = Math.max(1, n); send(lamps.data, Math.max(1, n) * 8);
     }
-    const RANGE = { start: 0, count: 0 };
+    const lampsAt = { x: 1e9, z: 1e9 }; let ringOf = new Uint8Array(1024);
     function send(data, count) { data.updateRanges.length = 0; const r = data.range || (data.range = { start: 0, count: 0 }); r.count = count; data.updateRanges.push(r); data.needsUpdate = true; stats.bytes += count * 4; }
 
     /* ---------- the ground's masks: a wrapped window of the world round the survivor ---------- */
@@ -893,6 +1018,13 @@
 
     /* ---------- the list, made anew ---------- */
     const see = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, angle: 1 }, from = { x: 1e9, y: 0, z: 0, n: -1, world: null }; let quick = false;   // (from: where the walls were looked at last)
+    // How far the eye is from there, squared. FAR: too far for the list, or the walls, of that place.
+    const off = p => (see.x - p.x) ** 2 + (see.y - p.y) ** 2 + (see.z - p.z) ** 2, FAR = STEP * STEP * .9; let soon = false;      // (soon: the walls are looked at, the list is due)
+    // What the next list needs to know of the place, not of where one looks: the walls round it.
+    function lookOut() {
+      for (let i = 0; i < activeN; i++) if (!active[i].screens) active[i].screens = P.screens(active[i]);
+      list.skyline(active, activeN, see.x, see.y, see.z); from.x = see.x; from.y = see.y; from.z = see.z; from.n = activeN; from.world = world;
+    }
     function refill() {
       const t0 = performance.now(), ox = origin.x, oz = origin.z;
       if (towersOf !== world) {
@@ -907,10 +1039,8 @@
       if (!sunKnown) { sun.hw = sun.hh = tier.near; sun.reach = tier.near * 1.42; }
       sunWas.cx = sun.cx; sunWas.cy = sun.cy; sunWas.rx = sun.rx; sunWas.ux = sun.ux; sunWas.uz = sun.uz;
       // (blocks that arrive one by one only add walls: they are looked at once the last has come, or at the next step)
-      if (P.screens && (see.x !== from.x || see.y !== from.y || see.z !== from.z || from.n !== activeN && !stats.waiting || from.world !== world)) {
-        for (let i = 0; i < activeN; i++) if (!active[i].screens) active[i].screens = P.screens(active[i]);
-        list.skyline(active, activeN, see.x, see.y, see.z); from.x = see.x; from.y = see.y; from.z = see.z; from.n = activeN; from.world = world;
-      }
+      // (nor do they change when one only turns: what was seen from less than a STEP away still holds)
+      if (P.screens && (off(from) > FAR || from.n !== activeN && !stats.waiting || from.world !== world)) lookOut();
       let count = list.make(packs, n, see, tier.shadows ? sun : null, ox, oz); write(count);
       // too many triangles (a forest from above): shapes give way sooner, little by little, or at once if it is far too many
       for (let i = 0; i < 4; i++) {
@@ -919,8 +1049,8 @@
         list.ease = Math.max(.3, list.ease * Math.max(.7, Math.sqrt(tier.most / all) * .98)); if (all < tier.most * 1.2) break;
         count = list.make(packs, n, see, tier.shadows ? sun : null, ox, oz); write(count);
       }
-      stats.ease = list.ease; if (lamps) lightLamps(see.x, see.z, ox, oz);
-      dirty = false; last.x = see.x; last.y = see.y; last.z = see.z; last.fx = see.fx; last.fy = see.fy; last.fz = see.fz;
+      stats.ease = list.ease; if (lamps && (dirty || (see.x - lampsAt.x) ** 2 + (see.z - lampsAt.z) ** 2 > FAR)) lightLamps(see.x, see.z, ox, oz);
+      dirty = soon = false; last.x = see.x; last.y = see.y; last.z = see.z; last.fx = see.fx; last.fy = see.fy; last.fz = see.fz;
       stats.blocks = activeN; stats.instances = count; stats.clipped = list.clipped; stats.hidden = list.hidden; stats.refillMs = performance.now() - t0; stats.refills++;
     }
     // Each object's two lists of draws: what is seen, what casts. On WebGPU a draw's things begin where the last one's end: so
@@ -944,25 +1074,31 @@
     // What an object draws, the nearest first, so that what they hide is never painted. Houses of one kind that stand near are
     // drawn one by one (WebGPU; not on the lowest quality, where the draws cost what the pixels save): the one across the street must not come before what stands in front of the other.
     // CLOSE: metres off; WIDE: half their width; SINGLES: how many draws more an object may make of them.
-    const CLOSE = 20, WIDE = 3, SINGLES = 24, nearer = (a, b) => a.d - b.d;
-    function inTurns(m, singly) {
-      const { n0, n1, n2, start, close, away, flip } = list, ps = m.pieces, turn = m.turns || (m.turns = Array.from({ length: ps.length + SINGLES }, () => ({ p: null, from: 0, n: 0, d: 0 }))); let k = 0, spare = SINGLES;
-      const put = (p, from, n, d) => { const t = turn[k++]; t.p = p; t.from = from; t.n = n; t.d = d; };
-      for (const p of ps) {
-        const g = p.level, n = n0[g] + n1[g]; if (n === 0) continue; const from = start[g] + (flip[g] === 1 ? n2[g] : 0);
-        if (singly && n > 1 && n <= spare + 1 && p.wide > WIDE && close[g] < CLOSE) { spare -= n - 1; for (let i = from; i < from + n; i++) put(p, i, 1, away[i]); } else put(p, from, n, close[g]);
+    // Last time's order (`order`) is nearly right, so each finds its place in a step or two; what is not seen waits at the end.
+    const CLOSE = 20, WIDE = 3, SINGLES = 24;
+    function put(turn, k, p, from, n, d, lead) {
+      const t = turn[k]; let j = k; for (; j > 0 && turn[j - 1].d > d; j--) turn[j] = turn[j - 1];
+      turn[j] = t; t.p = p; t.from = from; t.n = n; t.d = d; t.lead = lead;
+    }
+    function inTurns(m, singly) {                    // how many draws there are in m.turns
+      if (!m.turns) { const n = m.pieces.length; m.turns = Array.from({ length: n + SINGLES }, () => ({ p: null, from: 0, n: 0, d: 0, lead: false })); m.order = m.pieces.slice(); m.spare = new Array(n); }
+      const { n0, n1, n2, start, close, away, flip } = list, turn = m.turns, was = m.order, next = m.spare; let k = 0, o = 0, spare = SINGLES;
+      for (let q = 0; q < was.length; q++) {
+        const p = was[q], g = p.level, n = n0[g] + n1[g]; if (n === 0) continue; const from = start[g] + (flip[g] === 1 ? n2[g] : 0);
+        if (singly && n > 1 && n <= spare + 1 && p.wide > WIDE && close[g] < CLOSE) { spare -= n - 1; for (let i = from; i < from + n; i++) put(turn, k++, p, i, 1, away[i], i === from); } else put(turn, k++, p, from, n, close[g], true);
       }
-      while (k < turn.length) put(null, 0, 0, 1e9);
-      return turn.sort(nearer);
+      for (let i = 0; i < k; i++) if (turn[i].lead) next[o++] = turn[i].p;
+      for (let q = 0; q < was.length; q++) { const p = was[q], g = p.level; if (n0[g] + n1[g] === 0) next[o++] = p; }
+      m.order = next; m.spare = was; return k;
     }
     function write(count) {
       const { n0, n1, n2, start } = list, unit = webgpu ? 1 : joined.index.array.BYTES_PER_ELEMENT, T = webgpu ? null : things.image.data, nil = aloneAt - 3, ones = webgpu && alone !== null, singly = webgpu && !tier.bare; let draws = 0, tris = 0, cd = 0, ct = 0;
       if (ones) { gather.from = gather.end = aloneAt; holder.fill(-1); }
       for (let k = 0; k < meshes.length; k++) {
-        const m = meshes[k], s = m.seen, c = m.cast, ps = m.pieces, cs = m.casts, F = list.flip, to = webgpu ? m.things.array : null; let a = 0, b = 0, at = 0, cb = 0, one = -1;
-        const turn = inTurns(m, singly);
-        for (let i = 0; i < turn.length; i++) {
-          const { p, from, n: seen, d } = turn[i]; if (seen === 0) break; tris += seen * p.count;
+        const m = meshes[k], s = m.seen, c = m.cast, cs = m.casts, F = list.flip, to = webgpu ? m.things.array : null; let a = 0, b = 0, at = 0, cb = 0, one = -1;
+        const many = inTurns(m, singly), turn = m.turns;
+        for (let i = 0; i < many; i++) {
+          const { p, from, n: seen, d } = turn[i]; tris += seen * p.count;
           if (ones && seen === 1 && !(singly && d < CLOSE && p.wide > WIDE) && join1(p, from)) continue;
           if (webgpu) at = copy(to, at, from, seen); else T[(s.table + a) * 4] = from;
           s.starts[a] = p.start * unit; s.counts[a] = p.count; s.many[a++] = seen; draws++;
@@ -1013,8 +1149,10 @@
       if (planned && activeN < 4) { fill(eye, forward); return; }   // a jump: nothing of the place is there yet (prepare() makes this cheap)
       if (planned || wantN || stats.waiting || dirty || maker && maker.inbox.length) make(BUDGET, see.x, see.z);
       stats.missing = 1e9; for (let i = 0; i < wantN; i++) stats.missing = Math.min(stats.missing, edgeDistance(wantX[i], wantZ[i], see.x, see.z));
-      const dx = see.x - last.x, dy = see.y - last.y, dz = see.z - last.z;
-      if (dirty || dx * dx + dy * dy + dz * dz > STEP * STEP * .9 || see.fx * last.fx + see.fy * last.fy + see.fz * last.fz < COS_TURN) refill();
+      const gone = P.screens ? Math.max(off(last), off(from)) : off(last);
+      if (soon || dirty || gone > FAR || see.fx * last.fx + see.fy * last.fy + see.fz * last.fz < COS_TURN) refill();
+      // In a town the walls take as long to look at as the list to make: so they come first, and the list with the next picture.
+      else if (P.screens && gone > SOON * SOON) { lookOut(); if (lamps) lightLamps(see.x, see.z, origin.x, origin.z); soon = true; }
     }
     const COS_TURN = Math.cos(TURN);
     function fill(eye, forward) {
