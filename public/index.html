@@ -16,8 +16,10 @@
   <title>The Hollow: Blackwater Ward</title>
   <link rel="preload" href="fonts/cormorant.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/cormorant-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/barlow-condensed-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="hudfx.css">
+  <link rel="stylesheet" href="menus.css">
   <script type="importmap">
   {
     "imports": {
@@ -263,20 +265,28 @@
 
 <div class="screen form" id="pause" hidden aria-label="Paused">
   <div class="pause-room" id="pauseRoom" hidden><b id="pauseRoomCode"></b><small id="pauseLink"></small></div>
-  <div class="panel wide pause-panel">
-    <p class="lede" id="pauseLede" hidden></p>
-    <div class="settings-grid" aria-label="Game settings">
-      <label class="setting" for="settingsQuality"><span>Graphics quality</span><select id="settingsQuality"><option value="auto">Adaptive</option><option value="low">Performance</option><option value="medium">Balanced</option><option value="high">High</option></select></label>
-      <label class="setting" for="settingsSensitivity"><span>Look sensitivity</span><input type="range" id="settingsSensitivity" min="0.4" max="2.5" step="0.05" value="1" aria-label="Look sensitivity"></label>
-      <label class="setting" for="settingsVolume"><span>Master volume</span><input type="range" id="settingsVolume" min="0" max="1" step="0.05" value="0.7" aria-label="Master volume"></label>
+  <div class="pause-where">
+    <p class="pause-code" id="pauseCode"></p>
+    <h1 class="pause-name" id="pauseName">Paused</h1>
+    <p class="pause-run" id="pauseRun"></p>
+    <p class="pause-goal" id="pauseLede" hidden></p>
+    <nav class="big-list" aria-label="Paused game">
+      <button type="button" class="primary" id="resumeBtn">Resume</button>
+      <button type="button" id="pauseMenuBtn">Main menu</button>
+    </nav>
+  </div>
+  <div class="pause-sheet">
+    <div class="settings-list" aria-label="Game settings">
+      <label class="setting" for="settingsQuality"><span>Graphics</span><select id="settingsQuality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+      <label class="setting" for="settingsSensitivity"><span>Look speed</span><input type="range" id="settingsSensitivity" min="0.4" max="2.5" step="0.05" value="1" aria-label="Look sensitivity"></label>
+      <label class="setting" for="settingsVolume"><span>Volume</span><input type="range" id="settingsVolume" min="0" max="1" step="0.05" value="0.7" aria-label="Master volume"></label>
       <label class="setting" for="settingsMotion"><span>Camera motion</span><input type="checkbox" id="settingsMotion" checked></label>
       <label class="setting touch-setting" for="settingsAimAssist"><span>Aim assist</span><input type="checkbox" id="settingsAimAssist" checked></label>
       <label class="setting touch-setting" for="settingsVibration"><span>Vibration</span><input type="checkbox" id="settingsVibration" checked></label>
       <label class="setting touch-setting" for="settingsFullscreen"><span>Full screen</span><input type="checkbox" id="settingsFullscreen" checked></label>
       <label class="setting effects-setting" for="settingsEffects"><span>Disturbing effects</span><input type="checkbox" id="settingsEffects" checked aria-label="Disturbing effects"></label>
     </div>
-    <div class="btns"><button type="button" class="primary" id="resumeBtn">Resume</button><button type="button" class="quiet" id="pauseMenuBtn">Menu</button></div>
-    <div class="note"><a class="link" href="models/eclipse/CREDITS.html" target="_blank" rel="noopener">Credits</a></div>
+    <a class="pause-credits" href="models/eclipse/CREDITS.html" target="_blank" rel="noopener">Credits</a>
   </div>
 </div>
 

@@ -2929,7 +2929,13 @@ document.addEventListener('pointerlockchange',()=>{if(!(controls?controls.touch:
 function releaseInput(){useHeld=false;for(const k in keys)keys[k]=false;mouseDown=false;fireQueued=false;aiming=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;P.jumpBuffer=0;P.running=false;}
 addEventListener('blur',()=>{if(state==='play')pause();releaseInput();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(state==='play')pause();releaseInput();}});
-function pause(){if(state==='pause')return;if(!NET.inGame)settleQuality();audioPause();prevState=state;state='pause';gateSound();releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,rl=NET.g&&NET.g.relayed?NET.g.relayed():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?(rl?'Relay link (UDP)':'Direct link'):'Through the server';el.classList.toggle('slow',!!n&&d<n);}showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
+// The pause menu's left side: which level this is and how the run stands.
+function pauseReadout(){
+  const f=FLOOR(),n=ROUTE.indexOf(floor)+1,score=runScore();
+  $('pauseName').textContent=f.name;$('pauseCode').textContent=n?`Level ${n}`:'Paused';
+  $('pauseRun').textContent=[fmtTime(elapsed).replace(/\.\d$/,''),`${score.kills} ${score.kills===1?'kill':'kills'}`,`${fmtScore(score.points)} points`].join('   ');
+}
+function pause(){if(state==='pause')return;if(!NET.inGame)settleQuality();audioPause();prevState=state;state='pause';gateSound();releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,rl=NET.g&&NET.g.relayed?NET.g.relayed():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?(rl?'Relay link (UDP)':'Direct link'):'Through the server';el.classList.toggle('slow',!!n&&d<n);}pauseReadout();showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
 addEventListener('resize',()=>{renderRequested=true;renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
 // A lost GPU device (WebGPU) or WebGL context pauses play; the renderer is rebuilt on the same canvas once the
 // device is back, because WebGPURenderer cannot restore a lost backend itself.

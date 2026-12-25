@@ -1,0 +1,104 @@
+/* The menus: main menu, name, Multiplay and pause. One look for all four: the world fills the screen, the words stand on
+   the left in a condensed face, and one torn red slab marks what is picked. Red means "this one" and nothing else. */
+@font-face { font-family: "Barlow Condensed"; src: url("fonts/barlow-condensed-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url("fonts/barlow-condensed-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+.screen.entry, #pause {
+  --ink: #060807; --bone: #ece7db; --dim: #a5aba2; --faint: #7d847c; --blood: #b3201a; --sodium: #e5b071;
+  --hair: rgba(214, 224, 210, .16);
+  --face: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", var(--font-ui);
+  --edge: max(clamp(22px, 5.4vw, 104px), env(safe-area-inset-left, 0px));
+  --edge-right: max(clamp(22px, 5.4vw, 104px), env(safe-area-inset-right, 0px));
+  --torn: polygon(0 9%, 3% 0, 31% 5%, 58% 1%, 84% 6%, 98% 2%, 100% 34%, 98.6% 58%, 99.6% 93%, 71% 97%, 46% 94%, 17% 100%, 1% 95%, .8% 52%);
+  color: var(--bone); font-family: var(--face); font-weight: 500;
+}
+
+/* Big words: Resume, Play, Create. */
+.big-list { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0 0 0 -18px; }
+.big-list button { position: relative; isolation: isolate; min-height: 52px; padding: 4px 26px 6px 18px; border: 0; background: none; color: var(--dim); font: 600 clamp(28px, 2.5vw, 40px)/1.1 var(--face); letter-spacing: .015em; text-align: left; text-transform: uppercase; }
+.big-list button::before { content: ""; position: absolute; inset: 3px 0; z-index: -1; background: var(--blood); clip-path: var(--torn); transform: scaleX(0); transform-origin: 0 50%; transition: transform .16s cubic-bezier(.2, .8, .2, 1); }
+.big-list button.primary { color: #fff; }
+.big-list button.primary::before, .big-list button:hover::before, .big-list button:focus-visible::before { transform: none; }
+/* One slab at a time: it leaves the first word when another is pointed at. */
+.big-list:has(button:not(.primary):hover) .primary:not(:hover)::before, .big-list:has(button:not(.primary):focus-visible) .primary:not(:hover)::before { transform: scaleX(0); }
+.big-list button:hover, .big-list button:focus-visible { color: #fff; }
+.big-list button:focus-visible { outline: 2px solid var(--bone); outline-offset: 1px; }
+.big-list button:active::before { filter: brightness(.8); }
+
+/* Pause: the level stays on screen, stopped, sunk into the dark on the left where the words are. */
+#pause { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 430px); align-items: stretch; justify-content: stretch; gap: 0; padding: 0; overflow: hidden auto; scrollbar-gutter: auto; scrollbar-width: none;
+  background: linear-gradient(90deg, rgba(4, 7, 6, .9) 0%, rgba(4, 7, 6, .66) 34%, rgba(4, 7, 6, .2) 66%, rgba(4, 7, 6, .3) 100%), linear-gradient(0deg, rgba(4, 7, 6, .72), transparent 46%); }
+#pause[hidden] { display: none; }
+.pause-where { align-self: end; min-width: 0; padding: 40px 24px max(clamp(28px, 7vh, 72px), env(safe-area-inset-bottom, 0px)) var(--edge); }
+.pause-code { margin: 0 0 4px; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.2; color: var(--sodium); }
+.pause-name { margin: 0 0 0 -.03em; font: 600 clamp(52px, 7.4vw, 124px)/.86 var(--face); letter-spacing: -.012em; text-transform: uppercase; text-wrap: balance; color: var(--bone); }
+.pause-run { margin: 16px 0 0; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.3; font-variant-numeric: tabular-nums; white-space: pre-wrap; color: var(--dim); }
+.pause-goal { margin: 8px 0 0; max-width: 36ch; font-size: 18px; line-height: 1.35; color: var(--dim); }
+.pause-where .big-list { margin-top: clamp(22px, 5vh, 52px); }
+.pause-sheet { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: max(28px, env(safe-area-inset-top, 0px)) max(32px, env(safe-area-inset-right, 0px)) 28px 32px; background: rgba(5, 8, 7, .8); border-left: 1px solid var(--hair); }
+.pause-credits { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; font-size: 16px; color: var(--faint); text-decoration: none; }
+.pause-credits:hover { color: var(--bone); text-decoration: underline; text-underline-offset: 4px; }
+.pause-room { position: absolute; left: var(--edge); top: max(22px, env(safe-area-inset-top, 0px)); display: flex; align-items: baseline; gap: 12px; }
+.pause-room[hidden] { display: none; }
+.pause-room b { font: 600 34px/1 var(--face); letter-spacing: .1em; color: var(--bone); -webkit-user-select: all; user-select: all; }
+.pause-room small { font-size: 16px; color: #86cf96; }
+.pause-room small.slow { color: var(--sodium); }
+.pause-room small:empty { display: none; }
+/* The voice buttons have the top right corner in co-op. */
+#pause:has(.pause-room:not([hidden])) .pause-sheet { padding-top: 84px; }
+body:has(#pause:not([hidden])) #iosFull { display: none; }
+
+/* Settings: a name, a control, a hairline. */
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 54px; border-bottom: 1px solid var(--hair); font-size: 19px; line-height: 1.15; color: var(--bone); cursor: pointer; }
+.setting:last-child { border-bottom: 0; }
+.setting:has(.choice) { flex-wrap: wrap; gap: 8px 20px; padding: 0 0 14px; }
+.setting:has(.choice) > span:first-child { padding-top: 2px; }
+.choice-source { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.choice { display: flex; flex: 1 0 100%; border: 1px solid var(--hair); }
+.choice > span { flex: 1 1 0; display: grid; place-items: center; min-height: 44px; font-size: 18px; color: var(--dim); border-left: 1px solid var(--hair); transition: background-color .15s, color .15s; }
+.choice > span:first-child { border-left: 0; }
+.choice > span:hover { color: var(--bone); background: rgba(236, 231, 219, .07); }
+.choice > .on, .choice > .on:hover { background: var(--bone); color: #0b0e0c; font-weight: 600; }
+.choice-source:focus-visible + .choice { outline: 2px solid var(--bone); outline-offset: 2px; }
+.setting input[type="range"] { -webkit-appearance: none; appearance: none; width: 190px; min-width: 0; height: 44px; margin: 0; background: linear-gradient(90deg, var(--sodium) calc(var(--at, .5) * 100%), rgba(236, 231, 219, .2) 0) 50% / 100% 3px no-repeat; cursor: pointer; touch-action: none; }
+.setting input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 26px; border: 0; border-radius: 1px; background: var(--bone); }
+.setting input[type="range"]::-moz-range-thumb { width: 12px; height: 26px; border: 0; border-radius: 1px; background: var(--bone); }
+.setting input[type="checkbox"] { -webkit-appearance: none; appearance: none; flex: 0 0 auto; width: 50px; height: 26px; margin: 0; border: 1px solid rgba(236, 231, 219, .36); border-radius: 1px; background: linear-gradient(var(--dim), var(--dim)) 3px 50% / 18px 18px no-repeat; transition: background-position .16s cubic-bezier(.2, .8, .2, 1), background-color .16s; cursor: pointer; }
+.setting input[type="checkbox"]:checked { border-color: var(--sodium); background-color: var(--sodium); background-image: linear-gradient(#14100a, #14100a); background-position: 27px 50%; }
+.setting input:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
+
+/* Upright phones: the level's name and the big words first, then the settings; the page scrolls if it must. */
+@media (max-width: 760px) and (orientation: portrait) {
+  #pause { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; background: linear-gradient(0deg, rgba(4, 7, 6, .96) 46%, rgba(4, 7, 6, .72) 70%, rgba(4, 7, 6, .5)); }
+  .pause-where { padding: max(56px, env(safe-area-inset-top, 0px)) 22px 18px; }
+  .pause-name { font-size: clamp(50px, 16vw, 84px); }
+  .pause-run { margin-top: 10px; }
+  .pause-where .big-list { margin-top: 18px; }
+  .pause-sheet { padding: 0 22px max(16px, env(safe-area-inset-bottom, 0px)); border: 0; background: none; }
+  .setting { min-height: 48px; }
+}
+/* Phones held sideways: everything fits without scrolling. */
+@media (max-height: 520px) and (orientation: landscape) {
+  #pause { grid-template-columns: minmax(0, 1fr) minmax(300px, 46%); }
+  .pause-where { padding: 14px 18px max(16px, env(safe-area-inset-bottom, 0px)) max(26px, env(safe-area-inset-left, 0px)); }
+  .pause-code, .pause-run { font-size: 16px; }
+  .pause-name { font-size: clamp(38px, 7vw, 60px); }
+  .pause-run { margin-top: 8px; }
+  .pause-where .big-list { margin-top: 14px; gap: 0; }
+  .big-list button { min-height: 46px; font-size: 27px; }
+  .pause-sheet { padding: 8px max(20px, env(safe-area-inset-right, 0px)) 6px 20px; }
+  .settings-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 22px; }
+  .setting { min-height: 44px; gap: 10px; font-size: 16px; }
+  .setting:has(.choice) { grid-column: 1 / -1; flex-wrap: nowrap; padding: 0 0 6px; }
+  .setting:has(.choice) > span:first-child { padding: 0; }
+  .choice { flex: 0 1 74%; }
+  .choice > span { min-height: 38px; font-size: 16px; }
+  .setting:has([type="range"]) { grid-column: 1 / -1; }
+  .setting > span:first-child { white-space: nowrap; }
+  .setting input[type="checkbox"] { width: 40px; height: 22px; background-size: 14px 14px; }
+  .setting input[type="checkbox"]:checked { background-position: 21px 50%; }
+  .setting input[type="range"] { width: 60%; height: 40px; }
+  .pause-credits { position: absolute; left: max(26px, env(safe-area-inset-left, 0px)); top: 8px; margin: 0; font-size: 15px; }
+  #pause:has(.pause-room:not([hidden])) .pause-sheet { padding-top: 8px; padding-bottom: 60px; }
+  #pause:has(.pause-room:not([hidden])) .pause-credits { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .big-list button::before, .setting input, .choice > span { transition: none; } }

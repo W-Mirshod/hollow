@@ -99,8 +99,6 @@ kbd { font: 10px var(--font-mono); border: 1px solid var(--line); border-radius:
 .screen { --bone: #f0ece9; --ash: #aaa3a5; --ember: #f17880; --blood: #c82f40; --rust: #71313a; --line: rgba(210, 190, 195, .18); --surface: #111013; background: radial-gradient(ellipse at 80% 20%, #271014, transparent 65%), #09090b; scrollbar-color: #593039 #09090b; }
 .screen .btns button.primary { background: #be2638; color: #fff4f3; border-color: #df3e50; box-shadow: none; }
 .screen .btns button.primary:hover { background: #d53245; border-color: #fa6575; }
-.screen .setting select { background: #161114; }
-.screen .setting input { accent-color: #db4052; }
 /* Opening screens: a dark ward wall that only the player's torch reveals. The wall
    and title sit under .torchlight and the controls above it, so every control stays
    readable. menu.js aims the light; without it the light rests on the title. */
@@ -294,17 +292,6 @@ kbd { font: 10px var(--font-mono); border: 1px solid var(--line); border-radius:
 .codeRow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .codeRow code, .codeRow input { font: 12px var(--font-mono); background: rgba(216, 208, 194, .045); color: var(--bone); border: 1px solid var(--line); border-radius: 0; padding: 14px; word-break: break-all; min-width: 0; flex: 1 1 180px; }
 .codeRow button { color: var(--ember); }
-.settings-grid { border-block: 1px solid var(--line); padding-block: 8px; }
-.setting { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; font-size: 13px; color: var(--bone); }
-.setting > span { display: flex; flex-direction: column; gap: 5px; }
-.setting small { font-size: 11px; line-height: 1.5; color: var(--ash); }
-.setting select { background: #17211b; color: var(--bone); border: 1px solid var(--line); border-radius: 3px; padding: 9px 26px 9px 10px; max-width: 45%; }
-.setting input[type="range"] { accent-color: #d4b393; width: 155px; min-width: 90px; max-width: 40%; height: 44px; }
-.setting { min-height: 48px; cursor: pointer; }
-.setting select { min-height: 44px; }
-.setting:focus-within { background: rgba(219, 219, 198, .04); }
-.effects-setting { border-top: 1px dashed var(--line); }
-.setting input[type="checkbox"] { width: 21px; height: 21px; accent-color: #d4b393; flex: 0 0 auto; }
 .no-script { position: fixed; inset: 0; z-index: 30; background: var(--void); display: grid; place-content: center; padding: 30px; text-align: center; }
 
 /* Gameplay HUD is pointer-transparent except explicit touch controls. */
@@ -463,11 +450,6 @@ body.touch-mode .field-telemetry { display: none; }
   .title { font-size: 58px; }
   .lede { font-size: 14px; }
   .btns button { font-size: 11px; min-height: 46px; }
-  .settings-grid { padding: 0; }
-  .setting { gap: 12px; }
-  .setting small { font-size: 10px; max-width: 210px; }
-  .setting select { max-width: 43%; font-size: 11px; }
-  .setting input[type="range"] { width: 115px; }
   .board li { gap: 7px; }
   .field-telemetry { display: none; }
   body:not(.touch-mode) .field-guidance { width: calc(100vw - 36px); }
@@ -487,25 +469,6 @@ body.touch-mode .field-telemetry { display: none; }
 @media (max-height: 520px) and (orientation: landscape) {
   :root { --safe-top: max(12px, env(safe-area-inset-top, 0px)); --safe-bottom: max(10px, env(safe-area-inset-bottom, 0px)); --safe-left: max(18px, env(safe-area-inset-left, 0px)); --safe-right: max(18px, env(safe-area-inset-right, 0px)); }
   .screen { padding-block: max(12px, env(safe-area-inset-top, 0px)); }
-  .screen:not(#menu) .panel.pause-panel { padding-top: 10px; }
-    .panel.pause-panel { max-width: 880px; display: grid; grid-template-columns: .8fr 1.2fr; gap: 6px 20px; }
-  .pause-panel > .overline { grid-column: 1; grid-row: 1; }
-  .pause-panel > .title { grid-column: 1; grid-row: 2; font-size: 48px; }
-  .pause-panel > .lede { grid-column: 1; grid-row: 3; font-size: 12px; line-height: 1.65; }
-  .pause-panel > .rules { display: none; }
-  .pause-panel > .btns { grid-column: 1; grid-row: 4; align-self: start; gap: 8px; }
-  .pause-panel > .btns button { padding: 10px 12px; min-height: 43px; font-size: 10px; gap: 10px; }
-  .pause-panel > .settings-grid { grid-column: 2; grid-row: 1 / 5; padding: 3px 0; }
-  .pause-panel > .note { grid-column: 1 / -1; grid-row: 5; font-size: 9px; }
-  .pause-panel .setting { padding: 3px 0; gap: 10px; font-size: 11px; min-height: 44px; }
-  .pause-panel .setting small { font-size: 9px; line-height: 1.35; }
-  .pause-panel .setting:not(.effects-setting) small { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .pause-panel .setting > span { gap: 3px; }
-  .pause-panel .setting select { min-width: 0; }
-  .pause-panel .setting input[type="checkbox"] { margin-right: 0; }
-  .pause-panel .setting input[type="range"] { margin-block: 0; }
-  .pause-panel .setting select { padding: 7px 8px; font-size: 10px; max-width: 45%; }
-  .pause-panel .setting input[type="range"] { width: 105px; min-width: 65px; }
   body.touch-mode #horrorCaption { bottom: 201px; max-width: min(50vw, calc(100vw - 364px)); font-size: 11px; }
   .touch-button svg { width: 17px; height: 17px; }
   .touch-fire svg { width: 23px; height: 23px; }
@@ -615,14 +578,6 @@ body.open-floor .map-legend, body.open-floor #floorTint { display: none; }
 /* Screens (lobby, pause, report): out of the way in a corner. */
 body:has(#hud[hidden]) #voice { left: auto; right: var(--safe-right); top: var(--safe-top); align-items: flex-end; }
 body:has(#hud[hidden]) .voice-panel { left: auto; right: var(--safe-right); }
-/* Co-op pause: the room code in the corner opposite voice chat, with the panel kept clear of it. */
-.pause-room { position: absolute; left: var(--safe-left); top: var(--safe-top); display: flex; align-items: baseline; gap: 10px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 11px; color: var(--ash); }
-.pause-room[hidden] { display: none; }
-.pause-room small { font-size: 11px; color: #7fcf8f; }
-.pause-room small:empty { display: none; }
-.pause-room small.slow { color: #e8b85a; }
-.pause-room b { font: 700 22px/1 var(--font-ui); letter-spacing: .12em; color: var(--bone); user-select: all; }
-#pause:has(.pause-room:not([hidden])) { padding-top: calc(var(--safe-top) + 52px); }
 /* Phones and tablets in play: under the map, as the thumbs have both lower corners. Portrait: under the left buttons. */
 body.touch-mode:not(:has(#hud[hidden])) #voice { left: 0; right: 0; top: calc(var(--safe-top) + 116px); align-items: center; }
 body.touch-mode .voice-bar button { width: 40px; height: 40px; }
@@ -869,13 +824,6 @@ body .feedback-stack #msg { padding: 5px 18px; }
 .down-track { width: 140px; height: 2px; }
 #downNote { font-size: 10px; letter-spacing: .12em; }
 
-/* Pause: one tight card instead of a page. */
-.screen#pause .panel.pause-panel { max-width: 27rem; gap: 12px; padding: 16px 20px 12px; border: 1px solid rgba(210, 190, 195, .14); border-top: 2px solid var(--blood); border-radius: 4px; background: rgba(13, 11, 12, .86); }
-#pause .settings-grid { border: 0; padding: 0; }
-#pause .setting { min-height: 40px; padding: 4px 0; font-size: 12.5px; border-bottom: 1px solid rgba(210, 190, 195, .07); }
-#pause .effects-setting { border-top: 0; }
-#pause .btns button { min-height: 40px; padding: 8px 16px; }
-#pause .note { margin-top: -4px; }
 
 /* Desktop, narrower windows. */
 @media (max-width: 900px) {
@@ -955,15 +903,6 @@ body.touch-mode #horrorCaption { font-size: 13px; }
   body.touch-mode .ride-count { top: calc(var(--safe-top) + 62px); }
   body.touch-mode .ride-speed { font-size: 16px; }
   body.touch-mode .ride-stats { font-size: 7.5px; letter-spacing: .06em; }
-  /* Short landscape screens: settings in two columns, the buttons in a row under them. */
-  .screen#pause .panel.pause-panel { display: flex; flex-direction: column; padding: 10px 16px 8px; gap: 8px; max-width: 760px; }
-  #pause .pause-panel > .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(12px, 3vw, 28px); }
-  #pause .setting > span { min-width: 0; overflow-wrap: anywhere; }
-  #pause .setting input[type="range"] { width: clamp(56px, 14vw, 120px); min-width: 0; }
-  #pause .setting select { max-width: 52%; min-width: 0; padding: 6px; }
-  #pause .setting { min-height: 40px; padding: 0; }
-  #pause .pause-panel > .btns { flex-direction: row; }
-  #pause .pause-panel > .note { margin-top: -2px; }
 }
 
 @media (max-width: 620px) and (max-height: 520px) and (orientation: landscape) { body.touch-mode { --dial-w: 170px; } }

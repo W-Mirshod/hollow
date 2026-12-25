@@ -224,3 +224,36 @@
   tip.addEventListener('click', () => tip.remove());
   document.body.appendChild(tip);
 })();
+
+// Settings controls (pause menu). The real select, sliders and boxes stay in charge: game.js reads and writes them.
+// The quality list gets a row of buttons, so every choice is on screen and one tap away; sliders fill up to their knob.
+(() => {
+  const quality = document.getElementById('settingsQuality'), pause = document.getElementById('pause');
+  if (!quality || !pause) return;
+  const row = document.createElement('span');
+  row.className = 'choice'; row.setAttribute('aria-hidden', 'true');
+  const buttons = Array.from(quality.options, option => {
+    const button = document.createElement('span');
+    button.textContent = option.textContent; button.dataset.value = option.value;
+    row.appendChild(button);
+    return button;
+  });
+  quality.classList.add('choice-source');
+  quality.after(row);
+  row.addEventListener('click', event => {
+    const picked = event.target.closest('[data-value]');
+    event.preventDefault();
+    if (!picked || picked.dataset.value === quality.value) return;
+    quality.value = picked.dataset.value;
+    quality.dispatchEvent(new Event('input', { bubbles: true }));
+    quality.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const sliders = Array.from(pause.querySelectorAll('input[type="range"]'));
+  const sync = () => {
+    for (const button of buttons) button.classList.toggle('on', button.dataset.value === quality.value);
+    for (const slider of sliders) slider.style.setProperty('--at', (slider.value - slider.min) / (slider.max - slider.min));
+  };
+  pause.addEventListener('input', sync);
+  new MutationObserver(sync).observe(pause, { attributes: true, attributeFilter: ['hidden'] });
+  sync();
+})();
