@@ -109,12 +109,14 @@
   const BLOWS = Object.freeze([.3, .9]);
   const STATES = Object.freeze(['rise', 'roam', 'hunt', 'attack', 'down', 'dead', 'toll', 'call', 'sink']);   // (the last two: the Mother's)
   // What the Mother has in hand, by the tricks awake (difficulty.js): 1 a group comes up with her each time she rises again;
-  // 2 half dead, she stands and calls one; 3 she calls again and again, her second blow follows the first (her `twice`, with a
-  // step of `lunge` metres in between), she cuts off whoever is `lost` metres ahead of her in the run, and with the third
+  // 2 half dead, she stands and calls one; 3 she calls again and again, her second blow follows the first (her `twice`), she
+  // cuts off whoever is `lost` metres ahead of her in the run, and with the third
   // altar lit she breaks out for `out` seconds and goes under again.
   //   call: seconds she stands calling: the moment to shoot    sink: seconds until she is under    every: seconds between two calls
   //   from, to: metres from the hunted at which those she calls come up    flank: how near the way out she only comes from the side
-  const MOTHER = Object.freeze({ call: 2.2, sink: 2.6, every: 24, out: 30, lunge: 1.2, from: 24, to: 40, lost: 58, flank: 80, back: .45 });
+  //   step: metres she comes with each blow, by the tricks awake
+  //   back: how much of her health she has when she gets up    held: seconds she stands before what she cannot get past
+  const MOTHER = Object.freeze({ call: 2.2, sink: 2.6, every: 40, out: 30, step: Object.freeze([0, 0, .5, .75]), from: 24, to: 40, lost: 58, flank: 80, back: .45, held: 4 });
   const riseOf = e => e.boss ? 2.6 : 1.5;
   // The bell carries (the first trick): a Bellringer that catches sight of somebody stands and swings its bell for `time`
   // seconds; then all within `reach` metres come. A hit before that, and it does not ring. `again`: seconds until it may.
@@ -470,7 +472,7 @@
     let broke = false, outT = 0, left = 1;          // has she broken out in the ritual; for how much longer; what is left of her health since
     function crown(e) {
       const K = KINDS[e.type], b = D.boss(tier, K, tier.boss ? players : 1);
-      e.hp = e.max = b.hp; e.stats.damage = b.damage; e.blows = tier.tricks >= 3 ? K.twice : K.blows; e.callT = MOTHER.every; e.halved = false;
+      e.hp = e.max = b.hp; e.stats.damage = b.damage; e.blows = tier.tricks >= 3 ? K.twice : K.blows; e.callT = MOTHER.every; e.halved = false; e.jam = 0; e.jamX = e.pos.x; e.jamZ = e.pos.z;
       if (st.stage === 'ritual') { broke = true; outT = MOTHER.out; } else { e.hp = Math.round(e.max * left); left = 1; }
       return e;
     }
@@ -486,13 +488,22 @@
         const t = targets.find(q => keyOf(q) === e.prey); if (t) face(e, t, dt * 4);
         if (e.t > MOTHER.call) { e.state = 'hunt'; e.t = 0; e.goal = e.goal || { x: e.pos.x, z: e.pos.z }; } return true;
       }
-      if (e.state === 'attack') {
-        // Between the two blows she comes a step after whoever got out of the first.
-        const t = e.blows.length > 2 && e.struck === 1 && e.t < e.blows[0] + .6 && targets.find(q => keyOf(q) === e.prey), d = t ? dist(t, e.pos) : 0;
-        if (d > 1.9) { const k = Math.min(d - 1.9, MOTHER.lunge / .6 * dt); e.pos.x += (t.x - e.pos.x) / d * k; e.pos.z += (t.z - e.pos.z) / d * k; world.resolve(e.pos, girth(KINDS[e.type].radius)); face(e, t, dt * 6); }
+      if (st.stage === 'escape' && tier.tricks >= 3) e.callT -= dt;
+      if (e.state === 'attack' && e.t <= e.blows[e.blows.length - 1]) {
+        e.cool = Math.max(e.cool, .01);          // (none begins before the last is over)
+        // On the harder levels she steps into her blow: whoever only backs away is still in its reach, whoever runs is not.
+        const far = e.struck < e.blows.length - 1 ? MOTHER.step[tier.tricks] || 0 : 0, from = e.struck ? e.blows[e.struck - 1] : 0, over = Math.min(.7, e.blows[e.struck] - from);
+        const t = far && e.t - from < over && targets.find(q => keyOf(q) === e.prey), d = t ? dist(t, e.pos) : 0;
+        if (t) face(e, t, dt * 6);
+        if (d > 1.9) { const k = Math.min(d - 1.9, far / over * dt); e.pos.x += (t.x - e.pos.x) / d * k; e.pos.z += (t.z - e.pos.z) / d * k; world.resolve(e.pos, girth(KINDS[e.type].radius)); }
         return false;
       }
-      if (st.stage === 'escape' && tier.tricks >= 3) e.callT -= dt;
+      if (tier.boss) {
+        // Nobody is safe in a corner she does not fit into: held up, she strikes from a little further off, or (matron) goes round.
+        if (e.state !== 'hunt' || Math.hypot(e.pos.x - e.jamX, e.pos.z - e.jamZ) > 1) { e.jam = 0; e.jamX = e.pos.x; e.jamZ = e.pos.z; } else e.jam += dt;
+        const t = e.jam > .7 && e.cool <= 0 && targets.find(q => keyOf(q) === e.prey), K = KINDS[e.type];
+        if (t && dist(t, e.pos) < K.reach + .5) { e.cool = K.cooldown * tier.react; e.struck = 0; e.state = 'attack'; e.t = 0; e.jam = 0; face(e, t, 1); say(e, 'attack', .9); return true; }
+      }
       const half = tier.tricks >= 2 && !e.halved && e.hp < e.max * .5; if (half) e.halved = true; else if (e.callT > 0) return false;
       e.callT = MOTHER.every; e.state = 'call'; e.t = 0; say(e, 'spot', 1); tell({ type: 'calls' }); summon(e); return true;
     }
@@ -500,12 +511,16 @@
     function matron(dt) {
       if (!targets.length) return;
       const m = mother;
+      // Up out of the ground somewhere else, `from` to `to` metres from t, on the given side. (before: in plain sight, in their way)
+      const inTheWay = (t, from, to, side) => { for (let i = 0; i < 10; i++) { const a = side + rand(-.35, .35), d = rand(from, to), p = world.resolve({ x: t.x + Math.sin(a) * d, z: t.z + Math.cos(a) * d }, 1.15); if (nearestTo(p) >= from && room(p, 1.15)) return p; } return null; };
+      const breaks = (t, from, to, side, before) => { const p = before && inTheWay(t, from, to, side) || comeUp(t, from, to, 1.15, side); if (p) { m.pos.x = m.tx = p.x; m.pos.z = m.tz = p.z; m.state = 'rise'; m.fell = false; m.t = m.jam = 0; say(m, 'wake', 1); tell({ type: 'breaks', x: p.x, z: p.z }); } };
       if (!m) {
         if (st.stage !== 'ritual' || broke || tier.tricks < 3 || st.altars.reduce((n, v) => n + (v > 0), 0) < 3) return;
         const mid = { x: HEART.x, z: HEART.z + 3 }, p = nearestTo(mid) > 12 ? mid : comeUp(HEART, 14, 26, KINDS.mother.radius);
         if (p) { spawn('mother', p.x, p.z); tell({ type: 'early' }); } return;
       }
       if (m.state === 'sink') { if (m.t > MOTHER.sink) drop(bodies.indexOf(m)); return; }
+      if (m.jam > MOTHER.held && m.state === 'hunt') { const t = targets.find(q => keyOf(q) === m.prey); m.jam = 0; if (t) breaks(t, 14, 24); return; }
       if (st.stage === 'ritual' || st.stage === 'rupture') {
         // Out before her time: she goes under when it is up, when she is brought down, and when the Heart tears.
         if (m.state === 'rise') return; outT -= dt;
@@ -515,8 +530,8 @@
       // In the run she is never long out of it: left behind, she breaks out beside them again, or, nearly impossible, before them.
       const cuts = tier.tricks >= 3;
       if (st.stage === 'escape' && (m.state === 'roam' || m.state === 'hunt' || m.state === 'attack') && (ahead(st, m.pos) < 0 || nearestTo(m.pos) > (cuts ? MOTHER.lost : 95))) {
-        const t = targets.slice().sort((a, b) => out(b) - out(a))[0], aside = cuts && out(t) > MOTHER.flank ? .6 : 1.5, side = Math.atan2(EXIT.x - t.x, EXIT.z - t.z) + (Math.random() < .5 ? aside : -aside), p = comeUp(t, 26, 40, 1.15, side);
-        if (p) { m.pos.x = m.tx = p.x; m.pos.z = m.tz = p.z; m.state = 'rise'; m.fell = false; m.t = 0; say(m, 'wake', 1); tell({ type: 'breaks', x: p.x, z: p.z }); }
+        const t = targets.slice().sort((a, b) => out(b) - out(a))[0], before = cuts && out(t) > MOTHER.flank, aside = before ? .35 : 1.5, side = Math.atan2(EXIT.x - t.x, EXIT.z - t.z) + (Math.random() < .5 ? aside : -aside);
+        breaks(t, 26, 40, side, before);
       }
     }
 
