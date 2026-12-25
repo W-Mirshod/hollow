@@ -53,7 +53,27 @@
   const KIND_IDS = Object.keys(KINDS);
   // A blow's timing, seconds from its start: when the arm lands, and last when it is over (a kind's own `blows` instead).
   const BLOWS = Object.freeze([.3, .9]);
-  const STATES = Object.freeze(['rise', 'roam', 'hunt', 'attack', 'bash', 'down', 'dead']);
+  const STATES = Object.freeze(['rise', 'roam', 'hunt', 'attack', 'bash', 'down', 'dead', 'call']);
+
+  /* ---------- the Butcher ---------- */
+  // The one that comes back. What he can do goes by the level's place in the run (T, difficulty.js); without one he is KINDS.brute.
+  //   blows    his blow has two halves, each half of `damage`: seconds until each lands, and until it is over. They lie further
+  //            apart than T.breath, so that both count, and whoever steps back from the first is out of the second. Then his
+  //            cleaver is stuck for `stuck` seconds, and he with it
+  //   down     seconds on the ground; he gets up with BUTCHER.up of his health. lives: how often he can be brought down
+  //   met, half, again   what he howls for others at: the first of the living he comes near, half his health lost, every so many
+  //            seconds after that (0: never). A pair comes the first time, then a group (T.group; no more than
+  //            `street` before the mast has called), from the other side of whoever he is after
+  //   bars     he goes to stand between whoever runs for a lit house and its door
+  //   siren    he comes at every siren, and knows where the living are while it sounds and once the mast has called
+  const BUTCHER = Object.freeze({ up: .45, near: 34, howl: 2.1, cry: 1.1, first: 1, stuck: 1.4, rest: 1.6, stand: 7, again: 45, siren: [34, 52], street: 3 });
+  const always = Object.freeze({ hp: KINDS.brute.hp, damage: KINDS.brute.damage, blows: KINDS.brute.blows, cooldown: KINDS.brute.cooldown, down: KINDS.brute.down, stare: 1.2, lives: Infinity, met: false, half: false, again: 0, bars: false, siren: false });
+  function butcherOf(T, players = 1) {
+    if (!T.place) return always;
+    const { hp, damage } = D.boss(T, KINDS.brute, players), one = Math.max(.6, BUTCHER.first * T.react), two = one + T.breath + .12, end = two + BUTCHER.stuck * T.react;
+    return Object.freeze({ hp, damage, blows: Object.freeze([one, two, end]), cooldown: end + BUTCHER.rest * T.react, down: KINDS.brute.down * T.rests, stare: 1.2 * T.react, lives: T.tricks ? Infinity : 2,
+      met: T.tricks > 0, half: T.tricks > 1, again: T.tricks > 2 ? BUTCHER.again : 0, bars: T.tricks > 1, siren: T.tricks > 2 });
+  }
   const gap = (a, b) => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
 
   /* ---------- houses, lamps and doors ---------- */
@@ -618,8 +638,9 @@
     function spawn(type, x, z, id, state = 'rise', name = '') {
       const K = KINDS[type], g = new THREE.Group(), inner = new THREE.Group(), head = new THREE.Object3D(); g.add(inner, head); live.add(g); head.position.set(0, K.head, .15 * K.size / 2); g.userData.head = head; g.userData.headHeight = K.head;
       const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, city: true, boss: !!K.boss, g, inner, name, stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height }, deathLine: K.death,
-        pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.boss ? K.hp : K.hp * T.health, max: K.boss ? K.hp : K.hp * T.health, state, t: 0, goal: { x, z, on: false }, wander: { x, z, t: 0 }, lost: 99, prey: null, preyD: 0, hush: null,
+        pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.boss ? his().hp : K.hp * T.health, max: K.boss ? his().hp : K.hp * T.health, state, t: 0, goal: { x, z, on: false }, wander: { x, z, t: 0 }, lost: 99, prey: null, preyD: 0, hush: null,
         attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, cr: null, rig: null, stuck: 0, bashT: 0, bashDoor: null, via: null, viaT: 0, stare: 0, trail: null, creep: null, wait: null, post: null, march: false, alone: 0 };
+      if (e.boss) { e.stats.damage = his().damage; Object.assign(e, { falls: 0, calls: 0, met: false, halved: false, callT: 0, howled: false, bar: { x: 0, z: 0, on: false, t: 0, n: 0, lamp: null }, shown: '' }); }
       dress(e); bodies.push(e); if (state === 'rise' && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7, type); return e;
     }
     function removeBody(e) {
@@ -688,9 +709,10 @@
     function think(e, dt, targets) {
       const K = KINDS[e.type]; e.t += dt; e.cool -= dt; e.voiceT -= dt; e.moving = false;
       if (e.state === 'dead') { e.deadT += dt; return; }
-      if (e.state === 'down') { if (e.t > K.down) { e.state = 'rise'; e.t = 0; e.hp = Math.round(K.hp * .45); e.dead = false; env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1, e.type); } return; }
+      if (e.state === 'down') { getUp(e, targets); return; }
       if (e.state === 'rise') { if (e.t > 1.5) { e.state = 'roam'; e.t = 0; } return; }
       e.still = false; if (e.type === 'mimic') return mimicThink(e, dt, targets);
+      if (e.boss && calling(e, dt, targets)) return;
       // Down a hatch after somebody: it takes its time, and then it is there too.
       if (e.trail) { const h = e.trail; h.t -= dt; if (h.t > 0) { stride(e, h.from, K.chase * .8, dt, false); return; } e.trail = null; e.pos.x = h.to.x; e.pos.z = h.to.z; world.resolve(e.pos, K.radius); e.state = 'rise'; e.t = .3; e.goal.on = false; env.voice(K.kind, 'spot', e.pos.x, K.head, e.pos.z, .9, e.type); return; }
       // Whom it can see (looked for ten times a second); the marked it always knows.
@@ -708,17 +730,17 @@
         if (e.state === 'hunt' && (e.lost > 9 || e.goal.on && gap(e.goal, e.pos) < 1.2 && e.lost > 1)) { e.state = 'roam'; e.goal.on = false; }
       }
       if (e.state === 'attack') {
-        const blows = K.blows || BLOWS; if (e.struck < blows.length - 1 && e.t >= blows[e.struck]) { e.struck++; e.attackN++; }
+        const blows = e.boss ? his().blows : BLOWS; if (e.struck < blows.length - 1 && e.t >= blows[e.struck]) { e.struck++; e.attackN++; }
         if (e.t > blows[blows.length - 1]) { e.state = best ? 'hunt' : 'roam'; e.t = 0; }
       }
       if (best && bd < K.reach && (bd < 1 || nav.sees(e.pos, best, 1.2))) {
         e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 10));
-        if (e.cool <= 0) { e.cool = K.cooldown * T.react; e.struck = 0; e.state = 'attack'; e.t = 0; env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9, e.type); } return;
+        if (e.cool <= 0) { e.cool = e.boss ? his().cooldown : K.cooldown * T.react; e.struck = 0; e.state = 'attack'; e.t = 0; env.voice(K.kind, 'attack', e.pos.x, K.head, e.pos.z, .9, e.type); } return;
       }
       if (e.state === 'attack') return;
       // Caught in a survivor's eyes across the street: it stops dead and stares, then comes on in a lurch.
       if (CAI && e.state === 'hunt' && e.type !== 'hound' && best) {
-        if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? 1.2 : T.tricks > 2 ? .45 : CAI.CAUGHT.budget * T.react);
+        if ((frameN + e.id) % 5 === 0) e.watched = bd > 7 && lookedAt(e, targets, 30); e.caught = CAI.caughtStep(e.caught, !!e.watched, dt, e.boss ? his().stare : T.tricks > 2 ? .45 : CAI.CAUGHT.budget * T.react);
         if (e.caught.still) { e.still = true; e.yaw = angle(e.yaw, Math.atan2(best.x - e.pos.x, best.z - e.pos.z), Math.min(1, dt * 8)); return; }
       }
       if (e.voiceT <= 0) { e.voiceT = rand(4, 9); if (!e.creep) env.voice(K.kind, e.state === 'hunt' ? 'chase' : 'idle', e.pos.x, K.head, e.pos.z, .6, e.type); }
@@ -735,6 +757,7 @@
         stride(e, on ? _p : S.pad, K.walk * 1.35, dt, false); if (gap(S.pad, e.pos) < 9) e.march = false; return; }
       if (e.creep) { creepOn(e, dt, targets); return; }
       if (e.state !== 'hunt' || !e.goal.on) { stroll(e, dt, targets); return; }
+      if (e.boss && bar(e, best, bd, dt)) return;
       const speed = K.chase * (e.caught && e.caught.lurch > 0 ? CAI.CAUGHT.speed : 1) * rush * (st.stage !== 'search' ? 1.06 : 1);
       e.viaT -= dt;
       if (e.via) {                                   // to the door that keeps it from its goal
@@ -862,7 +885,7 @@
       }
       else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(true); env.shake(.3); later(6.6, siren); later(9, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(7, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
       else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${holdFor(st)} seconds to find you`, 'danger', 4); for (let i = 0; i < FUSES; i++) later(i * .3, () => clank(S.mast.use.x, S.mast.use.z, 'set')); later(1.4, radio); later(5, () => groan(1)); if (host) { hear(S.mast.x, S.mast.z, NOISE.mast); waveT = 6; } }
-      else if (t === 'butcher') { announce('THE BUTCHER', 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1, 'brute'); }
+      else if (t === 'butcher') { announce('THE BUTCHER', ev.siren ? 'The siren calls him too' : 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1, 'brute'); }
       else if (t === 'evac') { announce('THE LAMPS ARE OUT', `It cannot see the pad. Light the ${FLARES} flares`, 'objective', 4); breakers(); later(1.8, () => cry('strain', S.mast.x, S.mast.z, { y: 30 })); }
       else if (t === 'flare') { const f = S.flares[ev.id]; hiss(f.x, f.z); announce(`FLARE ${ev.n} / ${FLARES}`, ev.n < FLARES ? 'Everything can see it' : 'It sees you. It is coming down', ev.n < FLARES ? 'warn' : 'objective', 2.6); if (host) hear(f.x, f.z, NOISE.door * 3); }
       else if (t === 'landed') announce('IT IS ON THE PAD', 'Get aboard. Now', 'objective', 3);
@@ -925,7 +948,7 @@
           spawnT -= dt; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; if (aliveN() < want) emerge(below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker', targets, 30, 48); }
           if (st.stage !== 'search') { waveT -= dt; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; for (let i = 0; i < (players > 1 ? 2 : 1) + (st.stage === 'evac' ? 1 : 0); i++) { const e = emerge(Math.random() < .6 ? 'grinner' : 'lurker', targets, 26, 44); if (e) sic(e, S.mast); } } }
         }
-        if (!butcher && st.stage === 'call' && st.hold > 16) sendButcher(targets);
+        butcherStep(dt, targets);
         mimicT -= dt; if (st.mimic <= 0 && mimicT <= 0) { mimicT = MIMIC.again; if (!mimicOut()) { const e = emerge('mimic', targets, 26, 46); if (e) e.name = wornName(); else mimicT = 5; } }
       }
       for (let i = 0; i < bodies.length; i++) { const e = bodies[i]; if (e.then && e.state === 'roam') { e.state = e.then; e.then = null; } think(e, dt, targets); }
@@ -952,6 +975,80 @@
         const e = spawn('lurker', _p.x, _p.z, 0, 'hunt'); e.yaw = Math.atan2(t.x - _p.x, t.z - _p.z); e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; return;
       }
     }
+    /* ---------- the Butcher: BUTCHER, butcherOf() ---------- */
+    let ofHis = null, mineT = null, mineN = 0;
+    function his() { if (mineT !== T || mineN !== players) { mineT = T; mineN = players; ofHis = butcherOf(T, players); } return ofHis; }
+    // In the streets, before the mast has called, he is brought down twice and then lies until the next siren.
+    const lives = () => his().siren && st.stage === 'search' ? 2 : his().lives;
+    let sent = -1, kept = 0, seekT = 0;              // the siren he last came at; the health he went away with (0: all of it)
+    const afoot = e => e.state === 'roam' || e.state === 'hunt';
+    function nearestUp(targets, p, range = 1e9) { let t = null, d = range; for (const q of targets) if (!q.hidden && !isUnder(q.z)) { const v = gap(q, p); if (v < d) { d = v; t = q; } } return t; }
+    function getUp(e, targets) {
+      const K = KINDS.brute, B = his(); if (e.t <= B.down) return;
+      if (e.falls >= lives()) { e.state = 'dead'; e.deadT = 0; if (B.siren) { kept = Math.round(B.hp * BUTCHER.up); if (butcher === e) butcher = null; } return; }
+      e.state = 'rise'; e.t = 0; e.hp = Math.round(B.hp * BUTCHER.up); e.dead = false; env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1, e.type);
+      const t = T.place > 1 ? nearestUp(targets, e.pos) : null; if (t) { sic(e, t); e.lost = -4; }   // (he comes back for whoever it was)
+    }
+    // He stands, howls, and others come (true while that is all he does). First a pair, then as many
+    // as the place allows, round the other side: his own is his.
+    function calling(e, dt, targets) {
+      const B = his(), K = KINDS.brute;
+      if (e.state === 'call') {
+        e.yaw = angle(e.yaw, Math.atan2(e.goal.x - e.pos.x, e.goal.z - e.pos.z), Math.min(1, dt * 6));
+        if (!e.howled && e.t > BUTCHER.cry) { e.howled = true; gather(e, targets); } if (e.t > BUTCHER.howl) { e.state = 'hunt'; e.t = 0; e.march = false; e.lost = -4; } return true;
+      }
+      if (!B.met || !afoot(e)) return false; e.callT -= dt;
+      if (e.met && !(B.half && !e.halved && e.hp < e.max / 2) && !(B.again && e.callT <= 0) || aliveN() >= cap()) return false;
+      const t = nearestUp(targets, e.pos, BUTCHER.near); if (!t || gap(t, e.pos) < K.reach) return false;
+      if (e.hp < e.max / 2) e.halved = true; e.met = true; e.howled = false; e.callT = B.again; e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.state = 'call'; e.t = 0; return true;
+    }
+    function gather(e, targets) {
+      const t = nearestUp(targets, e.pos); if (!t) return; const n = Math.min(T.group, e.calls++ ? st.stage === 'search' ? BUTCHER.street : T.group : 2), side = Math.atan2(e.pos.z - t.z, e.pos.x - t.x), ways = D.sides(T, n, side + Math.PI);
+      for (let i = 0; i < n; i++) { const o = emerge(i % 3 === 1 ? 'lurker' : 'grinner', targets, 28, 42, t, Math.cos(ways[i] - side) > .5 ? side + Math.PI + rand(-.5, .5) : ways[i]); if (o) { sic(o, t); o.lost = -6; } }
+    }
+    // Whoever runs for a lit house finds him before its door, if he is nearer to it than they are; for a few seconds, and there are
+    // other houses. True while he stands there.
+    const _lit = [];
+    function bar(e, t, d, dt) {
+      const w = e.bar; w.t -= dt; if (!his().bars || !t || isUnder(t.z)) { w.on = false; return false; }
+      if (w.on) {
+        if (w.t <= 0 || d < 5 || world.strength(w.lamp) <= .3 || within(w.lamp.house, t.x, t.z, .4)) { w.on = false; w.t = BUTCHER.stand; return false; }
+        if (gap(w, e.pos) < .7) { e.yaw = angle(e.yaw, Math.atan2(t.x - e.pos.x, t.z - e.pos.z), Math.min(1, dt * 6)); return true; } e.goal.x = w.x; e.goal.z = w.z; return false;
+      }
+      if (w.t > 0 || d < 6) return false; w.t = .4; const m = went.get(t.id), v = m ? Math.hypot(m.mx, m.mz) : 0, runs = v > 2 * dt; if (!runs && !(st.roll.open > 0)) return false;
+      let best = null, bd = 45; for (const l of litNear(world, t.x, t.z, 45, _lit)) {
+        const x = l.house[0] - t.x, z = l.house[1] - t.z, far = Math.hypot(x, z); if (within(l.house, t.x, t.z)) return false; if (far < bd && (!runs || (x * m.mx + z * m.mz) / (far * v) > .7)) { bd = far; best = l; }
+      }
+      if (!best) return false; let door = null, dd = 1e9; for (const o of doorsNear(world, best.house[0], best.house[1], 14)) if (within(best.house, midX(o), midZ(o), .7)) { const far = Math.hypot(midX(o) - t.x, midZ(o) - t.z); if (far < dd) { dd = far; door = o; } }
+      if (door) { const s = Math.sin(door.yaw), c = Math.cos(door.yaw), x = midX(door), z = midZ(door), out = (x - best.house[0]) * s + (z - best.house[1]) * c > 0 ? 1.7 : -1.7; w.x = x + s * out; w.z = z + c * out; } else sill(best, 1.7, w);
+      if (gap(w, t) < 3 || gap(w, e.pos) > gap(w, t) || !nav.open(w.x, w.z)) return false; w.on = true; w.t = BUTCHER.stand; w.lamp = best; e.via = null; return false;
+    }
+    // When he comes: down the High Street once the mast has called for a while; and on the hardest place at every siren, too.
+    function butcherStep(dt, targets) {
+      const B = his(), due = st.stage === 'call' && st.hold > (T.place ? holdFor(st) * .2 : 16); if (!B.siren) { if (!butcher && due) sendButcher(targets); return; }
+      const e = butcher && butcher.state !== 'dead' && bodies.includes(butcher) ? butcher : null; seekT -= dt; if (!e && due) { sendButcher(targets); return; }
+      if (st.stage === 'search' && st.roll.open > 0 && st.roll.open < windowFor(st) - 4 && sent !== st.roll.n) {
+        if (e) sent = st.roll.n; else {
+          if (seekT > 0) return; seekT = .5; const t = nearestUp(targets, S.mast), o = t && emerge('brute', targets, BUTCHER.siren[0], BUTCHER.siren[1], t); if (!o) return;
+          butcher = o; sent = st.roll.n; if (kept) o.hp = kept; sic(o, t); present({ type: 'butcher', siren: true }, true); return;
+        }
+      }
+      if (!e || !afoot(e) || e.march || e.prey !== null) return;
+      if (st.roll.open > 0 || st.stage !== 'search') {
+        // It tells him where they are; round a lit house he only prowls.
+        if (seekT > 0) return; seekT = 1.5; const t = nearestUp(targets, e.pos); if (t && (st.stage !== 'search' || gap(t, e.pos) > 12 || !inLight(world, t))) { sic(e, t); if (e.state === 'hunt') e.then = null; }
+      } else if (e.state === 'roam' && e.lost > 10 && frameN % 30 === 0) {
+        for (const t of targets) if (isUnder(t.z) === isUnder(e.pos.z) && (gap(t, e.pos) < 26 || gap(t, e.pos) < 60 && nav.sees(t, e.pos))) return; kept = e.hp; butcher = null; removeBody(e); bodies.splice(bodies.indexOf(e), 1);   // (nobody sees him go)
+      }
+    }
+    // On every machine, when what he does changes.
+    function regard(e, mine) {
+      const first = !e.shown; e.shown = e.state; if (first && !authoritative && T.place && e.state !== 'dead') present({ type: 'butcher', siren: st.stage === 'search' }, false);
+      if (!authoritative && e.state === 'down') e.falls++; if (e.state !== 'call') return; if (!authoritative) { e.met = true; e.callT = his().again; }
+      env.voice('warden', 'howl', e.pos.x, 2.5, e.pos.z, 1, 'brute'); const d = mine ? gap(mine, e.pos) : 99; if (d < 60) { env.shake(.3 * (1 - d / 60)); if (!e.heard) { e.heard = true; announce('HE CALLS THE OTHERS', 'They come round the other side', 'danger', 2.6); } }
+    }
+    // The clip of his blow, slowed so that both chops fall when they count.
+    function swing(t) { const w = KINDS.brute.blows, b = his().blows, i = t < b[0] ? 0 : t < b[1] ? 1 : 2; return (w[i] - (i ? w[i - 1] : 0)) / (b[i] - (i ? b[i - 1] : 0)); }
     // He comes down the middle of the High Street, under its lamps, from the end one looks at; there is all the time in the world.
     function sendButcher(targets) {
       const t = targets[0]; let z = -66; if (t && Math.cos(t.yaw || 0) < 0 || S.pad.z < -40) z = 74; const x = P.line('z', 0); _p.x = x(z); _p.z = z; world.resolve(_p, .6);
@@ -976,9 +1073,10 @@
       // Blows land on whoever is in reach when they fall, judged on each survivor's own screen; a door beaten, a knock from inside.
       for (const e of bodies) if (e.attackN !== e.seenAttack) {
         e.seenAttack = e.attackN; const K = KINDS[e.type]; if (e.type === 'mimic') { knock(e.pos.x, e.pos.z); continue; } if (e.state === 'bash') { bang(e.pos.x, e.pos.z); continue; }
-        if (mine && e.state === 'attack' && isUnder(mine.z) === isUnder(e.pos.z) && gap(mine, e.pos) < K.reach + .55) env.hurt(e, K.damage / ((K.blows || BLOWS).length - 1));   // (two chops share it)
+        if (mine && e.state === 'attack' && isUnder(mine.z) === isUnder(e.pos.z) && gap(mine, e.pos) < K.reach + .55) env.hurt(e, e.boss ? his().damage / 2 : K.damage);   // (two chops share it)
         if (!cry(e.boss ? 'cleave' : 'swing', e.pos.x, e.pos.z)) whoosh(e.boss ? 300 : 700, .35, .05, 0, 2, 150);
       }
+      for (const e of bodies) if (e.boss && e.shown !== e.state) regard(e, mine);
       show(dt, eye, mine);
       storyStep(dt, mine, eye); fly(dt, eye); lightStep(eye, dt); townStep(dt, eye);
       if (sound && sound.update) sound.update(eye, dt, ears()); else ambience(dt, eye);
@@ -1034,8 +1132,9 @@
           const idle = e.id % 2 && act.idle2 ? 'idle2' : 'idle', stands = stp && act[idle] && e.spd < (e.current === idle ? .3 : .12);
           if (s === 'dead' || s === 'down') play(e, act.death ? e.id % 2 && act.death2 ? 'death2' : 'death' : 'walk', !!act.death);
           else if (s === 'attack' || s === 'bash') play(e, act.attack ? e.id % 2 && act.attack2 ? 'attack2' : 'attack' : 'walk', s === 'attack' && !!act.attack);
+          else if (s === 'call') play(e, act.scream ? 'scream' : 'idle', !!act.scream);
           else if (s === 'rise') play(e, act.rise ? 'rise' : act.scream ? 'scream' : act.idle ? 'idle' : 'walk', !!act.rise); else play(e, stands ? idle : stp ? stp.clip : 'walk');
-          const now = act[e.current]; if (now) now.timeScale = e.still ? .02 : stands ? 1 : stp ? stp.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : 1;
+          const now = act[e.current]; if (now) now.timeScale = e.still ? .02 : stands ? 1 : stp ? stp.rate : s === 'rise' && e.current === 'rise' ? now.getClip().duration / 1.5 : e.boss && s === 'attack' ? swing(e.t) : 1;
           if (off < 60 || (frameN + e.id) % 3 === 0) { e.mixer.update((mdt + (e.owed || 0)) * (s === 'dead' && !act.death ? 0 : 1)); e.owed = 0; } else e.owed = (e.owed || 0) + mdt;
           if (e.boss && moving && e.spd > .5) { e.walked = (e.walked || 0) + e.spd * dt; if (e.walked > 1.5) { e.walked = 0; tread(e.pos.x, e.pos.z); if (mine && gap(mine, e.pos) < 28) env.shake(.16 * (1 - gap(mine, e.pos) / 28)); } }
         }
@@ -1063,8 +1162,8 @@
     }
     function wound(e, damage) {
       const K = KINDS[e.type]; if (e.type === 'mimic') { reveal(e); return false; } e.hp -= damage; let near = null; for (const t of lastTargets) if (!near || gap(t, e.pos) < gap(near, e.pos)) near = t;
-      if (near && e.state !== 'attack' && e.state !== 'rise') { e.goal.x = near.x; e.goal.z = near.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; e.march = false; if (e.creep && e.creep.siege) letGo(e); e.creep = e.post = null; } if (e.hp > 0) return false;
-      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = e.post = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1, e.type); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: 'Not for long', duration: 2.2 }); return true;
+      if (near && e.state !== 'attack' && e.state !== 'rise' && e.state !== 'call') { e.goal.x = near.x; e.goal.z = near.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; e.march = false; if (e.creep && e.creep.siege) letGo(e); e.creep = e.post = null; } if (e.hp > 0) return false;
+      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = e.post = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1, e.type); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: ++e.falls < lives() ? 'Not for long' : 'He stays down', duration: 2.2 }); return true;
     }
     function laser(x, z, range) {
       const out = [], at = { x, z }; for (const e of bodies) if (e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic' && gap(at, e.pos) < range && nav.sees(at, e.pos) && wound(e, e.boss ? 14 : 99)) out.push(e); hear(x, z, NOISE.laser); return out;
@@ -1147,7 +1246,7 @@
     function build(worldSeed) {
       clearEnemies(); const seed = worldSeed | 0 || 1;
       world = P.world(seed); nav = P.nav(world, { patient: true }); S = plot(seed, world); st = initialState(S, players); T = null; setTier(env.tier?.() || D.PLAIN); drives = 0;
-      power(st, world); nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); went.clear(); came.clear(); heard.length = queue.length = swings.length = log.length = 0; logN = told = frames = 0; butcher = null;
+      power(st, world); nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); went.clear(); came.clear(); heard.length = queue.length = swings.length = log.length = 0; logN = told = frames = 0; butcher = null; sent = -1; kept = seekT = 0;
       spawnT = 14; waveT = 10; mimicT = 0; usedAt = -1; hereT = 0;
       for (const p of parts) p.use?.(world); if (sound && sound.use) sound.use(world); if (things) lay(); if (plain && loaded) plain.prepare(S.START.x, S.START.z);
       // Two are about already, some streets away from the bus.
@@ -1207,7 +1306,7 @@
         : k === 'down' ? 'CLIMB DOWN' : k === 'up' ? 'CLIMB UP' : k === 'door' ? lockedDoor(S, st, rest) ? 'LOCKED' : st.doors.get(rest) ? 'CLOSE' : 'OPEN' : '';
     }
     const status = () => ({ stage: st.stage, fuses: fusesTaken(st), need: FUSES, hold: st.hold, holdFor: holdFor(st), evacLeft: Math.ceil(st.evacLeft), roll: st.roll.open > 0 ? Math.ceil(st.roll.open) : 0, rollIn: st.roll.next === Infinity ? null : Math.max(0, Math.ceil(st.roll.next)), rolls: st.roll.n, marked: st.marked.map(m => m.id),
-      map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: count(st.flares), landed: st.landT >= LAND, aboard: st.aboard.slice(), away: riding(), rideFor: st.stage === 'gone' ? st.goneT : 0, objective: objective(S, st), doors: st.doors.size, broken: [...st.doors.values()].filter(v => v === 2).length, enemies: bodies.filter(e => e.state !== 'dead' && e.type !== 'mimic').length, mimic: !!mimicOut(), to: way(), area: here });
+      map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: count(st.flares), landed: st.landT >= LAND, aboard: st.aboard.slice(), away: riding(), rideFor: st.stage === 'gone' ? st.goneT : 0, objective: objective(S, st), doors: st.doors.size, broken: [...st.doors.values()].filter(v => v === 2).length, enemies: bodies.filter(e => e.state !== 'dead' && e.type !== 'mimic').length, mimic: !!mimicOut(), boss: butcher && butcher.state !== 'dead' && bodies.includes(butcher) ? { hp: Math.max(0, butcher.hp), max: butcher.max, down: butcher.state === 'down' } : null, to: way(), area: here });
     // The way to the next errand: the thing itself, or the hatch that is nearest on the way there. Metres as the crow flies; 0
     // where there is nothing to walk to, or while one does not know where (without the map from the bus only that is known).
     const goal = { x: 0, z: 0, on: false };
@@ -1252,5 +1351,5 @@
     };
   }
 
-  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, PLACE, AMBUSH, SIEGE, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, holdFor, windowFor, linger, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, create });
+  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, PLACE, AMBUSH, SIEGE, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, BUTCHER, butcherOf, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, holdFor, windowFor, linger, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, create });
 });
