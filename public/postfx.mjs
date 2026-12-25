@@ -429,12 +429,16 @@ function create(opts = {}) {
   const backend = () => renderer.backend && renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   const normalize = level => level === 'low' || level === 'medium' || level === 'high' ? level : level === 'auto' ? 'high' : 'medium';
 
-  // Same result as "clear, render world, clearDepth, render fpScene" but with render-pass clears: half the output passes,
-  // and explicit clear() calls proved unreliable on WebGPU when rendering through an output render target.
+  // Same result as "clear, render world, clearDepth, render fpScene" but with render-pass clears (explicit clear() calls
+  // proved unreliable on WebGPU when rendering through an output render target). The world goes straight into the renderer's
+  // own HDR frame buffer, where it ends up anyway: told to draw it to the screen, the engine would tone map the whole picture
+  // once without the gun, for nobody to see, and once more with it.
   function direct() {
-    const ac = renderer.autoClear, acc = renderer.autoClearColor, acd = renderer.autoClearDepth;
+    const ac = renderer.autoClear, acc = renderer.autoClearColor, acd = renderer.autoClearDepth, rt = renderer.getRenderTarget();
+    const hdr = fpScene && rt === null && renderer.needsFrameBufferTarget && typeof renderer._getFrameBufferTarget === 'function' ? renderer._getFrameBufferTarget() : null;
     renderer.autoClear = true; renderer.autoClearColor = true; renderer.autoClearDepth = true;
-    renderer.render(scene, camera);
+    if (hdr) renderer.setRenderTarget(hdr);
+    try { renderer.render(scene, camera); } finally { if (hdr) renderer.setRenderTarget(rt); }
     if (fpScene) { renderer.autoClearColor = false; renderer.render(fpScene, camera); }
     renderer.autoClear = ac; renderer.autoClearColor = acc; renderer.autoClearDepth = acd;
   }
@@ -530,7 +534,7 @@ function create(opts = {}) {
       return fx.snapshot();
     },
     snapshot() {
-      return { quality, enabled: !!chain, bloom: !!chain, passes: chain ? chain.passes : 2, backend: backend(),
+      return { quality, enabled: !!chain, bloom: !!chain, passes: chain ? chain.passes : 3, backend: backend(),
         aa: chain && chain.tier.aa ? (chain.tier.sharpen ? 'fxaa+rcas' : 'fxaa') : 'none', motionBlur: !!(chain && chain.blurTaps), ao: !!(chain && chain.tier.ao), bloomScale: chain ? +chain.bloomNode.getResolutionScale().toFixed(3) : 0, lensDirt: !!(chain && chain.tier.dirt),
         toneMapping: chain ? ctx.toneMapping : 'renderer', effects: I.effects.value > 0, motion: I.motion.value > 0, failure };
     },
