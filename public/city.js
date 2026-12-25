@@ -28,7 +28,7 @@
   const PLACE = Object.freeze({ hold: Object.freeze([HOLD.solo, 45, 60, 75, 90]), window: Object.freeze([ROLL.window, 40, 32, 26, 20]) });
   // How they come there. On the way: how many are about at most (never more than half of a big fight), how many come together, and
   // the seconds between them, times this. At the mast: how many come together, and the seconds between those, times this.
-  const PACE = Object.freeze({ road: Object.freeze([0, 4, 4, 4, 3]), troop: Object.freeze([0, 1, 2, 2, 2]), lull: Object.freeze([1, 1, 1.15, 1.8, 2.5]), pack: Object.freeze([0, 1, 2, 2, 3]), beat: Object.freeze([1, 1, 1.1, 1.3, 1.4]) });
+  const PACE = Object.freeze({ road: Object.freeze([0, 4, 4, 4, 3]), troop: Object.freeze([0, 1, 2, 2, 2]), lull: Object.freeze([1, 1, 1.7, 2.1, 2.5]), pack: Object.freeze([0, 1, 2, 2, 3]), beat: Object.freeze([1, 1, 1.6, 1.8, 2.2]) });
   // The tricks of the harder places. AMBUSH: a Grinner drives a survivor down the street while a Lurker has gone round and stands at
   // its far end (`far` metres off, in sight), until they are `near` it or `wait` seconds are over. SIEGE: whoever stays `stay` seconds
   // in one lit house has a Lurker at its wall, heard for `beat` seconds; then that lamp is out.
@@ -976,11 +976,11 @@
     // fight. A machine that shows fewer of them is sent the next ones sooner.
     function press(dt, targets, below) {
       let near = 0; for (const e of bodies) if (e.state === 'hunt' || e.state === 'attack' || e.state === 'bash') for (const t of targets) if (gap(t, e.pos) < 45) { near++; break; }
-      // As many as there may be only in the big fights: at the mast, and from the siren until the marked are forgotten. On the way, half.
+      // As many as there may be only in the big fights: at the mast, and from the siren until the marked are forgotten. On the way, PACE.road.
       const most = cap(), all = D.crowd(T, 8, false, players), call = st.stage !== 'search' && !st.settled, full = call || st.roll.open > 0 || st.marked.length > 0 ? most : Math.min(most, PACE.road[T.place] + (players - 1) * 2), go = tide.step(dt, near / full), haste = T.tempo * Math.sqrt(all / most) * go, want = limit = Math.min(full, Math.round((2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker) * T.most / 8));
       const n = PACE.pack[T.place], kind = () => below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker';
-      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = (rand(16, 28) - (players - 1) * 2) * PACE.lull[T.place]; const room = want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= full && !below && !call && drives++ % 2 === 0 && drive(targets))) band(Math.min(PACE.troop[T.place], room), kind, targets, 30, 48); }
-      if (call) { waveT -= dt * haste; if (waveT <= 0) { waveT = (rand(9, 14) - (players - 1) * 1.5) * PACE.beat[T.place]; band(n + (players > 1 ? 1 : 0) + (st.stage === 'evac' ? 1 : 0), kind, targets, 26, 44); } }
+      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = (rand(16, 28) - (players - 1) * 2) * PACE.lull[T.place]; const room = call ? 0 : want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= full && !below && drives++ % 2 === 0 && drive(targets))) band(Math.min(PACE.troop[T.place], room), kind, targets, 30, 48); }
+      if (call) { waveT -= dt * haste; if (waveT <= 0) { waveT = (rand(9, 14) - (players - 1) * 1.5) * PACE.beat[T.place]; band(n + (players > 1 ? 1 : 0), kind, targets, 26, 44); } }
     }
     // While it is dark in the tunnels: as the light comes back, something stands before whoever pulled the fuse, and looks at them.
     function intrude() {
