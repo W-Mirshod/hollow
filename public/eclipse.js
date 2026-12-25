@@ -504,7 +504,7 @@
         // Presentation only: measured speed, gait variety, hit springs, wings, banking, the fall.
         spd: 0, px: x, py: y, pz: z, pyaw: 0, gait: rand(.88, 1.12), kp: 0, kv: 0, kr: 0, kvr: 0, bank: 0, tilt: 0,
         sink: 0, fallA: 0, fallV: 0, fallDir: -1, fallRoll: rand(-.35, .35), lastDir: null, step: 0 };
-      if (!K.boss) e.hp *= level.health; e.maxHp = e.hp;
+      e.maxHp = e.hp;
       enemies.set(id, e);
       if (!K.fly) {
         e.g.position.set(x, -K.size, z);
