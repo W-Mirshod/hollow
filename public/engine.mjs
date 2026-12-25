@@ -1,5 +1,5 @@
-// The Hollow: four things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
-import { LightsNode, Matrix4, Skeleton, SkinnedMesh, Vector3, WebGPURenderer } from 'three/webgpu';
+// The Hollow: six things the engine does not do by itself. Loaded once, before the first material is built (boot.mjs).
+import { LightsNode, Matrix4, NodeFrame, NodeUpdateType, Object3D, Skeleton, SkinnedMesh, Vector3, WebGPURenderer } from 'three/webgpu';
 import { If, length } from 'three/tsl';
 
 /* 1. A light that is off costs nothing.
@@ -68,4 +68,55 @@ WebGPURenderer.prototype.forget = function (scene) {
   const made = this._objects && this._objects._renderObjects; let n = 0;
   if (made) for (const one of [...made]) if (one.scene === scene) { one.dispose(); n++; }
   return n;
+};
+
+/* 5. What has not moved is not worked out again.
+   For every picture the engine puts each thing's place together from its position, turn and size, marks it as moved, and so
+   works out the place in the world of all that hangs on it, seen or not: over a thousand things where a hundred are in
+   sight. Here a thing counts as moved only when one of those ten numbers is another than last time. And each place in the
+   world bears a number of its own, by which whatever hangs on it knows whether it has already followed: so it makes no
+   difference who worked it out, or when, or on what it hung before. */
+const compose = Object3D.prototype.updateMatrix, copyThing = Object3D.prototype.copy, pose = Skeleton.prototype.pose; let places = 0;
+Object.assign(Object3D.prototype, { _kept: null, _place: 0, _from: -1 });   // (the ten numbers; the number of its place; that of the place it was measured from, 0 for none)
+Object3D.prototype.updateMatrix = function () {
+  const p = this.position, q = this.quaternion, s = this.scale; let k = this._kept;
+  if (k === null) k = this._kept = new Float64Array(10);
+  else if (k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === q.x && k[4] === q.y && k[5] === q.z && k[6] === q.w && k[7] === s.x && k[8] === s.y && k[9] === s.z && this.pivot === null) return;
+  k[0] = p.x; k[1] = p.y; k[2] = p.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w; k[7] = s.x; k[8] = s.y; k[9] = s.z;
+  compose.call(this);
+};
+// Its place in the world, if that is another than last time. (A matrix that somebody writes by hand is not ours to remember.)
+function settle(o, force) {
+  if (o.matrixAutoUpdate) o.updateMatrix(); else if (o._kept !== null) o._kept = null;
+  const on = o.parent, from = on === null ? 0 : on._place || (on._place = ++places);
+  if (!o.matrixWorldNeedsUpdate && !force && o._from === from) return false;
+  if (o.matrixWorldAutoUpdate === true) { if (on === null) o.matrixWorld.copy(o.matrix); else o.matrixWorld.multiplyMatrices(on.matrixWorld, o.matrix); }
+  o.matrixWorldNeedsUpdate = false; o._from = from; o._place = ++places; return true;
+}
+// (What is hidden is left as it is until it is shown, as skipHidden() in game.js does for the scene; whoever wants to read its
+// place meanwhile asks with force, or by updateWorldMatrix as getWorldPosition does.)
+Object3D.prototype.updateMatrixWorld = function (force) {
+  settle(this, force);
+  const c = this.children; for (let i = 0, n = c.length; i < n; i++) if (force || c[i].visible) c[i].updateMatrixWorld(force);
+};
+Object3D.prototype.updateWorldMatrix = function (up, down, force = false) {
+  if (up === true && this.parent !== null) this.parent.updateWorldMatrix(true, false);
+  force = settle(this, force); if (down !== true) return;
+  const c = this.children; for (let i = 0, n = c.length; i < n; i++) c[i].updateWorldMatrix(false, true, force);
+};
+// (these two write a thing's matrices past its position, turn and size)
+Object3D.prototype.copy = function (...args) { copyThing.apply(this, args); this._kept = null; this._from = -1; return this; };
+Skeleton.prototype.pose = function () { pose.call(this); for (const b of this.bones) if (b) { b._kept = null; b._from = -1; } };
+
+/* 6. Whether a number has been brought up to date for this picture is written on it.
+   Each thing drawn asks that of some thirty numbers of its material and its lamps, 1500 questions a picture, and the engine
+   looks up every answer in a dictionary. */
+const ask = NodeFrame.prototype.updateNode;
+NodeFrame.prototype.updateNode = function (node) {
+  const when = node.getUpdateType(this), of = node.updateReference(this);
+  if (when === NodeUpdateType.OBJECT) { node.update(this); return; }
+  if (when !== NodeUpdateType.RENDER && when !== NodeUpdateType.FRAME) { if (when !== NodeUpdateType.NONE) ask.call(this, node); return; }
+  let done = node._done; if (done === undefined || node._doneOf !== of || node._doneBy !== this) { done = node._done = this._getMaps(this.updateMap, of); node._doneOf = of; node._doneBy = this; }
+  if (when === NodeUpdateType.RENDER) { if (done.renderId !== this.renderId && node.update(this) !== false) done.renderId = this.renderId; }
+  else if (done.frameId !== this.frameId && node.update(this) !== false) done.frameId = this.frameId;
 };

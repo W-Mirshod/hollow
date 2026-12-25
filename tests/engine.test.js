@@ -56,3 +56,30 @@ test('what was drawn in a scene is forgotten when its level is left; other scene
   assert.ok(gone.every(one => one.scene === scene)); assert.equal(made.size, 1);
   assert.equal(T.WebGPURenderer.prototype.forget.call({}, scene), 0, 'nothing drawn yet');
 });
+
+test('a thing that has not moved is left alone, and what hangs on it follows when it does, however it is asked', async () => {
+  const T = await load(), a = new T.Object3D(), b = new T.Object3D(), c = new T.Object3D(), at = o => o.matrixWorld.elements[12]; a.add(b); b.add(c); b.position.x = 1; c.position.x = 1;
+  a.updateMatrixWorld(); assert.deepEqual([a, b, c].map(at), [0, 1, 2]);
+  let sums = 0; const was = T.Matrix4.prototype.multiplyMatrices; T.Matrix4.prototype.multiplyMatrices = function (...m) { sums++; return was.apply(this, m); };
+  try { a.updateMatrixWorld(); assert.equal(sums, 0, 'nothing moved'); a.position.x = 10; a.updateMatrixWorld(); assert.equal(sums, 2); } finally { T.Matrix4.prototype.multiplyMatrices = was; }
+  assert.equal(at(c), 12);
+  a.position.x = 20; assert.equal(b.getWorldPosition(new T.Vector3()).x, 21); a.updateMatrixWorld(); assert.equal(at(c), 22, 'the parent was asked for alone, and the child still follows');
+  const d = new T.Object3D(); d.position.x = 100; d.updateMatrixWorld(); d.add(c); d.updateMatrixWorld(); assert.equal(at(c), 101, 'hung on another thing');
+  d.remove(c); c.updateMatrixWorld(); assert.equal(at(c), 1, 'and on none');
+  c.matrixAutoUpdate = false; c.matrix.makeTranslation(7, 0, 0); c.matrixWorldNeedsUpdate = true; c.updateMatrixWorld(); assert.equal(at(c), 7, 'a matrix written by hand');
+  c.matrixAutoUpdate = true; c.updateMatrixWorld(); assert.equal(at(c), 1, 'and given up again');
+  const e = new T.Object3D(); e.updateMatrixWorld(); const like = new T.Object3D(); like.matrix.makeTranslation(9, 0, 0); e.copy(like); e.updateMatrixWorld(); assert.equal(at(e), 0, 'copied from one whose matrix was stale');
+});
+
+test('what is hidden follows once it is shown, or when it is asked for', async () => {
+  const T = await load(), a = new T.Object3D(), b = new T.Object3D(), c = new T.Object3D(), at = o => o.matrixWorld.elements[12]; a.add(b); b.add(c); a.updateMatrixWorld(); b.visible = false;
+  a.position.x = 5; a.updateMatrixWorld(); assert.equal(at(c), 0); assert.equal(c.getWorldPosition(new T.Vector3()).x, 5);
+  a.position.x = 6; a.updateMatrixWorld(true); assert.equal(at(c), 6); a.position.x = 7; a.updateMatrixWorld(); b.visible = true; a.updateMatrixWorld(); assert.equal(at(c), 7);
+});
+
+test('a number of a material is brought up to date once a picture, one of a thing each time', async () => {
+  const T = await load(), f = new T.NodeFrame(), n = when => ({ asked: 0, getUpdateType: () => when, updateReference() { return this; }, update() { this.asked++; } }), r = n('render'), o = n('object'), s = n('frame');
+  for (let i = 0; i < 3; i++) for (const x of [r, o, s]) f.updateNode(x); assert.deepEqual([r.asked, o.asked, s.asked], [0, 3, 0], 'as the engine has it: number 0 is no picture');
+  for (let k = 1; k < 3; k++) { f.renderId = k; f.frameId = 1; for (let i = 0; i < 3; i++) for (const x of [r, o, s]) f.updateNode(x); } assert.deepEqual([r.asked, o.asked, s.asked], [2, 9, 1]);
+  const g = new T.NodeFrame(); g.renderId = 2; g.updateNode(r); assert.equal(r.asked, 3, 'another renderer has its own count');
+});
