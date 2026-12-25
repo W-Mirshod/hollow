@@ -344,15 +344,28 @@ function createGameServer(options = {}) {
     return Promise.all([...list.matchAll(JOIN_RE)].flatMap(m => m[1].trim().split(/\s+/)).filter(name => /^[\w-]+\.js$/.test(name) && name !== JOINED)
       .map(async name => ({ name, filename: path.join(folder, name), stats: await fs.promises.stat(path.join(folder, name)) })));
   }
-  async function loadJoined(filename, stats) {
-    const parts = await joinedParts(filename), stamp = [{ stats }, ...parts].map(p => p.stats.size + ':' + p.stats.mtimeMs).join('|');
-    return keepAsset(filename, stamp, async () => Buffer.concat((await Promise.all(parts.map(p => fs.promises.readFile(p.filename))))
-      .flatMap((body, i) => [Buffer.from(`/* ${parts[i].name} */\n`), body, Buffer.from('\n;\n')])));
+  // What a file is made of: a stamp that changes when it does, and how to read what is sent for it.
+  async function source(filename, stats) {
+    if (path.basename(filename) !== JOINED) return { stamp: stats.size + ':' + stats.mtimeMs, read: () => fs.promises.readFile(filename) };
+    const parts = await joinedParts(filename);
+    return { stamp: [{ stats }, ...parts].map(p => p.stats.size + ':' + p.stats.mtimeMs).join('|'),
+      read: async () => Buffer.concat((await Promise.all(parts.map(p => fs.promises.readFile(p.filename))))
+        .flatMap((body, i) => [Buffer.from(`/* ${parts[i].name} */\n`), body, Buffer.from('\n;\n')])) };
   }
 
-  function loadAsset(filename, stats) {
-    if (path.basename(filename) === JOINED) return loadJoined(filename, stats);
-    return keepAsset(filename, stats.size + ':' + stats.mtimeMs, () => fs.promises.readFile(filename));
+  async function loadAsset(filename, stats) {
+    const { stamp, read } = await source(filename, stats);
+    return keepAsset(filename, stamp, read);
+  }
+  // A file's etag without its compressed variants: the first page after a start needs every file's stamp, and would
+  // otherwise wait until the shapes of every world are compressed.
+  const etags = new Map();
+  async function etagOf(filename, stats) {
+    const { stamp, read } = await source(filename, stats), known = etags.get(filename);
+    if (known && known.stamp === stamp) return known.etag;
+    const etag = '"' + hashOf(await read()) + '"';
+    etags.set(filename, { stamp, etag });
+    return etag;
   }
   function keepAsset(filename, stamp, read) {
     const cached = assets.get(filename);
@@ -400,11 +413,14 @@ function createGameServer(options = {}) {
       const signature = state.signature = files.map(f => f.rel + ':' + f.stats.size + ':' + f.stats.mtimeMs).join('|');
       if (previous && previous.signature === signature) return previous.result;
       const hash = createHash('sha1'), stamps = new Map();
-      for (const f of files) {
-        const id = f.stats.size <= MAX_CACHED_FILE ? (await loadAsset(f.filename, f.stats)).rep.etag : f.stats.size + ':' + f.stats.mtimeMs;
-        if (f.stats.size <= MAX_CACHED_FILE) stamps.set(f.rel, stampOf(id));
-        hash.update(f.rel + '\0' + id + '\0');
-      }
+      const ids = new Array(files.length), left = files.keys();
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        for (const i of left) ids[i] = files[i].stats.size <= MAX_CACHED_FILE ? await etagOf(files[i].filename, files[i].stats) : null;
+      }));
+      files.forEach((f, i) => {
+        if (ids[i]) stamps.set(f.rel, stampOf(ids[i]));
+        hash.update(f.rel + '\0' + (ids[i] || f.stats.size + ':' + f.stats.mtimeMs) + '\0');
+      });
       return { value: hash.digest('base64url').slice(0, 12), stamps };
     });
     state.result.catch(() => { if (version === state) version = null; });
@@ -438,12 +454,20 @@ function createGameServer(options = {}) {
     });
   }
 
-  function warmAssets() {
-    const vendor = [...THREE_BUILD].map(name => path.join(threeBuildDir, name));
-    return Promise.all([
-      assetVersion(),
-      ...vendor.map(file => fs.promises.stat(file).then(stats => loadAsset(file, stats)))
-    ]).catch(logError);
+  // The scripts a page starts with first, then the rest, smallest first and one at a time, so requests never queue behind it.
+  async function warmAssets() {
+    try {
+      await assetVersion();
+      const vendor = await Promise.all([...THREE_BUILD].map(async name => {
+        const filename = path.join(threeBuildDir, name);
+        return { filename, stats: await fs.promises.stat(filename) };
+      }));
+      const rest = (await publicFiles()).filter(f => compressible(f.filename) && f.stats.size <= MAX_CACHED_FILE).sort((a, b) => a.stats.size - b.stats.size);
+      for (const f of [...vendor, ...rest]) {
+        if (closing) return;
+        await loadAsset(f.filename, f.stats);
+      }
+    } catch (error) { logError(error); }
   }
 
   async function serveAsset(req, res, pathname) {
