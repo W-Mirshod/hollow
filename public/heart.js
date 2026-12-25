@@ -328,7 +328,8 @@
         if (areaOf(t.x, t.z) === 'narthex' || around(t) >= want) return;
         if (tier.group > 1) group(Math.min(1 + (Math.random() < .35), want - around(t)), native, t, 30, 62); else riser(native(t), t, 30, 62);
       } else if (st.stage === 'ritual') {
-        // They come wave on wave, each from another side.
+        // They come wave on wave, each from another side: on a harder level not before somebody is there, or they would stand waiting.
+        if (tier.place && nearestTo(HEART) > 60) return;
         if ((waveT -= dt) > 0 || !flow) return;
         waveT = (rand(14, 19) - (players - 1) * 2) / Math.sqrt(tier.tempo); waveA += TAU * .38;
         const n = (tier.group + 1 >> 1) + (players > 1) + (Math.random() < .5), some = () => Math.random() < .55 ? 'ringer' : 'ashen';
