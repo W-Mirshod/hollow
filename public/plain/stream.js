@@ -364,15 +364,17 @@
         vC.assign(vec4(n, floor(more.x.mul(255).add(.5)).add(lives ? TSL.step(.5, more.z).mul(256) : 0)));
         return turn(g).mul(vec3(1, grow, 1)).add(vec3(a.x, a.y.mul(grow), a.z));
       })();
-      m.setupVariants = () => {}; m.setupNormal = () => vec3(0, 0, 1);
+      m.colorNode = vec3(1); m.opacityNode = float(1); m.setupVariants = () => {}; m.setupNormal = () => vec3(0, 0, 1);
       if (macro) m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; else m.clearAir = m.airAtCorners = true;
       m.setupLighting = builder => {
         const all = builder.lightsNode.getBuiltinLights(), field = all.find(l => l.isLampField), n = vC.xyz, mark = int(vC.w.add(.5)).toVar(), blinks = lives ? float(mark.shiftRight(int(8))) : null;
-        const col = (arr ? texture(arr.color, vA.xy).depth(mark.bitAnd(int(255))).rgb : vec3(.5)).mul(vB.rgb); let sky = mix(L.ground, L.sky, n.y.mul(.5).add(.5)), light = L.sun.mul(vA.z), wink = null;
-        if (field) {
-          const f = field.at(positionWorld, n, live && (much => wink = winkAt(positionWorld, blinks ? much.add(blinks) : much)));
-          sky = sky.mul(f.open); light = light.add(f.dye.mul(f.much.mul(max(0, n.dot(f.l.normalize()).mul(.7).add(.3)))));
-        }
+        const col = (arr ? texture(arr.color, vA.xy).depth(mark.bitAnd(int(255))).rgb : vec3(.5)).mul(vB.rgb); const sky = mix(L.ground, L.sky, n.y.mul(.5).add(.5)).toVar(), light = L.sun.mul(vA.z).toVar(); let wink = null;
+        const lamps = left => {
+          const f = field.at(positionWorld, n, live && (much => wink = winkAt(positionWorld, blinks && !macro ? much.add(blinks) : much))), shine = f.much.mul(max(0, n.dot(f.l.normalize()).mul(.7).add(.3)));
+          sky.mulAssign(f.open); light.addAssign(f.dye.mul(left ? shine.mul(left) : shine));
+        };
+        // (of what towers, only the foot stands in the light of the street's lamps; what hangs over the town need not ask)
+        if (field && macro) { TSL.If(positionWorld.y.lessThan(40), () => lamps(float(40).sub(positionWorld.y).mul(.1).min(1))); wink = null; } else if (field) lamps();
         const glow = blinks ? vB.w.mul(mix(float(1), wink || winkAt(positionWorld, blinks), blinks)) : vB.w;
         return col.mul(sky.add(light).add(flashOn(all, positionWorld)).mul(PI1).add(glow));
       };

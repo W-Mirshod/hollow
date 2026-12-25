@@ -118,7 +118,7 @@
     // is live) -> a node. For short lights the same in two parts: dye (its colour, three numbers), much (how strong, one).
     const at = (p, n, wink = null) => {
       const flat = vec2(n.x, n.z).mul(.42);            // (read a hand's breadth off the wall, on the side one looks at)
-      const where = p.xz.add(flat).div(size), A = texture(a, where).toVar('lampA'), B = texture(b, where).toVar('lampB');
+      const where = p.xz.add(flat).div(size), A = texture(a, where).level(0).toVar('lampA'), B = texture(b, where).level(0).toVar('lampB');     // (they have but one size, and may be read behind an If)
       const q = B.xy.mul(255 / 127).sub(128 / 127).toVar(), off = q.mul(q.abs()).mul(FAR).sub(flat).toVar(), h = A.w.mul(TALL).toVar();
       const l = vec3(off.x, h.sub(p.y), off.y).toVar(), flat2 = off.dot(off).toVar(), up = h.sub(1);
       // (what was baked is the light a metre up; higher and lower it is nearer or farther)
