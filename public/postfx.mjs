@@ -171,33 +171,52 @@ const occlusion = (depthTex, I) => Fn(() => {
   return vec4(out, 0, 1);
 })();
 
-// FXAA 3.11's search as three's FXAANode has it (same thresholds, same steps), but whole texels are fetched and not filtered, the
-// corners only where there is an edge at all, and each side of the search stops the moment it has found its end.
+// The graded picture on its way to the edge smoothing: brightness in red, what red and blue differ from it by in the other two.
+// All of it straight sums, so that a filtered read is still the filtered colour; and one gather fetches four pixels' brightness.
+const FXAA_LUMA = vec3(0.3, 0.59, 0.11), FXAA_GREY = 512 / 1023;
+const lumaFirst = c => { const y = dot(c, FXAA_LUMA).toVar(); return vec3(y, c.r.sub(y).div(1.4).add(FXAA_GREY), c.b.sub(y).div(1.78).add(FXAA_GREY)); };
+const colourBack = c => { const r = c.y.sub(FXAA_GREY).mul(1.4).add(c.x).toVar(), b = c.z.sub(FXAA_GREY).mul(1.78).add(c.x).toVar(); return vec3(r, c.x.sub(r.mul(0.3)).sub(b.mul(0.11)).div(0.59), b); };
+
+// FXAA 3.11's search as three's FXAANode has it (same thresholds, same steps) on a lumaFirst() picture. Two gathers find out whether
+// there is an edge at all; the first step to either side is summed from pixels already here, and each side stops where it has found
+// its end. gathers = false: WebGL2 has no gather and would read four pixels for each, so there the pixels are fetched one by one.
 const FXAA_STEPS = [1.5, 2, 2, 2, 4], FXAA_GUESS = 8;
-const fxaa = tex => Fn(() => {
-  const p = ivec2(screenCoordinate.xy).toVar(), size = vec2(textureSize(textureLoad(tex.value))).toVar(), last = ivec2(size).sub(1).toVar(), luma = c => dot(c.rgb, vec3(0.3, 0.59, 0.11));
-  const at = (x, y) => luma(textureLoad(tex.value, clamp(p.add(ivec2(x, y)), ivec2(0), last))).toVar(), here = textureLoad(tex.value, p).rgb.toVar(), m = luma(here).toVar();
-  const n = at(0, -1), e = at(1, 0), s = at(0, 1), w = at(-1, 0), high = max(max(max(n, s), max(e, w)), m).toVar(), range = high.sub(min(min(min(n, s), min(e, w)), m)).toVar();
+const fxaa = (tex, gathers) => Fn(() => {
+  const p = ivec2(screenCoordinate.xy).toVar(), size = vec2(textureSize(textureLoad(tex.value))).toVar(), px = vec2(1).div(size).toVar(), half = float(0.5);
+  const lo = max(p.sub(1), ivec2(0)).toVar(), hi = min(p.add(1), ivec2(size).sub(1)).toVar();
+  const at = (x, y) => textureLoad(tex.value, ivec2(x < 0 ? lo.x : x ? hi.x : p.x, y < 0 ? lo.y : y ? hi.y : p.y)).x.toVar(), here = textureLoad(tex.value, p).rgb.toVar(), m = here.x;
+  // (a gather gives the four pixels round a corner: lower left, lower right, upper right, upper left)
+  const upper = gathers && tex.gather().sample(vec2(p).mul(px)).toVar(), lower = gathers && tex.gather().sample(vec2(p.add(1)).mul(px)).toVar();
+  const n = gathers ? upper.z : at(0, -1), w = gathers ? upper.x : at(-1, 0), e = gathers ? lower.z : at(1, 0), s = gathers ? lower.x : at(0, 1);
+  const high = max(max(max(n, s), max(e, w)), m).toVar(), range = high.sub(min(min(min(n, s), min(e, w)), m)).toVar();
   If(range.greaterThanEqual(max(0.0312, high.mul(0.063))), () => {
-    const ne = at(1, -1), nw = at(-1, -1), se = at(1, 1), sw = at(-1, 1);
+    const ne = at(1, -1), sw = at(-1, 1), nw = gathers ? upper.w : at(-1, -1), se = gathers ? lower.y : at(1, 1);
     const f = smoothstep(0, 1, clamp(abs(n.add(e).add(s).add(w).mul(2).add(ne).add(nw).add(se).add(sw).div(12).sub(m)).div(range), 0, 1)).toVar();
     const bend = (a, b, mid) => abs(a.add(b).sub(mid.mul(2)));
     const flat = bend(s, n, m).mul(2).add(bend(se, ne, e)).add(bend(sw, nw, w)).greaterThanEqual(bend(e, w, m).mul(2).add(bend(se, sw, s)).add(bend(ne, nw, n))).toVar();
     const plus = select(flat, s, e).toVar(), minus = select(flat, n, w).toVar(), up = abs(plus.sub(m)).toVar(), down = abs(minus.sub(m)).toVar(), back = up.lessThan(down).toVar();
-    const px = vec2(1).div(size).toVar(), over = select(back, float(-1), float(1)).mul(select(flat, vec2(0, px.y), vec2(px.x, 0))).toVar(), along = select(flat, vec2(px.x, 0), vec2(0, px.y)).toVar();
-    const edge = m.add(select(back, minus, plus)).mul(0.5).toVar(), enough = max(up, down).mul(0.25).toVar(), from = screenCoordinate.xy.mul(px).add(over.mul(0.5)).toVar();
-    // how far (in pixels) the edge runs on one way, and how bright it is where it ends
-    const run = way => {
-      const far = float(1).toVar(), d = luma(tex.sample(from.add(along.mul(way))).level(0)).sub(edge).toVar(), going = abs(d).lessThan(enough).toVar();
-      for (const k of FXAA_STEPS) If(going, () => { far.addAssign(k); d.assign(luma(tex.sample(from.add(along.mul(far.mul(way)))).level(0)).sub(edge)); going.assign(abs(d).lessThan(enough)); });
-      far.addAssign(select(going, float(FXAA_GUESS), float(0)));
-      return { far, d };
-    };
-    const a = run(1), b = run(-1), nearer = a.far.lessThanEqual(b.far), end = select(nearer, a.d, b.d).greaterThanEqual(0);
-    const blend = select(end.equal(m.sub(edge).greaterThanEqual(0)), float(0), float(0.5).sub(min(a.far, b.far).div(a.far.add(b.far))));
-    here.assign(tex.sample(screenCoordinate.xy.mul(px).add(over.mul(max(f.mul(f), blend)))).level(0).rgb);
+    const over = select(back, float(-1), float(1)).mul(select(flat, vec2(0, px.y), vec2(px.x, 0))).toVar(), centre = screenCoordinate.xy.mul(px).toVar(), blend = f.mul(f).toVar();
+    // (a search never asks for more than half a pixel)
+    If(blend.lessThan(half), () => {
+      const along = select(flat, vec2(px.x, 0), vec2(0, px.y)).toVar(), from = centre.add(over.mul(half)).toVar();
+      const edge = m.add(select(back, minus, plus)).mul(half).toVar(), enough = max(up, down).mul(0.25).toVar();
+      // how far (in pixels) the edge runs on one way, and how bright it is where it ends; next and beside: the two pixels of the first step
+      const run = (way, next, beside) => {
+        const far = float(1).toVar(), d = next.add(beside).mul(half).sub(edge).toVar(), on = () => abs(d).lessThan(enough);
+        const go = i => If(on(), () => {
+          if (i === FXAA_STEPS.length) { far.addAssign(FXAA_GUESS); return; }
+          far.addAssign(FXAA_STEPS[i]); d.assign(tex.sample(from.add(along.mul(far.mul(way)))).level(0).x.sub(edge)); go(i + 1);
+        });
+        go(0); return { far, d };
+      };
+      const a = run(1, select(flat, e, s), select(flat, select(back, ne, se), select(back, sw, se)));
+      const b = run(-1, select(flat, w, n), select(flat, select(back, nw, sw), select(back, nw, ne)));
+      const end = select(a.far.lessThanEqual(b.far), a.d, b.d).greaterThanEqual(0);
+      blend.assign(max(blend, select(end.equal(m.sub(edge).greaterThanEqual(0)), float(0), half.sub(min(a.far, b.far).div(a.far.add(b.far))))));
+    });
+    here.assign(tex.sample(centre.add(over.mul(blend))).level(0).rgb);
   });
-  return vec4(here, 1);
+  return vec4(colourBack(here), 1);
 })();
 
 // RCAS, the contrast-adaptive sharpening of AMD's FSR 1 (as three's SharpenNode has it), on the pixel at p.
@@ -371,7 +390,7 @@ function buildChain(ctx, tierName) {
 
   let gradedTex = null, aaTex = null, output;
   if (tier.aa) {
-    gradedTex = between(vec4(graded, 1), ctx); aaTex = between(fxaa(gradedTex), ctx);
+    gradedTex = between(vec4(lumaFirst(graded), 1), ctx); aaTex = between(fxaa(gradedTex, !!(renderer.backend && renderer.backend.isWebGPUBackend)), ctx);
     // RCAS after FXAA gives back the crispness FXAA takes; grain goes on after, so it is never sharpened.
     output = finish(tier.sharpen ? rcas(aaTex, ivec2(screenCoordinate.xy), D.sharp) : aaTex.rgb);
   } else output = finish(graded);
