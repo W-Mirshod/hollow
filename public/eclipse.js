@@ -9,11 +9,11 @@
 // tests/eclipse.test.js; create() plays the level on the game's own scene.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    const P = require('./plain/world.js');
+    const P = require('./plain/world.js'), D = require('./difficulty.js');
     for (const f of ['parts', 'crown', 'landmarks', 'lands-graves', 'lands-living']) require('./plain/' + f + '.js');
-    module.exports = factory(P);
-  } else root.HollowEclipse = factory(root.HollowPlain);
-})(typeof self !== 'undefined' ? self : this, function (P) {
+    module.exports = factory(P, D);
+  } else root.HollowEclipse = factory(root.HollowPlain, root.HollowDifficulty);
+})(typeof self !== 'undefined' ? self : this, function (P, D) {
   'use strict';
 
   const { SIZE, CENTRE, START, GATE } = P;
@@ -57,6 +57,16 @@
   // survivor at once (and on phones). stand: how many wait before the gate, and how near it wakes them.
   const HORDE = Object.freeze({ count: 100, from: 1.5, charge: 36, speed: 4.4, rise: ['zombie', 'ghoul', 'crawler', 'burnt'],
     chase: Object.freeze({ every: .55, near: 34, low: 20 }), stand: Object.freeze({ count: 26, low: 14, near: 175 }) });
+  // The same by the level's place in the run (difficulty.js): how many, when they charge, how many run after one survivor and
+  // how fast others come up ahead, how many wait before the gate. A phone never meets more than HORDE says.
+  const HORDES = Object.freeze([
+    Object.freeze({ count: 60, charge: 46, every: 1.6, near: 14, stand: 10, said: 'Sixty' }),
+    Object.freeze({ count: 80, charge: 36, every: .9, near: 22, stand: 18, said: 'Eighty' }),
+    Object.freeze({ count: 100, charge: 30, every: .6, near: 30, stand: 26, said: 'A hundred' }),
+    Object.freeze({ count: 100, charge: 24, every: .45, near: 34, stand: 26, said: 'A hundred' })
+  ]);
+  const AS_WAS = Object.freeze({ count: HORDE.count, charge: HORDE.charge, every: HORDE.chase.every, near: HORDE.chase.near, stand: HORDE.stand.count, said: 'A hundred' });
+  const horde = (tier = D.PLAIN) => HORDES[tier.place - 1] || AS_WAS;
   // By day, far from the altar, a few of the dead are already about.
   const STRAYS = Object.freeze({ from: 260, every: 15, most: 3, rise: ['zombie', 'zombie', 'crawler', 'zombie', 'ghoul'] });
   const LOST = 78;                       // metres behind every survivor after which one of the dead sinks away
@@ -68,10 +78,26 @@
     Object.freeze({ every: 1.7, ground: 14, air: 4, rise: ['zombie', 'ghoul', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] }),
     Object.freeze({ every: 1.9, ground: 13, air: 5, rise: ['zombie', 'ghoul', 'burnt', 'burnt', 'crawler'], fly: ['wraith', 'fiend', 'skull', 'maw', 'stonewing'] })
   ]);
-  function caps(wave, players, low) {
+  // With a difficulty: seconds between two groups per wave (a larger group is followed by a longer pause: `gap`), the part of
+  // the tier's number that is about, and on the easiest level the slow ones first.
+  const PACE = Object.freeze([
+    Object.freeze({ every: 6.2, fill: .75, rise: ['zombie', 'zombie', 'zombie', 'zombie', 'crawler'], fly: ['wraith', 'skull'] }),
+    Object.freeze({ every: 5.4, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler'], fly: ['wraith', 'skull', 'stonewing'] }),
+    Object.freeze({ every: 5.4, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] })
+  ]);
+  const SLOW = Object.freeze(['zombie', 'zombie', 'ghoul']), QUICK = Object.freeze(['burnt', 'crawler']);
+  function caps(wave, players, low, tier = D.PLAIN) {
     const plan = PLAN[wave - 1], crowd = 1 + .3 * Math.max(0, players - 1), scale = crowd * (low ? .65 : 1);
-    return { every: plan.every / crowd, ground: Math.min(24, Math.round(plan.ground * scale)), air: Math.min(8, Math.round(plan.air * scale)) };
+    const own = { every: plan.every / crowd, ground: Math.min(24, Math.round(plan.ground * scale)), air: Math.min(8, Math.round(plan.air * scale)) };
+    if (!tier.most) return own;
+    // About four on the ground to one in the air.
+    const all = Math.min(D.crowd(tier, own.ground + own.air, low, players), Math.round(D.crowd(tier, 0, false, players) * PACE[wave - 1].fill)), air = Math.min(own.air, Math.max(1, Math.round(all * .2)));
+    return { every: PACE[wave - 1].every / tier.tempo / crowd, ground: Math.min(own.ground + own.air, all - air), air };
   }
+  // Seconds until the next group, after one of n.
+  const gap = (every, n) => every * (.6 + .4 * n);
+  // What may come in a wave of this tier.
+  const cast = (wave, tier) => tier.most && tier.tricks < 1 ? PACE[wave - 1] : PLAN[wave - 1];
 
   // The creatures (creatures.js, models/creatures): size: metres tall in the world; model: the creature it is drawn as.
   // models: the several it is drawn as, picked by its id (the same one for every player).
@@ -121,6 +147,10 @@
     let phase = 'day', clock = 0, night = 0, dawn = 0, gateOpen = false, eclipse = 0, boss = null, bossDone = false, settled = false;
     let hordeUp = 0, frameN = 0, spawnT = 0, airT = 8, nextId = 1, players = 1, ambientT = 3, clockAll = 0, taken = false;
     let chaseT = 0, stood = false, strayT = 6, hordeAt = CENTRE;
+    let level = D.PLAIN;                 // how hard it is, by its place in the run (difficulty.js); `tier` below is the picture's quality
+    let known = level, HD = horde(level), tide = D.tide(level), pincerT = 0;
+    const due = [];                      // those already heard under the ground, not yet up: { t, type, target, x, z }
+    function learn() { if (known !== level) { known = level; HD = horde(level); tide = D.tide(level); } }
     const enemies = new Map(), pools = new Map();
     const dealt = new Map();             // guest: total damage this player has done to each creature id
     const applied = new Map();           // host: totals already applied, per peer
@@ -470,11 +500,11 @@
         stats: { name: K.name, damage: K.dmg, head: K.fly ? 0 : K.size * .88, radius: K.r, height: K.size },
         pos: new THREE.Vector3(x, y, z), yaw: 0, hp: K.hp * (K.boss ? 1 + .55 * (players - 1) : 1), maxHp: 0, state: K.fly ? 'circle' : 'rise', t: 0,
         dead: false, attackN: 0, seenAttack: 0, cooldown: rand(.2, 1), struck: false, flinch: 0, voiceT: rand(1, 5), stuckT: 0, side: Math.random() < .5 ? -1 : 1,
-        orbit: rand(0, 6.28), orbitR: rand(11, 20), height: rand(5, 10), wait: rand(3, 8), vel: new THREE.Vector3(), tx: x, tz: z, ty: y, tyaw: 0, hitAt: -99, sheeted: false,
+        orbit: rand(0, 6.28), orbitR: rand(11, 20), height: rand(5, 10), wait: rand(3, 8) * level.react, vel: new THREE.Vector3(), tx: x, tz: z, ty: y, tyaw: 0, hitAt: -99, sheeted: false,
         // Presentation only: measured speed, gait variety, hit springs, wings, banking, the fall.
         spd: 0, px: x, py: y, pz: z, pyaw: 0, gait: rand(.88, 1.12), kp: 0, kv: 0, kr: 0, kvr: 0, bank: 0, tilt: 0,
         sink: 0, fallA: 0, fallV: 0, fallDir: -1, fallRoll: rand(-.35, .35), lastDir: null, step: 0 };
-      e.maxHp = e.hp;
+      if (!K.boss) e.hp *= level.health; e.maxHp = e.hp;
       enemies.set(id, e);
       if (!K.fly) {
         e.g.position.set(x, -K.size, z);
@@ -621,7 +651,7 @@
         if (e.hitT > 0) {
           // Struck: it reels from the round, then picks its stride up again.
           e.hitT -= dt; play(b, 'hit', .06, true, 1.3, e.hitNew); e.hitNew = false;
-        } else if ((phase === 'dawn' && dawn < HORDE.charge || e.stands) && b.actions.idle) play(b, e.alt && b.actions.idle2 ? 'idle2' : 'idle', .3, false, e.gait);
+        } else if ((phase === 'dawn' && dawn < HD.charge || e.stands) && b.actions.idle) play(b, e.alt && b.actions.idle2 ? 'idle2' : 'idle', .3, false, e.gait);
         else play(b, step.clip, .25, false, step.rate * e.gait);
         // The gait leans on its own; a slight lean into turns.
         roll = -Math.max(-.06, Math.min(.06, turned * .03));
@@ -661,6 +691,21 @@
       return true;
     }
 
+    // Whether one that circles comes down now. On the easiest level only one is on its way at a time. From tier 3 (from above and
+    // below) they hold back until the dead on the ground are close round their prey, and then come down together; one that has
+    // waited too long comes alone.
+    const HOLD = 12, READY = 2.5, CLOSE = 11;
+    function mayDive(e, tg) {
+      if (level.tricks >= 2) {
+        if (e.tstate < READY || e.tstate > e.wait + HOLD) return e.tstate > READY;
+        let close = 0; for (const o of enemies.values()) if (!o.dead && !o.K.fly && o.state !== 'rise' && (o.pos.x - tg.x) ** 2 + (o.pos.z - tg.z) ** 2 < CLOSE * CLOSE && ++close >= 2) return true;
+        return false;
+      }
+      if (!(e.tstate > e.wait)) return false;
+      if (level.most && level.tricks < 1) for (const o of enemies.values()) if (o !== e && !o.dead && (o.state === 'warn' || o.state === 'dive')) return false;
+      return true;
+    }
+
     // The host's (or the solo player's) say in what a creature does. targets: living survivors { x, y, z }.
     function think(e, dt, targets) {
       const K = e.K;
@@ -683,7 +728,7 @@
           const dx = (ox - e.pos.x) * k, dz = (oz - e.pos.z) * k;
           e.pos.x += dx; e.pos.z += dz; e.pos.y += (e.height - e.pos.y) * k;
           e.yaw = angle(e.yaw, Math.atan2(dx, dz), Math.min(1, dt * 4));
-          if (e.tstate > e.wait && phase === 'night') { e.state = 'warn'; e.tstate = 0; env.voice(e.kind, 'scream', e.pos.x, e.pos.y, e.pos.z, 1, e.type); tone('sawtooth', 900, 380, .8, .05, 0); }
+          if (phase === 'night' && mayDive(e, tg)) { e.state = 'warn'; e.tstate = 0; env.voice(e.kind, 'scream', e.pos.x, e.pos.y, e.pos.z, 1, e.type); tone('sawtooth', 900, 380, .8, .05, 0); }
         } else if (e.state === 'warn') {
           e.yaw = angle(e.yaw, to, Math.min(1, dt * 8)); e.pos.y += dt * .9;
           if (e.tstate > .85) { e.state = 'dive'; e.tstate = 0; whoosh(500, .9, .2, 0, 1.2, 1600); }
@@ -694,7 +739,7 @@
           if (d < 1.7 || e.tstate > 3.2) { if (d < 2.1) e.attackN++; e.state = 'retreat'; e.tstate = 0; e.vel.set(Math.sin(e.yaw) * 6 + rand(-3, 3), 5.5, Math.cos(e.yaw) * 6 + rand(-3, 3)); }
         } else {
           e.pos.addScaledVector(e.vel, dt); e.vel.multiplyScalar(Math.exp(-dt * .6));
-          if (e.tstate > 1.5) { e.state = 'circle'; e.tstate = 0; e.wait = rand(3.5, 9); e.orbit = Math.atan2(e.pos.z - tg.z, e.pos.x - tg.x); }
+          if (e.tstate > 1.5) { e.state = 'circle'; e.tstate = 0; e.wait = rand(3.5, 9) * level.react; e.orbit = Math.atan2(e.pos.z - tg.z, e.pos.x - tg.x); }
         }
         e.pos.y = Math.max(.9, e.pos.y);
         return;
@@ -705,13 +750,13 @@
         return;
       }
       // The horde stands and watches until its time.
-      if (phase === 'dawn' && dawn < HORDE.charge) { e.yaw = angle(e.yaw, to, Math.min(1, dt * 2)); return; }
+      if (phase === 'dawn' && dawn < HD.charge) { e.yaw = angle(e.yaw, to, Math.min(1, dt * 2)); return; }
       const reach = K.r + (K.boss ? 2.2 : 1.05) + (K.neck || 0);
       if (e.state === 'attack') {
         const strike = K.boss ? 1 : .45, end = K.boss ? 1.9 : 1.05;   // (when the arm lands in its clip, at the rate below)
         if (e.t < strike) e.yaw = angle(e.yaw, to, Math.min(1, dt * 5));
         else if (!e.struck) { e.struck = true; if (best < reach + .55) e.attackN++; if (K.boss) { boom(0, .35); env.shake(Math.max(0, .9 - best / 14)); env.debris(e.pos.x + Math.sin(e.yaw) * 2, .2, e.pos.z + Math.cos(e.yaw) * 2); } }
-        if (e.t >= end) { e.state = 'walk'; e.t = 0; e.cooldown = rand(.35, .9); }
+        if (e.t >= end) { e.state = 'walk'; e.t = 0; e.cooldown = rand(.35, .9) * level.react; }
         return;
       }
       if (best < reach && e.cooldown <= 0) { e.state = 'attack'; e.t = 0; e.struck = false; env.voice(e.kind, 'attack', e.pos.x, K.size * .8, e.pos.z, 1, e.type); return; }
@@ -745,7 +790,7 @@
       e.yaw = angle(e.yaw, heading, Math.min(1, dt * 5));
       // One left far behind sinks away, and others come up nearer (direct, chase). The Congregation does not give up: it goes
       // under and breaks out of the ground beside whoever is nearest.
-      if (best < LOST || phase === 'dawn' && dawn < HORDE.charge + 6) { e.sink = Math.max(0, e.sink - dt); return; }
+      if (best < LOST || phase === 'dawn' && dawn < HD.charge + 6) { e.sink = Math.max(0, e.sink - dt); return; }
       e.sink += dt * (best > 150 ? 1 : .45);
       if (e.sink < 1) return;
       if (!K.boss) { release(e); return; }
@@ -801,12 +846,13 @@
 
     function direct(dt, targets) {
       if (!targets.length || !loaded) return;
-      const wave = waveAt(night), plan = PLAN[wave - 1], cap = caps(wave, players, env.quality() === 'low');
+      const wave = waveAt(night), plan = PLAN[wave - 1], cap = caps(wave, players, env.quality() === 'low', level);
       let walking = 0, flying = 0;
       for (const e of enemies.values()) if (!e.dead) { if (e.K.fly) flying++; else walking++; }
       spawnT -= dt; airT -= dt;
-      if (spawnT <= 0 && walking < cap.ground) { spawnT = cap.every * rand(.7, 1.3); riser(pick(plan.rise), pick(targets)); }
-      if (airT <= 0 && flying < cap.air) { airT = rand(3, 6.5); flier(pick(plan.fly), pick(targets)); }
+      if (level.most) send(dt, targets, wave, cap, walking, flying);
+      else if (spawnT <= 0 && walking < cap.ground) { spawnT = cap.every * rand(.7, 1.3); riser(pick(plan.rise), pick(targets)); }
+      if (!level.most && airT <= 0 && flying < cap.air) { airT = rand(3, 6.5); flier(pick(plan.fly), pick(targets)); }
       if (wave === 3 && !boss && !bossDone) {
         boss = riser('colossus', pick(targets), 17, 24); boss.boss = false;
         boom(0, .6); bell(.4, .12); env.shake(1);
@@ -814,10 +860,46 @@
       }
     }
 
+    // How they come on a level with a difficulty: in groups of up to tier.group, from as many sides as it has, with a rest after
+    // each peak (tide).
+    const facingOf = t => Math.atan2(-Math.sin(t.yaw || 0), -Math.cos(t.yaw || 0));
+    const riding = t => { const v = paces[targetsNow.indexOf(t)]; return !!v && v.vx * v.vx + v.vz * v.vz > 36; };
+    function send(dt, targets, wave, cap, walking, flying) {
+      for (let i = due.length - 1; i >= 0; i--) if ((due[i].t -= dt) <= 0) climbOut(due.splice(i, 1)[0]);
+      const go = tide.step(dt, (walking + flying) / (cap.ground + cap.air)), kinds = cast(wave, level);
+      const room = cap.ground - walking - due.length, up = cap.air - flying;
+      if (!go) return;
+      if (level.tricks >= 1 && (pincerT -= dt) <= 0 && spawnT <= 0 && room >= 3) { const t = pick(targets); if (!riding(t)) { pincer(t, room); return; } }
+      if (spawnT <= 0 && room > 0) {
+        const n = Math.min(room, 1 + Math.floor(Math.random() * level.group)), t = pick(targets); spawnT = gap(cap.every, n) * rand(.7, 1.3);
+        if (n === 1) riser(pick(kinds.rise), t); else for (const way of D.sides(level, n, facingOf(t))) riser(pick(kinds.rise), t, 9, 22, way);
+      }
+      if (airT <= 0 && up > 0) { airT = cap.every * 4 * rand(.7, 1.3); flier(pick(kinds.fly), pick(targets)); }
+    }
+    // The pincer (tier 2 on): slow ones climb out before a survivor, and a pair of quick ones behind. The pair is heard under
+    // the ground, where it will come up, a moment before.
+    const PINCER = 24, HEARD = 1.6;
+    function pincer(t, room) {
+      const front = facingOf(t), slow = Math.min(room - 2, Math.max(1, level.group - 1));
+      pincerT = PINCER / level.tempo * rand(.8, 1.3); spawnT = gap(caps(waveAt(night), players, false, level).every, slow + 2);
+      for (let i = 0; i < slow; i++) riser(pick(SLOW), t, 9, 22, front);
+      const type = pick(QUICK);
+      for (let i = 0; i < 2; i++) {
+        const spot = graveNear(t, 12, 20, front + Math.PI + (i ? .5 : -.5)); if (!spot) continue;
+        due.push({ t: HEARD + i * .25, type, target: t, x: spot[0], z: spot[1] });
+        env.voice(KINDS[type].voice, 'scream', spot[0], .4, spot[1], 1, type); env.debris(spot[0], .1, spot[1]); whoosh(90, HEARD, .16, i * .25, 2, 240);
+      }
+    }
+    function climbOut(d) {
+      // (whoever has walked onto that very place meanwhile is not met by one between their feet)
+      if (targetsNow.some(t => Math.hypot(t.x - d.x, t.z - d.z) < 7)) { const t = targetsNow.includes(d.target) ? d.target : targetsNow[0]; riser(d.type, t, 12, 20, facingOf(t) + Math.PI); return; }
+      const near = targetsNow[0], e = spawn(d.type, d.x, d.z, 0, nextId++); if (near) e.yaw = Math.atan2(near.x - d.x, near.z - d.z);
+    }
+
     // A few each frame, spread in a spiral round the altar (or round the survivors, if they fought far from it).
     function raiseHorde(targets) {
-      for (let n = 0; n < 5 && hordeUp < HORDE.count; n++, hordeUp++) {
-        const a = hordeUp * 2.39996, r = 5 + 12 * Math.sqrt((hordeUp + .5) / HORDE.count) + (hordeAt === CENTRE ? 0 : 16);
+      for (let n = 0; n < 5 && hordeUp < HD.count; n++, hordeUp++) {
+        const a = hordeUp * 2.39996, r = 5 + 12 * Math.sqrt((hordeUp + .5) / HD.count) + (hordeAt === CENTRE ? 0 : 16);
         _g.x = hordeAt.x + Math.sin(a) * r; _g.z = hordeAt.z + Math.cos(a) * r; if (hordeAt !== CENTRE) world.resolve(_g, .5);
         const e = spawn(HORDE.rise[hordeUp % HORDE.rise.length], _g.x, _g.z, 0, nextId++);
         e.voiceT = rand(2, 60);
@@ -831,14 +913,14 @@
       const low = env.quality() === 'low';
       chaseT -= dt;
       if (chaseT <= 0) {
-        chaseT = HORDE.chase.every * rand(.7, 1.3);
+        chaseT = HD.every * rand(.7, 1.3);
         const t = pick(targets); let near = 0;
         for (const e of enemies.values()) if (!e.dead && !e.K.fly && (e.pos.x - t.x) ** 2 + (e.pos.z - t.z) ** 2 < 75 * 75) near++;
-        if (near < (low ? HORDE.chase.low : HORDE.chase.near) && enemies.size < 104 && t.z > GATE.z + 40) riser(pick(HORDE.rise), t, 20, 44, Math.atan2(GATE.x - t.x, GATE.z - t.z));
+        if (near < (low ? Math.min(HORDE.chase.low, HD.near) : HD.near) && enemies.size < 104 && t.z > GATE.z + 40) riser(pick(HORDE.rise), t, 20, 44, Math.atan2(GATE.x - t.x, GATE.z - t.z));
       }
       if (!stood && targets.some(t => Math.hypot(t.x - GATE.x, t.z - GATE.z) < HORDE.stand.near)) {
         stood = true;
-        for (let i = 0, n = low ? HORDE.stand.low : HORDE.stand.count; i < n && enemies.size < 110; i++) {
+        for (let i = 0, n = low ? Math.min(HORDE.stand.low, HD.stand) : HD.stand; i < n && enemies.size < 110; i++) {
           _g.x = GATE.x + (i % 2 ? 1 : -1) * (2.5 + (i >> 1) * 1.7 + rand(-.5, .5)); _g.z = GATE.z + 24 + (i % 3) * 5 + rand(-1.5, 1.5); world.resolve(_g, .5);
           spawn(HORDE.rise[i % 4], _g.x, _g.z, 0, nextId++).yaw = 0;
         }
@@ -848,7 +930,7 @@
     // By day, and once it is over: far from the altar one of the dead is about, now and then.
     function wander(dt, targets) {
       if (!loaded || (strayT -= dt) > 0) return;
-      strayT = STRAYS.every * rand(.6, 1.5);
+      strayT = STRAYS.every / level.tempo * rand(.6, 1.5);
       const far = targets.filter(t => Math.hypot(t.x - CENTRE.x, t.z - CENTRE.z) > STRAYS.from && t.z > GATE.z + 60); if (!far.length) return;
       let up = 0; for (const e of enemies.values()) if (!e.dead) up++;
       if (up < STRAYS.most + players) riser(pick(STRAYS.rise), pick(far), 26, 48);
@@ -875,10 +957,11 @@
 
     function toNight() {
       phase = 'night'; night = 0; spawnT = 1; airT = 9; announced = 0; ritual = null;
+      due.length = 0; tide = D.tide(level); pincerT = PINCER * .7;
     }
     const FALLEN = ['THE CONGREGATION FALLS', { tone: 'objective', kicker: 'The gate in the stones is opening · two kilometres north', duration: 5 }];
     function toDawn(targets) {
-      phase = 'dawn'; dawn = 0; hordeUp = 0; stood = false; chaseT = 0;
+      phase = 'dawn'; dawn = 0; hordeUp = 0; stood = false; chaseT = 0; due.length = 0;
       const t = targets && targets[0]; hordeAt = t && Math.hypot(t.x - CENTRE.x, t.z - CENTRE.z) > 170 ? { x: t.x, z: t.z } : CENTRE;
       for (const e of enemies.values()) die(e, true);
       stopSound(); boom(0, .5); bell(.8, .14); bell(3.2, .1);
@@ -968,6 +1051,8 @@
       authoritative = ctx.authoritative !== false;
       players = Math.max(1, ctx.players || 1);
       rush = Number.isFinite(ctx.pace) && ctx.pace > 0 ? ctx.pace : 1; // a Blood Moon's pace (game.js)
+      level = ctx.tier || D.PLAIN;
+      learn();
       clockAll += dt;
       const me = ctx.viewer;
       watcher = ctx.local || me; targetsNow = ctx.targets;
@@ -987,15 +1072,16 @@
           const dx = CENTRE.x - ritual.x, dz = CENTRE.z - ritual.z, d = Math.hypot(dx, dz), ux = d > .5 ? dx / d : 0, uz = d > .5 ? dz / d : -1;
           const first = spawn('zombie', CENTRE.x + ux * 9.4, CENTRE.z + uz * 9.4, 0, nextId++);
           first.yaw = Math.atan2(-ux, -uz); ritual.riser = first;
-          for (let i = 0; i < 4; i++) riser(i === 3 ? 'ghoul' : 'zombie', at, 8 + i, 16 + i);
-          for (let i = 0; i < 2; i++) flier(i ? 'skull' : 'wraith', at);
+          const cap = caps(1, players, env.quality() === 'low', level), few = level.most && level.tricks < 1;
+          for (let i = 0, n = few ? 2 : level.most ? Math.min(4, cap.ground - 1) : 4; i < n; i++) riser(i === 3 ? 'ghoul' : 'zombie', at, 8 + i, 16 + i);
+          for (let i = 0, n = level.most ? Math.min(2, cap.air) : 2; i < n; i++) flier(i ? 'skull' : 'wraith', at);
         });
         if (clock >= RITUAL) toNight();
       } else if (phase === 'night') {
         night += dt;
         const wave = waveAt(night);
         if (wave !== announced) {
-          announced = wave;
+          announced = wave; tide.wake();
           if (wave > 1) { bell(0, .14); env.banner(`WAVE ${wave} OF 3`, { tone: 'danger', kicker: wave === 2 ? 'They are faster now' : 'The ground splits open', duration: 3 }); }
         }
         if (authoritative) { direct(dt, ctx.targets); if (bossDone) toDawn(ctx.targets); }
@@ -1003,9 +1089,9 @@
         const was = dawn;
         dawn += dt;
         if (authoritative && loaded && dawn >= HORDE.from) raiseHorde(ctx.targets);
-        if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: 'A hundred rise behind you · take a car', duration: 4 }); }
-        if (was < HORDE.charge && dawn >= HORDE.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', hordeAt.x, 2, hordeAt.z, 1, 'colossus'); env.banner('RUN', { tone: 'danger', kicker: 'North, to the gate', duration: 3 }); }
-        if (authoritative && dawn >= HORDE.charge) { if (settled) wander(dt, ctx.targets); else chase(dt, ctx.targets); }
+        if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: HD.said + ' rise behind you · take a car', duration: 4 }); }
+        if (was < HD.charge && dawn >= HD.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', hordeAt.x, 2, hordeAt.z, 1, 'colossus'); env.banner('RUN', { tone: 'danger', kicker: 'North, to the gate', duration: 3 }); }
+        if (authoritative && dawn >= HD.charge) { if (settled) wander(dt, ctx.targets); else chase(dt, ctx.targets); }
         if (dawn > 4 && !gateOpen) { gateOpen = world.gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('RUN', 3); }
       } else if (authoritative) wander(dt, ctx.targets);
 
@@ -1282,6 +1368,7 @@
           fresh++;
           e = spawn(type, x / 10, z / 10, y / 10, id); e.yaw = yaw / 100; e.seenAttack = attacks;
           if (state !== 'rise') { e.state = state; e.t = 0; }
+          else if (level.tricks && QUICK.includes(type) && phase === 'night') env.voice(e.kind, 'scream', e.pos.x, .4, e.pos.z, 1, type);   // (the pincer is heard here too)
           if (type === 'colossus') boss = e;
         }
         reckonFrame(e, x / 10, z / 10, ts);
@@ -1326,6 +1413,8 @@
     function doorsTo(k) { ajar = k; ajarWas = -1; }
     function build(worldSeed) {
       clearEnemies(); stopSound();
+      level = env.tier ? env.tier() : D.PLAIN;
+      learn(); due.length = 0;
       seed = worldSeed | 0 || 1; world = layout(seed); world.gateOpen = false;
       phase = 'day'; clock = night = dawn = 0; gateOpen = false; settled = false; eclipse = 0; bossDone = false; taken = false; ritual = null; nextId = 1; hordeUp = 0;
       chaseT = 0; stood = false; strayT = 6; hordeAt = CENTRE; paces.length = 0; place = placeName = ''; seenPlaces.clear(); pyreAt = null;
@@ -1386,7 +1475,7 @@
         for (const e of enemies.values()) if (!e.dead) { alive++; nearest = Math.min(nearest, Math.hypot(e.pos.x - p.x, e.pos.z - p.z)); }
         return { phase, loaded, models: loadedCount, wave: waveAt(night), left: Math.max(0, Math.ceil((WAVES[waveAt(night)] || WAVES[2]) - night)), alive, nearest, gateOpen, settled, place: placeName,
           toKit: Math.hypot(p.x - CENTRE.x, p.z - CENTRE.z), toGate: Math.hypot(p.x - GATE.x, p.z - GATE.z),
-          horde: phase === 'dawn' && !settled ? Math.max(0, Math.ceil(HORDE.charge - dawn)) : 0,
+          horde: phase === 'dawn' && !settled ? Math.max(0, Math.ceil(HD.charge - dawn)) : 0,
           boss: boss && !boss.dead ? { hp: Math.max(0, boss.hp), max: boss.maxHp } : null };
       },
       // A survivor coming back to a level already survived: the Congregation is down, the horde has gone through, the sun is
@@ -1394,7 +1483,7 @@
       settle() {
         clearEnemies(); stopSound();
         phase = 'dawn'; taken = true; bossDone = true; settled = true; gateOpen = true; if (world) world.gateOpen = true; eclipse = 0; ritual = null;
-        hordeUp = HORDE.count; dawn = HORDE.charge + 60; night = 0; clock = 0; stood = true;
+        hordeUp = HD.count; dawn = HD.charge + 60; night = 0; clock = 0; stood = true;
         doorsTo(1);
       },
       // The stair-head just behind the start, down to B1: within reach of a survivor who walks back to it.
@@ -1406,5 +1495,5 @@
     };
   }
 
-  return { SIZE, CENTRE, START, GATE, GATE_HALF, BACK, RITUAL, WAVES, ARMOR, HORDE, STRAYS, LOST, KINDS, KIND_IDS, modelFor, layout, absorb, waveAt, caps, hash, create };
+  return { SIZE, CENTRE, START, GATE, GATE_HALF, BACK, RITUAL, WAVES, ARMOR, HORDE, horde, STRAYS, LOST, KINDS, KIND_IDS, modelFor, layout, absorb, waveAt, caps, hash, create };
 });

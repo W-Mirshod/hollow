@@ -19,7 +19,7 @@ export function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill 
     while (us.t < TOO_LONG && !us.over) {
       const st = it.st; clock.tick(DT); foes.length = 0; let up = 0; for (const e of it.bodies) if (!e.dead && e.state !== 'descend') { if (!e.boss) up++; if (e.state !== 'rise') foes.push({ x: e.pos.x, z: e.pos.z, e, boss: e.boss }); }
       us.bots.forEach((b, i) => {
-        const plan = plans[i % plans.length]; while (plan.length && st.mirrors[plan[0]] >= 1) plan.shift(); let goal = { x: 0, z: 10 }, stay = 2.5; o.hold = null; o.race = false; const fallen = us.fallen(b);
+        const plan = plans[i % plans.length]; while (plan.length && st.mirrors[plan[0]] >= 1) plan.shift(); let goal = { x: 0, z: 9.4 }, stay = st.lit ? 2.5 : .6; o.hold = null; o.race = false; const fallen = us.fallen(b);
         if (st.free) { goal = { x: 0, z: B.EXIT.z - 2 }; stay = .4; o.race = st.gate >= .5; if (st.gate < .5) goal = { x: 0, z: B.GATE.z + 14 }; }
         else if (fallen) { goal = fallen; stay = 1.4; us.lift(b, fallen, DT); }
         else if (plan.length) { const m = B.MIRRORS[plan[0]]; goal = m.crank; stay = 2.2; if (st.engaged[plan[0]] && dist(b, goal) < B.TURN_REACH) o.hold = { ...goal, r: B.TURN_REACH - .5 }; else if (b.stands && B.canTake(m, b)) it.take(plan[0]); }
@@ -30,6 +30,7 @@ export function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill 
       // Blows land as in create(): on whoever is in reach when the arm falls.
       for (const e of it.bodies) { const was = seen.get(e) || 0; if (e.attackN === was) continue; seen.set(e, e.attackN); if (!e.dead) for (const b of us.targets) if (dist(b, e.pos) < (e.boss ? B.ECLIPSED : B.SHADE).reach + .55) b.blow(e.stats.damage, e.type); }
       const boss = it.boss; if (boss && boss.state === 'down' && !us.book.boss) us.book.boss = us.book.bossT;
+      if (process.env.DBG && Math.floor(us.t / 10) !== Math.floor((us.t + DT) / 10)) console.log(us.t | 0, us.bots.map(b => [b.x.toFixed(1), b.z.toFixed(1), b.health | 0, b.rounds | 0, b.jam.toFixed(1)]).join(' '), it.st.stage, it.st.mirrors.map(v => v.toFixed(2)).join(), it.st.engaged.join(), up, foes.map(f => dist(f, us.bots[0]) | 0).join());
       us.step(DT, up, it.cap(), main(), boss && !us.book.boss);
     }
     const st = it.st; return us.result(us.bots.some(b => b.out), { got: st.free ? 'gate' : st.lit ? 'lens ' + Math.round(st.burn * 100) + ' %' : 'mirror ' + (st.mirrors.filter(v => v >= 1).length + 1) });

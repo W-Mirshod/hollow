@@ -965,7 +965,7 @@
       let near = 0; for (const e of bodies) if (e.state === 'hunt' || e.state === 'attack' || e.state === 'bash') for (const t of targets) if (gap(t, e.pos) < 45) { near++; break; }
       const most = cap(), go = tide.step(dt, near / most), haste = T.tempo * Math.sqrt(D.crowd(T, 8, false, players) / most) * go, call = st.stage !== 'search', want = Math.min(most, Math.round((2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker) * T.most / 8));
       const n = Math.max(1, Math.round(T.group * rand(.6, 1))), kind = () => below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker';
-      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; const room = want - aliveN(); if (room > 0 && !(T.tricks > 0 && room > 1 && !below && !call && drives++ % 2 === 0 && drive(targets))) band(Math.min(n, room), kind, targets, 30, 48); }
+      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; const room = want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= most && !below && !call && drives++ % 2 === 0 && drive(targets))) band(Math.min(n, room), kind, targets, 30, 48); }
       if (call) { waveT -= dt * haste; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; band(n + (players > 1 ? 1 : 0) + (st.stage === 'evac' ? 1 : 0), kind, targets, 26, 44); } }
     }
     // While it is dark in the tunnels: as the light comes back, something stands before whoever pulled the fuse, and looks at them.
@@ -1158,7 +1158,7 @@
     }
     function hit(e, damage, dir) {
       if (!e || !e.city || e.state === 'dead' || e.state === 'down') return false; e.hitAt = vis; env.blood(e.pos.x, KINDS[e.type].height * .6, e.pos.z, dir, Math.min(2, damage * .5));
-      if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; } return wound(e, damage);
+      if (!authoritative) { const sum = (dealt.get(e.id) || 0) + damage; dealt.delete(e.id); dealt.set(e.id, sum); return false; } return wound(e, damage);
     }
     function wound(e, damage) {
       const K = KINDS[e.type]; if (e.type === 'mimic') { reveal(e); return false; } e.hp -= damage; let near = null; for (const t of lastTargets) if (!near || gap(t, e.pos) < gap(near, e.pos)) near = t;
@@ -1180,12 +1180,14 @@
     //   errands (map | key << 1 | breaker << 2 | flare i << 3 + i), landing*10, marked ids, bodies [[id, kind, x*10, z*10, yaw*100, state,
     //   attacks, hp*10, name]], ride*10, aboard ids, calls, changes so far, the last of them [[n, 'l' | 'd' | 's' (slammed), id, value]], all of them]
     // The last is world.story(), every lamp and door that is not as it was built: every two seconds, for whoever joins or missed one.
+    const MOST = 28, REPORT = 24;        // bodies a frame carries at most, the living first; creatures a partner's hits are told of
+    const toTell = () => { const near = bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)); return near.length > MOST ? [...near.filter(e => e.state !== 'dead'), ...near.filter(e => e.state === 'dead')].slice(0, MOST) : near; };
     let frames = 0, told = 0;
     function frame() {
       const full = frames++ % 20 === 0 && !swings.length;
       return [STAGES.indexOf(st.stage), Math.round(st.clock * 10), st.fuses.reduce((b, v, i) => b | (v ? 1 << i : 0), 0), Math.round(st.hold * 10), Math.round(st.evacLeft * 10), [st.roll.next === Infinity ? -1 : Math.round(st.roll.next * 10), Math.round(st.roll.open * 10), st.roll.n],
         (st.map ? 1 : 0) | (st.key ? 2 : 0) | (st.breaker ? 4 : 0) | st.flares.reduce((b, v, i) => b | (v ? 8 << i : 0), 0), Math.round(st.landT * 10), st.marked.map(m => m.id).slice(0, 4),
-        bodies.filter(e => !(e.state === 'dead' && e.deadT > 5)).slice(0, 28).map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10), e.type === 'mimic' ? String(e.name || '').slice(0, 18) : '']),
+        toTell().map(e => [e.id, KIND_IDS.indexOf(e.type), Math.round(e.pos.x * 10), Math.round(e.pos.z * 10), Math.round(e.yaw * 100), STATES.indexOf(e.state), e.attackN, Math.round(e.hp * 10), e.type === 'mimic' ? String(e.name || '').slice(0, 18) : '']),
         Math.round(st.goneT * 10), st.aboard.slice(0, 8), st.calls, logN, log.slice(-6), full ? world.story() : 0];
     }
     const num = v => Number.isFinite(v) ? v : 0, isId = v => typeof v === 'string' && v.length < 48;
@@ -1207,7 +1209,7 @@
       }
       if (all && n >= told && Array.isArray(all.lamps) && Array.isArray(all.doors)) { retell(all); power(st, world); told = logN = n; }
       if (ev.length > 6 && st.breaker) st.wakeT = 99; if (ev.length || st.stage === 'gone') power(st, world); quiet = ev.length > 6; for (const e of ev) present(e, false); quiet = false;
-      for (const v of data[9].slice(0, 28)) {
+      for (const v of data[9].slice(0, MOST)) {
         if (!Array.isArray(v) || v.length < 8 || !v.slice(0, 8).every(Number.isFinite)) continue; const type = KIND_IDS[v[1]]; if (!type) continue; let e = bodies.find(o => o.id === v[0]);
         if (!e) { e = spawn(type, v[2] / 10, v[3] / 10, v[0], STATES[v[5]] || 'roam', typeof v[8] === 'string' ? v[8] : ''); e.seenAttack = v[6]; if (e.boss) butcher = e; }
         reckonFrame(e, v[2] / 10, v[3] / 10, ts); e.tx = v[2] / 10; e.tz = v[3] / 10; e.tyaw = v[4] / 100; e.told = frameN; const s = STATES[v[5]] || 'roam';
@@ -1222,12 +1224,12 @@
       const doors = all.doors.filter(d => Array.isArray(d) && isId(d[0]) && d[1] && typeof d[1] === 'object'); world.tell({ lamps: all.lamps.filter(l => Array.isArray(l) && isId(l[0])).map(l => [l[0], num(l[1])]), doors });
       swings.length = 0; for (const [id, how] of doors) st.doors.set(id, how.solid === false ? how.tx ? 2 : 1 : 0);
     }
-    function report() { if (!dealt.size) return null; return [...dealt].slice(-8).map(([id, total]) => [id, Math.round(total * 10)]); }
+    function report() { if (!dealt.size) return null; return [...dealt].slice(-REPORT).map(([id, total]) => [id, Math.round(total * 10)]); }
     function applyHits(peer, list) {
       if (!Array.isArray(list)) return;
       // The first report from each partner after taking the town over (adopt) only sets where their totals stand.
       let done = applied.get(peer), first = false; if (!done) { applied.set(peer, done = new Map()); first = baseline; }
-      for (const v of list.slice(0, 8)) {
+      for (const v of list.slice(0, REPORT)) {
         if (!Array.isArray(v) || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue; if (first) { done.set(v[0], v[1] / 10); continue; }
         const total = v[1] / 10, extra = Math.min(30, total - (done.get(v[0]) || 0)); if (extra <= 0) continue; done.set(v[0], total); const e = bodies.find(o => o.id === v[0]); if (e && e.state !== 'dead' && e.state !== 'down') wound(e, extra);
       }
