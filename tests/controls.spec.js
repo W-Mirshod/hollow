@@ -173,7 +173,7 @@ test.describe('touch controls',()=>{
     await setup(page);
     for(const [width,height] of [[320,568],[390,844],[568,320],[844,390],[768,1024]]){
       await page.setViewportSize({width,height});
-      const bounds=await page.locator('.touch-button,#touchMove .joystick-ring').evaluateAll(nodes=>nodes.filter(n=>!n.hidden).map(n=>({name:n.id||n.dataset.action||'move stick',...n.getBoundingClientRect().toJSON()})));
+      const bounds=await page.locator('.touch-button,#touchGuns,#touchMove .joystick-ring').evaluateAll(nodes=>nodes.filter(n=>!n.hidden).map(n=>({name:n.id||n.dataset.action||'move stick',...n.getBoundingClientRect().toJSON()})));
       for(const r of bounds){
         const note=r.name+' at '+width+'×'+height;
         expect(r.width,note).toBeGreaterThanOrEqual(44);expect(r.height,note).toBeGreaterThanOrEqual(44);
@@ -212,27 +212,25 @@ test.describe('touch controls',()=>{
     expect(back).toBeTruthy();
   });
 
-  test('a tap on Weapon changes gun, a hold opens the wheel of guns carried',async({page,context,browserName})=>{
+  test('a finger on the gun picker turns it with its own pointer, whatever the other thumbs do, and a pause lets it go',async({page,context,browserName})=>{
     test.skip(browserName!=='chromium','Real multi-touch injection uses Chromium CDP.');
     await setup(page);const cdp=await context.newCDPSession(page);
-    await page.evaluate(()=>{window.picked=[];testControls.destroy();inputLog={actions:[],moves:[],looks:[],pointers:[]};
-      testControls=HollowControls.create({canvas:document.getElementById('game'),onAction:(a,p)=>inputLog.actions.push([a,p]),onSelectWeapon:i=>picked.push(i)});
-      testControls.update({active:true,state:'play',touch:true,weapons:{names:['Pistol','Shotgun','Rifle','Crossbow'],owned:[true,true,false,true],current:0}});});
-    await page.locator('.touch-weapon').tap();
-    expect(await page.evaluate(()=>inputLog.actions)).toEqual([['weapon',true],['weapon',false]]);
-    const weapon=await center(page,'.touch-weapon');
-    await touch(cdp,'touchStart',[{id:1,...weapon}]);
-    await expect(page.locator('#touchWheel')).toBeVisible();
-    await expect(page.locator('#touchWheel .wheel-item')).toHaveText(['1Pistol','2Shotgun','4Crossbow']);
-    const items=await page.locator('#touchWheel .wheel-item').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {w:r.width,h:r.height};}));
-    for(const r of items){expect(r.h).toBeGreaterThanOrEqual(44);expect(r.w).toBeGreaterThanOrEqual(44);}
-    const crossbow=await center(page,'#touchWheel .wheel-item[data-weapon="3"]');
-    await touch(cdp,'touchMove',[{id:1,...crossbow}]);
-    await expect(page.locator('#touchWheel .wheel-item[data-weapon="3"]')).toHaveClass(/is-picked/);
-    await touch(cdp,'touchEnd');
-    await expect(page.locator('#touchWheel')).toBeHidden();
-    expect(await page.evaluate(()=>picked)).toEqual([3]);
-    expect(await page.evaluate(()=>inputLog.actions)).toEqual([['weapon',true],['weapon',false]]);
+    await page.evaluate(()=>{window.guns=[];testControls.destroy();inputLog={actions:[],moves:[],looks:[],pointers:[]};
+      testControls=HollowControls.create({canvas:document.getElementById('game'),onAction:(a,p)=>inputLog.actions.push([a,p]),onMove:(x,y)=>inputLog.moves.push([x,y]),onLook:(x,y)=>inputLog.looks.push([x,y]),
+        onGuns:(phase,x,t,side)=>guns.push([phase,Math.round(x),Math.round(side)])});
+      testControls.update({active:true,state:'play',touch:true,gun:'M9 · Sidearm'});});
+    await expect(page.locator('#touchGuns')).toHaveAttribute('aria-label','Change gun. In hand: M9 · Sidearm');
+    const zone=await center(page,'#touchGuns'),fire=await center(page,'.touch-fire'),stick=await center(page,'#touchMove .joystick-ring');
+    const run={id:1,x:stick.x,y:stick.y-30},shoot={id:2,...fire};
+    await touch(cdp,'touchStart',[{id:1,...stick}]);await touch(cdp,'touchMove',[run]);await touch(cdp,'touchStart',[run,shoot]);
+    await touch(cdp,'touchStart',[run,shoot,{id:3,x:zone.x+40,y:zone.y}]);await touch(cdp,'touchMove',[run,shoot,{id:3,x:zone.x-30,y:zone.y}]);
+    await touch(cdp,'touchEnd',[{id:3,x:zone.x-30,y:zone.y}]);
+    expect(await page.evaluate(()=>guns)).toEqual([['grab',Math.round(zone.x+40),40],['move',Math.round(zone.x-30),0],['drop',Math.round(zone.x-30),-30]]);
+    const log=await page.evaluate(()=>inputLog);
+    expect(log.actions,'fire is still held').toEqual([['fire',true]]);expect(log.moves.at(-1)[1],'and the survivor still runs').toBeGreaterThan(.4);expect(log.looks).toEqual([]);
+    await page.evaluate(()=>{guns.length=0;});
+    await touch(cdp,'touchStart',[run,shoot,{id:3,...zone}]);await page.evaluate(()=>testControls.update({active:false,state:'pause'}));
+    expect((await page.evaluate(()=>guns)).map(g=>g[0])).toEqual(['grab','cancel']);
   });
 
   test('Bash shows only with a melee attack, haptics follow the setting and the page never scrolls or zooms under play',async({page})=>{
@@ -267,7 +265,7 @@ test('menus retain unique required IDs, remain horizontally contained and fit co
   await page.setContent(markup);await page.addStyleTag({path:stylesPath});
   const ids=await page.locator('[id]').evaluateAll(nodes=>nodes.map(n=>n.id));
   expect(new Set(ids).size).toBe(ids.length);
-  for(const id of ['healthBar','healthText','stanceText','noiseBar','objectiveText','interactionPrompt','controlsHint','weaponName','weaponSlots','reticleHit','fpsText','settingsQuality','settingsSensitivity','settingsVolume','settingsMotion','startDarkBtn','coopBtn','resumeBtn','pauseMenuBtn'])expect(ids).toContain(id);
+  for(const id of ['healthBar','healthText','carText','carBar','objectiveText','interactionPrompt','controlsHint','weaponName','gunDial','reticleHit','fpsText','settingsQuality','settingsSensitivity','settingsVolume','settingsMotion','startDarkBtn','coopBtn','resumeBtn','pauseMenuBtn'])expect(ids).toContain(id);
   for(const [width,height] of [[320,568],[390,340],[568,320],[844,390],[1280,800]]){
     await page.setViewportSize({width,height});
     for(const id of ['name','menu','coop','coopEnd','pause','dead','win']){

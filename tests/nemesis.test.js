@@ -216,3 +216,61 @@ test('with nowhere in view to show itself, it comes from behind instead', () => 
   assert.equal(brain.state.phase, 'stalk');
   assert.ok(ev.some(e => e.type === 'appear'));
 });
+
+test('ten shots to the head kill it, whatever it is doing, and nothing else does', () => {
+  const mem = N.createMemory(), brain = N.createBrain(mem), me = survivor(), W = world([me]), B = brain.state;
+  assert.equal(N.TUNE.heads, 10);
+  brain.enterLevel('b1', false); B.timer = 0; brain.update(.05, W);
+  // Any amount of anything else only drives it off.
+  for (let i = 0; i < 200; i++) { B.phase = 'stalk'; brain.hit(400, W); assert.equal(B.phase, 'flee'); }
+  assert.equal(B.heads, 0);
+  // Every phase in which it can be seen takes a shot to the head, one count a shot however hard it was.
+  const phases = ['stalk', 'windup', 'strike', 'flee', 'scratch', 'slip', 'shadow', 'stalk', 'flee'];
+  phases.forEach((phase, i) => {
+    B.phase = phase;
+    assert.equal(brain.hit(400, W, true), false);
+    assert.equal(B.heads, i + 1);
+    assert.deepEqual(B.events.filter(e => e.type === 'head'), [{ type: 'head', heads: i + 1 }]);
+    assert.equal(B.phase, phase === 'shadow' ? 'slip' : phase, 'a shot to the head does not drive it off');
+  });
+  assert.equal(brain.hit(.1, W, true), true, 'the tenth');
+  assert.ok(B.events.some(e => e.type === 'died'));
+  assert.equal(B.phase, 'dead'); assert.equal(B.visible, true, 'its body lies there');
+  assert.equal(brain.hit(400, W, true), false); assert.equal(B.heads, 10);
+  const at = { ...B.pos }; run(brain, W, 300);
+  assert.equal(B.phase, 'dead'); assert.deepEqual({ ...B.pos }, at, 'and stays');
+  const f = N.readFrame(brain.frame());
+  assert.equal(f.phase, 'dead'); assert.equal(f.visible, true);
+});
+
+test('a shot to the head stops it for a moment, even in the middle of a wind-up', () => {
+  const brain = N.createBrain(N.createMemory()), me = survivor({ yaw: Math.PI }), W = world([me]), B = brain.state;
+  brain.enterLevel('b1', false); B.timer = 0;
+  run(brain, W, 30, s => s.phase === 'windup');
+  const left = B.timer; brain.hit(1, W, true);
+  run(brain, W, N.TUNE.reel - .1);
+  assert.equal(B.phase, 'windup'); assert.equal(B.timer, left, 'the blow waits');
+  run(brain, W, 2, s => s.phase === 'strike');
+  assert.equal(B.phase, 'strike', 'and then it comes');
+});
+
+test('the head count stays when it gets away and on the next levels; a dead one never comes back on this run', () => {
+  const brain = N.createBrain(N.createMemory()), W = world([survivor()]), B = brain.state;
+  brain.enterLevel('b1', true); B.timer = 0; brain.update(.05, W);
+  for (let i = 0; i < 4; i++) brain.hit(1, W, true);
+  B.phase = 'stalk'; brain.hit(400, W); run(brain, W, 30, s => s.phase === 'gone');
+  assert.equal(B.heads, 4);
+  assert.equal(brain.hit(1, W, true), false); assert.equal(B.heads, 4, 'out of sight it cannot be shot');
+  brain.enterLevel('l3', false); B.timer = 0; run(brain, W, 1, s => s.visible);
+  assert.equal(B.heads, 4);
+  for (let i = 0; i < 6; i++) brain.hit(1, W, true);
+  assert.equal(B.phase, 'dead');
+  brain.enterLevel('l5', false); run(brain, W, 300);
+  assert.equal(B.phase, 'dead'); assert.equal(B.visible, false);
+  assert.equal(brain.summon(W), false); brain.banish(1); assert.equal(B.phase, 'dead');
+  // A new run starts from none; a save or the host's frames bring the count back, and junk is not trusted.
+  brain.setHeads(0); assert.equal(B.phase, 'dormant'); assert.equal(brain.summon(W), true);
+  brain.setHeads(7); assert.equal(B.heads, 7); assert.equal(B.visible, true, 'a count alone does not send it away');
+  brain.setHeads(99); assert.equal(B.heads, 10); assert.equal(B.phase, 'dead');
+  brain.setHeads(NaN); assert.equal(B.heads, 0);
+});

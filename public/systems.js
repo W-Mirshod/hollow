@@ -100,6 +100,8 @@
   const ALTAR_WEAPONS = Object.freeze(['crossbow', 'coach', 'flare', 'nailgun']);
   // The heavy arsenal: on The Eclipse it stands in the armoury beside the vehicles (vehicles.js ARMORY), and the auto
   // shotgun also lies in the Graveyard's paupers' room for a run that plays the maze levels.
+  // Guns one hand can fire: the driver of a car keeps the other on the wheel (game.js).
+  const ONE_HANDED = Object.freeze(['pistol', 'magnum', 'smg', 'nailgun', 'flare']);
   const HEAVY_WEAPONS = Object.freeze(['auto', 'minigun', 'barrett', 'launcher', 'rpg', 'flamer']);
   function floorWeapons(floor) {
     if (!floor) return {};
@@ -350,5 +352,5 @@
       kind==='flamer'?Math.max(.05,1-Math.max(0,distance-4)/6):1;
     return w.damage*falloff*(headshot?(monsterKind==='warden'?WARDEN_HEADSHOT[kind]||1.1:HEADSHOT[kind]||1.85):1);
   }
-  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,NEW_WEAPON_ROOMS,ALTAR_WEAPONS,HEAVY_WEAPONS,floorWeapons,altarWeapons,MONSTERS,PLAYER,FLOORS,FLOOR_PLANS,floorAt,floorIndex,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
+  return {SIZE,CELL,BASELINE_SIZE,DIRECTIONS,WEAPONS,AMMO_DROPS,NEW_WEAPON_ROOMS,ALTAR_WEAPONS,HEAVY_WEAPONS,ONE_HANDED,floorWeapons,altarWeapons,MONSTERS,PLAYER,FLOORS,FLOOR_PLANS,floorAt,floorIndex,STARTING_WEAPONS,LASER,SLEEP,seeded,generateMaze,generateFloor,flood,circleBox,blocksCircleMove,injuryLevel,insideRoom,weaponDamage,sleepDisturbance,shotWakeDelay};
 });

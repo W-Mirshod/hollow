@@ -15,11 +15,11 @@ const STRAY = (name, m) => /_in(_|$)/.test(name) ? .022 : P.HOUSES.has(name) ? .
 // The third level of a house was made of its bare walls: mouldings, sills and glazing bars gone, a lit window behind its wall. It is
 // thinned from the second instead, by half a pixel of where it takes over.
 const FEW = /^(car|van|lorry|bus|tree|lamp|fence)/;
-export const FROM = (name, lod) => lod === 1 && /^fold_first_/.test(name) ? 0 : lod === 2 && !FEW.test(name) && !P.PARTS.get(name)?.macro ? 1 : lod;
+export const FROM = (name, lod) => lod && /^fold_first_/.test(name) || lod === 1 && name === 'mark_weigh' ? 0 : lod === 2 && !FEW.test(name) && !P.PARTS.get(name)?.macro ? 1 : lod;
 const FAR = m => Math.min(.14, Math.max(.05, m * .01));
 export const THIN = async (name, lod, level, finish, surfaces) => {
-  const m = Math.max(...(P.PARTS.get(name)?.size || [3])), far = FROM(name, lod) !== lod;
-  const o = await light(name, level, far ? lod === 1 ? .4 : FAR(m) : STRAY(name, m) * [1, 1.4, 4][lod], finish, far), leaf = lod && !/^(tree|bush)/.test(name) ? surfaces.indexOf('hedge') : -1;
+  const m = Math.max(...(P.PARTS.get(name)?.size || [3])), far = FROM(name, lod) !== lod, fold = /^fold_/.test(name);
+  const o = await light(name, level, far ? fold ? (lod === 1 ? .6 : 1.5) : lod === 2 ? FAR(m) : .03 : STRAY(name, m) * [1, 1.4, 4][lod], finish, far && (fold || lod === 2)), leaf = lod && !/^(tree|bush)/.test(name) ? surfaces.indexOf('hedge') : -1;
   // (the few big faces a hedge has from afar lie flat on top of it and shine like slate under the moon, most of all on phones,
   // which have no shadows: they take their light from the side, as the leaves they stand for do)
   if (leaf >= 0) for (let v = 0; v < o.l.length; v++) if (o.l[v] === leaf && o.n[v * 3 + 1] > .3) { let x = o.n[v * 3], z = o.n[v * 3 + 2]; const f = Math.hypot(x, z); if (f < .1) { x = 0; z = 1; } else { x /= f; z /= f; } o.n[v * 3] = x * .954; o.n[v * 3 + 1] = .3; o.n[v * 3 + 2] = z * .954; }
@@ -33,5 +33,5 @@ export const THIN = async (name, lod, level, finish, surfaces) => {
 // farther than the end of a street, have two.
 export const LEVELS = (name, tris) => {
   if (tris.length < 2 || /_lit_|_glow|_lights$|_string$/.test(name)) return [0]; const p = P.PARTS.get(name);
-  return tris.length < 3 || p && p.macro || FEW.test(name) || tris[1] > 240 && !/_in(_|$)/.test(name) ? tris.map((n, k) => k) : [0, 1];
+  return tris.length < 3 || p && p.macro || FEW.test(name) || !/_in(_|$)/.test(name) && (tris[1] > 700 || Math.max(...(p?.size || [3])) > 5 && tris[1] - tris[2] > 120 && tris[2] < tris[1] * .76) ? tris.map((n, k) => k) : [0, 1];
 };

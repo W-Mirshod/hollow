@@ -70,12 +70,43 @@ test('a helicopter spools up before it lifts, climbs, and settles down without a
   assert.equal(v.y, 0);
 });
 
-test('seats sit inside the body and the bumper is in front of a car', () => {
+test('seats sit inside the body', () => {
   const v = V.make({ id: 3, kind: 'pickup', x: 10, z: 20, yaw: 0 });
   const s = V.seatAt(v, 0), L = V.KINDS.pickup.length;
   assert.ok(Math.hypot(s.x - 10, s.z - 20) < L);
-  const b = V.bumperAt(v);
-  assert.ok(b.z < 20, 'front is -z at yaw 0');
+});
+
+test('a car runs over what its body reaches, not what stands beside it or falls behind', () => {
+  const v = V.make({ id: 3, kind: 'pickup', x: 10, z: 20, yaw: 0 }), r = .4; v.speed = 10;
+  assert.equal(V.touches(v, 10.4, 17.2, r), 1, 'at the bumper, to the right');
+  assert.equal(V.touches(v, 9.6, 19.5, r), -1, 'under it, to the left');
+  assert.equal(V.touches(v, 10, 16.5, r), 0, 'still ahead'); assert.equal(V.touches(v, 11.6, 19, r), 0, 'beside the door');
+  assert.equal(V.touches(v, 10, 22.4, r), 0, 'at the tailgate while it drives off');
+  v.speed = -5; assert.notEqual(V.touches(v, 10, 22.4, r), 0, 'at the tailgate while it backs up');
+  v.speed = 10; v.yaw = Math.PI / 2; assert.notEqual(V.touches(v, 7.4, 20, r), 0, 'turned, the front is -x');
+  const h = V.make({ id: 7, kind: 'scout', x: 0, z: 0 }); assert.notEqual(V.touches(h, 1, 1, r), 0); assert.equal(V.touches(h, 4, 0, r), 0);
+});
+
+test('a moving car kills every ordinary monster on every level at once, and only hurts the bosses', () => {
+  const E = require('../public/eclipse').KINDS || {};
+  for (const hp of [1.6, 3.4, 4.5, 7, 10]) {
+    const k = V.ram(6, { hp }); assert.ok(k.kills && k.damage >= hp * 2, `${hp}`); assert.ok(k.speed > 5, 'it drives on');
+  }
+  for (const [name, K] of Object.entries(E)) assert.equal(V.ram(12, { hp: K.hp, boss: K.boss }).kills, !K.boss, name);
+  for (const foe of [{ hp: 100, boss: true }, { hp: 170 }, { hp: 60 }, { hp: 70 }]) {
+    const k = V.ram(V.KINDS.pickup.top, foe);
+    assert.ok(!k.kills && k.damage > 10 && k.damage < foe.hp / 2, 'hurt, not killed');
+    assert.ok(k.damage <= 30, 'a guest may report at most 30 at once'); assert.ok(k.speed < 0, 'thrown back');
+    assert.ok(k.hull < V.KINDS.pickup.hp / 3, 'the car takes several of these');
+  }
+  assert.equal(V.ram(2, { hp: 4 }), null, 'a car that barely rolls hurts nobody');
+  assert.ok(V.ram(V.KINDS.pickup.top, { hp: 7 }).hull * 60 < V.KINDS.pickup.hp, 'sixty heavy ones do not wreck it');
+});
+
+test('the driver has a one-handed gun from the first minute, and only guns that exist count', () => {
+  for (const id of rules.ONE_HANDED) assert.ok(rules.WEAPONS.some(w => w.id === id), id);
+  assert.ok(rules.STARTING_WEAPONS.some(id => rules.ONE_HANDED.includes(id)));
+  for (const id of ['rifle', 'shotgun', 'marksman', 'lmg', ...rules.HEAVY_WEAPONS]) assert.ok(!rules.ONE_HANDED.includes(id), id);
 });
 
 test('both helicopters carry a gun, the gunship rockets too', () => {

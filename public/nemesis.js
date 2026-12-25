@@ -15,7 +15,9 @@
  *    wind-up. Every encounter has a way out: a torch held on it drives it off, enough damage drives it off, a strike can
  *    be stepped out of, and an unlearned hiding place hides you. It never kills from out of sight: the wind-up is loud,
  *    and a strike takes about a third of a survivor's health. After each encounter it goes away for a while (the
- *    rhythm a horror game needs between scares).
+ *    rhythm a horror game needs between scares). It dies one way only: TUNE.heads shots to the head, from any survivor,
+ *    counted over the whole run (they stay when it gets away and when it follows on to the next level). Each one makes
+ *    it reel. Anything else at most drives it off. Once dead it lies where it fell, and the run is rid of it.
  *
  * Pure and renderer-free: the game passes in what the creature can sense and how it moves (game.js), the tests drive
  * it directly. Distances in metres, times in seconds. */
@@ -48,10 +50,11 @@
     stalk: 45, creep: 1.7, prowl: 4.3, freeze: .75,
     strikeRange: 2.5, windup: 1.15, reach: 2.9, damage: 34, lunge: 1.4,
     lit: .9, litShade: 1.8, litRange: 14,
+    heads: 10, reel: .5,                // shots to the head that kill it; how long each one stops it (s)
     hp: 60, flee: 5.2, fleeFar: 16, fleeMax: 9,
     scratch: 3.6, search: 9
   });
-  const PHASE_CODES = Object.freeze(['dormant', 'shadow', 'slip', 'stalk', 'scratch', 'windup', 'strike', 'flee', 'gone']);
+  const PHASE_CODES = Object.freeze(['dormant', 'shadow', 'slip', 'stalk', 'scratch', 'windup', 'strike', 'flee', 'gone', 'dead']);
 
   const finite = (v, f) => Number.isFinite(v) ? v : f;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -207,7 +210,8 @@
     const B = {
       phase: 'dormant', timer: T.graceFirst, pos: { x: 0, z: 0 }, yaw: 0, hp: T.hp, visible: false,
       victim: null, strikeN: 0, levelId: null, litT: 0, seenT: 0, freezeT: 0, goal: null, speed: 0, mode: '',
-      firstShow: true, events: [], hurtBy: 0, unseenT: 0, struckHome: false, cueT: 0, misses: 0
+      firstShow: true, events: [], hurtBy: 0, unseenT: 0, struckHome: false, cueT: 0, misses: 0,
+      heads: 0, reel: 0
     };
     const ev = (type, extra) => { B.events.push(extra ? { type, ...extra } : { type }); };
     const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -280,6 +284,9 @@
       const targets = Array.isArray(W.targets) ? W.targets : [];
       memory.observe(B.levelId, targets, dt);
       memory.calm(dt);
+      if (B.phase === 'dead') { B.speed = 0; return B; }
+      // Reeling from a shot to the head: whatever it was doing waits.
+      if (B.reel > 0) { B.reel -= dt; B.speed = 0; return B; }
       B.timer -= dt; B.cueT -= dt;
       const v = victimOf(targets);
 
@@ -387,20 +394,35 @@
       enterLevel(levelId, first) {
         B.levelId = levelKey(levelId); memory.enter(B.levelId);
         B.visible = false; B.victim = null; B.hurtBy = 0; B.events.length = 0; B.firstShow = true;
-        to('dormant', first ? T.graceFirst : T.grace);
+        B.reel = 0; to(B.heads >= T.heads ? 'dead' : 'dormant', first ? T.graceFirst : T.grace);
       },
-      // Shot (damage in creature health points). Returns true when this drove it off.
-      hit(damage, W) {
-        if (!B.visible || !(damage > 0) || B.phase === 'flee' || B.phase === 'strike') return false;
+      // Shot (damage in creature health points; head: this shot met its head). Returns true when this drove it off or
+      // killed it. A shot to the head counts whatever it is doing, and only those can kill it.
+      hit(damage, W, head = false) {
+        B.events.length = 0;   // (the game has dealt with the last ones by now)
+        if (!B.visible || !(damage > 0) || B.phase === 'dead') return false;
+        if (head) {
+          B.heads++; B.reel = T.reel; ev('head', { heads: B.heads });
+          if (B.heads >= T.heads) { B.reel = 0; B.speed = 0; B.mode = ''; to('dead', 0); ev('died'); return true; }
+          if (B.phase === 'shadow') to('slip', 6);
+          return false;
+        }
+        if (B.phase === 'flee' || B.phase === 'strike') return false;
         B.hp -= damage; ev('hurt');
         if (B.hp <= 0) { ev('cue', { cue: 'scream' }); flee('gun', W); return true; }
         if (B.phase === 'shadow') to('slip', 6);
         return false;
       },
-      // Sends it away at once (a level change, a QA reset).
-      banish(seconds) { B.visible = false; to('gone', finite(seconds, 30)); },
+      // The shots to the head so far, taken from a save or from the co-op host; a new run starts from none.
+      setHeads(n) {
+        B.heads = clamp(Math.floor(finite(n, 0)), 0, T.heads);
+        const dead = B.heads >= T.heads;
+        if (dead !== (B.phase === 'dead')) { B.visible = false; B.reel = 0; to(dead ? 'dead' : 'dormant', T.grace); }
+      },
+      // Sends it away at once (a level change, a QA reset). A dead one is only taken out of sight.
+      banish(seconds) { B.visible = false; B.reel = 0; if (B.phase !== 'dead') to('gone', finite(seconds, 30)); },
       // QA: brings it out now.
-      summon(W) { if (B.phase !== 'dormant' && B.phase !== 'gone') to('gone', 0); for (let i = 0; i < 3 && !B.visible; i++) { B.timer = 0; update(.016, W); } return B.visible; },
+      summon(W) { if (B.phase === 'dead') return false; if (B.phase !== 'dormant' && B.phase !== 'gone') to('gone', 0); for (let i = 0; i < 3 && !B.visible; i++) { B.timer = 0; update(.016, W); } return B.visible; },
       // The 9-number frame the host sends its partners (10 per second), and reading one.
       frame(victimIndex = -1) {
         return [Math.round(B.pos.x * 20), Math.round(B.pos.z * 20), Math.round(B.yaw * 100), PHASE_CODES.indexOf(B.phase), B.visible ? 1 : 0, B.strikeN, victimIndex, Math.round(B.speed * 10), B.hp | 0];

@@ -1,6 +1,7 @@
 'use strict';
 // The Follower in the running game (nemesis.js + game.js): it waits, shows itself, strikes after a loud wind-up,
-// is driven off by the torch and by gunfire, learns from it, and comes on with the survivor to the next level.
+// is driven off by the torch and by gunfire, learns from it, comes on with the survivor to the next level, and dies of
+// ten shots to the head on any of them.
 const {test,expect}=require('@playwright/test');
 
 test.setTimeout(240000);
@@ -64,12 +65,12 @@ test('a stalk ends in a loud wind-up and a strike that takes about a third of yo
   expect(['flee','gone']).toContain(f.phase);
 });
 
-test('a torch held on it drives it off, and twice teaches it to stand the light longer',async({page})=>{
+test('aiming at it (the old torch beam) drives it off, and twice teaches it to stand the light longer',async({page})=>{
   await ready(page);await page.evaluate(()=>HollowTest.silence());
   await follower(page,'reset');
   const c=await corridor(page);
   for(let round=0;round<2;round++){
-    await page.evaluate(c=>{HollowTest.torch(true);HollowTest.pose({x:c.x,z:c.z,yaw:0});HollowTest.health(100);HollowTest.advance(.1);},c);
+    await page.evaluate(c=>{HollowTest.action('aim',true);HollowTest.pose({x:c.x,z:c.z,yaw:0});HollowTest.health(100);HollowTest.advance(.1);},c);
     await follower(page,'place',{x:c.x,z:c.z-9,yaw:0,phase:'stalk',timer:40});
     await advance(page,2);
     expect((await follower(page)).phase).toBe('flee');
@@ -97,6 +98,76 @@ test('gunfire drives it off, and it can be shot from the survivor\'s gun',async(
   expect(f.tactics.gun).toBe(1);
 });
 
+// One round from `me` at its head where it is this moment ('body': at its belly). Returns its state after.
+const shoot=(page,me,where='head')=>page.evaluate(([me,where])=>{
+  const T=HollowTest,f=T.follower(),at=where==='head'?f.head:{x:f.x,y:1.1,z:f.z},dx=at.x-me.x,dz=at.z-me.z;
+  T.arm(['marksman'],'marksman');T.pose({x:me.x,z:me.z,yaw:Math.atan2(-dx,-dz),pitch:Math.atan2(at.y-1.6,Math.hypot(dx,dz))});
+  T.action('fire',true);T.advance(.05);T.action('fire',false);T.advance(.55);return T.follower();
+},[me,where]);
+
+for(const nth of [1,2,3,4,5])test(`ten shots to the head kill it, map ${nth} of 5; its body stays there, and it is gone for the rest of the run`,async({page})=>{
+  test.setTimeout(600000);
+  await ready(page);
+  const floors=await page.evaluate(()=>[...HollowTest.route().route,HollowTest.cityIndex()].filter((f,i,all)=>f>=0&&all.indexOf(f)===i));
+  expect(floors).toHaveLength(5);
+  const floor=floors[nth-1];
+  await page.evaluate(floor=>{HollowTest.follower('reset');HollowTest.floor(floor);},floor);
+  await page.waitForFunction(()=>{const T=HollowTest,id=T.follower().level,w=id==='b1'?{loaded:true}:T.route().ossuary===HollowGame.snapshot().floor?T.ossuary():T.cityIndex()===HollowGame.snapshot().floor?T.city():/heart/.test(id)?T.heart():T.eclipse();
+    return HollowGame.snapshot().state==='play'&&w&&w.loaded!==false&&T.follower().head;},null,{timeout:300000});
+  const level=(await follower(page)).level;
+  await page.evaluate(()=>{HollowTest.silence();HollowTest.torch(false);HollowTest.advance(3);});
+  const me=await page.evaluate(()=>HollowTest.me());
+  // Somewhere in the open near where one starts: the first way round in which a round meets its head.
+  let f=null,at=null;
+  for(let k=0;k<16&&!at;k++){
+    const a=k*Math.PI/8,p={x:me.x-Math.sin(a)*6,z:me.z-Math.cos(a)*6};
+    await follower(page,'place',{...p,yaw:a,phase:'scratch',timer:600});await advance(page,.4);
+    f=await shoot(page,me);if(f.heads===1)at=p;
+  }
+  expect(at,`${level}: somewhere to shoot it in the head`).not.toBeNull();
+  // It takes any number of rounds in the body, and at most runs from them.
+  for(let i=0;i<3;i++){await follower(page,'place',{...at,phase:'scratch',timer:600});await advance(page,.4);f=await shoot(page,me,'body');}
+  expect(f.heads,level).toBe(1);expect(f.dead,level).toBe(false);
+  for(let n=2;n<=9;n++){
+    await follower(page,'place',{...at,phase:'scratch',timer:600});await advance(page,.4);f=await shoot(page,me);
+    expect(f.heads,`${level}: shot ${n}`).toBe(n);expect(f.dead,level).toBe(false);
+    if(n===5)expect(await page.locator('#msg').textContent()).toBe('HEAD 5/10');
+  }
+  const kills=await page.evaluate(()=>HollowGame.snapshot().dopamine?.kills??0);
+  f=await shoot(page,me);
+  expect(f.heads,level).toBe(10);expect(f.dead,level).toBe(true);expect(f.phase,level).toBe('dead');
+  expect(await page.evaluate(()=>HollowGame.snapshot().dopamine?.kills??1),`${level}: it counts as a kill`).toBeGreaterThan(kills);
+  await advance(page,3);
+  // Minutes later it still lies there; nothing brings it back, here or on the next level.
+  await advance(page,120);
+  f=await follower(page,'summon');
+  expect(f.phase,level).toBe('dead');expect(f.drawn,level).toBe(true);
+  expect((await page.evaluate(()=>HollowGame.snapshot())).health,level).toBe(100);
+  await page.evaluate(()=>HollowTest.floor(0));await advance(page,60);
+  f=await follower(page);
+  expect(f.phase).toBe('dead');expect(f.visible).toBe(false);expect(f.drawn).toBe(false);
+});
+
+test('the head count is kept on a retry and a reload, and a new run starts from none',async({page})=>{
+  await ready(page);await page.evaluate(()=>HollowTest.silence());await follower(page,'reset');
+  await page.waitForFunction(()=>HollowTest.follower().head,null,{timeout:120000});
+  const c=await corridor(page);
+  await page.evaluate(()=>HollowTest.torch(false));
+  for(let n=1;n<=3;n++){await follower(page,'place',{x:c.x,z:c.z-6,yaw:0,phase:'scratch',timer:600});await advance(page,.3);expect((await shoot(page,c)).heads).toBe(n);}
+  expect(await page.evaluate(()=>localStorage.getItem('hollow.follower.heads'))).toBe('3');
+  // On to the next level, and in again after a reload: Continue keeps the count, a new run does not.
+  await page.evaluate(()=>HollowTest.onward());expect((await follower(page)).heads).toBe(3);
+  await page.reload();await page.waitForFunction(()=>!!window.HollowTest);
+  await page.locator('#continueBtn').click();
+  await expect.poll(async()=>(await page.evaluate(()=>HollowGame.snapshot())).state,{timeout:120000}).toBe('play');
+  expect((await follower(page)).heads).toBe(3);
+  await page.reload();await page.waitForFunction(()=>!!window.HollowTest);
+  await page.locator('#startDarkBtn').click();
+  await expect.poll(async()=>(await page.evaluate(()=>HollowGame.snapshot())).state).toBe('play');
+  expect((await follower(page)).heads).toBe(0);
+  expect(await page.evaluate(()=>localStorage.getItem('hollow.follower.heads'))).toBe('0');
+});
+
 test('what it learns is kept on the device and goes on with the survivor to the next level',async({page})=>{
   await ready(page);await page.evaluate(()=>HollowTest.silence());
   await follower(page,'reset');
@@ -120,11 +191,10 @@ test('what it learns is kept on the device and goes on with the survivor to the 
   expect(saved.tactics.hide).toBe(2);
 });
 
-test('co-op: the host runs it, a guest sees it, is struck by it on their own machine and can shoot it',async({browser})=>{
-  test.setTimeout(600000);
-  const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width:800,height:520}})));
-  const [host,guest]=await Promise.all(contexts.map(context=>context.newPage()));
-  const errors=[];
+// Two survivors in one room, each in a browser of their own (a page behind another gets no animation frames).
+async function pair(browser,run){
+  const other=await browser.browserType().launch(test.info().project.use.launchOptions);
+  const contexts=await Promise.all([browser,other].map(b=>b.newContext({viewport:{width:480,height:300}}))),[host,guest]=await Promise.all(contexts.map(c=>c.newPage())),errors=[];
   try{
     for(const [page,name] of [[host,'Host'],[guest,'Guest']]){
       page.on('pageerror',e=>errors.push(e.message));
@@ -136,6 +206,14 @@ test('co-op: the host runs it, a guest sees it, is struck by it on their own mac
     await guest.locator('#coopBtn').click();await guest.locator('#coopCodeIn').fill(code);await guest.locator('#coopJoinForm button').click();
     await expect(host.locator('#coopStart')).toBeEnabled();await host.locator('#coopStart').click();
     for(const page of [host,guest])await expect.poll(async()=>(await page.evaluate(()=>HollowGame.snapshot())).state,{timeout:60000}).toBe('play');
+    await run(host,guest);
+  }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await other.close().catch(()=>{});}
+  expect(errors).toEqual([]);
+}
+
+test('co-op: the host runs it, a guest sees it, is struck by it on their own machine and can shoot it',async({browser})=>{
+  test.setTimeout(600000);
+  await pair(browser,async(host,guest)=>{
     await host.evaluate(()=>HollowTest.silence());
     const c=await corridor(host);
     // The host stands out of the way; the guest stands in the corridor, the Follower behind them.
@@ -163,6 +241,26 @@ test('co-op: the host runs it, a guest sees it, is struck by it on their own mac
     await guest.waitForTimeout(1200);
     await guest.evaluate(()=>HollowTest.action('fire',false));
     await expect.poll(async()=>(await host.evaluate(()=>HollowTest.follower())).hp,{timeout:30000}).toBeLessThan(60);
-  }finally{await Promise.all(contexts.map(context=>context.close()));}
-  expect(errors).toEqual([]);
+  });
+});
+
+test('co-op: head shots of both count together, and it falls for both',async({browser})=>{
+  test.setTimeout(400000);
+  await pair(browser,async(host,guest)=>{
+    for(const page of [host,guest])await page.evaluate(()=>{HollowTest.silence();HollowTest.torch(false);});
+    const c=await corridor(host);
+    await host.evaluate(c=>HollowTest.pose({x:c.x,z:c.z+3,yaw:0}),c);
+    // Nine on the host's side of the count; the tenth is the guest's own round.
+    await host.evaluate(c=>{HollowTest.follower('place',{x:c.x,z:c.z-6,yaw:0,phase:'scratch',timer:300});for(let i=0;i<9;i++)HollowTest.follower('head');},c);
+    await guest.waitForFunction(()=>HollowTest.follower()?.net?.heads===9&&HollowTest.follower().head,null,{timeout:60000});
+    await expect.poll(async()=>{
+      await host.evaluate(c=>{if(!HollowTest.follower().dead)HollowTest.follower('place',{x:c.x,z:c.z-6,yaw:0,phase:'scratch',timer:300});},c);
+      await guest.evaluate(c=>{const T=HollowTest,h=T.follower().head,dx=h.x-c.x,dz=h.z-c.z;T.arm(['marksman'],'marksman');T.pose({x:c.x,z:c.z,yaw:Math.atan2(-dx,-dz),pitch:Math.atan2(h.y-1.6,Math.hypot(dx,dz))});T.action('fire',true);},c);
+      await guest.waitForTimeout(700);await guest.evaluate(()=>HollowTest.action('fire',false));
+      return (await host.evaluate(()=>HollowTest.follower())).dead;
+    },{timeout:120000}).toBe(true);
+    for(const page of [host,guest])await expect.poll(async()=>{const f=await page.evaluate(()=>HollowTest.follower());return f.dead&&f.drawn;},{timeout:30000}).toBe(true);
+    expect(await guest.evaluate(()=>HollowGame.snapshot().dopamine.kills),'the kill is the guest\'s, who fired the last one').toBe(1);
+    expect(await host.evaluate(()=>HollowGame.snapshot().dopamine.kills)).toBe(0);
+  });
 });
