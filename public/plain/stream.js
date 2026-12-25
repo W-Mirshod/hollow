@@ -241,7 +241,7 @@
     // the strongest few for where one stands (tiers: `flashes`), chosen anew for every picture: no shader is made again for it.
     let Lean = null, passing = null;
     const brief = n => (n.isPointLightNode || n instanceof THREE.PointLightNode || n instanceof THREE.SpotLightNode) && !n.light.castShadow && !n.light.map && !n.light.colorNode;
-    function flashesOf(n) {
+    function flashesOf(n, world = false) {            // (world: where they are and shine in the world, not from the eye)
       const V = () => new THREE.Vector4(), slots = Array.from({ length: n }, () => ({ at: V(), color: V(), way: V(), edge: 0, on: 0, k: 0, l: null })), lights = new Set(), p = new THREE.Vector3(), q = new THREE.Vector3(); let seen = -1;
       const lit = l => { if (!(l.intensity > 0)) return false; for (let o = l; o; o = o.parent) if (!o.visible) return false; return true; };
       function choose(frame) {
@@ -252,8 +252,8 @@
         }
         for (const s of slots) {
           const l = s.l; s.on = l ? 1 : 0; if (!l) { s.color.set(0, 0, 0, 2); s.at.set(0, 0, 0, 1); s.way.set(0, 0, 1, -3); s.edge = -2; continue; }
-          p.setFromMatrixPosition(l.matrixWorld); if (l.isSpotLight) { q.copy(p).sub(p.setFromMatrixPosition(l.target.matrixWorld)).transformDirection(camera.matrixWorldInverse); s.way.set(q.x, q.y, q.z, Math.cos(l.angle)); s.edge = Math.cos(l.angle * (1 - l.penumbra)) + 1e-4; p.setFromMatrixPosition(l.matrixWorld); } else { s.way.set(0, 0, 1, -3); s.edge = -2; }
-          p.applyMatrix4(camera.matrixWorldInverse); s.at.set(p.x, p.y, p.z, l.distance > 0 ? 1 / l.distance : 0); s.color.set(l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, l.decay);
+          p.setFromMatrixPosition(l.matrixWorld); if (l.isSpotLight) { q.copy(p).sub(p.setFromMatrixPosition(l.target.matrixWorld)); if (world) q.normalize(); else q.transformDirection(camera.matrixWorldInverse); s.way.set(q.x, q.y, q.z, Math.cos(l.angle)); s.edge = Math.cos(l.angle * (1 - l.penumbra)) + 1e-4; p.setFromMatrixPosition(l.matrixWorld); } else { s.way.set(0, 0, 1, -3); s.edge = -2; }
+          if (!world) p.applyMatrix4(camera.matrixWorldInverse); s.at.set(p.x, p.y, p.z, l.distance > 0 ? 1 / l.distance : 0); s.color.set(l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, l.decay);
         }
       }
       const of = (s, k, type) => { const u = uniform(s[k], type); u.setGroup(TSL.renderGroup).onRenderUpdate(f => { choose(f); return s[k]; }); return u; };
@@ -305,21 +305,29 @@
         sky: of(C(), c => { if (hemi && hemi.visible) c.copy(hemi.color).multiplyScalar(hemi.intensity); else c.setScalar(0); }), ground: of(C(), c => { if (hemi && hemi.visible) c.copy(hemi.groundColor).multiplyScalar(hemi.intensity); else c.setScalar(0); })
       };
     }
-    const sunAt = new THREE.Vector3();
+    const sunAt = new THREE.Vector3(), PI1 = 1 / Math.PI;
+    // The strongest flash of the moment, for lights as short as bare().
+    function flashOn(all, p) {
+      const flash = vec3(0).toVar(); if (!passing) passing = new Map(); let set = passing.get('world'); if (!set) passing.set('world', set = flashesOf(1, true)); for (const l of all) if ((l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map) set.lights.add(l);
+      for (const s of set.slots) TSL.Loop({ start: int(0), end: s.on, type: 'int', condition: '<' }, () => {      // (one turn or none)
+        const to = s.at.xyz.sub(p).toVar(), d2 = to.dot(to).toVar(), near = d2.mul(s.at.w).mul(s.at.w), left = float(1).sub(near.mul(near)).clamp();
+        flash.addAssign(s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, to.mul(TSL.inverseSqrt(TSL.max(d2, 1e-6))).dot(s.way.xyz))).mul(.7).div(TSL.max(.01, d2.pow(s.color.w.mul(.5))))));
+      });
+      return flash;
+    }
+    // How brightly what is `live` burns at p, worked out once for all of a pixel's light, and only where any of it is
+    // (much: 0 where none is). Nearly nowhere: and it takes seven sines.
+    function winkAt(p, much) { const wink = float(1).toVar(); TSL.If(much.greaterThan(0), () => { wink.assign(live(p)); }); return wink; }
     function bare(m, normal = null, rough = null) {
-      const { positionView, positionWorld, diffuseColor, max } = TSL;
+      const { positionWorld, diffuseColor, max } = TSL;
       m.clearAir = true; m.setupVariants = () => {}; m.setupNormal = () => vec3(0, 0, 1);
       m.setupLighting = builder => {
         const all = builder.lightsNode.getBuiltinLights(), L = lightsAbove(all), field = all.find(l => l.isLampField), n = normal || varying(normalLocal, 'vWay');
         const above = n => mix(L.ground, L.sky, n.y.mul(.5).add(.5)), open = above(n), direct = L.sun.mul(n.dot(L.way).clamp());
         let sky = normal ? open : varying(open, 'vOpen'), light = normal ? direct : varying(direct, 'vSun');
-        if (field) { const f = field.at(positionWorld, n); sky = sky.mul(f.open); light = light.add(f.light.mul(max(0, n.dot(f.l.normalize()).mul(.7).add(.3)))); }
-        const flash = vec3(0).toVar(); if (!passing) passing = new Map(); let set = passing.get(1); if (!set) passing.set(1, set = flashesOf(1)); for (const l of all) if ((l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map) set.lights.add(l);
-        for (const s of set.slots) TSL.Loop({ start: int(0), end: s.on, type: 'int', condition: '<' }, () => {      // (one turn or none)
-          const to = s.at.xyz.sub(positionView).toVar(), d2 = to.dot(to).toVar(), near = d2.mul(s.at.w).mul(s.at.w), left = float(1).sub(near.mul(near)).clamp();
-          flash.addAssign(s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, to.mul(TSL.inverseSqrt(max(d2, 1e-6))).dot(s.way.xyz))).mul(.7).div(max(.01, d2.pow(s.color.w.mul(.5))))));
-        });
-        let lit = diffuseColor.rgb.mul(sky.add(light).add(flash)).mul(1 / Math.PI);
+        if (field) { const f = field.at(positionWorld, n, live && (much => winkAt(positionWorld, much))); sky = sky.mul(f.open); light = light.add(f.dye.mul(f.much.mul(max(0, n.dot(f.l.normalize()).mul(.7).add(.3))))); }
+        const flash = flashOn(all, positionWorld);
+        let lit = diffuseColor.rgb.mul(sky.add(light).add(flash)).mul(PI1);
         if (rough) {
           const eye = TSL.cameraPosition.sub(positionWorld).normalize().toVar(), h = L.way.add(eye).normalize().toVar(), a = rough.mul(rough).max(.002).toVar(), a2 = a.mul(a).toVar(), nh = n.dot(h).clamp(), nl = n.dot(L.way).clamp().toVar(), nv = n.dot(eye).clamp().toVar(), k = float(1).sub(eye.dot(h).clamp()).toVar(), k2 = k.mul(k), d = nh.mul(nh).mul(a2.sub(1)).add(1).toVar();
           lit = lit.add(L.sun.mul(nl).mul(a2.mul(.5 / Math.PI)).mul(k2.mul(k2).mul(k).mul(.96).add(.04)).div(d.mul(d).mul(max(1e-4, mix(nl.mul(nv).mul(2), nl.add(nv), a)))));
@@ -327,6 +335,50 @@
         return m.emissiveNode ? lit.add(m.emissiveNode) : lit;
       };
       m.customProgramCacheKey = () => m.name + '-bare-' + m.id; return m;
+    }
+    // The shapes of the kit in that light: solid() as short as it goes, for phones. A phone reads its corners' numbers for
+    // every pixel and works through every corner twice, so all that is even across a triangle is settled at the corners and
+    // handed over in four packets: where in its picture and how much sun; its tint, shade and own glow; the way it faces and,
+    // in whole numbers, its layer (256 more: its glow is `live`); and where it is.
+    function short(arr, macro) {
+      const m = precise(new THREE.MeshStandardNodeMaterial()), { positionWorld, varyingProperty, max } = TSL; m.name = NAME + '-' + (macro ? 'macro' : 'near');
+      const vA = varyingProperty('vec3', 'vA'), vB = varyingProperty('vec4', 'vB'), vC = varyingProperty('vec4', 'vC'); let L = null;
+      m.positionNode = Fn(() => {
+        const [ia, ib] = numbers(), a = ia.toVar(), b = ib.toVar(), more = attribute('_layer', 'vec4').toVar(), tint = attribute('color', 'vec4'), seed = fract(b.w).toVar(), farU = floor(b.w).toVar();
+        const grow = float(1).sub(smoothstep(farU.mul(.88), farU, length(a.xz.sub(eyeU.xz)))).toVar();
+        const g = positionGeometry.toVar(), n = normalLocal.toVar();
+        if (!macro) TSL.If(more.y.greaterThan(0), () => {     // (stirring: see placed())
+          const w = sin(time.mul(1.7).add(seed.mul(40)).add(a.x.mul(.3))).add(sin(time.mul(.61).add(seed.mul(17))).mul(.8));
+          g.x.addAssign(w.mul(more.y).mul(.09)); g.z.addAssign(sin(time.mul(1.1).add(seed.mul(23))).mul(more.y).mul(.07));
+        });
+        g.mulAssign(a.w);
+        TSL.If(b.y.abs().add(b.z.abs()).greaterThan(0), () => {     // (nearly everything stands upright)
+          const cx = cos(b.y).toVar(), sx = sin(b.y).toVar(), cz = cos(b.z).toVar(), sz = sin(b.z).toVar();
+          for (const v of [g, n]) { v.assign(vec3(v.x.mul(cz).sub(v.y.mul(sz)), v.x.mul(sz).add(v.y.mul(cz)), v.z)); v.assign(vec3(v.x, v.y.mul(cx).sub(v.z.mul(sx)), v.y.mul(sx).add(v.z.mul(cx)))); }
+        });
+        const c = cos(b.x).toVar(), s = sin(b.x).toVar(), turn = v => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
+        n.assign(turn(n)); normalLocal.assign(n);
+        const shade = seed.mul(.34).add(.83).toVar(), warm = fract(seed.mul(7.31)).sub(.5).mul(.1).toVar();
+        vA.assign(vec3(uv(), L ? n.dot(L.way).clamp() : 0));
+        vB.assign(vec4(tint.rgb.mul(2).mul(vec3(shade.mul(float(1).add(warm)), shade, shade.mul(float(1).sub(warm)))), tint.a.mul(night.mul(5).add(.8))));
+        vC.assign(vec4(n, floor(more.x.mul(255).add(.5)).add(lives ? TSL.step(.5, more.z).mul(256) : 0)));
+        return turn(g).mul(vec3(1, grow, 1)).add(vec3(a.x, a.y.mul(grow), a.z));
+      })();
+      m.setupVariants = () => {}; m.setupNormal = () => vec3(0, 0, 1);
+      if (macro) m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; else m.clearAir = m.airAtCorners = true;
+      m.setupLighting = builder => {
+        const all = builder.lightsNode.getBuiltinLights(), field = all.find(l => l.isLampField), n = vC.xyz, mark = int(vC.w.add(.5)).toVar(), blinks = lives ? float(mark.shiftRight(int(8))) : null;
+        const col = (arr ? texture(arr.color, vA.xy).depth(mark.bitAnd(int(255))).rgb : vec3(.5)).mul(vB.rgb); let sky = mix(L.ground, L.sky, n.y.mul(.5).add(.5)), light = L.sun.mul(vA.z), wink = null;
+        if (field) {
+          const f = field.at(positionWorld, n, live && (much => wink = winkAt(positionWorld, blinks ? much.add(blinks) : much)));
+          sky = sky.mul(f.open); light = light.add(f.dye.mul(f.much.mul(max(0, n.dot(f.l.normalize()).mul(.7).add(.3)))));
+        }
+        const glow = blinks ? vB.w.mul(mix(float(1), wink || winkAt(positionWorld, blinks), blinks)) : vB.w;
+        return col.mul(sky.add(light).add(flashOn(all, positionWorld)).mul(PI1).add(glow));
+      };
+      // (the way to the sun is wanted at the corners, before the lights are asked for)
+      const setup = m.setup; m.setup = function (builder) { L = lightsAbove(builder.lightsNode.getBuiltinLights()); return setup.call(this, builder); };
+      m.customProgramCacheKey = () => m.name + '-short-' + m.id; return m;
     }
     // Towers and the border stand through the fog: it thickens far more slowly for them.
     const THIN = uniform(.34);
@@ -375,6 +427,7 @@
     }
     // One material per texture set and detail; `flat` drops the normal map (far shapes).
     function solid(arr, { flat = false, macro = false } = {}) {
+      if (tier.bare) return short(arr, macro);
       const m = precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 }));
       m.name = NAME + '-' + (macro ? 'macro' : flat ? 'far' : 'near');
       m.positionNode = placed(macro);
@@ -388,7 +441,7 @@
       const base = col.rgb.mul(tint.rgb).mul(vec3(shade.mul(float(1).add(warm)), shade, shade.mul(float(1).sub(warm))));
       m.colorNode = base;
       m.roughnessNode = (arr ? col.a : float(.85)).mul(.75).add(.25);
-      if (!flat && arr && !tier.bare) {
+      if (!flat && arr) {
         const x = det.r.mul(2).sub(1), y = det.g.mul(2).sub(1), z = TSL.sqrt(TSL.max(float(.02), float(1).sub(x.mul(x)).sub(y.mul(y))));
         m.normalNode = TSL.normalMap(vec3(det.r, det.g, z.mul(.5).add(.5)), float(1));
       }
@@ -396,7 +449,7 @@
       const glow = base.mul(tint.a).mul(night.mul(5).add(.8));
       m.emissiveNode = lives ? glow.mul(mix(float(1), live(TSL.positionWorld), kind.x)) : glow;
       if (macro) { m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; m.customProgramCacheKey = () => NAME + '-macro-' + m.id; }
-      return tier.bare ? bare(m) : sober(m, !tier.shadows && flat);
+      return sober(m, !tier.shadows && flat);
     }
     let mats = null, wardrobe = null; const made = new Set(); let metals = false, lives = false;   // (whether any surface of the kit is a metal, any part `live`)
 

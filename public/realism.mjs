@@ -95,7 +95,7 @@ export function mistFromFog(density) {
 function create(o = {}) {
   const { THREE, TSL, scene, camera, spot } = o;
   if (!THREE || !TSL || !scene || !camera) throw new Error('HollowRealism.create needs { THREE, TSL, scene, camera }');
-  const { Fn, output, vec2, vec4, float, uniform, texture, positionWorld, positionView, cameraPosition, mix, smoothstep, dot, min } = TSL;
+  const { Fn, output, vec2, vec4, float, uniform, texture, positionWorld, positionView, cameraPosition, mix, smoothstep, dot, min, varying } = TSL;
   let quality = tierOf(o.quality), effects = o.effects !== false, disposed = false, time = 0, mistOverride = null;
 
   // 1. flashlight cookie
@@ -133,8 +133,10 @@ function create(o = {}) {
     // The open worlds' own surfaces (material.clearAir) fill the whole picture: the same mist, even and without the torch's beam, for
     // two powers of e a pixel instead of six and two reads.
     if (m && m.clearAir) {
-      const low = positionWorld.y.sub(U.floor).max(0).div(U.height).negate().exp().toVar(), lies = U.eyeMist.add(low).add(U.eyeMist.mul(low).sqrt().mul(4)).div(6), far = U.density.mul(viewZ).toVar();
-      return vec4(mix(output.rgb, U.color, far.mul(far).add(U.mist.mul(lies).mul(positionView.length())).negate().exp().oneMinus()), output.a);
+      // (material.airAtCorners: how much of it lies between is settled at the corners, for shapes whose triangles are small)
+      const kept = n => m.airAtCorners ? n : n.toVar();
+      const low = kept(positionWorld.y.sub(U.floor).max(0).div(U.height).negate().exp()), lies = U.eyeMist.add(low).add(U.eyeMist.mul(low).sqrt().mul(4)).div(6), far = kept(U.density.mul(viewZ)), air = far.mul(far).add(U.mist.mul(lies).mul(positionView.length()));
+      return vec4(mix(output.rgb, U.color, (m.airAtCorners ? varying(air, 'vAir') : air).negate().exp().oneMinus()), output.a);
     }
     const toFrag = positionWorld.sub(cameraPosition), dist = toFrag.length().max(1e-3);
     const y0 = cameraPosition.y.sub(U.floor), y1 = positionWorld.y.sub(U.floor);

@@ -114,16 +114,19 @@
     class LampLight extends THREE.Light { constructor() { super(0xffffff, 1); this.isLampField = true; this.type = 'LampField'; this.gain = gain; this.dim = dim; } }
     // The lamplight at a point p of a surface that looks along n: { l (metres to the lamp, in the world), light (its colour), open
     // (how much of the open sky's light a roof leaves it) }.
-    const at = (p, n) => {
+    // wink: how brightly what is `live` burns at p, from whoever has worked that out already: a function (how much of the light
+    // is live) -> a node. For short lights the same in two parts: dye (its colour, three numbers), much (how strong, one).
+    const at = (p, n, wink = null) => {
       const flat = vec2(n.x, n.z).mul(.42);            // (read a hand's breadth off the wall, on the side one looks at)
       const where = p.xz.add(flat).div(size), A = texture(a, where).toVar('lampA'), B = texture(b, where).toVar('lampB');
       const q = B.xy.mul(255 / 127).sub(128 / 127).toVar(), off = q.mul(q.abs()).mul(FAR).sub(flat).toVar(), h = A.w.mul(TALL).toVar();
       const l = vec3(off.x, h.sub(p.y), off.y).toVar(), flat2 = off.dot(off).toVar(), up = h.sub(1);
       // (what was baked is the light a metre up; higher and lower it is nearer or farther)
       const near = flat2.add(up.mul(up)).add(.5).div(flat2.add(l.y.mul(l.y)).add(.5)).min(3);
-      let light = A.xyz.mul(A.xyz).mul(FULL).mul(near).mul(gain);
-      if (live) light = light.mul(mix(float(1), live(p), B.w));
-      return { l, light, open: float(1).sub(B.z.mul(TALL).sub(p.y).add(.15).mul(4).clamp(0, 1).mul(dim)) };
+      let much = near.mul(gain).mul(FULL);
+      if (live) much = much.mul(mix(float(1), wink ? wink(B.w) : live(p), B.w));
+      const dye = A.xyz.mul(A.xyz);
+      return { l, light: dye.mul(much), dye, much, open: float(1).sub(B.z.mul(TALL).sub(p.y).add(.15).mul(4).clamp(0, 1).mul(dim)) };
     };
     class LampNode extends THREE.AnalyticLightNode {
       static get type() { return 'LampFieldNode'; }
