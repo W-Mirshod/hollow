@@ -29,7 +29,7 @@ export const SKILLS = Object.freeze({ middling: MIDDLING, expert: EXPERT }), SKI
 
 export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [], arms = 1 } = {}) {
   let s = (seed * 2654435761 + 97 * id.length + 7919 * (id.charCodeAt(1) || 0)) >>> 0; const rnd = () => { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((s ^ s >>> 13) >>> 0) / 4294967296; };
-  const taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0 }, late = [];
+  const taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0, stuck: 0 }, late = [];
   const p = {
     id, local: id === 'me', x, z, y: 0, yaw: 0, moving: false, running: false, crouching: false, hidden: false, shots: 0,
     health: 100, armor, rounds: skill.load * arms, lasers: LASER.start, stamina: 1, jam: 0, mark: null, t: 0, breath: 0, fire: 0, aimed: null, count, rec: DOWNED.create(), out: 0, dead: false, by: '', skill,
@@ -105,7 +105,7 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
       if (runs) { p.stamina -= dt * PLAYER.staminaDrain; if (p.stamina <= 0) { p.stamina = 0; p.spentOut = true; } } else { p.stamina = Math.min(1, p.stamina + dt * (speed ? PLAYER.staminaRegenMove : PLAYER.staminaRegenIdle)); if (p.stamina > (o.race ? PLAYER.exhaustedRecover : .5)) p.spentOut = false; }
       if (!speed) p.jam = 0; else { const l = Math.hypot(dx, dz) || 1, far = pressed ? 4 : d, x0 = p.x, z0 = p.z; o.walk(p, { x: p.x + dx / l * far, z: p.z + dz / l * far }, Math.min(far, speed * dt)); p.moving = true; p.running = runs;
         // Caught on a corner it feels its way, and at last steps aside.
-        if (!p.mark || Math.hypot(p.x - p.mark.x, p.z - p.mark.z) > 1.5) { p.mark = { x: p.x, z: p.z }; p.jam = 0; } else if ((p.jam += dt) > 3) { const a = rnd() * TAU; for (let i = 0; i < 8; i++) o.walk(p, { x: p.x + Math.sin(a), z: p.z + Math.cos(a) }, .15); if (p.jam > 5) p.jam = 1; }
+        if (!p.mark || Math.hypot(p.x - p.mark.x, p.z - p.mark.z) > 1.5) { p.mark = { x: p.x, z: p.z }; p.jam = 0; } else if ((p.jam += dt) > 1.5 && (count.stuck += dt, p.jam > 3)) { const a = rnd() * TAU; for (let i = 0; i < 8; i++) o.walk(p, { x: p.x + Math.sin(a), z: p.z + Math.cos(a) }, .15); if (p.jam > 5) p.jam = 1; }
         if (!shoots) p.yaw = toward({ x: x0, z: z0 }, { x: x0 + dx, z: z0 + dz }); }
       if (shoots) { const dmg = p.shoot(toward(p, target), target.e); if (dmg) o.hit(target.e, dmg); }
     }
