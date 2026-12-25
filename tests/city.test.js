@@ -47,13 +47,20 @@ test('the ten errands, one after another, each from where one stands', () => {
     let ev = run(n, C.HOLD.solo - 1); assert.equal(st.stage, 'call'); ev = run(n, 1.5); assert.equal(of(ev, 'evac').length, 1); assert.equal(step().n, 9);
     S.flares.forEach((f, i) => take('flare:' + i, f)); assert.equal(step().n, 10);
     const me = { id: 'me', x: S.pad.x, z: S.pad.z }; ev = run(n, C.LAND + .5, [me]); assert.equal(of(ev, 'landed').length, 1); assert.equal(C.leaving(st, 'me'), null);
-    ev = run(n, 2, [me]); assert.deepEqual(of(ev, 'gone')[0].aboard, ['me']); assert.equal(st.stage, 'gone'); assert.equal(C.leaving(st, 'me'), null, 'the town is still under them'); run(n, C.RIDE); assert.equal(C.leaving(st, 'me'), 'forward'); assert.equal(C.leaving(st, 'else'), null);
+    ev = run(n, 2, [me]); assert.deepEqual(of(ev, 'gone')[0].aboard, ['me']); assert.equal(st.stage, 'gone'); assert.equal(C.leaving(st, 'me'), null, 'the town is still under them'); assert.ok(C.carries(st, 'me')); run(n, C.RIDE); assert.equal(C.leaving(st, 'me'), 'forward'); assert.equal(C.leaving(st, 'else'), null);
     for (const s of [step().text]) assert.ok(s.length < 44, s);
   }
 });
 
 test('co-op holds the call longer', () => {
   const n = night(7, 2); n.st.fuses.fill(1); all(n, 'mast'); run(n, C.HOLD.solo + 1); assert.equal(n.st.stage, 'call'); run(n, C.HOLD.coop - C.HOLD.solo); assert.equal(n.st.stage, 'evac');
+});
+
+test('it carries whoever is aboard from the moment it leaves, and nobody left behind', () => {
+  const n = night(7, 2), { S, st } = n, a = { id: 'me', x: S.pad.x, z: S.pad.z }, b = { id: 'p1', x: S.pad.x + 1, z: S.pad.z }, c = { id: 'p2', x: S.START.x, z: S.START.z }; st.breaker = 1; st.fuses.fill(1); all(n, 'mast'); st.hold = 1e3; run(n, .5, [a, b, c]);
+  all(n, 'flare:0', 'flare:1', 'flare:2'); run(n, C.LAND + 5, [a, b, c]); assert.equal(st.stage, 'evac'); for (const id of ['me', 'p1', 'p2']) assert.equal(C.carries(st, id), false, id + ' is still on the ground');
+  for (let i = 0; i < 400 && st.stage === 'evac'; i++) run(n, .5, [a, b, c]); assert.equal(st.stage, 'gone'); assert.deepEqual(['me', 'p1', 'p2'].map(id => C.carries(st, id)), [true, true, false]);
+  run(n, C.RIDE + 6, [c]); assert.equal(st.stage, 'search'); assert.deepEqual(['me', 'p1', 'p2'].map(id => C.carries(st, id)), [false, false, false]);
 });
 
 test('it waits for everybody who can still walk, leaves when it must, and can be called back', () => {

@@ -6666,8 +6666,10 @@ function netTick(dt){
     if(R.al)R.dieT=0;else if(R.dieT!==undefined&&R.dieT<9)R.dieT+=dt;
     const dying=!R.al&&!R.out&&R.dieT!==undefined&&R.dieT<2.6&&rigDressed(o)&&state!=='coopEnd';
     // A spectator looks out through the watched partner's eyes, so that body is hidden; the others stay in view.
-    const show=(R.al&&!R.out||dying)&&R!==seen;
-    o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py+lift(R.pos.x,R.pos.z),R.pos.z);o.avatar.rotation.y=R.yaw;placeDownBody(o,R);
+    // Whoever the night town's helicopter carries is in it, not where they stood on the pad (the host is 'me' there).
+    const flying=isCity()&&!!cityWorld&&cityWorld.carries(R.role==='host'?'me':R.peer);
+    const show=(R.al&&!R.out||dying)&&R!==seen&&!flying;
+    o.avatar.visible=!!show;o.avatar.position.set(R.pos.x,R.py+lift(R.pos.x,R.pos.z),R.pos.z);o.avatar.rotation.y=R.yaw;placeDownBody(o,R);if(flying&&o.downRing)o.downRing.visible=false;
     const down=!R.al&&!R.out&&state!=='coopEnd'&&!dying;o.grave.visible=down;if(down){o.grave.position.set(R.pos.x,R.py+lift(R.pos.x,R.pos.z),R.pos.z);o.grave.rotation.y=R.yaw;}
     if(dt>0&&!far&&!seated){const kv=Math.min(1,dt*8);R.vx+=((R.pos.x-ox)/dt-R.vx)*kv;R.vz+=((R.pos.z-oz)/dt-R.vz)*kv;}
     if(show){setAvatarWeapon(o,R.raw.weapon||0);
@@ -6677,7 +6679,7 @@ function netTick(dt){
       o.avatar.userData.animate({vx:still?0:R.vx,vz:still?0:R.vz,yaw:body,pitch:R.pitch,turn:angLerp(0,R.yaw-body,1),crouch:seated||R.raw.crouch,run:R.raw.run,aim:R.raw.aim,reload:R.raw.reload,
         down:!!R.dn&&!dying,carried:!!R.cb,seat,shoot:t-(R.shotAt??-9)<1.4,revive:!!R.rg,carrying:!!R.cr&&!R.cv,dead:dying},dt);
       if(!R.dn)o.label.position.y=2.12-o.avatar.userData.state.crouch*.32;}
-    setLight(o.spot,TORCH&&R.al&&!R.out&&R.raw.torch?2.4:0);
+    setLight(o.spot,TORCH&&R.al&&!R.out&&!flying&&R.raw.torch?2.4:0);
     R.stepD+=moved;if(R.stepD>(R.raw.run?1.1:0.75)){R.stepD=0;if(R.al&&!R.out)sStepAt(R.pos.x,R.pos.z,R.raw.run?0.3:0.13);}
     if(R.sh>R.lastSh){const n=Math.min(3,R.sh-R.lastSh),wid=R.raw.weapon;R.lastSh=R.sh;R.shotAt=t;for(let q=0;q<n;q++)setTimeout(()=>sShotAt(R.pos.x,R.pos.z,wid),q*90);setLight(o.flash,preferences.effects?2.5:0);if(preferences.effects)o.avatar.userData.fire();
       if(NET.role==='host'){const noise=weaponDefs[R.raw.weapon]?.noise||30;alertMonsters(noise,R.raw.x,R.raw.z,0);rouseByShot(R.raw.x,R.raw.z,noise);}}
