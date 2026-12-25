@@ -674,7 +674,7 @@
       const to = Math.atan2(tg.x - e.pos.x, tg.z - e.pos.z);
       e.cooldown = Math.max(0, e.cooldown - dt);
       e.voiceT -= dt;
-      if (e.voiceT <= 0) { e.voiceT = rand(3.5, 9) * (phase === 'dawn' ? 10 : 1); env.voice(e.kind, K.fly ? 'howl' : best < 6 ? 'snarl' : 'moan', e.pos.x, K.fly ? e.pos.y : K.size * .8, e.pos.z, .8, e.type); }
+      if (e.voiceT <= 0) { e.voiceT = rand(3.5, 9) * (phase === 'dawn' ? 10 : 1); env.voice(e.kind, K.fly ? 'idle' : best < 6 ? 'snarl' : 'moan', e.pos.x, K.fly ? e.pos.y : K.size * .8, e.pos.z, .8, e.type); }
       if (K.fly) {
         e.tstate = (e.tstate || 0) + dt;
         if (e.state === 'circle') {
@@ -1076,7 +1076,7 @@
       }
       if (phase !== 'day' && !settled) {
         ambientT -= dt;
-        if (ambientT <= 0) { ambientT = rand(4, 9); const pick = Math.random(); if (pick < .35) env.voice('shrieker', 'howl', me.x + rand(-30, 30), 3, me.z + rand(-30, 30), .7, Math.random() < .5 ? 'maw' : 'zombie'); else if (pick < .6) bell(0, .05); else whoosh(rand(150, 420), 3.5, .07, 0, 5, rand(90, 600)); }
+        if (ambientT <= 0) { ambientT = rand(8, 18); const pick = Math.random(); if (pick < .35) env.voice('shrieker', 'howl', me.x + rand(-30, 30), 3, me.z + rand(-30, 30), .7, Math.random() < .5 ? 'maw' : 'zombie'); else if (pick < .6) bell(0, .05); else whoosh(rand(150, 420), 3.5, .07, 0, 5, rand(90, 600)); }
       } else {
         // The plain by day: wind over the grass, and something far away that is not wind.
         ambientT -= dt;
