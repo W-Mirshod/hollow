@@ -976,6 +976,7 @@
         if (!st.door) run('key', 'door'); if (what === 'door') return;
         st.winches.fill(1); st.lowered = 1; st.drain = st.drain || .001; st.water = 0; run('bell:0', 'bell:1', 'bell:2', 'bell:3'); if (what === 'towers') return;
         if (st.stage === 'towers') it.update(.01, { targets: it.targets }); if (what === 'ritual') return;
+        if (what === 'third') { st.altars.fill(burnFor(2), 0, 3); return; }
         st.altars.fill(burnFor(2)); it.update(.01, { targets: it.targets }); st.since = RUN.rupture;
       },
       get mother() { return it.mother; }, get world() { return it.world; }, get stage() { return stage; }, get loaded() { return loaded; }, get shown() { return shown; }

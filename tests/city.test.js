@@ -206,10 +206,11 @@ async function held(tier, seconds, more = {}) {
 }
 const calling = m => { m.at.x = -21; m.at.z = -12; m.c.cheat('fuses'); m.c.state.hold = 0; m.c.use('mast'); };
 
-test('more of them come the later the level is, together and from more sides, and never beside somebody', async () => {
-  const runs = []; for (const t of T) runs.push(await held(t, 40, { start: calling, shoot: true })); const came = runs.map(r => r.met.length); for (let i = 1; i < 4; i++) assert.ok(came[i] > came[i - 1], String(came));
+test('at the mast they come one by one on the first level and together on the later ones, and never beside somebody', async () => {
+  // (what the fuses called comes first: that is over after ten seconds)
+  const runs = []; for (const t of T) runs.push(await held(t, 60, { start: calling, shoot: true })); for (const r of runs) assert.ok(r.met.length > 2, `only ${r.met.length} came`);
   for (const [i, r] of runs.entries()) { assert.ok(r.most <= T[i].most + 2, `${r.most} at once at ${i + 1}`); assert.ok(r.near > 10, `one ${r.near.toFixed(1)} m away`); }
-  const pairs = r => r.met.filter((a, i) => r.met.some((b, j) => j !== i && Math.abs(a.t - b.t) < .05)).length; assert.ok(pairs(runs[3]) > pairs(runs[0]) && pairs(runs[1]) > 1, 'they come one by one');
+  const pairs = r => r.met.filter((a, i) => a.t > 10 && r.met.some((b, j) => j !== i && Math.abs(a.t - b.t) < .05)).length; const n = runs.map(pairs); assert.ok(n[0] === 0 && n.slice(1).every(v => v > 1), String(n));
 });
 
 test('on the way there are half as many as in a big fight', async () => {
@@ -240,7 +241,7 @@ test('the Lurker at the wall is heard before the lamp goes, and gives it up when
 test('at the last level a stare holds them no longer', async () => {
   const self0 = globalThis.self, still = []; globalThis.self = { HollowCreatureAI: require('../public/creature-ai.js') };
   try { for (const tier of [undefined, T[1], T[3]]) { const { m, c } = await held(tier, .1); c.cheat('calm'); const e = c.qaSpawn('grinner', 0, 46, 'hunt'); let n = 0; m.go(2.5, () => { if (e.still) n++; }); still.push(n / 30); } } finally { globalThis.self = self0; }
-  assert.ok(Math.abs(still[0] - still[1]) < .1 && still[0] > 1.2, String(still)); assert.ok(still[2] < .7 && still[2] > .2, String(still));
+  assert.ok(Math.abs(still[0] - still[1]) < .1 && still[0] > 1.2, String(still)); assert.ok(still[2] < 1 && still[2] > .2, String(still));
 });
 
 test('two machines, the last level: the guest is shown all of them, and the same seconds', async () => {

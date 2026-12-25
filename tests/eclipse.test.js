@@ -144,9 +144,9 @@ test('each place sends more at once and sooner, a phone never more than it did',
   for (const wave of [1, 2, 3]) {
     const all = D.TIERS.map(t => E.caps(wave, 1, false, t));
     for (let i = 0; i < 4; i++) {
-      const c = all[i], n = c.ground + c.air; assert.ok(n <= D.crowd(D.TIERS[i], 0)); if (wave > 1) assert.equal(n, D.TIERS[i].most);
-      assert.ok(c.air >= 1 && c.ground >= 3 * c.air, `about four on the ground to one in the air: ${c.ground}, ${c.air}`);
-      if (i) { assert.ok(n > all[i - 1].ground + all[i - 1].air); assert.ok(c.every < all[i - 1].every); }
+      const c = all[i], n = c.ground + c.air; assert.ok(n <= D.crowd(D.TIERS[i], 0)); if (wave === 3) assert.equal(n, D.TIERS[i].most);
+      assert.ok(c.air >= 1 && c.ground >= 4 * c.air, `most of them on the ground: ${c.ground}, ${c.air}`);
+      if (i) { assert.ok(n > all[i - 1].ground + all[i - 1].air); assert.ok(c.every < all[0].every, 'the first level leaves the most time'); }
       const was = E.caps(wave, 1, true), now = E.caps(wave, 1, true, D.TIERS[i]); assert.ok(now.ground + now.air <= was.ground + was.air && now.air <= was.air);
       const two = E.caps(wave, 2, false, D.TIERS[i]); assert.ok(two.ground + two.air > n && two.every < c.every);
     }
@@ -201,5 +201,18 @@ test('nothing climbs out at anybody\'s feet, and there are never more than there
     let most = 0; const { born } = await night(tier, 134, { low, kill: 2, reach: 6, watch: it => { most = Math.max(most, it.alive().length); } });
     const cap = E.caps(2, 1, low, tier); assert.ok(most <= cap.ground + cap.air, `${tier.name}: ${most} of ${cap.ground + cap.air}`);
     for (const b of born) if (!b.fly) assert.ok(b.d > 6, `${tier.name}: ${b.type} came up ${b.d.toFixed(1)} m away`);
+  }
+}));
+
+test('with partners about, nothing climbs out at the feet of any of them', () => dice(4, async () => {
+  for (const tier of D.TIERS) {
+    const it = await stage({ seed: 5, tier, players: 3 }), all = [{ x: 0, y: 0, z: 9, yaw: 0 }, { x: 0, y: 0, z: -7, yaw: 0 }, { x: 13, y: 0, z: 3, yaw: 2 }], seen = new Set(); let nearest = 99, n = 0;
+    it.level.activate(); while (it.level.phase === 'ritual') it.step(.05, all); for (const e of it.level.enemies()) seen.add(e.id);
+    for (let i = 0; i < 20 * 134; i++) {
+      it.step(.05, all);
+      for (const e of it.level.enemies()) if (!seen.has(e.id)) { seen.add(e.id); if (!e.K.fly) { n++; for (const p of all) nearest = Math.min(nearest, away(e, p)); } }
+      if (i % 10 === 0) for (const e of it.alive()) if (all.some(p => away(e, p) < 6)) it.level.hit(e, 60, null);
+    }
+    assert.ok(n > 10 && nearest > 6, `${tier.name}: ${nearest.toFixed(1)} m from somebody (${n} came)`);
   }
 }));

@@ -33,6 +33,7 @@
         if (!CR) return; const q = quality() === 'low' ? 'low' : 'high';
         const get = name => CR.load(name, q).catch(error => { console.warn('[The Hollow] blood eclipse: ' + name + ' unavailable, using a stand-in:', error); return null; });
         const [shade, eclipsed] = await Promise.all([get('unlit'), get('eclipsed')]);
+        pools.shade.length = pools.eclipsed.length = 0;   // (made of the files of another quality)
         if (shade) rigs.shade = shade; if (eclipsed) rigs.eclipsed = eclipsed;
         for (const e of bodies) dress(e);
       })());
@@ -54,19 +55,25 @@
       }
       const s = new THREE.Sprite(spark); s.scale.setScalar(3.1); s.raycast = () => {}; return s;
     }
+    // Bodies are made ahead, behind the curtain (prewarm), and go back into their pool: none is cloned in a fight.
+    const pools = { shade: [], eclipsed: [] };
+    function dressed(type) { const b = CR.body(rigs[type]); CR.paint(b, SHAPE[type].look, 'blood:' + type); return b; }
     function dress(e) {
       const S = SHAPE[e.type], rig = rigs[e.type], head = e.g.userData.head; e.inner.clear(); Object.assign(e, { mixer: null, actions: {}, headBone: null, current: null, cr: null, rig: null });
       if (head.parent !== e.g) { e.g.add(head); head.position.set(0, e.stats.head, .16); head.quaternion.identity(); head.scale.setScalar(1); }
       if (e.halo) e.inner.add(e.halo);
       if (!rig) { e.inner.add(standIn(S)); return; }
-      const b = CR.body(rig); CR.paint(b, S.look, 'blood:' + e.type); b.model.scale.setScalar(S.size / rig.src); e.inner.add(b.model);
+      const b = pools[e.type].pop() || dressed(e.type); b.model.scale.setScalar(S.size / rig.src); e.inner.add(b.model);
       Object.assign(e, { cr: b, rig, mixer: b.mixer, actions: b.actions, headBone: b.headBone }); CR.anchor(b, e.g, head, S.head); if (e.state !== 'down') e.mixer.update(rand(0, 2));
     }
     function born(e) {
       e.g = new THREE.Group(); e.inner = new THREE.Group(); e.g.add(e.inner); group.add(e.g); const head = new THREE.Object3D(); head.position.set(0, e.stats.head, .16); e.g.add(head); e.g.userData.head = head; e.g.userData.headHeight = e.stats.head;
       if (e.boss) { e.halo = halo(); e.halo.position.set(0, e.stats.head + .1, -.45); } bodies.push(e); dress(e);
     }
-    function gone(e) { group.remove(e.g); const i = bodies.indexOf(e); if (i >= 0) bodies.splice(i, 1); }
+    function gone(e) {
+      group.remove(e.g); const i = bodies.indexOf(e); if (i >= 0) bodies.splice(i, 1); if (!e.cr) return; const head = e.g.userData.head; if (head.parent !== e.g) e.g.add(head);
+      e.cr.mixer.stopAllAction(); e.cr.model.removeFromParent(); pools[e.type].push(e.cr); e.cr = e.mixer = null;
+    }
     function pose(e, name, once) {
       const a = e.actions[name], prev = e.current && e.actions[e.current]; if (!a || e.current === name) return;
       a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = !!once; a.play(); if (prev) a.crossFadeFrom(prev, .25, false); e.current = name;
@@ -118,9 +125,15 @@
 
     /* ---------------------------------------------------------------- made ready, given back */
     function prewarm(eye) {
-      const staged = [], high = quality() === 'high', put = o => { o.position.set(eye.x, -30, eye.z); o.traverse(m => { if (m.isMesh || m.isSprite) { m.frustumCulled = false; m.visible = true; } }); group.add(o); staged.push(o); };
-      for (const type of Object.keys(SHAPE)) { const rig = rigs[type]; if (!rig) continue; const b = CR.body(rig), g = new THREE.Group(); CR.paint(b, SHAPE[type].look, 'blood:' + type); for (const m of [...b.near, ...b.far]) m.castShadow = high; g.add(b.model); if (type === 'eclipsed') g.add(halo()); put(g); }
-      return () => { for (const o of staged) group.remove(o); };
+      const staged = [], ready = [], high = quality() === 'high', put = o => { o.position.set(eye.x, -30, eye.z); o.traverse(m => { if (m.isMesh || m.isSprite) { m.frustumCulled = false; m.visible = true; } }); group.add(o); staged.push(o); };
+      for (const type of Object.keys(SHAPE)) {
+        const rig = rigs[type]; if (!rig) continue; const pool = pools[type], n = type === 'eclipsed' ? 1 : quality() === 'low' ? 9 : 14; while (pool.length < n) pool.push(dressed(type));
+        for (const b of pool.splice(0)) { const g = new THREE.Group(); for (const m of [...b.near, ...b.far]) m.castShadow = high; g.add(b.model); if (type === 'eclipsed') g.add(halo()); put(g); ready.push({ b, pool }); }
+      }
+      return () => {
+        for (const o of staged) group.remove(o);
+        for (const { b, pool } of ready) { b.model.removeFromParent(); b.casts = null; b.isFar = true; CR.setFar(b, false); CR.cull(b, true); for (const m of [...b.near, ...b.far]) m.castShadow = false; pool.push(b); }
+      };
     }
 
     return { group, load, born, gone, nearFirst, frameHead, prewarm, show(e, dt, eye, sunny) { show(e, dt, eye, sunny); }, tick() { frameN++; }, get casts() { return casts; }, get dressed() { return !!rigs.shade && !!rigs.eclipsed; } };
