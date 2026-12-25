@@ -19,11 +19,12 @@ const MIDDLING = Object.freeze({
   turn: .5,            // seconds to turn right round and aim
   room: 2.6,           // how near it lets them come before it gives ground
   runs: 4,             // how many must be near before it stops shooting and runs clear
+  wary: 6,             // how near a boss may come before it runs clear of it, and shoots again from five metres further
   burst: 5,            // and before it spends a laser burst
   aware: .75           // part of the dangers of the place itself (fire, falling stone) that it steps round
 });
 // Somebody who knows the game: aims at heads, hears them behind it, keeps its distance.
-const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, burst: 3, aware: .95 });
+const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, wary: 9, burst: 3, aware: .95 });
 export const SKILLS = Object.freeze({ middling: MIDDLING, expert: EXPERT }), SKILL = MIDDLING;
 
 export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [] } = {}) {
@@ -70,14 +71,15 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
     // blast(x, z, range); hold: { x, z, r } ground it must not leave; race: it only runs.
     act(dt, goal, stay, foes, o) {
       p.moving = p.running = false; if (!p.stands) { if (p.down && !p.dead) near2(foes, o, dt); return; }
-      let close = 0, ax = 0, az = 0, target = null, td = skill.aim, nd = 99;
+      let close = 0, ax = 0, az = 0, target = null, td = skill.aim, nd = 99, big = false;
       for (const f of foes) {
         const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz) || .01; if (d > skill.aim) continue;
         const seen = turn(p.yaw, toward(p, f)) < 1; if (!seen && d > skill.ears) continue;
         if (d < skill.room + 2.5) { close++; ax += dx / d / d; az += dz / d / d; } nd = Math.min(nd, d);
+        if (f.boss && d < skill.wary + (p.clear ? 5 : 0)) { big = true; ax += dx / d * .6; az += dz / d * .6; }
         const v = d * (f.e === p.aimed ? .75 : 1) * (f.boss ? 1.25 : 1); if (v < td && o.sees(p, f)) { td = v; target = f; }
       }
-      if (o.blast && p.lasers > 0 && !p.blast && close >= skill.burst) { p.lasers--; p.blast = LASER.cooldown; count.bursts++; o.blast(p.x, p.z, LASER.range); }
+      p.clear = big; if (o.blast && p.lasers > 0 && !p.blast && close >= skill.burst) { p.lasers--; p.blast = LASER.cooldown; count.bursts++; o.blast(p.x, p.z, LASER.range); }
       // What it needs before it goes on: medicine, then rounds.
       const near = p.wants(1.1, 100); if (near) p.tin(near);
       for (const b of boxes) if (!b.taken && gap(b, p) < 1.2) { b.taken = true; p.box(); }
@@ -88,7 +90,7 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
       if (to !== goal) { p.after = p.after && p.after.id === (to.id || to) ? { id: p.after.id, t: p.after.t + dt } : { id: to.id || to, t: 0 }; if (p.after.t > 20) { if (tin) taken.set(tin.id, Infinity); else to.taken = true; } }
       const off = gap(to, p), there = off <= enough, at = there || !o.way ? to : o.way(p, to, to === goal ? undefined : 90, p.jam > 1 ? .5 : 3); let dx = at.x - p.x, dz = at.z - p.z; const d = Math.hypot(dx, dz) || .01; dx /= d; dz /= d;
       // Pressed: it gives ground, shooting; by too many, it runs clear. In a race it goes on.
-      const pressed = nd < skill.room && close > 0 && !o.race, flees = pressed && close >= skill.runs && p.stamina > .15 && !p.spentOut; let shoots = !!target, speed = 0;
+      const pressed = (nd < skill.room && close > 0 || big) && !o.race, flees = pressed && (big || close >= skill.runs) && p.stamina > .1 && !p.spentOut; let shoots = !!target, speed = 0;
       if (pressed) {
         const a = Math.hypot(ax, az) || 1; dx = ax / a + (there ? 0 : dx * .5); dz = az / a + (there ? 0 : dz * .5);
         if (o.hold) { const hx = o.hold.x - p.x, hz = o.hold.z - p.z, h = Math.hypot(hx, hz); if (h > o.hold.r * .6) { const k = 1.6 * (h / o.hold.r); dx = dx * .6 + hx / h * k - hz / h * .7; dz = dz * .6 + hz / h * k + hx / h * .7; } }
