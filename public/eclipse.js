@@ -126,26 +126,29 @@
   const STATES = Object.freeze(['rise', 'walk', 'attack', 'dead', 'circle', 'warn', 'dive', 'retreat', 'roar', 'under']);
 
   /* ---------- the Congregation, by the level's place in the run (difficulty.js) ----------
-   * It breaks out of the ground, walks up, rears back for `windup` seconds and slams. At half its health (at place 4 again
-   * at a quarter) it stops and roars, sinks, lies under the ground for `rest` seconds and breaks out beside its prey. From
-   * place 2 the roar calls a group out of the graves; from 3 it strides on while it rears, and comes back from behind.
+   * It breaks out of the ground, walks up, rears back for `windup` seconds and slams. At each of its `turns` (parts of its
+   * health) it stops and roars, sinks, lies under the ground for `rest` seconds and breaks out near its prey, where the
+   * ground shakes for `warn` seconds first. From
+   * place 2 the roar calls a group out of the graves; from 3 it strides on for the first half of that, and comes back from behind.
    * windup, end, pause and rest are times the tier's `react` and `rests`. Whoever runs (6.8 m/s) always gets away: `top`. */
-  const BOSS = Object.freeze({ windup: 1, end: 1.9, roar: 2.5, call: 1.1, sink: 1.6, rest: 4, reach: 2.2, over: .55, top: 6,
-    // By how many of the level's tricks are awake: its stride, the part of it a round leaves, seconds more between blows.
-    stride: Object.freeze([1, 1.1, 1.35, 1.65]), grit: Object.freeze([.25, .35, .55, .75]), pause: Object.freeze([1.2, .4, 0, 0]) });
+  const BOSS = Object.freeze({ windup: 1, end: 1.9, roar: 2.5, call: 1.1, sink: 1.6, rest: 7, warn: 1.8, reach: 2.2, over: .55, top: 6,
+    guard: .25,                        // the part of a round it feels while it breaks out, roars or sinks
+    // By how many of the level's tricks are awake: its turns, its stride, the part of it a round leaves, seconds more between blows.
+    turns: Object.freeze([[.5], [.5], [.5], [.5, .25]]), stride: Object.freeze([1, 1.1, 1.3, 1.4]), grit: Object.freeze([.6, .5, .6, .6]), pause: Object.freeze([1.2, .4, 0, 0]) });
+  const bossGuard = e => e.state === 'rise' || e.state === 'roar' || e.state === 'under' ? BOSS.guard : 1;
   // How many of its turns are behind it.
-  const bossTurns = (e, tier) => { const part = e.hp / e.maxHp; return (part <= .5 ? 1 : 0) + (tier.tricks >= 3 && part <= .25 ? 1 : 0); };
+  function bossTurns(e, tier) { let n = 0; for (const part of BOSS.turns[tier.tricks]) if (e.hp <= part * e.maxHp) n++; return n; }
   // One step of its mind, on the host. e.t is the time in its state, counted by whoever draws it, below 0 while it lies under the
-  // ground. to, best: the way to its prey and how far. Returns 'call' (a group, now), 'up' (it breaks out: give it a place) or ''.
+  // ground. to, best: the way to its prey and how far. Returns 'call' (a group, now), 'up' (give it the place where it will break out) or ''.
   function bossMind(e, dt, tier, to, best, rush = 1) {
     const K = e.K, k = tier.tricks, turn = (aim, by) => { const tau = Math.PI * 2, d = ((aim - e.yaw + Math.PI) % tau + tau) % tau - Math.PI; e.yaw += d * Math.min(1, by); };
     const go = state => { e.state = state; e.t = 0; };
     if (e.turns === undefined) e.turns = bossTurns(e, tier);   // (or taken over from a host who left)
     if (e.state === 'rise') {
-      if (e.t < 0) { e.deep = true; return ''; }
-      const up = e.deep; e.deep = false; e.yaw = to;
+      e.yaw = to; if (e.t < -BOSS.warn) { e.deep = true; return ''; }
+      if (e.deep) { e.deep = false; return 'up'; }
       if (e.t >= K.rise) { go('walk'); e.cooldown = Math.max(e.cooldown, .8 * tier.react); }
-      return up ? 'up' : '';
+      return '';
     }
     if (e.state === 'roar') {
       turn(to, dt * 3); if (e.t >= BOSS.roar) go('under');
@@ -157,7 +160,7 @@
     const reach = K.r + BOSS.reach, speed = Math.min(BOSS.top, K.speed * BOSS.stride[k] * (e.flinch > 0 ? BOSS.grit[k] : 1) * (best > 30 ? 1.45 : 1) * rush);
     const walk = () => { e.pos.x += Math.sin(to) * speed * dt; e.pos.z += Math.cos(to) * speed * dt; };
     if (e.state === 'attack') {
-      if (e.t < BOSS.windup * tier.react) { turn(to, dt * 5); if (k >= 2 && best > reach * .7) walk(); }
+      if (e.t < BOSS.windup * tier.react) { turn(to, dt * 5); if (k >= 2 && best > reach * .94 && e.t < BOSS.windup * tier.react * .5) walk(); }
       else if (!e.struck) { e.struck = true; if (best < reach + BOSS.over) e.attackN++; }
       if (e.t >= BOSS.end * tier.react) { go('walk'); e.cooldown = (.35 + Math.random() * .55) * tier.react + BOSS.pause[k]; }
       return '';
@@ -601,11 +604,18 @@
     }
 
     // What the Congregation is heard and felt to do, on every player's machine alike (from its state, which guests are told).
-    function bossShow(e) {
+    function bossShow(e, dt) {
       const d = watcher ? Math.hypot(watcher.x - e.pos.x, watcher.z - e.pos.z) : 99, near = Math.max(.15, 1 - d / 60), was = e.shown, size = e.K.size * .8;
       if (e.dead) return;
       if (e.state === 'rise') {
-        if (e.t < 0) e.shown = 'deep';
+        if (e.t < 0) {
+          // First a tremor under wherever it is, then the ground lifts where it will come out.
+          if (was !== 'deep') { e.shown = 'deep'; e.tremor = .8; }
+          if ((e.tremor -= dt) <= 0) {
+            const here = e.t >= -BOSS.warn; e.tremor = here ? .3 : 1.6; env.shake((here ? .4 : .22) * near); tone('sine', 52, 30, .7, (here ? .2 : .1) * near);
+            if (here) for (let i = 0; i < 3; i++) env.debris(e.pos.x + rand(-2, 2), .12, e.pos.z + rand(-2, 2));
+          }
+        }
         else if (was === 'deep') { mound(e.pos.x, e.pos.z, 3.4); if (life) life.burst(e.pos.x, e.pos.z, 3); boom(0, .5); env.shake(.7 * near); e.shown = 'rise'; if (e.body.actions.rise) play(e.body, 'rise', 0, true, 1, true); }
         else e.shown = 'rise';
         return;
@@ -662,7 +672,7 @@
         return true;
       }
       let y = 0, pitch = 0, roll = 0, look = 0;
-      const ruled = K.boss && level.boss; if (ruled) bossShow(e);
+      const ruled = K.boss && level.boss; if (ruled) bossShow(e, dt);
       if (e.dead) {
         if (!b.actions.death) {
           // The legs go first, then it falls like a felled post and bounces once off the ground.
@@ -1397,7 +1407,7 @@
       const y = e.K.fly ? e.pos.y : e.K.size * .62;
       env.blood(e.pos.x, y, e.pos.z, dir, Math.min(2, damage * .5));
       if (!authoritative) { dealt.set(e.id, (dealt.get(e.id) || 0) + damage); return false; }
-      e.hp -= damage;
+      e.hp -= e.K.boss && level.boss ? damage * bossGuard(e) : damage;
       if (e.hp > 0) return false;
       if (e.K.fly && dir) e.vel.set(dir.x * 5, 1.5, dir.z * 5);
       die(e);
@@ -1483,7 +1493,7 @@
         if (extra <= 0) continue;
         done.set(v[0], total);
         if (!e || e.dead) continue;
-        e.hp -= extra; e.flinch = Math.min(.22, e.flinch + extra * .05); e.kv -= Math.min(4, 1 + extra);
+        e.hp -= e.K.boss && level.boss ? extra * bossGuard(e) : extra; e.flinch = Math.min(.22, e.flinch + extra * .05); e.kv -= Math.min(4, 1 + extra);
         if (e.hp <= 0) die(e);
       }
     }
