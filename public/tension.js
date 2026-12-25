@@ -32,7 +32,7 @@
   const SMALL = 1, AVERAGE = 2, HUNTER = 3, BOSS = 4;
   const LEVEL_OF = Object.freeze({
     zombie: SMALL, crawler: SMALL, skull: SMALL, hound: SMALL, drowned: SMALL, mimic: SMALL,
-    ghoul: AVERAGE, burnt: AVERAGE, wraith: AVERAGE, fiend: AVERAGE, stonewing: AVERAGE, maw: AVERAGE, shade: AVERAGE, mourner: AVERAGE,
+    ghoul: AVERAGE, burnt: AVERAGE, wraith: AVERAGE, fiend: AVERAGE, stonewing: AVERAGE, maw: AVERAGE, shade: AVERAGE,
     ringer: AVERAGE, ashen: AVERAGE, lurker: AVERAGE, grinner: AVERAGE,
     follower: HUNTER, colossus: BOSS, eclipsed: BOSS, mother: BOSS, brute: BOSS, butcher: BOSS
   });
