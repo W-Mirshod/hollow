@@ -31,7 +31,7 @@ if (!isMainThread) {
   if (ref) {
     try { git('fetch', '-q', 'origin', ref); } catch { /* a commit that is already here */ }
     let sha; try { sha = git('rev-parse', 'origin/' + ref); } catch { sha = git('rev-parse', ref); }
-    root = path.join(os.tmpdir(), 'hollow-' + sha.slice(0, 10)); if (!existsSync(root)) { git('worktree', 'add', '--detach', '-f', root, sha); symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules')); } console.error(`measuring ${ref} at ${sha.slice(0, 10)}`);
+    root = path.join(os.tmpdir(), 'hollow-' + sha.slice(0, 10)); if (!existsSync(root)) { git('worktree', 'add', '-q', '--detach', '-f', root, sha); symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules')); } console.error(`measuring ${ref} at ${sha.slice(0, 10)}`);
   }
   const maps = ORDER.filter(m => !args.some(a => ORDER.includes(a)) || args.includes(m)), runs = Number(value('runs', 24)), low = flag('low'), lines = [], jobs = [];
   for (const map of maps) {

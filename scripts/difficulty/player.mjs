@@ -27,12 +27,12 @@ const MIDDLING = Object.freeze({
 const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, wary: 9, burst: 3, aware: .95 });
 export const SKILLS = Object.freeze({ middling: MIDDLING, expert: EXPERT }), SKILL = MIDDLING;
 
-export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [] } = {}) {
+export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [], arms = 1 } = {}) {
   let s = (seed * 2654435761 + 97 * id.length + 7919 * (id.charCodeAt(1) || 0)) >>> 0; const rnd = () => { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((s ^ s >>> 13) >>> 0) / 4294967296; };
   const taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0 }, late = [];
   const p = {
     id, local: id === 'me', x, z, y: 0, yaw: 0, moving: false, running: false, crouching: false, hidden: false, shots: 0,
-    health: 100, armor, rounds: skill.load, lasers: LASER.start, stamina: 1, jam: 0, mark: null, t: 0, breath: 0, fire: 0, aimed: null, count, rec: DOWNED.create(), out: 0, dead: false, by: '', skill,
+    health: 100, armor, rounds: skill.load * arms, lasers: LASER.start, stamina: 1, jam: 0, mark: null, t: 0, breath: 0, fire: 0, aimed: null, count, rec: DOWNED.create(), out: 0, dead: false, by: '', skill,
     get down() { return p.rec.down; }, get stands() { return !p.dead && !p.rec.down && !p.out; },
     // Once a frame, before anything else.
     step(dt) { p.t += dt; p.breath = Math.max(0, p.breath - dt); p.fire = Math.max(0, p.fire - dt); p.blast = Math.max(0, (p.blast || 0) - dt); while (late.length && late[0][0] < p.t - 3) late.shift(); },
@@ -51,10 +51,10 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
     // Shoots at something it sees, twice a second. Returns the damage done (0: missed or not yet).
     shoot(yaw, at = null) {
       if (at !== p.aimed) { p.aimed = at; p.fire += skill.turn * turn(p.yaw, yaw) / Math.PI; } p.yaw = yaw;
-      if (p.fire > 0 || p.dead) return 0; p.fire = .5; p.shots++; count.shots++; const full = p.rounds > 0 && !p.down, d = (full ? skill.dps : skill.sidearm) * .5 / skill.hit;
+      if (p.fire > 0 || p.dead) return 0; p.fire = .5; p.shots++; count.shots++; const full = p.rounds > 0 && !p.down, d = (full ? skill.dps * arms : skill.sidearm) * .5 / skill.hit;
       if (full) { p.rounds -= d; count.spent += d; } else count.dry++; return rnd() < skill.hit ? d : 0;
     },
-    box() { p.rounds += skill.box * tier.rounds; count.boxes++; },
+    box() { p.rounds += skill.box * arms * tier.rounds; count.boxes++; },
     // The nearest tin it would go for now, or null; take it with tin(t) once within a metre.
     wants(reach = 24, below = skill.hurry) {
       if (p.health >= below || p.dead) return null; let best = null, bd = reach; const gx = Math.floor(p.x / D.GRID), gz = Math.floor(p.z / D.GRID), look = t => { if ((taken.get(t.id) ?? -1) > p.t) return; const d = gap(t, p); if (d < bd) { bd = d; best = t; } };
@@ -71,14 +71,17 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
     // blast(x, z, range); hold: { x, z, r } ground it must not leave; race: it only runs.
     act(dt, goal, stay, foes, o) {
       p.moving = p.running = false; if (!p.stands) { if (p.down && !p.dead) near2(foes, o, dt); return; }
-      let close = 0, ax = 0, az = 0, target = null, td = skill.aim, nd = 99, big = false;
+      let close = 0, chief = null, ax = 0, az = 0, target = null, td = skill.aim, nd = 99, big = false;
       for (const f of foes) {
         const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz) || .01; if (d > skill.aim) continue;
         const seen = turn(p.yaw, toward(p, f)) < 1; if (!seen && d > skill.ears) continue;
         if (d < skill.room + 2.5) { close++; ax += dx / d / d; az += dz / d / d; } nd = Math.min(nd, d);
         if (f.boss && d < skill.wary + (p.clear ? 5 : 0)) { big = true; ax += dx / d * .6; az += dz / d * .6; }
+        if (f.boss && o.sees(p, f)) chief = f;
         const v = d * (f.e === p.aimed ? .75 : 1) * (f.boss ? 1.25 : 1); if (v < td && o.sees(p, f)) { td = v; target = f; }
       }
+      // (nothing else within its reach: then the boss, or it would never fall)
+      if (chief && target && td > 5) { target = chief; td = gap(p, chief); }
       p.clear = big; if (o.blast && p.lasers > 0 && !p.blast && close >= skill.burst) { p.lasers--; p.blast = LASER.cooldown; count.bursts++; o.blast(p.x, p.z, LASER.range); }
       // What it needs before it goes on: medicine, then rounds.
       const near = p.wants(1.1, 100); if (near) p.tin(near);
@@ -115,10 +118,11 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
 // Everybody who plays, and the book that is kept: whoever falls while a partner stands is down, bleeds, and is lifted
 // (public/downed.js has the rules).
 //   at(i)              where the i-th one starts      supplies: { ammo, lasers, tins } as the level lays them out
+//   arms               how much better than an ordinary found gun the ones are that lie about there (The Eclipse's armoury)
 //   born(e), alive(n)  the map says so when a creature came, and once a frame how many are about; fight: true while the main fight is on
-export function party({ tier, seed, players = 1, skill = SKILL, some, armor = 0, at, supplies = {} }) {
+export function party({ tier, seed, players = 1, skill = SKILL, some, armor = 0, arms = 1, at, supplies = {} }) {
   const lay = (list, part) => D.share(list || [], part).map(v => ({ x: v[0], z: v[1], taken: false })), boxes = lay(supplies.ammo, tier.ammo), lasers = lay(supplies.lasers, tier.lasers);
-  const bots = Array.from({ length: players }, (_, i) => player({ tier, seed, skill, some, armor, id: i ? 'p' + i : 'me', boxes, lasers, tins: supplies.tins || [], ...at(i) }));
+  const bots = Array.from({ length: players }, (_, i) => player({ tier, seed, skill, some, armor, arms, id: i ? 'p' + i : 'me', boxes, lasers, tins: supplies.tins || [], ...at(i) }));
   const book = { met: 0, most: 0, waves: 0, near: Infinity, fightT: 0, fightMet: 0, boss: 0, bossT: 0, low: 100 }; let full = false, t = 0;
   return {
     bots, boxes, lasers, book, get t() { return t; },
