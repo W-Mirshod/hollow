@@ -80,6 +80,7 @@
   const ENTER = 3.4;   // how close a survivor must stand to get in (from the vehicle's middle, plus half its length)
   const MAX_ALT = 75;
   const SIGHT = 380;   // m from the eye at which one is no longer drawn (update's eye)
+  const FAR = Object.freeze({ low: 28, medium: 40, high: 48 });   // m from which one standing still is one small shape, one draw instead of a dozen
 
   function make(spec) {
     const K = KINDS[spec.kind];
@@ -367,7 +368,7 @@
     }
 
     /* ---------- the real models ---------- */
-    const models = new Map(), wantModels = o.models !== false && typeof document !== 'undefined' && typeof URL === 'function';
+    const models = new Map(), smalls = new Map(), wantModels = o.models !== false && typeof document !== 'undefined' && typeof URL === 'function';
     let modelsLoading = null;
     // Starts (once) the download of every kind's model; resolves when all have arrived or failed. Each vehicle is
     // dressed the moment its kind's model is in.
@@ -384,6 +385,7 @@
             const gltf = await loader.loadAsync(stamped(new URL(kind + '.glb', base).href));
             if (disposed) return;
             gltf.scene.updateMatrixWorld(true);
+            const small = gltf.scene.getObjectByName('far'); if (small) { small.removeFromParent(); small.traverse(m => { if (m.isMesh) { m.material = afar(m.material); m.receiveShadow = true; } }); smalls.set(kind, small); }
             gltf.scene.traverse(m => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; if (m.material && m.material.map) m.material.map.anisotropy = 4; age(m); } });
             models.set(kind, gltf.scene);
             for (const v of vehicles.values()) if (v.kind === kind) dress(v);
@@ -407,6 +409,13 @@
       const paint = mix(mix(mix(vec3(.058, .083, .068).mul(n.mul(.16).add(1)), vec3(.115, .046, .02), rust), vec3(.13, .095, .057), mud.mul(.8)), vec3(.17, .152, .118), ash);
       const old = own(new THREE.MeshStandardNodeMaterial({ roughness: .62, metalness: 0, side: m.side })); old.userData.aged = true;
       old.colorNode = paint; old.emissiveNode = paint.mul(fill); mesh.material = old;
+    }
+    // The small shapes: one picture, tinted in their corners. They take the light as the big ones do.
+    function afar(old) {
+      const map = own(old.map); old.dispose(); if (map) map.anisotropy = 4;
+      if (!fill || !THREE.MeshStandardNodeMaterial) { const m = own(new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .74, metalness: .08 })); m.color.setScalar(.6); return m; }
+      const m = own(new THREE.MeshStandardNodeMaterial({ roughness: .74, metalness: .08 })), c = T.attribute('color', 'vec3').mul(.6);
+      m.colorNode = map ? T.texture(map).rgb.mul(c) : c; m.emissiveNode = m.colorNode.mul(fill); return m;
     }
     // Light from nowhere on their own colours, for a level where they stand against the sun. null: none.
     function light(color) {
@@ -448,6 +457,8 @@
         const tail = part('tail'); if (tail) v.tail3d = tail;
       }
       for (const c of v.body.children.slice()) if (!c.visible) v.body.remove(c);   // the stand-in is not needed again
+      const small = smalls.get(v.kind);   // (both are there until the first update, so that a level's warm-up meets both)
+      if (small) { v.small = small.clone(true); v.small.traverse(m => { if (m.isMesh) m.castShadow = shadow; }); v.body.add(v.small); }
       v.burnt = false;   // a wreck dressed late burns again on its next update
       place(v);
     }
@@ -554,6 +565,12 @@
           const far = (v.x - c.eye.x) ** 2 + (v.z - c.eye.z) ** 2 > SIGHT * SIGHT;
           if (v.g && v.g.visible === far) { v.g.visible = !far; if (far && v.smoke) for (const p of v.smoke) p.s.visible = false; }
           if (far) continue;
+        }
+        // From afar one that stands still is its small shape.
+        if (v.small) {
+          const still = c.eye && v.id !== c.driven && !(v.net && v.driver != null) && !(v.rotor > .01) && Math.abs(v.speed || 0) < .1, from = (FAR[quality] || FAR.high) * (v.shape.visible ? 1 : .92);
+          const small = !!still && (v.x - c.eye.x) ** 2 + (v.y - c.eye.y) ** 2 + (v.z - c.eye.z) ** 2 > from * from;
+          v.small.visible = small; v.shape.visible = !small;
         }
         // Wheels, rotors, lamps.
         if (v.wheels) for (const wh of v.wheels) { wh.spin.rotation.x = -v.wheel; wh.pivot.rotation.y = wh.front ? -v.steer * .55 : 0; }
