@@ -19,10 +19,11 @@ const MIDDLING = Object.freeze({
   turn: .5,            // seconds to turn right round and aim
   room: 2.6,           // how near it lets them come before it gives ground
   runs: 4,             // how many must be near before it stops shooting and runs clear
-  burst: 5             // and before it spends a laser burst
+  burst: 5,            // and before it spends a laser burst
+  aware: .75           // part of the dangers of the place itself (fire, falling stone) that it steps round
 });
 // Somebody who knows the game: aims at heads, hears them behind it, keeps its distance.
-const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, burst: 3 });
+const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, burst: 3, aware: .95 });
 export const SKILLS = Object.freeze({ middling: MIDDLING, expert: EXPERT }), SKILL = MIDDLING;
 
 export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [] } = {}) {
@@ -30,7 +31,7 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
   const taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0 }, late = [];
   const p = {
     id, local: id === 'me', x, z, y: 0, yaw: 0, moving: false, running: false, crouching: false, hidden: false, shots: 0,
-    health: 100, armor, rounds: skill.load, lasers: LASER.start, stamina: 1, t: 0, breath: 0, fire: 0, aimed: null, count, rec: DOWNED.create(), out: 0, dead: false, by: '', skill,
+    health: 100, armor, rounds: skill.load, lasers: LASER.start, stamina: 1, jam: 0, mark: null, t: 0, breath: 0, fire: 0, aimed: null, count, rec: DOWNED.create(), out: 0, dead: false, by: '', skill,
     get down() { return p.rec.down; }, get stands() { return !p.dead && !p.rec.down && !p.out; },
     // Once a frame, before anything else.
     step(dt) { p.t += dt; p.breath = Math.max(0, p.breath - dt); p.fire = Math.max(0, p.fire - dt); p.blast = Math.max(0, (p.blast || 0) - dt); while (late.length && late[0][0] < p.t - 3) late.shift(); },
@@ -40,6 +41,11 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
       const d = damage * tier.hurt; p.breath = tier.breath; count.blows++; count.damage += d; p.lifting = Math.max(0, (p.lifting || 0) - DOWNED.RULES.reviveKnock);
       if (p.down) { DOWNED.hit(p.rec, d); return true; }
       const off = Math.min(p.armor, d); p.armor -= off; p.health = Math.max(0, p.health - (d - off)); late.push([p.t, d]); count.burst = Math.max(count.burst, late.reduce((n, l) => n + l[1], 0)); if (p.health <= 0) p.by = by; return true;
+    },
+    // Fire, a falling stone (sure: nothing helps): a danger of the place, which waits for its own pause.
+    harm(damage, by, sure = false) {
+      if (sure) { p.health = 0; p.by = by; p.rec.downs = 9; return true; } if (p.breath > 0 || p.t < tier.grace || !p.stands || rnd() < skill.aware) return false;
+      const d = damage * tier.hurt; p.breath = .8; count.damage += d; p.health = Math.max(0, p.health - d); if (p.health <= 0) p.by = by; return true;
     },
     // Shoots at something it sees, twice a second. Returns the damage done (0: missed or not yet).
     shoot(yaw, at = null) {
@@ -80,7 +86,7 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
       if (tin) { to = tin; enough = .5; } else if (!o.race && !o.hold && p.rounds < 20) { let bd = 45; for (const b of boxes) if (!b.taken && gap(b, p) < bd) { bd = gap(b, p); to = b; enough = .5; } }
       // (one it cannot get to it forgets)
       if (to !== goal) { p.after = p.after && p.after.id === (to.id || to) ? { id: p.after.id, t: p.after.t + dt } : { id: to.id || to, t: 0 }; if (p.after.t > 20) { if (tin) taken.set(tin.id, Infinity); else to.taken = true; } }
-      const off = gap(to, p), there = off <= enough, at = there || !o.way ? to : o.way(p, to, to === goal ? undefined : 90); let dx = at.x - p.x, dz = at.z - p.z; const d = Math.hypot(dx, dz) || .01; dx /= d; dz /= d;
+      const off = gap(to, p), there = off <= enough, at = there || !o.way ? to : o.way(p, to, to === goal ? undefined : 90, p.jam > 1 ? .5 : 3); let dx = at.x - p.x, dz = at.z - p.z; const d = Math.hypot(dx, dz) || .01; dx /= d; dz /= d;
       // Pressed: it gives ground, shooting; by too many, it runs clear. In a race it goes on.
       const pressed = nd < skill.room && close > 0 && !o.race, flees = pressed && close >= skill.runs && p.stamina > .15 && !p.spentOut; let shoots = !!target, speed = 0;
       if (pressed) {
@@ -92,7 +98,10 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
       }
       const runs = speed === PLAYER.run && !p.spentOut; if (speed === PLAYER.run && !runs) { speed = PLAYER.walk; shoots = !!target; }
       if (runs) { p.stamina -= dt * PLAYER.staminaDrain; if (p.stamina <= 0) { p.stamina = 0; p.spentOut = true; } } else { p.stamina = Math.min(1, p.stamina + dt * (speed ? PLAYER.staminaRegenMove : PLAYER.staminaRegenIdle)); if (p.stamina > (o.race ? PLAYER.exhaustedRecover : .5)) p.spentOut = false; }
-      if (speed) { const l = Math.hypot(dx, dz) || 1, far = pressed ? 4 : d, x0 = p.x, z0 = p.z; o.walk(p, { x: p.x + dx / l * far, z: p.z + dz / l * far }, Math.min(far, speed * dt)); p.moving = true; p.running = runs; if (!shoots) p.yaw = toward({ x: x0, z: z0 }, { x: x0 + dx, z: z0 + dz }); }
+      if (!speed) p.jam = 0; else { const l = Math.hypot(dx, dz) || 1, far = pressed ? 4 : d, x0 = p.x, z0 = p.z; o.walk(p, { x: p.x + dx / l * far, z: p.z + dz / l * far }, Math.min(far, speed * dt)); p.moving = true; p.running = runs;
+        // Caught on a corner it feels its way, and at last steps aside.
+        if (!p.mark || Math.hypot(p.x - p.mark.x, p.z - p.mark.z) > 1.5) { p.mark = { x: p.x, z: p.z }; p.jam = 0; } else if ((p.jam += dt) > 3) { const a = rnd() * TAU; for (let i = 0; i < 8; i++) o.walk(p, { x: p.x + Math.sin(a), z: p.z + Math.cos(a) }, .15); if (p.jam > 5) p.jam = 1; }
+        if (!shoots) p.yaw = toward({ x: x0, z: z0 }, { x: x0 + dx, z: z0 + dz }); }
       if (shoots) { const dmg = p.shoot(toward(p, target), target.e); if (dmg) o.hit(target.e, dmg); }
     }
   };
