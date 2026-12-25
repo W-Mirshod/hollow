@@ -96,7 +96,7 @@ test('no corner is safe from her: held up, she strikes from further off or goes 
 test('a partner is shown it: her calling, her going under, her health', () => {
   const s = me(10.6, 10.6), l = level(D.at(4), 'ritual', [s]), heard = [], guest = H.play({ tier: () => D.at(4), moment: ev => heard.push(ev.type) }); guest.build(5, field()); guest.guest(true); let t = 0;
   const wire = () => { guest.apply(JSON.parse(JSON.stringify(l.it.frame())), t += .1); guest.update(.05, { targets: [s], authoritative: false, players: 2, tier: D.at(4) }); };
-  const go = n => { for (let i = 0; i < n * 10; i++) { l.go(.1); wire(); } }; l.it.st.altars.fill(60, 0, 3); go(5); assert.ok(heard.includes('early')); assert.equal(guest.mother.hp, l.it.mother.hp); assert.ok(guest.mother.max >= guest.mother.hp); assert.ok(Math.abs(guest.mother.stats.damage * 1.5 - 80) < 1e-9);
+  const go = n => { for (let i = 0; i < n * 10; i++) { l.go(.1); wire(); } }; l.it.st.altars.fill(60, 0, 3); go(5); assert.ok(heard.includes('early')); assert.equal(guest.mother.hp, l.it.mother.hp); assert.ok(guest.mother.max >= guest.mother.hp); assert.ok(Math.abs(guest.mother.stats.damage * D.at(4).hurt - 80) < 1e-9);
   l.it.wound(l.it.mother, 160); go(4); assert.ok(heard.includes('calls')); s.x = 400; go(34); assert.ok(heard.includes('sinks')); assert.equal(guest.mother, null);
   // The guest takes the level over in the ritual: she does not break out a second time.
   guest.adopt(); guest.st.altars.fill(60, 0, 3); for (let i = 0; i < 60; i++) guest.update(.05, { targets: [me(10.6, 10.6)], players: 1, tier: D.at(4) }); assert.equal(guest.mother, null);
