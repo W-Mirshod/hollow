@@ -105,7 +105,7 @@ test('the game boots bloodmoon.js before game.js, preloads and checks it, and wi
   assert.ok(fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').includes('href="bloodmoon.js"'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts.check, 'node scripts/check.mjs');   // it finds every script by itself
   const game = fs.readFileSync(path.join(root, 'public/game.js'), 'utf8');
-  assert.equal((game.match(/pace:bloodPace\}\)/g) || []).length, 4, 'each level world is given the pace (L3, L5, B2, the town)');
+  assert.equal((game.match(/pace:bloodPace\*tier\(\)\.speed,tier:tier\(\)\}\)/g) || []).length, 4, 'each level world is given the pace (L3, L5, B2, the town)');
   assert.ok(/function moveToward\(m,x,z,sp,dt,o\)\{\n  sp\*=bloodPace;/.test(game));
   assert.ok(game.includes("NET.g.on('bm',onBloodMoon)"));
   for (const file of ['eclipse.js', 'bloodeclipse.js', 'heart.js']) {

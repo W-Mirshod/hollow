@@ -468,7 +468,12 @@ const FLOOR=()=>FLOOR_LIST[floor]||FLOOR_LIST[0];
 // Levels are linked both ways (levels.js): each one is remembered as it is left, and going back rebuilds it from the
 // same seed with what was taken still gone and its way on still open. LEVELS lives for one run (a new run clears it).
 const LEVELS=HollowLevels.create(FLOOR_LIST.length,ROUTE);
-// A checkpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
+// How hard this level is (difficulty.js): by its place in the run, whichever map that is. A level off the route (the town as
+// a night of its own, the old floors) is as it always was. ?tier=1..4 plays any level as that one (QA).
+const DIFF=window.HollowDifficulty,TIER_QA=Number(new URLSearchParams(location.search).get('tier'))||0;
+const tierOf=i=>TIER_QA?DIFF.at(TIER_QA):LEVELS.place(i)>=0?DIFF.at(LEVELS.place(i)+1):DIFF.PLAIN;
+const tier=()=>tierOf(floor);
+// A checkpointpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
 const resumable=c=>!!c&&(c.floor>0||c.arrive==='back');
 const isEclipse=()=>!!FLOOR().eclipse;
 const isOssuary=()=>!!FLOOR().ossuary;
@@ -850,7 +855,7 @@ function openHooks(own){
   return Object.assign({
     get renderer(){return renderer;},   // (another one after a lost device)
     THREE,TSL:window.TSL,scene,camera,sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
-    quality:()=>qualityLevel,
+    quality:()=>qualityLevel,tier,
     audio:()=>AC?{ac:AC,out:worldBus,noise:noiseBuf}:null,
     voice:(kind,cue,x,y,z,volume,species)=>sVoice(kind,cue,x,y,z,volume,species),
     local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
@@ -895,6 +900,7 @@ function clearOpen(outdoor=true){
 // anything solid). Call it once the world is built, from the same seed in the same order on every machine.
 function stockOpen({vehicles:cars=[],pumps=[],signs=pumps,armory=[],crates=[],ammo=[],lasers:charges=[]}){
   const at=(x,z,r)=>{const p={x,z};resolve(p,r);return p;};
+  ammo=DIFF.share(ammo,tier().ammo);charges=DIFF.share(charges,tier().lasers);
   if(vehicles)vehicles.spawn(cars);
   for(const a of armory){const index=weaponDefs.findIndex(w=>w.id===a.gun);if(index>=0)roomLoot.push(makeWeaponLoot(index,a.x,a.z,{id:'armory'}));}
   if(ORD)crates.forEach((c,i)=>roomLoot.push(makeGrenadeCrate(c,i)));
@@ -935,9 +941,10 @@ function takeDamage(damage){
 }
 function eclipseHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0||cinematic())return;
+  damage*=tier().hurt;
   // Inside a car or a helicopter the blows land on the hull first.
   if(hullBlow(damage))return;
-  takeDamage(damage);damageT=1.05;
+  takeDamage(damage);damageT=tier().breath;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
   sThud(P.pos.x,1,P.pos.z,.16,90);dopaHurt(m);
@@ -955,12 +962,12 @@ function eclipseStep(dt){
   if(mine&&!P.hidden&&!(ordnance&&ordnance.smokeAt(P.pos.x,P.pos.z)))targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
   if(NET.inGame)for(const R of REMOTES.values())if(liveRemote(R)&&R.seen)targets.push({x:R.pos.x,y:R.py||0,z:R.pos.z,yaw:R.yaw});
   world.update(dt,{viewer:camera.position,moving:!!(vehicles&&rolling()),targets,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z}:null,
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace*tier().speed,tier:tier()});
   const s=world.status(P.pos);nearestD=s.nearest;dramaEclipse(s);
   const target=s.alive?Math.max(0,1-s.nearest/18):0;danger+=(target-danger)*Math.min(1,dt*2);
   // Ammunition taken during the fight is dropped again a while later, so no one runs dry.
   if(s.phase==='night'&&(!NET.inGame||NET.role==='host'))for(let i=0;i<ammoBoxes.length;i++){const b=ammoBoxes[i];
-    if(!b.taken)continue;b.back=(b.back||0)+dt;if(b.back>40&&!NET.inGame){b.back=0;b.taken=false;b.g.visible=true;}}
+    if(!b.taken)continue;b.back=(b.back||0)+dt;if(tier().refill&&b.back>tier().refill&&!NET.inGame){b.back=0;b.taken=false;b.g.visible=true;}}
 }
 function takeKit(){
   const world=eclipseLevel();
@@ -1119,8 +1126,9 @@ function buildOssuary(){
 // the hull first.
 function ossuaryHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
+  damage*=tier().hurt;
   if(hullBlow(damage))return;
-  takeDamage(damage);damageT=1.05;
+  takeDamage(damage);damageT=tier().breath;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
   sThud(P.pos.x,1,P.pos.z,.16,90);dopaHurt(m);
@@ -1134,7 +1142,7 @@ function ossuaryStep(dt){
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
   world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,moving:!!(vehicles&&rolling()),
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace*tier().speed,tier:tier()});
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
 }
@@ -1197,8 +1205,9 @@ function buildHeart(){
 // A creature's blow: as in the Ossuary, face to face when it is the last one.
 function heartHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
+  damage*=tier().hurt;
   if(hullBlow(damage))return;
-  takeDamage(damage);damageT=1.05;
+  takeDamage(damage);damageT=tier().breath;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
   sThud(P.pos.x,1,P.pos.z,.16,90);dopaHurt(m);
@@ -1212,6 +1221,7 @@ const HEART_DEATHS={fire:'The vents of the Belfry of Ash burned you where you st
 function heartHarm(damage,cause,x,z){
   if(!localInDanger()||state!=='play')return;
   const fatal=cause==='buried';
+  damage*=tier().hurt;
   if(!fatal){if(damageT>0||grace>0||hullBlow(damage))return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
     const dx=x-P.pos.x,dz=z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.4);
     if(P.health>0){playerAudio?.hurt(damage);return;}}
@@ -1240,7 +1250,7 @@ function heartStep(dt){
   const remotes=NET.inGame&&NET.role==='host'?[...REMOTES.values()].filter(liveRemote):[];
   for(const o of list)if(o.local){o.id='me';o.shots=NET.shots;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
   world.update(dt,{viewer:camera.position,targets:list,local:mine?{x:P.pos.x,z:P.pos.z,yaw:P.yaw,torch:torchOn}:null,
-    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace});
+    authoritative:!NET.inGame||NET.role==='host',players:NET.inGame?1+partners().length:1,pace:bloodPace*tier().speed,tier:tier()});
   let near=99;for(const e of world.enemies()){const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
 }
@@ -1301,9 +1311,10 @@ function buildCity(){
 }
 function cityHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0||!damage||cityLid||cinematic())return;
+  damage*=tier().hurt;
   // In a car the blows land on the body of it first.
   if(hullBlow(damage))return;
-  takeDamage(damage);damageT=1.05;
+  takeDamage(damage);damageT=tier().breath;
   if(P.health>0)hurtHit(m);
   else{const dx=m.pos.x-P.pos.x,dz=m.pos.z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.5);camFX.addTrauma(.45);}
   sThud(P.pos.x,1,P.pos.z,.16,90);dopaHurt(m);
@@ -1326,7 +1337,7 @@ function cityStep(dt){
   for(const o of list){if(o.local){o.id='me';o.shots=NET.shots;if(cityLid)o.hidden=true;}else{const R=remotes.shift();if(R){o.id=R.peer;o.shots=R.sh||0;}}
     if(!o.hidden&&ordnance&&ordnance.smokeAt(o.x,o.z))o.hidden=true;}
   const l=_cityLocal;l.x=P.pos.x;l.z=P.pos.z;l.yaw=P.yaw;l.riding=!!ride;
-  world.update(dt,{viewer:camera.position,targets:list,local:mine?l:null,authoritative:host,players:NET.inGame?1+partners().length:1,pace:bloodPace});
+  world.update(dt,{viewer:camera.position,targets:list,local:mine?l:null,authoritative:host,players:NET.inGame?1+partners().length:1,pace:bloodPace*tier().speed,tier:tier()});
   if(cityLid)cityLidStep(dt);
   let near=99;const under=world.open.isUnder(P.pos.z);for(const e of world.bodies()){if(e.dead||e.type==='mimic'||world.open.isUnder(e.pos.z)!==under)continue;const d=Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z);if(d<near)near=d;}
   nearestD=near;danger+=(Math.max(0,1-near/16)-danger)*Math.min(1,dt*2);
@@ -1696,9 +1707,9 @@ function collectLoot(l){
 }
 function rewardLoot(type){
   if(type==='fuse'){fuses=roomLoot.filter(v=>v.type==='fuse'&&v.taken).length;showMsg(`${fuses} / 3`,2);}
-  else if(type==='medical'){P.health=Math.min(100,P.health+45);if(downRec)DWN.heal(downRec);showMsg('+45%',2);}
+  else if(type==='medical'){const heal=tier().heal;P.health=Math.min(100,P.health+heal);if(downRec)DWN.heal(downRec);showMsg(`+${heal}%`,2);}
   else if(type==='laser'){lasers=Math.min(LZ.max,lasers+1);showMsg(`×${lasers}`,2);}
-  else if(type==='ammo'){const drop=RULES.AMMO_DROPS.ammo;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;showMsg(ammoText(drop),2);}
+  else if(type==='ammo'){const drop=Object.fromEntries(Object.entries(RULES.AMMO_DROPS.ammo).map(([k,n])=>[k,Math.max(1,Math.round(n*tier().rounds))]));weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;showMsg(ammoText(drop),2);}
   else {const drop=RULES.AMMO_DROPS.supplies;weaponDefs.forEach((w,i)=>weapons[i].reserve+=drop[w.id]||0);reserve=weapons[weaponIndex].reserve;decoys=Math.min(5,decoys+1);battery=1;if(ORD)grenades.frag=Math.min(ORD.GRENADES.frag.max,grenades.frag+1);showMsg('+',1.5);}
   if(automaticLoot(type)&&mag===0&&reserve>0)startReload();
 }
@@ -2425,7 +2436,7 @@ function currentKit(){
   return {health:Math.max(1,P.health),armor:P.armor,armorUsed:P.armorUsed,owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:stowedGun>=0?stowedGun:weaponIndex,decoys,lasers,battery,items:carried.slice(),grenades:{...grenades}};
 }
 function resetSurvivor(kit){
-  kit=kit||freshKit();downReset();
+  kit=kit||freshKit();downReset();healthTaken.clear();
   stopAudio();
   P.health=kit.health;P.armor=finiteNumber(kit.armor,0,0,100);P.armorUsed=!!kit.armorUsed;P.crouching=false;P.eye=EYE;P.hidden=false;P.noise=0;P.groundY=0;P.jumpBuffer=0;P.coyote=0;slideT=0;LOCO.reset();P.sprint=0;P.strafe=0;if(atm)atm.clear();if(gunFx)gunFx.clear();burstN=0;recoilOwed=0;spreadBloom=0;fxKill=fxFlash=0;damageT=0;stingerCD=0;aiming=false;semiFired=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;
   for(const k in keys)keys[k]=false;
@@ -2517,7 +2528,7 @@ function startFloor(kit,arrive='start'){
   ossuaryArrive='start';
   // The graveyard's and the catacomb's models are fetched while the level before them is played.
   readyNext();
-  grace=10;state='play';
+  grace=tier().grace;state='play';
   setupBoss();checkpointBanner=!!FLOOR().outdoor;showBackMark();
   restoreLevel(known,back);
   checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase},arrive,levels:LEVELS.save()};
@@ -4843,10 +4854,11 @@ function updatePickups(){
 }
 
 /* ---------- health packs ---------- */
-// Plenty of health on every floor: green packs lie all through the corridors, and across The Eclipse's whole field.
-// Walk over one when hurt. A taken pack is back after HEALTH_BACK seconds, and all of them with each Eclipse wave.
+// Packs lie all through the corridors, and across The Eclipse's whole field.
+// Walk over one when hurt. How many there are, what one gives and whether a taken one comes back (and all of them with each
+// Eclipse wave) is the level's difficulty (difficulty.js).
 // They are each survivor's own (a partner taking one does not take yours), so co-op needs no messages for them.
-const HEALTH_BACK=20,HEALTH_MAX=40,HEALTH_GRID=14,HEALTH_RANGE=42;
+const HEALTH_MAX=40,HEALTH_GRID=DIFF.GRID,HEALTH_RANGE=42,healthBack=()=>tier().back||Infinity;
 // Art direction: a chipped enamel field tin lit by the world (no more unlit mint boxes), the red heart on its lid (the
 // one beside the health bar; no crosses in this game) faintly self-lit so it still reads in the dark and stays saturated under every look (red is the one colour kept).
 const healthTaken=new Map(),healthBody=new THREE.InstancedMesh(new THREE.BoxGeometry(.42,.22,.42),new THREE.MeshStandardMaterial({color:lin(0x6f6a60),roughness:.5,metalness:.35}),HEALTH_MAX),
@@ -4865,9 +4877,8 @@ function healthPlaces(){
     if(!healthLayout||healthLayout.seed!==worldSeed)healthLayout=E.layout(worldSeed);
     healthKey=key;healthSpots=[];
     for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
-      const p={x:(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z:(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID};
       // Thick on the ground where the fight is, one in three out on the plain.
-      if(p.x*p.x+(p.z-60)**2>170*170&&E.hash(ix,iz,73,worldSeed)>.34)continue;
+      const mx=(ix+.5)*HEALTH_GRID,mz=(iz+.5)*HEALTH_GRID-60,p=DIFF.pack(ix,iz,worldSeed,{hash:E.hash,some:mx*mx+mz*mz>170*170?.34:1,tier:tier()});if(!p)continue;
       healthLayout.resolve(p,.6);
       healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
     }
@@ -4880,8 +4891,8 @@ function healthPlaces(){
     if(key===healthKey)return;
     healthKey=key;healthSpots=[];
     for(let ix=gx-3;ix<=gx+3;ix++)for(let iz=gz-3;iz<=gz+3;iz++){
-      if(openLevel()&&E.hash(ix,iz,73,worldSeed)>.5)continue;   // (a country, not a corridor: every other square)
-      const x=(ix+.2+E.hash(ix,iz,71,worldSeed)*.6)*HEALTH_GRID,z=(iz+.2+E.hash(ix,iz,72,worldSeed)*.6)*HEALTH_GRID,p={x,z};
+      const spot=DIFF.pack(ix,iz,worldSeed,{hash:E.hash,some:openLevel()?.5:1,tier:tier()});if(!spot)continue;   // (a country, not a corridor: every other square)
+      const {x,z}=spot,p={x,z};
       resolve(p,.6);
       if(Math.hypot(p.x-x,p.z-z)>HEALTH_GRID*.3||blocksRay(p.x,.3,p.z)||healthSpots.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<3))continue;
       healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
@@ -4897,13 +4908,13 @@ function healthPlaces(){
     healthSpots.push({id:cx+','+cz,x:p.x,z:p.z});
   }
 }
-const healthReady=s=>{const until=healthTaken.get(s.id);return until===undefined||simulationTime>=until||until-simulationTime>HEALTH_BACK;};
+const healthReady=s=>{const until=healthTaken.get(s.id);return until===undefined||simulationTime>=until||until-simulationTime>healthBack();};
 function updateHealthPacks(){
-  if(isEclipse()&&eclipseWorld){const s=eclipseWorld.status(P.pos),wave=s.phase==='night'?s.wave:0;if(wave!==healthWave){healthWave=wave;healthTaken.clear();}}
+  if(isEclipse()&&eclipseWorld){const s=eclipseWorld.status(P.pos),wave=s.phase==='night'?s.wave:0;if(wave!==healthWave){healthWave=wave;if(tier().back)healthTaken.clear();}}
   healthPlaces();
   if(P.health<100)for(const s of healthSpots){
     if(!healthReady(s)||!pickupReach(s,P.pos))continue;
-    healthTaken.set(s.id,simulationTime+HEALTH_BACK);sPickup('medical');rewardLoot('medical');healthNext=0;
+    healthTaken.set(s.id,simulationTime+healthBack());sPickup('medical');rewardLoot('medical');healthNext=0;
     if(P.health>=100)break;
   }
   if(simulationTime<healthNext&&healthNext-simulationTime<1)return;
@@ -5526,8 +5537,8 @@ function nemesisStrikes(strikeN,visible){
   nemesisHurt(nem.stats.damage);
 }
 function nemesisHurt(damage){
-  if(hullBlow(damage))return;
-  takeDamage(damage);damageT=1.05;nem.anim.attack();
+  damage*=tier().hurt;if(hullBlow(damage))return;
+  takeDamage(damage);damageT=tier().breath;nem.anim.attack();
   if(P.health>0)hurtHit(nem);
   else{camFX.addTrauma(.45);}
   sThud(P.pos.x,1,P.pos.z,.18,80);dopaHurt(nem);
@@ -6382,7 +6393,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   visited=new Uint8Array(W*W);
   // Survivors start around the pedestal: the host, then each guest in the order the host admitted them.
   const slot=NET.role==='host'?0:1+Math.max(0,NET.pts.indexOf(NET.myPeer)),at=[[-.85,-.8],[-.85,.8],[-1.65,-.4],[-1.65,.4]][Math.min(3,slot)];
-  setHell();P.pos.set(PED.x+at[0],0,PED.z+at[1]);P.yaw=Math.PI/2;P.pitch=0;grace=10;
+  setHell();P.pos.set(PED.x+at[0],0,PED.z+at[1]);P.yaw=Math.PI/2;P.pitch=0;grace=tier().grace;
   const back=NET.arrive==='back',known=knownLevel();
   const hunters=known?Math.max(1,Math.ceil(coopHunters(1+partners().length)/2)):coopHunters(1+partners().length),sleepers=known?Math.ceil(FLOOR().sleepers/2):FLOOR().sleepers;
   if(back){const a=arrivalPoint(slot);P.pos.set(a.x,0,a.z);P.yaw=a.yaw;}
@@ -7733,6 +7744,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     city:()=>cityWorld,
     cityIndex:()=>CITY_INDEX,
     // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
+    // How hard this level is (difficulty.js).
+    tier:()=>({...tier()}),
     route:()=>({route:ROUTE.slice(),ossuary:OSSUARY_INDEX,next:nextFloor(floor),prev:prevFloor(floor)}),
     // Things carried between levels: carry('eclipse-shard') gives one; carried() lists them.
     carry:id=>{carry(id);return carried.slice();},carried:()=>carried.slice(),

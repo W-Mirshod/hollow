@@ -1,0 +1,66 @@
+# How hard each level is
+
+Four levels, each clearly harder than the one before: easy, advanced, hard, nearly impossible (it can be won, but only just).
+Hard means **more to think about**, not more health to shoot through: groups that come together and from several sides, less rest,
+less medicine and ammunition, a boss with more in hand. The difficulty belongs to the **place in the run**, never to a map: move a
+map and it takes the numbers of its new place.
+
+The table is `public/difficulty.js`. Order now: 1 The Eclipse, 2 the night town, 3 Blood Eclipse, 4 The Hollow Heart.
+
+## What boss asked for
+
+| | 1 Easy | 2 Advanced | 3 Hard | 4 Nearly impossible |
+| --- | --- | --- | --- | --- |
+| monsters out at once (more for each partner) | 8 | 10 | 13 | 16 |
+| on a phone (never more than today) | 8 | 6 | 8 | 6, but the next come sooner |
+| how they come | one at a time, from one side | in pairs, front and back | groups of three, three sides | groups of up to five, all round |
+| rest after a big fight | 16 s | 10 s | 6 s | 3 s |
+| a hit takes, against today | 0.7 | 1 | 1.25 | 1.5 |
+| medicine lying about, against today | all, +45 each | 60 %, +40 | 35 %, +35 | 20 %, +30, never comes back |
+| ammunition boxes, and rounds in each | all, 125 % | 85 %, 100 % | 65 %, 85 % | half, 75 % |
+| the boss: health, and one blow (of 100) | 60, 28 | 90, 42 | 140, 58 | 250, 80 |
+| what the boss does | comes alone and slowly, gives you time | comes back for you, with a pair at its side | calls a group at half health, gets up sooner | calls groups again and again, hunts you to the way out |
+
+The horde that ends The Eclipse is a set piece and stands outside "out at once": 100 today, 60 as level 1.
+The Follower's rule does not change on any level: ten shots in the head, nothing else.
+
+## The ruler
+
+`node scripts/difficulty/measure.mjs` sends the same middling survivor (`player.mjs`) through every map's whole story. How often it wins, alone:
+
+| level | wins | arrivals a minute in the main fight |
+| --- | --- | --- |
+| 1 | 95 % or more | about 10 |
+| 2 | 65 to 85 % | about 16 |
+| 3 | 35 to 55 % | about 24 |
+| 4 | 8 to 22 % | about 34 |
+
+The wins are the goal, the arrivals only a guide. Two survivors together: within 15 points of one. A phone's caps (`--low`): the same bands.
+The survivor's own numbers (`SKILL`) are one for all maps: no map changes them.
+
+## What the game already does (game.js, the lead's)
+
+A blow's strength and the pause after it, creatures' speed (inside `ctx.pace`: do not add it again), quiet on arrival, medicine,
+ammunition boxes and rounds, laser charges, The Eclipse's refill. A level module does nothing for these.
+
+## What a level module does
+
+It is told its tier in `env.tier()` (at any time, also in `build`) and in `ctx.tier` (every `update`). Without one it uses `D.PLAIN`, which is the game as
+it was: **with `PLAIN` nothing may change**, because the co-op night in the town is played off the route with it, and the old tests hold it.
+
+```js
+const D = typeof module === 'object' ? require('./difficulty.js') : root.HollowDifficulty;   // in the module's factory line
+D.crowd(tier, own, low, players)      // how many at once; own: the map's number for this machine and these players
+D.boss(tier, { hp, damage }, players) // the boss, by its place
+D.sides(tier, n, a)                   // from which ways a group of n comes, the first from `a` (radians)
+const tide = D.tide(tier)             // tide.step(dt, load) -> 1 send them, 0 rest; tide.wake() when the story wants a fight
+tier.tempo tier.group tier.health tier.senses tier.react tier.rests tier.tricks
+```
+
+- A group arrives together: `1..tier.group` bodies placed by `D.sides`, seconds between groups divided by `tier.tempo`, none while the tide rests.
+- Each map has three **tricks** (its brief names them): the first is awake from tier 2, the second from tier 3, the third at tier 4 (`tier.tricks >= n`). A trick is seen or heard before it hurts.
+- Everything is decided by the host. A guest is told by what the frames already carry; a new field goes at the end of a frame.
+- Players' share stays as it is today, on top of the tier.
+- Phones: no more bodies than today, no new light, material or shader, nothing allocated in a frame's path. A creature that must be ready is made behind the curtain (`prewarm`).
+- Nobody is ever trapped: nothing appears nearer than today's least distance, and whoever runs can still outrun them.
+- `?tier=1` to `?tier=4` plays any level as that one. `HollowTest.tier()` says which.
