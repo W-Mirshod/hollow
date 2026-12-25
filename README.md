@@ -13,7 +13,7 @@ npm start
 
 Open <http://127.0.0.1:3077>. To try a phone on the same Wi-Fi, run `HOST=0.0.0.0 npm start` and open `http://YOUR_COMPUTER_LAN_IP:3077` on the phone. Allow that port through your local firewall. Use HTTPS for a public deployment.
 
-Choose **Play** to start straight on **B2 · The Eclipse** (B1 · Blackwater Ward is off the route; `?b1=1` puts it back at the head of the run), or **Multiplay** to play with a friend. Dying offers **Retry B2 · The Eclipse** (or S1 · The Overgrown Garden, S2 · Blackwater Graveyard), which restarts that floor with what you carried down. Reaching each floor from B2 on saves a checkpoint on the device (the Garden and the Graveyard announce **CHECKPOINT REACHED**), and the main menu then shows **Continue** from the furthest floor reached. After escaping, **Play again** starts a fresh run. Both result screens also offer **Main menu**. A modern WebGL-capable browser is required.
+Choose **Play** to start straight on **L1 · The Eclipse** (B1 · Blackwater Ward is off the route; `?b1=1` puts it back at the head of the run), or **Multiplay** to play with a friend. Dying offers **Retry L1** (or S1 · The Overgrown Garden, S2 · Blackwater Graveyard), which restarts that floor with what you carried down. Reaching each floor from B2 on saves a checkpoint on the device (the Garden and the Graveyard announce **CHECKPOINT REACHED**), and the main menu then shows **Continue** from the furthest floor reached. After escaping, **Play again** starts a fresh run. Both result screens also offer **Main menu**. A modern WebGL-capable browser is required.
 
 ## Ward navigation and escape
 
@@ -27,14 +27,22 @@ B1's ten labeled rooms include the infirmary, records archive, generator, armory
 
 ## Levels linked both ways
 
-Five levels: **B1 · Blackwater Ward**, **B2 · The Eclipse**, **L3 · Blood Eclipse**, **S1 · The Overgrown Garden** and **S2 · Blackwater Graveyard**. Each level's way on leads to the next, and the way you came in leads back:
+A run is four levels, each with a stronger boss than the last: **L1 · The Eclipse**, **L2 · Who is alive?** (the night town), **L3 · Blood Eclipse** and **L4 · The Hollow Heart**. Each level's way on leads to the next, and the way you came in leads back. Off the route, behind switches: **B1 · Blackwater Ward** (`?b1=1`, before The Eclipse), **S1 · The Overgrown Garden** (`?blood=0`) and **S2 · Blackwater Graveyard** (`?heart=0`).
 
-- The Eclipse is where a run starts, so it has no way back (with `?b1=1`, a stone stair-head a few steps behind the start goes back down to B1). On L3 the arch of the Pilgrims' Stair, behind the start, leads back to The Eclipse. On S1 and S2 the double doors at the start lead back to the level before. B1's own doors stay shut.
+| | Boss | Why it stands there |
+|---|---|---|
+| L1 · The Eclipse | the Congregation | hands out the guns and the armor |
+| L2 · Who is alive? | the Butcher | errands on foot, and lit houses to hide in |
+| L3 · Blood Eclipse | the Eclipsed | against the clock, and it gets up again |
+| L4 · The Hollow Heart | the Hollow Mother | then the vault comes down and there is one way out: the end |
+
+- To swap maps, change `ORDER` in `public/game.js` (one line of level ids). `?town=0` takes the night town out of the run again: three levels, as before it joined, with their old codes.
+- The Eclipse is where a run starts, so it has no way back (with `?b1=1`, a stone stair-head a few steps behind the start goes back down to B1). In the night town the road behind the bus leads back to The Eclipse, and the helicopter flies on to L3. On L3 the arch of the Pilgrims' Stair, behind the start, leads back to the market of the town, where the helicopter stands and waits. On S1 and S2 the double doors at the start lead back to the level before. B1's own doors stay shut.
 - Going back puts you just inside the previous level's way on, looking back in, with everything you carry. Its way on stays open behind you.
 - A level is remembered from the moment you leave it (`public/levels.js`): it is rebuilt from the same seed, the pickups, fuses and keys you took stay taken, notes you read stay read, a dead Gravekeeper stays dead and a survived Eclipse comes back in daylight with its north gate open. About half the creatures are up again, in new places.
 - Coming back is a checkpoint too, even on B1. The device save (version 2) keeps the levels remembered so far; saves from the old five-floor order are not continued.
 - In co-op the group moves together: once everyone is out or down, the group goes on if anyone went on, and back if everyone who got out went back the way they came.
-- To add a level, add it to `FLOORS` in `public/systems.js` (and its plan to `FLOOR_PLANS`, its words to `FLOOR_TEXT` in `public/game.js`), or append a level with its own world to `FLOOR_LIST` as Blood Eclipse is. The order of play is `ROUTE`; the way back and the memory follow it.
+- To add a level, add it to `FLOORS` in `public/systems.js` (and its plan to `FLOOR_PLANS`, its words to `FLOOR_TEXT` in `public/game.js`), or append a level with its own world to `FLOOR_LIST` as Blood Eclipse is. The order of play is `ORDER`; the way back and the memory follow it.
 
 Run/score time (`elapsed`) uses raw frame delta, separately from the capped simulation step (`simulationTime`, at most 0.05 seconds per frame). Movement, the director, and shutter release use simulation time, so the release can take longer than ten real seconds at low frame rates. Solo pause freezes gameplay; co-op continues while paused.
 
@@ -43,9 +51,10 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 | Floor | Objective | Hunting / asleep | Ammo boxes | Exit opens in | Guns lying there |
 |---|---|---|---|---|---|
 | B1 · Blackwater Ward (10 rooms) | 3 power fuses | 8 / up to 5 | 16 | 10 s | AR-27 carbine (Armory); KV-9 SMG (Supply store) |
-| B2 · The Eclipse (10 km plain of graves) | take the kit, survive 3 waves, kill the Congregation | rise during the fight | respawning | when the Congregation falls | carbine, shotgun, M24, M249, .44 and KV-9 round the altar |
+| L1 · The Eclipse (10 km plain of graves) | take the kit, survive 3 waves, kill the Congregation | rise during the fight | respawning | when the Congregation falls | carbine, shotgun, M24, M249, .44 and KV-9 round the altar |
+| L2 · Who is alive? (10 km folded night town) | map, key, 4 fuses, the breaker, the radio mast, 3 flares | the Lurkers, the Grinners, the hounds, the Mimic and the Butcher | 10 | when everybody is aboard the helicopter | none |
 | L3 · Blood Eclipse (10 km white city under a frozen sea) | turn 3 sun mirrors, then burn the lens over the Sun Altar | Shades and the Eclipsed | along the way | 50 s of burning (31 s with two) | none |
-| L5 · The Hollow Heart (10 km cave country) | ring 4 bells, light 4 altars, run north | the Bellringers, the Drowned, the Ashen and the Hollow Mother | along the way | when the Heart bursts | none |
+| L4 · The Hollow Heart (10 km cave country) | ring 4 bells, light 4 altars, run north | the Bellringers, the Drowned, the Ashen and the Hollow Mother | along the way | when the Heart bursts | none |
 | S1 · The Overgrown Garden (12 rooms) | 3 gate keys | 9 / up to 11 | 22 | 30 s | M24 (Potting shed); carbine (Orangery); .44 (Rose walk) |
 | S2 · Blackwater Graveyard (13 rooms) | 3 crypt keys, then the Gravekeeper | 8 / up to 9, plus the boss | 24 | once the Gravekeeper is dead | M249 (Gravedigger's hut); shotgun (Vestry); M24 (Columbarium) |
 
@@ -58,9 +67,9 @@ Run/score time (`elapsed`) uses raw frame delta, separately from the capped simu
 - Taking an objective item wakes sleepers within 5 m and decoys wake those within 6 m. A Shrieker's scream wakes sleepers within 18 m of it. Starting the B1 shutter wakes sleepers within 18 m of the exit; opening a later floor's gate wakes them within 45 m. While the exit opens, its alarm keeps waking sleepers within 18 m of it.
 - Hunting creatures howl across the floor when they lose your trail and snarl at arm's length. As they charge, Wardens and Shriekers scream; Stalkers and Crawlers growl.
 
-## B2 · The Eclipse
+## L1 · The Eclipse
 
-B2 is a plain ten kilometres square under a dying sun (`public/eclipse.js` is the story, `public/plain/` the world; the plan, the numbers it must keep and how to add to it are in [`docs/ECLIPSE_PLAIN.md`](docs/ECLIPSE_PLAIN.md)). It begins bright and empty. Walk north to the thread of light, arm yourself from the gun cases round the altar, and press **E** (touch **USE**) at the kit.
+The Eclipse is a plain ten kilometres square under a dying sun (`public/eclipse.js` is the story, `public/plain/` the world; the plan, the numbers it must keep and how to add to it are in [`docs/ECLIPSE_PLAIN.md`](docs/ECLIPSE_PLAIN.md)). It begins bright and empty. Walk north to the thread of light, arm yourself from the gun cases round the altar, and press **E** (touch **USE**) at the kit.
 
 - **A world of our own blocks.** The plain is made of 128 m blocks: eleven kinds of land (a necropolis, war stones, burial pits, a field of bones, burnt country, standing stones, orchards, villages, deadwood, wheat and a mire), blended into each other, and 31 landmarks (the roofless cathedral, the drowned carnival, the dry pumps, the place where the sun came down…), laid out by a seed, so every run has another plain and every player in a room the same one. Blocks ahead are made in a background worker and those behind are let go, so walking, driving and flying never wait.
 - **The Crown.** The plain is closed by a ring of basalt columns up to seventy metres high that nothing passes, on foot, by car or by air. The only way out is the gate in its north side, two kilometres up the avenue; it swings open when the Congregation falls.
@@ -69,7 +78,7 @@ B2 is a plain ten kilometres square under a dying sun (`public/eclipse.js` is th
 - **The eclipse.** A ring of fire races round the altar, the sun is eaten and the camera watches it (about 14 seconds; **Enter** skips it in solo play).
 - **Three waves** follow: the Hollowed, Gluttons, Fetches and Cinders climb out of the graves, while Shrouds, Seraphs, Severed heads, Choirs and stone Mourners circle and dive (each shrieks first). The third wave brings the Congregation; when it falls, the north gate opens onto the stair down to B3 · The Ossuary.
 - In co-op the host runs the creatures and anyone can take the kit; everyone gets health and armour.
-- Opening the game with `?eclipse=0` plays level 2 as the underground maze B2 · The Hollow (13 rooms, 3 floodgate keys, all six guns), which several browser specs use.
+- Opening the game with `?eclipse=0` plays The Eclipse's level as the underground maze B2 · The Hollow (13 rooms, 3 floodgate keys, all six guns), which several browser specs use.
 
 The scenery's models are third-party work under Creative Commons Attribution; the artists are listed in [`public/models/eclipse/CREDITS.html`](public/models/eclipse/CREDITS.html), which the menu links to, and [`public/models/plain/CREDITS.html`](public/models/plain/CREDITS.html) for the plain. Keep both files when copying the models.
 
@@ -86,7 +95,7 @@ Helion worshipped the sun. On the day of the eclipse its priests stopped it over
 - **Back the way you came.** The arch at the head of the Pilgrims' Stair leads back to The Eclipse with everything you carry, solo or in co-op. Once the sun is free it stays free.
 - `?blood=0` leaves the level out. (game.js still calls its hooks `ossuaryLevel` and friends: it plays in the slot The Ossuary had.)
 
-## L5 · The Hollow Heart
+## L4 · The Hollow Heart
 
 Under the hill lies the inside of something that never quite died: ten kilometres of dark country under a vault of ribs and false stars, lit by candles, by glow-worms and by one red heart as high as a church (`public/heart.js` is the story, `public/abyss/` the world, [`docs/ABYSS.md`](docs/ABYSS.md) the plan).
 
@@ -96,9 +105,9 @@ Under the hill lies the inside of something that never quite died: ten kilometre
 - **The run.** What lived in it comes after you and the vault comes down behind: seven hundred metres north and up the last stair, into daylight.
 - **The border** is a cliff of the petrified dead climbing over one another. Nothing passes it. `?heart=0` leaves the level out.
 
-## "Who is alive?" · the Folded Town
+## L2 · "Who is alive?" · the Folded Town
 
-A night of its own, off the campaign's route: the last entry in the level picker, alone or for up to four in co-op. A small industrial town, two in the morning, an hour after rain. Somebody folded it shut. At its edge the streets stand up and climb into the dark, and the far side of the town hangs overhead with its street lamps for stars. The only way out is by air, through the one hole in it, over the market (`public/city.js` is the story, `public/town/` the world, [`docs/TOWN.md`](docs/TOWN.md) the plan).
+The second level of a run. It can also be played as a night of its own, which ends when the helicopter leaves: the last entry in the level picker, **Who is alive?**, alone or for up to four in co-op. A small industrial town, two in the morning, an hour after rain. Somebody folded it shut. At its edge the streets stand up and climb into the dark, and the far side of the town hangs overhead with its street lamps for stars. The only way out is by air, through the one hole in it, over the market (`public/city.js` is the story, `public/town/` the world, [`docs/TOWN.md`](docs/TOWN.md) the plan).
 
 - **Ten steps.** The town map on the bus, a key in one of four houses, a fuse in a boarded house and one in a school, clinic, cinema or baths, the breaker at the waterworks, two more fuses in the tunnels, the radio mast, a stand in the market, three flares, and the helicopter.
 - **Light is shelter.** The Lurker breaks lamps, one house after another. Every two minutes a siren calls the roll and the street lamps go out: only a lit house is safe, and one of the doors that opens to you is not a neighbour's.
@@ -118,7 +127,7 @@ One creature comes with you from level to level (`public/nemesis.js`), and it le
   - the gun → **it comes from behind now**: it approaches from outside your view.
   - running → **it waits on your way**: it heads for the most-walked place ahead of you.
 - **It remembers you.** What it learned is kept on the device (`localStorage`, `hollow.follower.v1`) between levels and between runs. Habits fade a little every time you come back to a level, so it keeps up when you change how you play.
-- **Co-op.** The host runs it and learns from everyone; it goes after the straggler (whoever stands farthest from the others). Partners draw it from the host's frames (ten a second, event `nm`), each machine decides whether a strike reached its own survivor, and a guest's rounds go to the host (`nh`), which keeps the head count and sends it with its frames.
+- **Co-op.** The host runs it and learns from everyone; it goes after the straggler (whoever stands farthest from the others). Partners draw it from the host's frames (ten a second, event `nm`), each machine decides whether a strike reached its own survivor, and a guest's rounds go to the host: a body shot as a passing event (`nh`), the shots to its head as a running total in the presence (`nk`), so a stutter of the connection cannot lose one. The host keeps the head count and sends it with its frames, along with what it has counted from whom (a new host carries on from there) and who fired the last one.
 - `?follower=0` leaves it out. QA: `HollowTest.follower()` reports its state and memory; `follower('summon')`, `follower('place', {x, z, phase})`, `follower('teach', tactic)`, `follower('head')` (one shot to the head) and `follower('reset')` drive it.
 
 ## Health packs and firing
