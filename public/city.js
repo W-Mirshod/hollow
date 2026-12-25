@@ -58,17 +58,19 @@
   /* ---------- the Butcher ---------- */
   // The one that comes back. What he can do goes by the level's place in the run (T, difficulty.js); without one he is KINDS.brute.
   //   blows    his blow has two halves, each half of `damage`: seconds until each lands, and until it is over. They lie further
-  //            apart than T.breath, so that both count, and whoever steps back from the first is out of the second.
+  //            apart than T.breath, so that both count, and whoever steps back from the first is out of the second. Then his
+  //            cleaver is stuck for `stuck` seconds, and he with it
   //   down     seconds on the ground; he gets up with BUTCHER.up of his health. lives: how often he can be brought down
   //   met, half, again   what he howls for others at: the first of the living he comes near, half his health lost, every so many
-  //            seconds after that (0: never). A pair or a group comes then, from the other side of whoever he is after
+  //            seconds after that (0: never). A pair comes the first time, then a group (T.group; no more than
+  //            `street` before the mast has called), from the other side of whoever he is after
   //   bars     he goes to stand between whoever runs for a lit house and its door
   //   siren    he comes at every siren, and knows where the living are while it sounds and once the mast has called
-  const BUTCHER = Object.freeze({ up: .45, near: 34, howl: 2.1, cry: 1.1, first: .8, rest: .9, stand: 7, again: 32, siren: [34, 52], street: 3 });
+  const BUTCHER = Object.freeze({ up: .45, near: 34, howl: 2.1, cry: 1.1, first: 1, stuck: 1.4, rest: 1.6, stand: 7, again: 45, siren: [34, 52], street: 3 });
   const always = Object.freeze({ hp: KINDS.brute.hp, damage: KINDS.brute.damage, blows: KINDS.brute.blows, cooldown: KINDS.brute.cooldown, down: KINDS.brute.down, stare: 1.2, lives: Infinity, met: false, half: false, again: 0, bars: false, siren: false });
   function butcherOf(T, players = 1) {
     if (!T.place) return always;
-    const { hp, damage } = D.boss(T, KINDS.brute, players), one = Math.max(.6, BUTCHER.first * T.react), two = one + T.breath + .12, end = two + .5;
+    const { hp, damage } = D.boss(T, KINDS.brute, players), one = Math.max(.6, BUTCHER.first * T.react), two = one + T.breath + .12, end = two + BUTCHER.stuck * T.react;
     return Object.freeze({ hp, damage, blows: Object.freeze([one, two, end]), cooldown: end + BUTCHER.rest * T.react, down: KINDS.brute.down * T.rests, stare: 1.2 * T.react, lives: T.tricks ? Infinity : 2,
       met: T.tricks > 0, half: T.tricks > 1, again: T.tricks > 2 ? BUTCHER.again : 0, bars: T.tricks > 1, siren: T.tricks > 2 });
   }
@@ -638,7 +640,7 @@
       const e = { id: id || nextId++, kind: K.kind, voiceKind: K.kind, type, city: true, boss: !!K.boss, g, inner, name, stats: { name: K.name, damage: K.damage, head: K.head, radius: K.radius, height: K.height }, deathLine: K.death,
         pos: new THREE.Vector3(x, 0, z), yaw: rand(0, 6.3), hp: K.boss ? his().hp : K.hp * T.health, max: K.boss ? his().hp : K.hp * T.health, state, t: 0, goal: { x, z, on: false }, wander: { x, z, t: 0 }, lost: 99, prey: null, preyD: 0, hush: null,
         attackN: 0, seenAttack: 0, struck: 0, cool: 1, voiceT: rand(2, 6), tx: x, tz: z, tyaw: 0, hitAt: -9, dead: false, deadT: 0, mixer: null, actions: {}, current: null, cr: null, rig: null, stuck: 0, bashT: 0, bashDoor: null, via: null, viaT: 0, stare: 0, trail: null, creep: null, wait: null, post: null, march: false, alone: 0 };
-      if (e.boss) { e.stats.damage = his().damage; Object.assign(e, { falls: 0, met: false, halved: false, callT: 0, howled: false, bar: { x: 0, z: 0, on: false, t: 0, n: 0, lamp: null }, shown: '' }); }
+      if (e.boss) { e.stats.damage = his().damage; Object.assign(e, { falls: 0, calls: 0, met: false, halved: false, callT: 0, howled: false, bar: { x: 0, z: 0, on: false, t: 0, n: 0, lamp: null }, shown: '' }); }
       dress(e); bodies.push(e); if (state === 'rise' && type !== 'mimic') env.voice(K.kind, 'wake', x, K.head, z, .7, type); return e;
     }
     function removeBody(e) {
@@ -987,12 +989,13 @@
       e.state = 'rise'; e.t = 0; e.hp = Math.round(B.hp * BUTCHER.up); e.dead = false; env.voice(K.kind, 'wake', e.pos.x, K.head, e.pos.z, 1, e.type);
       const t = T.place > 1 ? nearestUp(targets, e.pos) : null; if (t) { sic(e, t); e.lost = -4; }   // (he comes back for whoever it was)
     }
-    // He stands, howls, and others come (true while that is all he does). They come round the other side: his own is his.
+    // He stands, howls, and others come (true while that is all he does). First a pair, then as many
+    // as the place allows, round the other side: his own is his.
     function calling(e, dt, targets) {
       const B = his(), K = KINDS.brute;
       if (e.state === 'call') {
         e.yaw = angle(e.yaw, Math.atan2(e.goal.x - e.pos.x, e.goal.z - e.pos.z), Math.min(1, dt * 6));
-        if (!e.howled && e.t > BUTCHER.cry) { e.howled = true; gather(e, targets); } if (e.t > BUTCHER.howl) { e.state = e.march ? 'roam' : 'hunt'; e.t = 0; } return true;
+        if (!e.howled && e.t > BUTCHER.cry) { e.howled = true; gather(e, targets); } if (e.t > BUTCHER.howl) { e.state = 'hunt'; e.t = 0; e.march = false; e.lost = -4; } return true;
       }
       if (!B.met || !afoot(e)) return false; e.callT -= dt;
       if (e.met && !(B.half && !e.halved && e.hp < e.max / 2) && !(B.again && e.callT <= 0) || aliveN() >= cap()) return false;
@@ -1000,7 +1003,7 @@
       if (e.hp < e.max / 2) e.halved = true; e.met = true; e.howled = false; e.callT = B.again; e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.state = 'call'; e.t = 0; return true;
     }
     function gather(e, targets) {
-      const t = nearestUp(targets, e.pos); if (!t) return; const n = st.stage === 'search' ? Math.min(BUTCHER.street, T.group) : T.group, side = Math.atan2(e.pos.z - t.z, e.pos.x - t.x), ways = D.sides(T, n, side + Math.PI);
+      const t = nearestUp(targets, e.pos); if (!t) return; const n = Math.min(T.group, e.calls++ ? st.stage === 'search' ? BUTCHER.street : T.group : 2), side = Math.atan2(e.pos.z - t.z, e.pos.x - t.x), ways = D.sides(T, n, side + Math.PI);
       for (let i = 0; i < n; i++) { const o = emerge(i % 3 === 1 ? 'lurker' : 'grinner', targets, 28, 42, t, Math.cos(ways[i] - side) > .5 ? side + Math.PI + rand(-.5, .5) : ways[i]); if (o) { sic(o, t); o.lost = -6; } }
     }
     // Whoever runs for a lit house finds him before its door, if he is nearer to it than they are; for a few seconds, and there are
