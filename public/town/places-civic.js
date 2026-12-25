@@ -44,7 +44,7 @@
     k.lamp('cinema:foyer', 0, 3.45, 17.2, WARM, 1.5, 14, { group: 'cinema', live: .4 }); k.lamp('cinema:foyer', 0, 1.9, 20.45, WARM, .4, 4, { group: 'cinema', live: .4 });
     // The picture. Its light goes down the hall and finds whoever sits there.
     k.lamp('cinema:screen', 0, 4.4, C.screen.z + 5.6, PALE, 20, 29, { live: .7, group: 'cinema' }); k.lit('cinema:screen', 'civ_screen_glow', 0, C.screen.z + .03, 0, C.screen.y0);
-    k.lamp('cinema:back', 3.4, 2.35, -21.7, SODIUM, 2.2, 15, { live: .6, group: 'cinema', size: .3 }); k.lamp('cinema:back', -7.4, 2.6, -20.4, [1, .62, .3], 1, 10, { live: .4, group: 'cinema' }); for (const e of [-1, 1]) k.lamp('cinema:exit', e * 10.2, 2.75, -13.6, GAS, .35, 6, { group: 'cinema' });
+    k.lamp('cinema:back', 3.4, 2.35, -21.7, SODIUM, 4.4, 17, { live: .6, group: 'cinema', size: .3 }); k.lamp('cinema:back', -7.4, 2.6, -20.4, [1, .62, .3], 2.4, 13, { live: .4, group: 'cinema' }); for (const e of [-1, 1]) k.lamp('cinema:exit', e * 10.2, 2.75, -13.6, GAS, .35, 6, { group: 'cinema' });
     k.add('tun_fuse', C.fuse.x, C.fuse.z);
     // Two hundred and forty seats, and those who kept theirs.
     const taken = []; for (const z of C.rows) for (const x of C.blocks) k.add('civ_row', x, z, PI);
