@@ -52,6 +52,7 @@
   const ONES = 9e4;                                  // corners (three a triangle) kept for what is there once only
   const BUDGET = 1.5;                                // milliseconds a frame for taking in blocks and painting their ground
   const STEP = 2, TURN = .09, LOOSE = .15;           // metres moved and radians turned before the list is made anew; radians it reaches past the view
+  const SOON = STEP * .8;                            // metres moved after which the walls are looked at for the next list, a frame before it is made
 
   /* ================================================================ the list of what is in view */
   // Things are kept in packs of 4 x 4 cells (a block's 32 m cells; 256 m ones for the towers that belong to no block), so
@@ -97,30 +98,37 @@
     // nearer. What does not reach over that line, all along its width, is behind it. Walls within a ring of the eye do not
     // count (one sees in at their windows and out at the back), and a wall's ends and top are taken back by a STEP: that is
     // how far the eye may go before the list is made anew.
-    const wall = screens ? new Float32Array(AIMS * (RINGS + 1)).fill(LOW) : null, row = screens ? new Float32Array(AIMS) : null, tops = new Float32Array(K), wides = new Float32Array(K); let screened = false;
+    const wall = screens ? new Float32Array(AIMS * (RINGS + 1)).fill(LOW) : null, row = screens ? new Float32Array(AIMS) : null, tops = new Float32Array(K), wides = new Float32Array(K); let screened = false, atX = 0, atY = 0, atZ = 0;      // (at: where the table was made for)
     function skyline(blocks, n, ex, ey, ez) {
-      wall.fill(LOW); screened = false; const turn = AIMS / TAU, end = RINGS * RING;
+      const table = wall, C = COS, S = SIN, END = RINGS * RING, end = END * END; table.fill(LOW); atX = ex; atY = ey; atZ = ez; let any = false;
       for (let q = 0; q < n; q++) {
-        const b = blocks[q], s = b.screens; if (!s || !s.length || Math.max(b.x0 - ex, ex - b.x0 - BLOCK, b.z0 - ez, ez - b.z0 - BLOCK) > end) continue;
+        const b = blocks[q], s = b.screens; if (!s || !s.length || Math.max(b.x0 - ex, ex - b.x0 - BLOCK, b.z0 - ez, ez - b.z0 - BLOCK) > END) continue;
         for (let o = 0; o < s.length; o += 5) {
-          const ax = s[o] - ex, az = s[o + 1] - ez, bx = s[o + 2] - ex, bz = s[o + 3] - ez, dx = bx - ax, dz = bz - az, k = Math.abs(ax * dz - az * dx);
-          if (Math.min(ax * ax + az * az, bx * bx + bz * bz) > end * end) continue;
-          let a = Math.atan2(az, ax) * turn, c = Math.atan2(bz, bx) * turn; if (c - a > AIMS / 2) c -= AIMS; else if (a - c > AIMS / 2) a -= AIMS; if (a > c) { const t = a; a = c; c = t; }
-          const up = s[o + 4] - ey;
-          for (let i = Math.ceil(a); i <= c; i++) {
-            const w = i & AIMS - 1, d = k / Math.abs(COS[w] * dz - SIN[w] * dx), r = Math.floor(d / RING) + 1; if (r < 2 || r > RINGS) continue;
-            const v = up / (up > 0 ? d + STEP : Math.max(1, d - STEP)), at = r * AIMS + w; if (v > wall[at]) wall[at] = v; screened = true;
+          const ax = s[o] - ex, az = s[o + 1] - ez, bx = s[o + 2] - ex, bz = s[o + 3] - ez; if (ax * ax + az * az > end && bx * bx + bz * bz > end) continue;
+          let a = aim(ax, az), c = aim(bx, bz); if (c - a > AIMS / 2) c -= AIMS; else if (a - c > AIMS / 2) a -= AIMS; if (a > c) { const t = a; a = c; c = t; }
+          let i = Math.ceil(a); if (i > c) continue;
+          const dx = bx - ax, dz = bz - az, k = Math.abs(ax * dz - az * dx), up = s[o + 4] - ey;
+          for (; i <= c; i++) {
+            const w = i & AIMS - 1, d = k / Math.abs(C[w] * dz - S[w] * dx); if (!(d >= RING && d < END)) continue;
+            const v = up > 0 ? up / (d + STEP) : up / Math.max(1, d - STEP), at = ((d / RING | 0) + 1) * AIMS + w; if (v > table[at]) table[at] = v; any = true;
           }
         }
       }
+      screened = any; if (!any) return;
       // what is nearer hides what is farther too
-      if (screened) for (let r = 2; r <= RINGS; r++) {
-        const o = r * AIMS, wide = Math.ceil(Math.atan(STEP / ((r - 1) * RING)) * turn); row.set(wall.subarray(o, o + AIMS));
+      for (let r = 2; r <= RINGS; r++) {
+        const o = r * AIMS, wide = Math.ceil(Math.atan(STEP / ((r - 1) * RING)) * AIMS / TAU); for (let i = 0; i < AIMS; i++) row[i] = table[o + i];
         for (let i = 0, low = 0, at = -1e9; i < AIMS; i++) {
           if (at < i - wide) { low = 1e9; for (let j = i - wide; j <= i + wide; j++) { const v = row[j & AIMS - 1]; if (v <= low) { low = v; at = j; } } } else { const v = row[i + wide & AIMS - 1]; if (v <= low) { low = v; at = i + wide; } }
-          const p = wall[o - AIMS + i]; wall[o + i] = p > low ? p : low;
+          const p = table[o - AIMS + i]; table[o + i] = p > low ? p : low;
         }
       }
+    }
+    // The way to (x, z), counted in AIMS: Math.atan2 to a five thousandth of one of them, in a third of the time.
+    function aim(x, z) {
+      const u = x < 0 ? -x : x, v = z < 0 ? -z : z, t = u > v ? v / u : u / (v || 1), q = t * t;
+      let a = t * (.99997726 + q * (-.33262347 + q * (.19354346 + q * (-.11643287 + q * (.05265332 - q * .01172120)))));
+      if (v > u) a = Math.PI / 2 - a; if (x < 0) a = Math.PI - a; return (z < 0 ? -a : a) * (AIMS / TAU);
     }
     // Is what stands at (x, z) from the eye, `wide` to either side, its top so far over the eye, behind the walls?
     function behind(x, z, wide, top) {
@@ -136,7 +144,7 @@
     // see: { x, y, z (the eye), fx, fy, fz (where it looks), angle (radians from the middle of the view to past its corner) }
     // sun: null, or the box shadows are drawn in: { rx, ry, rz, ux, uy, uz (its two axes), cx, cy (its middle along them, from the eye), hw, hh (half its sides), reach (metres on the ground) }
     function make(packs, packN, see, sun, ox, oz) {
-      const { x: ex, y: ey, z: ez, fx, fy, fz } = see, cosA = Math.cos(see.angle), sinA = Math.sin(see.angle), ease = self.ease * self.ease; let n = 0, clipped = 0;
+      const { x: ex, y: ey, z: ez, fx, fy, fz } = see, offX = ex - atX, offY = ey - atY + .3, offZ = ez - atZ, cosA = Math.cos(see.angle), sinA = Math.sin(see.angle), ease = self.ease * self.ease; let n = 0, clipped = 0;
       // which way shadows fall: metres east and south for each metre down
       const high = sun === null ? 1 : Math.max(.1, sun.rz * sun.ux - sun.rx * sun.uz), fallX = sun === null ? 0 : (sun.rz * sun.uy - sun.ry * sun.uz) / high, fallZ = sun === null ? 0 : (sun.ry * sun.ux - sun.rx * sun.uy) / high, fall = Math.sqrt(fallX * fallX + fallZ * fallZ); let hidden = 0;
       n0.fill(0); n1.fill(0); n2.fill(0); close.fill(1e9);
@@ -160,10 +168,10 @@
             }
             if (near && casts[q] === 1 && Math.abs(x * sun.rx + y * sun.ry + z * sun.rz - sun.cx) < sun.hw + r && Math.abs(x * sun.ux + y * sun.uy + z * sun.uz - sun.cy) < sun.hh + r) how |= 1;
             const top = tops[q] > 0 ? (tops[q] + wides[q] * (Math.abs(v[o + 5]) + Math.abs(v[o + 6]))) * s : 0, up = v[o + 1] + top - ey;      // (0: nobody said how high it is, and it always counts as seen)
-            if (screened && top > 0 && how < 4 && behind(x, z, wides[q] * s, up + .3)) { how |= 4; hidden++; }
+            if (screened && top > 0 && how < 4 && behind(x + offX, z + offZ, wides[q] * s, up + offY)) { how |= 4; hidden++; }
             if (how === 5 && top > 0) {                // (only its shadow could be seen: from its foot to where its top's falls)
               const h = top / 2, a = x + fallX * h, b = z + fallZ * h, c = y - h, R = r + h * Math.sqrt(1 + fall * fall), e = a * fx + c * fy + b * fz;
-              if (Math.sqrt(Math.max(0, a * a + b * b + c * c - e * e)) * cosA - e * sinA > R || screened && behind(a, b, wides[q] * s + fall * h, up + .3)) how = 4;
+              if (Math.sqrt(Math.max(0, a * a + b * b + c * c - e * e)) * cosA - e * sinA > R || screened && behind(a + offX, b + offZ, wides[q] * s + fall * h, up + offY)) how = 4;
             }
             if (how === 4) continue;
             if (n === room) { clipped++; continue; }
@@ -658,18 +666,22 @@
     }
     // The nearest lamps, as many as the quality allows: counted by distance first, so none is sorted.
     function lightLamps(ex, ez, ox, oz) {
-      const rings = lamps.far, a = lamps.data.array; rings.fill(0); let n = 0;
-      const ring = v => { const dx = v.x - ex, dz = v.z - ez; return Math.min(33, Math.sqrt(dx * dx + dz * dz) / LAMP_FAR * 33 | 0); };
-      for (let i = 0; i < activeN; i++) { const l = active[i].lamps; for (let k = 0; k < l.length; k++) rings[ring(l[k])]++; }
-      let limit = 0; for (let sum = 0; limit < 33 && (sum += rings[limit]) <= tier.lamps; limit++);
+      const rings = lamps.far, a = lamps.data.array, most = tier.lamps; rings.fill(0); lampsAt.x = ex; lampsAt.z = ez; let n = 0, m = 0;
+      // (the ring of each lamp in reach, in the order of the blocks; one out of reach is in none)
       for (let i = 0; i < activeN; i++) {
-        const l = active[i].lamps;
-        for (let k = 0; k < l.length && n < tier.lamps; k++) { const v = l[k]; if (ring(v) >= limit) continue; const on = world.strength(v); if (on <= 0) continue; const c = colorOf(v.color), o = n++ * 8; a[o] = v.x - ox; a[o + 1] = v.y; a[o + 2] = v.z - oz; a[o + 3] = v.size * 1.6; a[o + 4] = c[0] * on; a[o + 5] = c[1] * on; a[o + 6] = c[2] * on; a[o + 7] = +v.live || 0; }
+        const b = active[i], l = b.lamps; if (l.length === 0 || edgeDistance(b.bx, b.bz, ex, ez) > LAMP_FAR + 16) continue; if (m + l.length > ringOf.length) { const more = new Uint8Array((m + l.length) * 2); more.set(ringOf); ringOf = more; }
+        for (let k = 0; k < l.length; k++) { const v = l[k], dx = v.x - ex, dz = v.z - ez, r = Math.min(33, Math.sqrt(dx * dx + dz * dz) / LAMP_FAR * 33 | 0); ringOf[m++] = r; rings[r]++; }
+      }
+      let limit = 0; for (let sum = 0; limit < 33 && (sum += rings[limit]) <= most; limit++); m = 0;
+      for (let i = 0; i < activeN && n < most; i++) {
+        const b = active[i], l = b.lamps; if (l.length === 0 || edgeDistance(b.bx, b.bz, ex, ez) > LAMP_FAR + 16) continue;
+        for (let k = 0; k < l.length && n < most; k++) { if (ringOf[m + k] >= limit) continue; const v = l[k], on = world.strength(v); if (on <= 0) continue; const c = colorOf(v.color), o = n++ * 8; a[o] = v.x - ox; a[o + 1] = v.y; a[o + 2] = v.z - oz; a[o + 3] = v.size * 1.6; a[o + 4] = c[0] * on; a[o + 5] = c[1] * on; a[o + 6] = c[2] * on; a[o + 7] = +v.live || 0; }
+        m += l.length;
       }
       if (!n) a[3] = 0;                               // (one of no size stays, so its pipeline exists from the start)
       lamps.mesh.geometry.instanceCount = Math.max(1, n); send(lamps.data, Math.max(1, n) * 8);
     }
-    const RANGE = { start: 0, count: 0 };
+    const lampsAt = { x: 1e9, z: 1e9 }; let ringOf = new Uint8Array(1024);
     function send(data, count) { data.updateRanges.length = 0; const r = data.range || (data.range = { start: 0, count: 0 }); r.count = count; data.updateRanges.push(r); data.needsUpdate = true; stats.bytes += count * 4; }
 
     /* ---------- the ground's masks: a wrapped window of the world round the survivor ---------- */
@@ -813,6 +825,13 @@
 
     /* ---------- the list, made anew ---------- */
     const see = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, angle: 1 }, from = { x: 1e9, y: 0, z: 0, n: -1, world: null }; let quick = false;   // (from: where the walls were looked at last)
+    // How far the eye is from there, squared. FAR: too far for the list, or the walls, of that place.
+    const off = p => (see.x - p.x) ** 2 + (see.y - p.y) ** 2 + (see.z - p.z) ** 2, FAR = STEP * STEP * .9; let soon = false;      // (soon: the walls are looked at, the list is due)
+    // What the next list needs to know of the place, not of where one looks: the walls round it.
+    function lookOut() {
+      for (let i = 0; i < activeN; i++) if (!active[i].screens) active[i].screens = P.screens(active[i]);
+      list.skyline(active, activeN, see.x, see.y, see.z); from.x = see.x; from.y = see.y; from.z = see.z; from.n = activeN; from.world = world;
+    }
     function refill() {
       const t0 = performance.now(), ox = origin.x, oz = origin.z;
       if (towersOf !== world) {
@@ -827,10 +846,8 @@
       if (!sunKnown) { sun.hw = sun.hh = tier.near; sun.reach = tier.near * 1.42; }
       sunWas.cx = sun.cx; sunWas.cy = sun.cy; sunWas.rx = sun.rx; sunWas.ux = sun.ux; sunWas.uz = sun.uz;
       // (blocks that arrive one by one only add walls: they are looked at once the last has come, or at the next step)
-      if (P.screens && (see.x !== from.x || see.y !== from.y || see.z !== from.z || from.n !== activeN && !stats.waiting || from.world !== world)) {
-        for (let i = 0; i < activeN; i++) if (!active[i].screens) active[i].screens = P.screens(active[i]);
-        list.skyline(active, activeN, see.x, see.y, see.z); from.x = see.x; from.y = see.y; from.z = see.z; from.n = activeN; from.world = world;
-      }
+      // (nor do they change when one only turns: what was seen from less than a STEP away still holds)
+      if (P.screens && (off(from) > FAR || from.n !== activeN && !stats.waiting || from.world !== world)) lookOut();
       let count = list.make(packs, n, see, tier.shadows ? sun : null, ox, oz); write(count);
       // too many triangles (a forest from above): shapes give way sooner, little by little, or at once if it is far too many
       for (let i = 0; i < 4; i++) {
@@ -839,8 +856,8 @@
         list.ease = Math.max(.3, list.ease * Math.max(.7, Math.sqrt(tier.most / all) * .98)); if (all < tier.most * 1.2) break;
         count = list.make(packs, n, see, tier.shadows ? sun : null, ox, oz); write(count);
       }
-      stats.ease = list.ease; if (lamps) lightLamps(see.x, see.z, ox, oz);
-      dirty = false; last.x = see.x; last.y = see.y; last.z = see.z; last.fx = see.fx; last.fy = see.fy; last.fz = see.fz;
+      stats.ease = list.ease; if (lamps && (dirty || (see.x - lampsAt.x) ** 2 + (see.z - lampsAt.z) ** 2 > FAR)) lightLamps(see.x, see.z, ox, oz);
+      dirty = soon = false; last.x = see.x; last.y = see.y; last.z = see.z; last.fx = see.fx; last.fy = see.fy; last.fz = see.fz;
       stats.blocks = activeN; stats.instances = count; stats.clipped = list.clipped; stats.hidden = list.hidden; stats.refillMs = performance.now() - t0; stats.refills++;
     }
     // Each object's two lists of draws: what is seen, what casts. On WebGPU a draw's things begin where the last one's end: so
@@ -867,9 +884,12 @@
       for (let k = 0; k < meshes.length; k++) {
         const m = meshes[k], s = m.seen, c = m.cast, ps = m.pieces, cs = m.casts, F = list.flip, to = webgpu ? m.things.array : null; let a = 0, b = 0, at = 0, cb = 0, one = -1;
         // the nearest first, so that what they hide is never painted
-        const turn = m.turns || (m.turns = ps.slice()), near = list.close; turn.sort((x, y) => near[x.level] - near[y.level]);
-        for (let i = 0; i < turn.length; i++) {
-          const p = turn[i], g = p.level, seen = n0[g] + n1[g]; if (seen === 0) continue; tris += seen * p.count;
+        const near = list.close, was = m.turns || ps, turn = m.spare || new Array(ps.length); let many = 0, rest = turn.length;
+        // (last time's order is nearly right, so each finds its place in a step or two; what is not seen waits at the end)
+        for (let i = 0; i < was.length; i++) { const p = was[i], g = p.level; if (n0[g] + n1[g] === 0) { turn[--rest] = p; continue; } const d = near[g]; let j = many++; for (; j > 0 && near[turn[j - 1].level] > d; j--) turn[j] = turn[j - 1]; turn[j] = p; }
+        m.spare = was === ps ? null : was; m.turns = turn;
+        for (let i = 0; i < many; i++) {
+          const p = turn[i], g = p.level, seen = n0[g] + n1[g]; tris += seen * p.count;
           const from = start[g] + (F[g] === 1 ? n2[g] : 0); if (ones && seen === 1 && join1(p, from)) continue;
           if (webgpu) at = copy(to, at, from, seen); else T[(s.table + a) * 4] = from;
           s.starts[a] = p.start * unit; s.counts[a] = p.count; s.many[a++] = seen; draws++;
@@ -920,8 +940,10 @@
       if (planned && activeN < 4) { fill(eye, forward); return; }   // a jump: nothing of the place is there yet (prepare() makes this cheap)
       if (planned || wantN || stats.waiting || dirty || maker && maker.inbox.length) make(BUDGET, see.x, see.z);
       stats.missing = 1e9; for (let i = 0; i < wantN; i++) stats.missing = Math.min(stats.missing, edgeDistance(wantX[i], wantZ[i], see.x, see.z));
-      const dx = see.x - last.x, dy = see.y - last.y, dz = see.z - last.z;
-      if (dirty || dx * dx + dy * dy + dz * dz > STEP * STEP * .9 || see.fx * last.fx + see.fy * last.fy + see.fz * last.fz < COS_TURN) refill();
+      const gone = P.screens ? Math.max(off(last), off(from)) : off(last);
+      if (soon || dirty || gone > FAR || see.fx * last.fx + see.fy * last.fy + see.fz * last.fz < COS_TURN) refill();
+      // In a town the walls take as long to look at as the list to make: so they come first, and the list with the next picture.
+      else if (P.screens && gone > SOON * SOON) { lookOut(); if (lamps) lightLamps(see.x, see.z, origin.x, origin.z); soon = true; }
     }
     const COS_TURN = Math.cos(TURN);
     function fill(eye, forward) {
