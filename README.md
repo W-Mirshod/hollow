@@ -119,7 +119,7 @@ One creature comes with you from level to level (`public/nemesis.js`), and it le
   - the gun → **it comes from behind now**: it approaches from outside your view.
   - running → **it waits on your way**: it heads for the most-walked place ahead of you.
 - **It remembers you.** What it learned is kept on the device (`localStorage`, `hollow.follower.v1`) between levels and between runs. Habits fade a little every time you come back to a level, so it keeps up when you change how you play.
-- **Co-op.** The host runs it and learns from everyone; it goes after the straggler (whoever stands farthest from the others). Partners draw it from the host's frames (ten a second, event `nm`), each machine decides whether a strike reached its own survivor, and a guest's rounds go to the host (`nh`), which keeps the head count and sends it with its frames.
+- **Co-op.** The host runs it and learns from everyone; it goes after the straggler (whoever stands farthest from the others). Partners draw it from the host's frames (ten a second, event `nm`), each machine decides whether a strike reached its own survivor, and a guest's rounds go to the host: a body shot as a passing event (`nh`), the shots to its head as a running total in the presence (`nk`), so a stutter of the connection cannot lose one. The host keeps the head count and sends it with its frames, along with what it has counted from whom (a new host carries on from there) and who fired the last one.
 - `?follower=0` leaves it out. QA: `HollowTest.follower()` reports its state and memory; `follower('summon')`, `follower('place', {x, z, phase})`, `follower('teach', tactic)`, `follower('head')` (one shot to the head) and `follower('reset')` drive it.
 
 ## Health packs and firing
