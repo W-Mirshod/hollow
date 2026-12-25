@@ -133,8 +133,8 @@ function create(o = {}) {
     // The open worlds' own surfaces (material.clearAir) fill the whole picture: the same mist, even and without the torch's beam, for
     // two powers of e a pixel instead of six and two reads.
     if (m && m.clearAir) {
-      const low = positionWorld.y.sub(U.floor).max(0).div(U.height).negate().exp().toVar(), lies = U.eyeMist.add(low).add(U.eyeMist.mul(low).sqrt().mul(4)).div(6), far = U.density.mul(viewZ).toVar();
-      return vec4(mix(output.rgb, U.color, far.mul(far).add(U.mist.mul(lies).mul(positionView.length())).negate().exp().oneMinus()), output.a);
+      const own = m.clearAir, low = (own.y || positionWorld.y).sub(U.floor).max(0).div(U.height).negate().exp().toVar(), lies = U.eyeMist.add(low).add(U.eyeMist.mul(low).sqrt().mul(4)).div(6), far = U.density.mul(own.z || viewZ).toVar();       // (a surface that knows its height and its way from the eye already says so)
+      return vec4(mix(output.rgb, U.color, far.mul(far).add(U.mist.mul(lies).mul(own.far || positionView.length())).negate().exp().oneMinus()), output.a);
     }
     const toFrag = positionWorld.sub(cameraPosition), dist = toFrag.length().max(1e-3);
     const y0 = cameraPosition.y.sub(U.floor), y1 = positionWorld.y.sub(U.floor);
