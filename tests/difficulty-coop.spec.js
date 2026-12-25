@@ -62,7 +62,7 @@ async function takeBox(all,taker,i){
 // A tin of medicine near p: { x, z } where it lies, found by trying where the tier puts them.
 async function takeTin(page,near,heal){
   const list=near?[near]:await page.evaluate(()=>{
-    const D=HollowDifficulty,s=HollowGame.snapshot(),me=HollowTest.me(),eclipse=!!HollowTest.eclipse()&&s.floorCode==='B2',out=[],gx=Math.floor(me.x/D.GRID),gz=Math.floor(me.z/D.GRID);
+    const D=HollowDifficulty,s=HollowGame.snapshot(),me=HollowTest.me(),eclipse=!!HollowTest.eclipse()&&s.floorCode==='L1',out=[],gx=Math.floor(me.x/D.GRID),gz=Math.floor(me.z/D.GRID);
     for(let ix=gx-14;ix<=gx+14;ix++)for(let iz=gz-14;iz<=gz+14;iz++){const mx=(ix+.5)*D.GRID,mz=(iz+.5)*D.GRID-60,p=D.pack(ix,iz,s.seed,{hash:HollowPlain.hash,some:eclipse?mx*mx+mz*mz>28900?.34:1:.5,tier:HollowTest.tier()});if(p)out.push({x:p.x,z:p.z});}
     return out.sort((a,b)=>Math.hypot(a.x-me.x,a.z-me.z)-Math.hypot(b.x-me.x,b.z-me.z)).slice(0,24);});
   for(const p of list){
@@ -80,7 +80,7 @@ async function strike(host,guest,at){
   await guest.evaluate(()=>{HollowTest.health(100);HollowTest.follower('place',{x:900,z:900,grace:0});window.__blow=0;clearInterval(window.__watch);window.__watch=setInterval(()=>{const h=HollowGame.snapshot().health;if(!window.__blow&&h<100)window.__blow=100-h;},20);});
   const deals=await host.evaluate(at=>{
     const code=HollowGame.snapshot().floorCode,E=HollowTest.eclipse(),O=HollowTest.ossuary(),H=HollowTest.heart(),C=HollowTest.city(),spots=[[2.2,0],[0,2.2],[-2.2,0],[0,-2.2]];let e=null;
-    for(const [dx,dz] of spots){const x=at.x+dx,z=at.z+dz;e=code==='B2'?E.debug.riser('zombie',{x:at.x,y:0,z:at.z},2,4):code==='WA'?C.qaSpawn('grinner',x,z,'hunt'):O&&HollowTest.route().ossuary===HollowGame.snapshot().floor?O.qaSpawn('shade',x,z,'hunt'):H.qaSpawn('ashen',x,z,'hunt');if(e)break;}
+    for(const [dx,dz] of spots){const x=at.x+dx,z=at.z+dz;e=code==='L1'?E.debug.riser('zombie',{x:at.x,y:0,z:at.z},2,4):(code==='WA'||code==='L2')?C.qaSpawn('grinner',x,z,'hunt'):O&&HollowTest.route().ossuary===HollowGame.snapshot().floor?O.qaSpawn('shade',x,z,'hunt'):H.qaSpawn('ashen',x,z,'hunt');if(e)break;}
     return e?e.stats.damage:0;},at);
   expect(deals,'nothing came up').toBeGreaterThan(0);
   await expect.poll(()=>guest.evaluate(()=>window.__blow),{timeout:180000}).toBeGreaterThan(0);
