@@ -16,7 +16,7 @@ The table is `public/difficulty.js`. Order now: 1 The Eclipse, 2 the night town,
 | how they come | one at a time, from one side | in pairs, front and back | groups of three, three sides | groups of up to five, all round |
 | rest after a big fight | 16 s | 10 s | 6 s | 3 s |
 | a hit takes, against today | 0.7 | 1 | 1.15 | 1.3 |
-| medicine lying about, against today | all, +45 each | 60 %, +40 | half, +40 | 35 %, +35, never comes back |
+| medicine lying about, against today | all, +45 each | 65 %, +40 | half, +40 | 35 %, +35, never comes back |
 | ammunition boxes, and rounds in each | all, 125 % | 85 %, 100 % | 75 %, 90 % | 60 %, 80 % |
 | the boss: health, and one blow (of 100) | 60, 28 | 90, 42 | 140, 58 | 250, 80 |
 | what the boss does | comes alone and slowly, gives you time | comes back for you, with a pair at its side | calls a group at half health, gets up sooner | calls groups again and again, hunts you to the way out |

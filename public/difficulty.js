@@ -38,7 +38,7 @@
   const TIERS = Object.freeze([
     make({ place: 1, name: 'Easy', hurt: .7, breath: 1.35, speed: .92, grace: 14, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1.25, refill: 30, lasers: 1,
       most: 8, tempo: .75, health: .9, boss: make({ hp: 60, blow: 28 }), rests: 1.3, senses: .8, react: 1.3, sides: 1, group: 1, calm: 16, tricks: 0 }),
-    make({ place: 2, name: 'Advanced', hurt: 1, breath: 1.05, speed: 1, grace: 10, packs: .6, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1,
+    make({ place: 2, name: 'Advanced', hurt: 1, breath: 1.05, speed: 1, grace: 10, packs: .65, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1,
       most: 10, tempo: 1, health: 1, boss: make({ hp: 90, blow: 42 }), rests: 1, senses: 1, react: 1, sides: 2, group: 2, calm: 10, tricks: 1 }),
     make({ place: 3, name: 'Hard', hurt: 1.15, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7,
       most: 13, tempo: 1.25, health: 1.05, boss: make({ hp: 140, blow: 58 }), rests: .8, senses: 1.15, react: .85, sides: 3, group: 3, calm: 6, tricks: 2 }),
