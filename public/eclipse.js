@@ -78,26 +78,29 @@
     Object.freeze({ every: 1.7, ground: 14, air: 4, rise: ['zombie', 'ghoul', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] }),
     Object.freeze({ every: 1.9, ground: 13, air: 5, rise: ['zombie', 'ghoul', 'burnt', 'burnt', 'crawler'], fly: ['wraith', 'fiend', 'skull', 'maw', 'stonewing'] })
   ]);
-  // With a difficulty: seconds between two groups per wave (a larger group is followed by a longer pause: `gap`), the part of
-  // the tier's number that is about, and on the easiest level the slow ones first.
+  // With a difficulty. EVERY: seconds between two groups, by the level's place, before its tempo (the harder places send larger
+  // groups, and a larger group is followed by a longer pause: `gap`). PACE, per wave: that times `pace`, the part of the tier's
+  // number that is about (`fill`), and gentler kinds: on the easiest level because they are slow, on the hardest because there
+  // the numbers do the work. The two between take PLAN's kinds. AIR: about one in the air to five on the ground.
+  // Measured with scripts/difficulty (docs/DIFFICULTY.md has the goals).
+  const EVERY = Object.freeze([4, 2.2, 6, 6.75]), AIR = .16;
   const PACE = Object.freeze([
-    Object.freeze({ every: 6.2, fill: .75, rise: ['zombie', 'zombie', 'zombie', 'zombie', 'crawler'], fly: ['wraith', 'skull'] }),
-    Object.freeze({ every: 5.4, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler'], fly: ['wraith', 'skull', 'stonewing'] }),
-    Object.freeze({ every: 5.4, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] })
+    Object.freeze({ pace: 1.15, fill: .75, rise: ['zombie', 'zombie', 'zombie', 'zombie', 'crawler'], fly: ['wraith', 'skull'] }),
+    Object.freeze({ pace: 1, fill: .9, rise: ['zombie', 'zombie', 'ghoul', 'crawler'], fly: ['wraith', 'skull', 'stonewing'] }),
+    Object.freeze({ pace: 1, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] })
   ]);
   const SLOW = Object.freeze(['zombie', 'zombie', 'ghoul']), QUICK = Object.freeze(['burnt', 'crawler']);
   function caps(wave, players, low, tier = D.PLAIN) {
     const plan = PLAN[wave - 1], crowd = 1 + .3 * Math.max(0, players - 1), scale = crowd * (low ? .65 : 1);
     const own = { every: plan.every / crowd, ground: Math.min(24, Math.round(plan.ground * scale)), air: Math.min(8, Math.round(plan.air * scale)) };
     if (!tier.most) return own;
-    // About four on the ground to one in the air.
-    const all = Math.min(D.crowd(tier, own.ground + own.air, low, players), Math.round(D.crowd(tier, 0, false, players) * PACE[wave - 1].fill)), air = Math.min(own.air, Math.max(1, Math.round(all * .2)));
-    return { every: PACE[wave - 1].every / tier.tempo / crowd, ground: Math.min(own.ground + own.air, all - air), air };
+    const all = Math.min(D.crowd(tier, own.ground + own.air, low, players), Math.round(D.crowd(tier, 0, false, players) * PACE[wave - 1].fill)), air = Math.min(own.air, Math.max(1, Math.round(all * AIR)));
+    return { every: EVERY[tier.place - 1] * PACE[wave - 1].pace / tier.tempo / crowd, ground: Math.min(own.ground + own.air, all - air), air };
   }
   // Seconds until the next group, after one of n.
   const gap = (every, n) => every * (.6 + .4 * n);
   // What may come in a wave of this tier.
-  const cast = (wave, tier) => tier.most && tier.tricks < 1 ? PACE[wave - 1] : PLAN[wave - 1];
+  const cast = (wave, tier) => tier.place === 1 || tier.place === D.TIERS.length ? PACE[wave - 1] : PLAN[wave - 1];
 
   // The creatures (creatures.js, models/creatures): size: metres tall in the world; model: the creature it is drawn as.
   // models: the several it is drawn as, picked by its id (the same one for every player).
@@ -1134,7 +1137,7 @@
       lodList.sort(nearer);
       for (let i = 0; i < lodList.length; i++) {
         const cr = lodList[i].body.cr, full = i < max && lodList[i].lodD < reach; CR.setFar(cr, !full);
-        const cast = shade && lodList[i].lodD < 40 && casting < 10; if (cast) casting++;
+        const cast = (wave, tier) => tier.place === 1 || tier.place === D.TIERS.length ? PACE[wave - 1] : PLAN[wave - 1];
         if (cr.casts !== cast) { cr.casts = cast; for (const m of cr.near) m.castShadow = cast && !cr.far.length; for (const m of cr.far) m.castShadow = cast; }
       }
       shadeRate = casting ? 1 : 0;

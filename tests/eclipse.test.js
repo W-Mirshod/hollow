@@ -144,9 +144,9 @@ test('each place sends more at once and sooner, a phone never more than it did',
   for (const wave of [1, 2, 3]) {
     const all = D.TIERS.map(t => E.caps(wave, 1, false, t));
     for (let i = 0; i < 4; i++) {
-      const c = all[i], n = c.ground + c.air; assert.ok(n <= D.crowd(D.TIERS[i], 0)); if (wave > 1) assert.equal(n, D.TIERS[i].most);
-      assert.ok(c.air >= 1 && c.ground >= 3 * c.air, `about four on the ground to one in the air: ${c.ground}, ${c.air}`);
-      if (i) { assert.ok(n > all[i - 1].ground + all[i - 1].air); assert.ok(c.every < all[i - 1].every); }
+      const c = all[i], n = c.ground + c.air; assert.ok(n <= D.crowd(D.TIERS[i], 0)); if (wave === 3) assert.equal(n, D.TIERS[i].most);
+      assert.ok(c.air >= 1 && c.ground >= 4 * c.air, `most of them on the ground: ${c.ground}, ${c.air}`);
+      if (i) { assert.ok(n > all[i - 1].ground + all[i - 1].air); assert.ok(c.every < all[0].every, 'the first level leaves the most time'); }
       const was = E.caps(wave, 1, true), now = E.caps(wave, 1, true, D.TIERS[i]); assert.ok(now.ground + now.air <= was.ground + was.air && now.air <= was.air);
       const two = E.caps(wave, 2, false, D.TIERS[i]); assert.ok(two.ground + two.air > n && two.every < c.every);
     }
