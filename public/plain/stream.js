@@ -397,7 +397,7 @@
       if (macro) { m.setupFog = (builder, out) => { output.assign(out); return thinFog(output); }; m.customProgramCacheKey = () => NAME + '-macro-' + m.id; }
       return tier.bare ? bare(m) : sober(m, !tier.shadows && flat);
     }
-    let mats = null, metals = false, lives = false;   // (whether any surface of the kit is a metal, any part `live`)
+    let mats = null, wardrobe = null; const made = new Set(); let metals = false, lives = false;   // (whether any surface of the kit is a metal, any part `live`)
 
     /* ---------- many shapes in one object ---------- */
     // three draws a BatchedMesh as a list of draws from shared buffers: on WebGPU each with its count of instances, one
@@ -562,7 +562,7 @@
         // (a list of its own for each object, in the order it draws them: WebGPU can only go on where the last draw ended)
         if (webgpu) { mine = new THREE.InstancedInterleavedBuffer(new Float32Array(room * (own.length ? 16 : 8)), 8, 1); g.setAttribute('iA', new THREE.InterleavedBufferAttribute(mine, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(mine, 4, 4)); }
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-        const m = new Batch(g, mats[set][how], pile, own); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows && own.length > 0; m.things = mine;
+        const m = new Batch(g, mats[set][how], pile, own); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows && own.length > 0; m.things = mine; m.wears = [set, how];
         m.seen.table = at; at += pile.length; m.cast.table = at; at += own.length; m.draw(m.seen);
         if (!webgpu) m._multiDrawBytesPerElement = joined.index.array.BYTES_PER_ELEMENT;
         group.add(m); meshes.push(m);
@@ -626,8 +626,14 @@
     function makeMaterials(tile, atlas) {
       // (the materials read the list of things, so it must exist first: build() makes it, they ask for it when drawn)
       const make = arr => [() => solid(arr), () => solid(arr, { flat: true }), () => solid(arr, { macro: true })];
-      const lazy = { tile: make(tile), atlas: make(atlas) }; mats = {};
-      for (const set in lazy) { mats[set] = []; lazy[set].forEach((f, i) => { let m = null; Object.defineProperty(mats[set], i, { enumerable: true, configurable: true, get: () => m || (m = f()) }); }); }
+      // (each made when it is first asked for; one set for the qualities that are lit as little as can be, one for the others)
+      const lazy = { tile: make(tile), atlas: make(atlas) }, sets = new Map();
+      wardrobe = () => {
+        const k = !!tier.bare; if (sets.has(k)) return sets.get(k); const out = {}; sets.set(k, out);
+        for (const set in lazy) { out[set] = []; lazy[set].forEach((f, i) => { let m = null; Object.defineProperty(out[set], i, { enumerable: true, configurable: true, get: () => m || (m = f(), made.add(m), m) }); }); }
+        return out;
+      };
+      mats = wardrobe();
     }
 
     /* ---------- lamps: a glow for each candle, lantern and window ---------- */
@@ -952,6 +958,7 @@
       if (q === quality || !TIER[q]) return;
       quality = q; tier = TIER[q]; version++; for (const bt of kinds) reach(bt); if (list) list.tune(); for (const m of meshes) m.castShadow = tier.shadows && m.casts.length > 0;
       at.bx = 1e9; dirty = true;
+      if (loaded && wardrobe && wardrobe() !== mats) { mats = wardrobe(); for (const m of meshes) m.material = mats[m.wears[0]][m.wears[1]]; }
       if (lean && loaded && q !== 'low') { loading = null; load(); }   // the finer shapes and pictures come after, and take the coarse ones' place
     }
     // Things of the kit that something else moves (the gate's leaves): [{ part, x, z, y, yaw, s }], all within 500 m of the
@@ -962,6 +969,7 @@
     function free() {
       gone = true; if (maker && !maker.dead) maker.end(); world = null; if (loading && !loaded) return;
       for (const m of [...meshes, lamps && lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
+      for (const m of made) m.dispose();
       for (const t of [...pictures, maskA, maskB, ...patch, lightA, lightB, ...(spot || []), things && things.isTexture ? things : null, alone]) if (t) t.dispose();
       if (field) { group.remove(field); field.dispose(); } if (group.parent) group.parent.remove(group);
       meshes = []; pictures = []; lamps = joined = list = null; kinds.length = 0; batches.clear(); shapes.clear(); active = []; activeN = 0; seat.fill(null); painted.fill(null); lit.fill(null); loaded = false;
