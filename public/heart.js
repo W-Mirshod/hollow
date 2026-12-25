@@ -332,7 +332,7 @@
       } else if (st.stage === 'escape') {
         // The burnt ones come out of the ground beside whoever runs; and she is never long out of it.
         if (spawnT <= 0) {
-          spawnT = rand(8, 13) / tier.tempo; const t = targets[Math.random() * targets.length | 0], n = 1 + Math.floor(Math.random() * Math.min(3, tier.group)), way = () => Math.atan2(EXIT.x - t.x, EXIT.z - t.z) + rand(-.9, .9);
+          spawnT = rand(8, 13) / tier.tempo; const t = targets[Math.random() * targets.length | 0], n = tier.group < 2 ? 1 : 1 + Math.floor(Math.random() * Math.min(3, tier.group)), way = () => Math.atan2(EXIT.x - t.x, EXIT.z - t.z) + rand(-.9, .9);
           if (n < 2) riser('ashen', t, 24, 44, way()); else group(n, () => 'ashen', t, 24, 44, 0, 0, Array.from({ length: n }, way));
         }
         if (mother && mother.state !== 'down' && mother.state !== 'rise' && (ahead(st, mother.pos) < 0 || nearestTo(mother.pos) > 95)) {
@@ -619,6 +619,13 @@
     /* ---------- bodies ---------- */
     // How each looks down here: a tint over its own painted skin; and where the mark of its head rides on the head bone.
     const LOOK = { ringer: { tint: [.78, .76, .73], rough: .7, head: [.06, 0, .08] }, drowned: { tint: [.76, .8, .8], rough: .45, head: [.05, 0, .12] }, ashen: { tint: [.64, .6, .56], rough: .9, head: [.05, 0, .08] }, mother: { tint: [.64, .63, .66], rough: .5, head: [.15, 0, .2] } };
+    // Their bodies are made behind the curtain (prewarm) and worn again: whoever is gone leaves its own to the next of its kind.
+    const spare = Object.fromEntries(KIND_IDS.map(type => [type, []]));
+    function make(type, rig) { const b = CR.body(rig); CR.paint(b, LOOK[type], 'heart:' + type); return b; }
+    function wear(type, rig) {
+      const b = spare[type].pop(); if (!b) return make(type, rig);
+      b.mixer.stopAllAction(); if (b.mark) { b.mark.removeFromParent(); b.mark = null; } b.model.removeFromParent(); return b;
+    }
     function load() {
       return loading || (loading = Promise.all([
         ...(CR ? KIND_IDS : []).map(async type => {
@@ -636,17 +643,19 @@
     }
     function dress(e) {
       const K = KINDS[e.type], rig = rigs.get(K.model), head = e.g.userData.head;
+      if (e.cr) spare[e.type].push(e.cr);
       e.inner.clear(); Object.assign(e, { mixer: null, actions: {}, headBone: null, current: null, cr: null, rig: null });
       if (head.parent !== e.g) { e.g.add(head); head.position.set(0, K.head, .075 * K.size); head.quaternion.identity(); head.scale.setScalar(1); }
       if (!rig || !CR) { e.inner.scale.setScalar(1); e.inner.add(standIn(K)); return; }
-      const b = CR.body(rig); CR.paint(b, LOOK[e.type], 'heart:' + e.type); e.inner.add(b.model); e.inner.scale.setScalar(K.size / rig.src);
+      const b = wear(e.type, rig); b.mark = head; e.inner.add(b.model); e.inner.scale.setScalar(K.size / rig.src);
       Object.assign(e, { cr: b, rig, mixer: b.mixer, actions: b.actions, headBone: b.headBone }); CR.anchor(b, e.g, head, LOOK[e.type].head); e.mixer.update(rand(0, 2));
     }
     function born(e) {
       const K = KINDS[e.type]; e.g = new THREE.Group(); e.inner = new THREE.Group(); e.g.add(e.inner); live.add(e.g);
       const head = new THREE.Object3D(); head.position.set(0, K.head, .075 * K.size); e.g.add(head); e.g.userData.head = head; e.g.userData.headHeight = K.head; dress(e);
     }
-    function gone(e) { live.remove(e.g); }
+    // (the kill camera may still look at the one who is gone: its body is only undone when the next one wears it)
+    function gone(e) { live.remove(e.g); if (e.cr) { spare[e.type].push(e.cr); e.cr = null; } }
     function pose(e, name, once) {
       const a = e.actions[name], prev = e.current && e.actions[e.current]; if (!a || e.current === name) return;
       a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = !!once; a.play(); if (prev) a.crossFadeFrom(prev, .25, false); e.current = name;
@@ -805,17 +814,20 @@
       stage.use(world); load(); return world;
     }
     function setShown(on) { if (on === shown) return; shown = on; stage.show(on); if (!on) { it.clear(); if (sound) sound.stop(); } }
-    // Before a compile pass (game.js warmLevel): the country round the eye, and one body of each kind deep under the ground,
-    // near shape and far, so that nothing is built for the first time in play. Returns the undo.
+    // Before a compile pass (game.js warmLevel): the country round the eye, and bodies of each kind deep under the ground,
+    // near shape and far, so that nothing is built for the first time in play; as many of each as a harder level sends at once. Returns the undo.
     function prewarm() {
       if (!shown) return () => {};
       const eye = env.camera ? env.camera.position : START, undo = stage.prewarm(), staged = [];
+      const n = it.tier.place ? it.cap() : 0, ready = { ringer: Math.ceil(n * .5), ashen: Math.ceil(n * .5), drowned: Math.ceil(n * .3) };
       for (const type of KIND_IDS) {
-        const K = KINDS[type], rig = rigs.get(K.model); if (!rig) continue;
-        const b = CR.body(rig), g = new THREE.Group(); CR.paint(b, LOOK[type], 'heart:' + type); for (const m of [...b.near, ...b.far]) { m.visible = true; m.frustumCulled = false; m.castShadow = quality() === 'high'; }
-        g.position.set(eye.x, -40, eye.z); g.scale.setScalar(K.size / rig.src); g.add(b.model); live.add(g); staged.push(g);
+        const K = KINDS[type], rig = rigs.get(K.model); if (!rig) continue; const have = spare[type].splice(0); while (have.length < (ready[type] || 1)) have.push(make(type, rig));
+        for (const b of have) {
+          const g = new THREE.Group(); CR.cull(b, false); for (const m of [...b.near, ...b.far]) { m.visible = true; m.castShadow = quality() === 'high'; }
+          g.position.set(eye.x, -40, eye.z); g.scale.setScalar(K.size / rig.src); g.add(b.model); live.add(g); staged.push({ type, b, g });
+        }
       }
-      return () => { undo(); for (const g of staged) live.remove(g); };
+      return () => { undo(); for (const { type, b, g } of staged) { live.remove(g); CR.cull(b, true); b.isFar = true; CR.setFar(b, false); b.casts = undefined; spare[type].push(b); } };
     }
 
     // For the HUD: one line of what to do, and where one is.
@@ -854,7 +866,7 @@
       adopt: it.adopt, clearEnemies: it.clear, stopSound() { if (sound) sound.stop(); },
       show: () => setShown(true), hide: () => setShown(false), guest: it.guest,
       // Gives everything of the country back: when the level is left for good.
-      free() { setShown(false); if (sound) sound.free(); stage.free(); loading = null; loaded = false; },
+      free() { setShown(false); if (sound) sound.free(); stage.free(); loading = null; loaded = false; for (const type of KIND_IDS) spare[type].length = 0; },
       // The game sets the sky and the moon for every floor it enters; this takes them back.
       keepSky() { if (shown) stage.keepSky(); },
       prepare: (x, z) => stage.prepare(x, z),
