@@ -29,7 +29,7 @@
     // Title screen behind the menu: a quiet, cold still.
     menu: look({ lift: [0.004, 0.008, 0.01], gain: [0.98, 0.99, 1.0], shadow: [0.88, 0.97, 1.02], high: [1.04, 1.0, 0.9],
       saturation: 0.82, keepReds: 0.6, toe: 0.02, contrast: 0.2, vignette: 0.42, grain: 0.12 }),
-    // B2 The Eclipse, early: a sick afternoon. Its sky does most of the work (plain/sky.js); the film only settles it.
+    // L1 The Eclipse, early: a sick afternoon. Its sky does most of the work (plain/sky.js); the film only settles it.
     eclipse: look({ lift: [0.002, 0.006, 0.006], gamma: [1, 1.01, 1], gain: [1.01, 1, 0.95], shadow: [0.88, 0.98, 0.97],
       high: [1.06, 1.01, 0.88], balance: 0.04, saturation: 0.80, keepReds: 0.9, toe: 0.015, contrast: 0.22, bloom: 0.55,
       threshold: 1.1, vignette: 0.42, grain: 0.30 }),
@@ -56,7 +56,7 @@
     bloodeclipseDeep: look({ lift: [0.005, 0.007, 0.01], gamma: [1.04, 1.05, 1.06], gain: [1.0, 1.0, 0.99], shadow: [0.92, 0.98, 1.05],
       high: [1.03, 1.0, 0.95], balance: 0.04, saturation: 0.8, keepReds: 1, toe: 0, contrast: 0.16, bloom: 0.5, threshold: 1.15,
       vignette: 0.32, grain: 0.28, chromatic: 0.002 }),
-    // L5 The Hollow Heart: the cold blue-green of glow-worms over everything, wax-yellow where a candle burns, and one red.
+    // L4 The Hollow Heart: the cold blue-green of glow-worms over everything, wax-yellow where a candle burns, and one red.
     // Its own light does the work (abyss/vault.js); the film keeps the darks open, so that no place is ever black.
     heart: look({ lift: [0.003, 0.009, 0.011], gamma: [1.02, 1.06, 1.06], gain: [1.03, 1.0, 0.95], shadow: [0.88, 1.0, 1.03],
       high: [1.08, 1.0, 0.86], balance: 0.02, saturation: 0.85, keepReds: 1, toe: 0, contrast: 0.16, bloom: 0.55, threshold: 1.1,

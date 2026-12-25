@@ -395,36 +395,46 @@ test('levels are linked both ways: back through the doors you came in by, onto t
   await expect(page.locator('#descend')).toBeHidden();expect((await snapshot(page)).floor).toBe(0);
 });
 
-test('Blood Eclipse is played third and linked both ways: on from B2, on to L5, and back into its open Sun Gate',async({page})=>{
+test('the night town comes second and Blood Eclipse third, linked both ways: on to the Heart, back into the open Sun Gate, back to the waiting helicopter',async({page})=>{
   test.setTimeout(300000);
   await ready(page);await start(page);
   const route=await page.evaluate(()=>HollowTest.route());
   expect(route.ossuary).toBeGreaterThan(0);
   expect(route.train).toBeUndefined();
-  expect(route.route).toEqual([0,1,route.ossuary,3]);
-  // On from B2: the next level is L3 · Blood Eclipse, from its start.
-  const l3=await page.evaluate(()=>{const T=HollowTest;T.silence();T.onward();T.silence();T.onward();T.silence();return HollowGame.snapshot();});
+  expect(route.route).toEqual([0,1,route.town,route.ossuary,3]);
+  // The same town as a night of its own is off the route.
+  expect(await page.evaluate(()=>HollowTest.cityIndex())).not.toBe(route.town);
+  // On from B2: the night town, from the bus, with the whole night before one.
+  const l2=await page.evaluate(()=>{const T=HollowTest;T.silence();T.onward();T.silence();T.onward();T.silence();return HollowGame.snapshot();});
+  expect(l2.floor).toBe(route.town);
+  await expect(page.locator('#floorText')).toContainText('L2');
+  expect(await page.evaluate(()=>HollowTest.city().status())).toMatchObject({stage:'search',settled:false,fuses:0});
+  // On from there: the next level is L3 · Blood Eclipse, from its start.
+  const l3=await page.evaluate(()=>{const T=HollowTest;T.onward();T.silence();return HollowGame.snapshot();});
   expect(l3.floor).toBe(route.ossuary);
   await expect(page.locator('#floorText')).toContainText('L3');
   expect(await page.evaluate(()=>HollowTest.ossuary().status())).toMatchObject({entered:'start',relics:0,gate:0});
   // At the foot of the Pilgrims' Stair, in the south, with a car beside it.
   expect(l3.position).toMatchObject(await page.evaluate(()=>({x:HollowBloodEclipse.START.x,z:HollowBloodEclipse.START.z})));
   expect(await page.evaluate(()=>HollowTest.vehicles().length)).toBe(await page.evaluate(()=>HollowBloodEclipse.PADS.length));
-  // On from L3 is L5 · The Hollow Heart; back from it is L3 again, built with the sun free and its gate open, standing just
+  // On from L3 is L4 · The Hollow Heart; back from it is L3 again, built with the sun free and its gate open, standing just
   // inside it: far in the north, before the sea that has begun to fall.
-  const l5=await page.evaluate(()=>{HollowTest.onward();HollowTest.silence();return HollowGame.snapshot();});
-  expect(l5.floor).toBe(3);
-  await expect(page.locator('#floorText')).toContainText('L5');
+  const l4=await page.evaluate(()=>{HollowTest.onward();HollowTest.silence();return HollowGame.snapshot();});
+  expect(l4.floor).toBe(3);
+  await expect(page.locator('#floorText')).toContainText('L4');
   const again=await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return {snap:HollowGame.snapshot(),status:HollowTest.ossuary().status()};});
   expect(again.snap).toMatchObject({floor:route.ossuary,seed:l3.seed,arrive:'back'});
   expect(again.status).toMatchObject({entered:'back',gate:2,relics:3});
   const gate=await page.evaluate(()=>HollowBloodEclipse.GATE);
   expect(again.snap.position.z).toBeGreaterThan(gate.z);expect(again.snap.position.z).toBeLessThan(gate.z+30);
-  // And back from L3 is B2.
+  // And back from L3 is the town of before, on the market, where the helicopter waits; back from that is B2.
+  const town=await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return {snap:HollowGame.snapshot(),status:HollowTest.city().status(),back:HollowTest.city().layout().back};});
+  expect(town.snap).toMatchObject({floor:route.town,seed:l2.seed,arrive:'back',position:{x:town.back.x,z:town.back.z}});
+  expect(town.status).toMatchObject({stage:'evac',settled:true,landed:true,fuses:4});
   expect(await page.evaluate(()=>{HollowTest.back();HollowTest.silence();return HollowGame.snapshot().floor;})).toBe(1);
 });
 
-test('B1 is off the route: Play starts the run on B2 · The Eclipse, with no way back down and no B1 in the level picker',async({page})=>{
+test('B1 is off the route: Play starts the run on L1 · The Eclipse, with no way back down and no B1 in the level picker',async({page})=>{
   page.hollowErrors=[];pages.push(page);
   page.on('pageerror',error=>page.hollowErrors.push(error.message));
   await page.addInitScript(()=>{
@@ -435,15 +445,14 @@ test('B1 is off the route: Play starts the run on B2 · The Eclipse, with no way
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
   const levels=await page.locator('#startFloor option').allTextContents(),codes=await page.locator('#startFloor option').evaluateAll(o=>o.map(x=>x.dataset.code));
   expect(levels[0]).toBe('Level 1');
-  expect(codes[0]).toBe('B2');
-  expect(codes).not.toContain('B1');
-  expect(codes[codes.length-1]).toBe('WA');
+  expect(codes).toEqual(['L1','L2','L3','L4','WA']);
+  expect(levels[4]).toBe('Who is alive?');
   await start(page);
   const snap=await snapshot(page),route=await page.evaluate(()=>HollowTest.route());
   expect(snap.floor).toBe(1);
   expect(route.route[0]).toBe(1);
   expect(route.route).not.toContain(0);
   expect(route.prev).toBe(-1);
-  await expect(page.locator('#floorText')).toContainText('B2');
+  await expect(page.locator('#floorText')).toContainText('L1');
   await page.screenshot({path:'artifacts/campaign-starts-on-eclipse.png'});
 });
