@@ -298,16 +298,18 @@
     const NATIVE = { marsh: 'drowned', wax: 'ashen', teeth: 'ashen', organ: 'ashen' };
     const native = p => { const k = NATIVE[P.landAt(p.x, p.z)]; return k && Math.random() < .6 ? k : Math.random() < .7 ? 'ringer' : 'ashen'; };
     function direct(dt) {
-      for (let i = queue.length - 1; i >= 0; i--) if ((queue[i].t -= dt) <= 0) { const e = riser(...queue.splice(i, 1)[0].who); if (e) e.sent = tier.group > 1; }
+      for (let i = queue.length - 1; i >= 0; i--) if ((queue[i].t -= dt) <= 0) { const e = riser(...queue.splice(i, 1)[0].who); if (e) e.sent = tier.group > 1 && st.stage !== 'towers'; }
       if (!st.door || !targets.length) return;
       // Whoever everybody has left behind is not there any more, once nobody can see it go; stone buries the rest.
       for (let i = bodies.length - 1; i >= 0; i--) {
         const e = bodies[i], d = nearestTo(e.pos), far = e.home === null ? LOST : POST_LOST;
         if (e.state === 'dead' ? e.deadT > 7 : !e.boss && (ahead(st, e.pos) < -4 || d > far && (d > far + 60 || !watched(e.pos, 200)))) drop(i);
       }
-      spawnT -= dt; const up = alive(), flow = tide.step(dt, up.length / cap());
+      // As many as there may be are for the ritual and the race. On the way through the country come fewer, in small groups who
+      // have to find whom they hunt, with real rests: whoever gets to the Heart has come a long way with little.
+      const up = alive(), rung = st.towers.filter(Boolean).length, way = st.stage === 'towers' ? 2 + rung + (tier.tricks > 2) : cap(), flow = tide.step(dt, up.length / way); spawnT -= dt;
       if (st.stage === 'towers') {
-        const rung = st.towers.filter(Boolean).length, guards = tier.tricks > 1 ? 2 : 1;
+        const guards = tier.tricks > 2 ? 2 : 1;
         // Every belfry whose bell still hangs has a Bellringer walking round it.
         BELFRIES.forEach((b, k) => {
           posts[k] -= dt; if (st.towers[k] || posts[k] > 0 || nearestTo(b) > POST || up.filter(e => e.home === k).length >= guards) return;
@@ -315,11 +317,11 @@
         });
         // And round every survivor a few come up, more with each bell.
         if (spawnT > 0 || !flow) return;
-        spawnT = rand(13, 22) / (1 + rung * .25) / Math.sqrt(players) / tier.tempo;
-        const apart = targets.reduce((n, t, i) => n + (targets.slice(0, i).every(q => dist(q, t) > 90) ? 1 : 0), 0), want = Math.floor(Math.min((2 + rung) * cap() / own(), cap() / apart));
+        spawnT = rand(13, 22) / (1 + rung * .25) / Math.sqrt(players) / Math.sqrt(tier.tempo);
+        const apart = targets.reduce((n, t, i) => n + (targets.slice(0, i).every(q => dist(q, t) > 90) ? 1 : 0), 0), want = Math.min(way, Math.floor(cap() / apart));
         const around = t => up.filter(e => dist(e.pos, t) < LOST).length, t = targets.slice().sort((a, b) => around(a) - around(b))[0];
         if (areaOf(t.x, t.z) === 'narthex' || around(t) >= want) return;
-        if (tier.group > 1) group(Math.min(1 + Math.floor(Math.random() * tier.group), want - around(t)), native, t, 30, 62); else riser(native(t), t, 30, 62);
+        if (tier.group > 1) group(Math.min(1 + Math.floor(Math.random() * tier.group / 2), want - around(t)), native, t, 30, 62); else riser(native(t), t, 30, 62);
       } else if (st.stage === 'ritual') {
         // They come wave on wave, each from another side.
         if ((waveT -= dt) > 0 || !flow) return;
@@ -353,7 +355,7 @@
     function toll(e, prey) {
       e.state = 'hunt'; e.t = 0; tell({ type: 'tolled', x: e.pos.x, z: e.pos.z });
       for (const q of bodies) if (!q.boss && dist(q.pos, e.pos) < TOLL.reach) { q.tollAt = clock + TOLL.again; if (q !== e && (q.state === 'roam' || q.state === 'hunt' && q.prey === null) && !(q.lurkT > 0)) { hunt(q, prey); q.lost = -14; } }
-      if (st.stage === 'towers') { spawnT = Math.min(spawnT, 3); tide.wake(); }
+      if (st.stage === 'towers') { spawnT = Math.min(spawnT, 6); tide.wake(); }
     }
     function think(e, dt) {
       const K = KINDS[e.type]; e.t += dt; e.cool -= dt; e.voiceT -= dt; e.still = false;
@@ -444,7 +446,7 @@
         spawnT = Math.min(spawnT, 5); const b = BELFRIES[ev.id];
         if (ev.id === 0) { later(.8, 'ashen', b, b.r - 6, b.r + 12, undefined, true); later(2.4, 'ashen', b, b.r - 6, b.r + 12, undefined, true); }
         else later(1.4, ev.id === 3 ? 'ashen' : 'ringer', b, b.r - 4, b.r + 16, undefined, true);
-        if (tier.group > 1) { group(tier.group - 1, native, b, b.r, b.r + 22, rand(0, TAU), 3); tide.wake(); }
+        if (tier.group > 1) { group(tier.group >> 1, native, b, b.r, b.r + 22, rand(0, TAU), 3); tide.wake(); }
       } else if (t === 'winch') { later(2, 'ringer', CHAINS, CHAINS.r, CHAINS.r + 26, undefined, true); if (!winched) later(5, 'ringer', CHAINS, CHAINS.r, CHAINS.r + 26, undefined, true); winched = true; }
       else if (t === 'sluice') for (let i = 0; i < 2 + Math.min(2, players) + tier.tricks; i++) later(3 + i * 3, 'drowned', s.lake, 5, s.lake.r - 3, undefined, true);
       else if (t === 'wrong' && ++wrongs < 3) later(1.5, 'ringer', WHISPERS, 22, 40, undefined, true);
