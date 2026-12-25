@@ -24,8 +24,14 @@
   const RIDE = 13;                                   // seconds the town is seen from above before the night is over
   const PAD_R = 4.2;                                 // reach of the landing pad
   const ROLL = Object.freeze({ first: 5, every: 120, window: 32, marked: 24 }); // first: after the first fuse is in hand
-  const LURK = Object.freeze({ first: 45, every: [38, 60], keep: 3, round: 95 }); // the Lurker breaking a lamp; lit houses it leaves within so many metres
-  const MIMIC = Object.freeze({ after: 35, again: 90, reveal: 2.6, stare: 1.6, look: 10 });
+  // The Lurker breaking a lamp; lit houses it leaves within so many metres. Its first one is broken before somebody's eyes: a
+  // house so near and so far down the street they look along; until `show` seconds of the night it waits for such a one.
+  const LURK = Object.freeze({ first: 32, every: [38, 60], keep: 3, round: 95, eyes: [8, 23], show: 110, flick: [.4, .5, 1, 1.18, 1.3, 1.5] });
+  const MIMIC = Object.freeze({ after: 120, again: 90, reveal: 2.6, stare: 1.6, look: 10, turn: 2 });
+  // No weather of the game's own over the town: its sky is another street, no drop falls out of that, and a storm's flash and thunder
+  // would talk over the siren. (still: the schedule stands, so nothing drifts into rain.)
+  const DRY = Object.freeze({ rain: false, sky: false, shelter: 1, flash: 0, cloud: 0, thunder: 0, start: 'calm', still: true });
+  const WAKE = Object.freeze({ first: .5, step: .42 });   // seconds after the breaker: the first lamp of its half of the town, and from one to the next
   const USE_REACH = 1.9;
   const STAGES = Object.freeze(['search', 'call', 'evac', 'gone']);
   const NOISE = Object.freeze({ shot: 60, run: 13, walk: 5, crouch: 1.2, door: 9, bash: 22, mast: 90, laser: 40, fuse: 8 });
@@ -64,122 +70,108 @@
     for (const l of _lamps) if (l.house && world.strength(l) > .3 && (l.house[0] - x) ** 2 + (l.house[1] - z) ** 2 < range * range) out.push(l);
     return out;
   }
-  // The middle of a doorway, whichever way its leaf stands.
-  const wide = d => (P.PARTS.get(d.part)?.size[0] || .9) * (d.s || 1);
-  const midX = d => d.x + Math.cos(d.yaw) * wide(d) / 2, midZ = d => d.z - Math.sin(d.yaw) * wide(d) / 2;
+  // The middle of a doorway, whichever way its leaf stands: a leaf hangs at one side, its solid's middle is the doorway's (its
+  // size is the box round it as it swings, twice as wide).
+  const mid = d => (P.PARTS.get(d.part)?.solid?.x || .45) * (d.s || 1);
+  const midX = d => d.x + Math.cos(d.yaw) * mid(d), midZ = d => d.z - Math.sin(d.yaw) * mid(d);
   const _doors = [];
   function doorsNear(world, x, z, range) { _doors.length = 0; return world.spots('doors', x, z, range, _doors); }
-  // All houses standing within `range` metres, lit or not: { x, z, yaw, H (its plan), box, doors }.
-  function houses(world, x, z, range) {
-    const out = [];
-    for (let bx = Math.floor((x - range) / BLOCK); bx <= Math.floor((x + range) / BLOCK); bx++) for (let bz = Math.floor((z - range) / BLOCK); bz <= Math.floor((z + range) / BLOCK); bz++) {
-      const b = world.block(bx, bz);
-      for (const it of b.items) {
-        const H = P.HOUSES.get(it.part.name); if (!H) continue;
-        for (let i = 0; i < it.data.length; i += 8) {
-          const X = b.x0 + it.data[i], Z = b.z0 + it.data[i + 2], yaw = it.data[i + 4]; if ((X - x) ** 2 + (Z - z) ** 2 > range * range) continue;
-          const box = [X, Z, yaw, H.w / 2, H.d / 2]; out.push({ x: X, z: Z, yaw, H, box, doors: b.doors.filter(d => within(box, d.x, d.z, .6)) });
-        }
-      }
-    }
-    return out.sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - (b.x - x) ** 2 - (b.z - z) ** 2);
-  }
 
   /* ---------- where it happens ---------- */
-  // Everything of the night that the seed decides, the same on every machine. The builders of the town name the spots (P.MARKED,
-  // docs/TOWN.md); for a kind nobody has named yet there is a place of our own, and it is listed in `missing`.
+  // Everything of the night that the seed decides, the same on every machine. The builders of the town named the spots
+  // (P.MARKED, docs/TOWN.md); the seed chooses among them, and so that the way on foot is neither over at once nor a march:
+  // WAY is how many metres of street it may have, from the bus through everything to the mast.
+  const WAY = Object.freeze([1900, 2900]);
+  const streets = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
   function plot(seed, world) {
-    const r = P.dice((seed | 0) * 7919 + 17), pick = l => l[Math.floor(r() * l.length)], M = P.MARKED, at = P.SPOTS, missing = [];
-    const have = (kind, list, n = 1) => { if (list && list.length >= n) return true; missing.push(kind); return false; };
+    const r = P.dice((seed | 0) * 7919 + 17), pick = l => l[Math.floor(r() * l.length)], M = P.MARKED, START = P.START;
     const free = (x, z, R = .55, range = 20, ok = null) => {
-      for (let d = 0; d < range; d += .5) for (let k = 0, n = d ? Math.max(8, Math.round(d * 5)) : 1; k < n; k++) { const px = x + Math.cos(k / n * TAU) * d, pz = z + Math.sin(k / n * TAU) * d; if ((!ok || ok(px, pz)) && world.clear(px, pz, R)) return { x: px, z: pz }; }
+      for (let d = 0; d < range; d += .5) for (let k = 0, n = d ? Math.max(8, Math.round(d * 5)) : 1; k < n; k++) { const px = x + Math.cos(k / n * TAU) * d, pz = z + Math.sin(k / n * TAU) * d; if (world.clear(px, pz, R) && (!ok || ok(px, pz))) return { x: px, z: pz }; }
       return { x, z };
     };
-    // A point in one of a house's rooms, off its furniture; the middle of a street, k-th line of an axis, t metres along it.
-    const room = (h, i = 0) => { const q = h.H.rooms[i % h.H.rooms.length], c = Math.cos(h.yaw), n = Math.sin(h.yaw); return { ...free(h.x + q.x * c + q.z * n, h.z + q.z * c - q.x * n, .45, 3, (x, z) => within(h.box, x, z, -.5)), y: .9 }; };
-    // Two steps behind one of its doors, with nothing in the way; null: no such place.
-    const hall = h => {
-      for (const d of h.doors) {
-        const x = midX(d), z = midZ(d), n = Math.sin(d.yaw), c = Math.cos(d.yaw), side = (h.x - x) * n + (h.z - z) * c > 0 ? 1 : -1; let k = .5; while (k < 2 && world.clear(x + n * side * k, z + c * side * k, .34)) k += .1;
-        if (k > 1.2) return { x: x + n * side * (k - .1), z: z + c * side * (k - .1), y: .08 };
-      }
-      return null;
-    };
-    const road = (axis, k, t) => { const u = P.line(axis, k)(t); return axis === 'x' ? free(t, u, .8) : free(u, t, .8); };
-    const spot = s => ({ x: s.x, y: s.y || 0, z: s.z, yaw: s.yaw || 0, place: s.place || '' });
-    const near = houses(world, 0, 60, 230).filter(h => h.H.rooms.length), START = P.START;
-
-    const map = have('map', M.map) ? spot(M.map[0]) : { ...free(START.x + 1.6, START.z + 3), y: .9, yaw: 0 };
-    let sealed;
-    if (have('sealed', M.sealed)) { const s = pick(M.sealed); sealed = { doors: [s.door, ...(s.doors || [])], fuse: { yaw: 0, ...s.fuse }, x: s.x, z: s.z }; }
-    else {
-      const shut = near.filter(h => h.doors.length === h.H.doors.length && gap(h, START) > 40), h = shut.length ? pick(shut) : near.filter(h => h.doors.length).sort((a, b) => b.doors.length - a.doors.length)[0];
-      sealed = h ? { doors: h.doors.map(d => d.id), fuse: room(h, h.H.rooms.length - 1), x: h.x, z: h.z } : { doors: [], fuse: { ...free(40, 60), y: .9 }, x: 40, z: 60 };
+    const spot = s => ({ x: s.x, y: s.y || 0, z: s.z, yaw: s.yaw || 0, place: s.place || '', lamp: s.lamp || '' });
+    // Where one stands on coming up a hatch: beside the lid, not on it.
+    const hatches = Object.freeze(M.hatch.map((h, id) => { const up = free(h.x + Math.sin(h.yaw) * .9, h.z + Math.cos(h.yaw) * .9, .45, 6); return Object.freeze({ id, x: h.x, y: h.y || 0, z: h.z, yaw: h.yaw || 0, place: h.place || '', down: Object.freeze({ yaw: 0, ...h.down }), up: Object.freeze({ x: up.x, z: up.z, yaw: (h.yaw || 0) + Math.PI }) }); }));
+    const ladder = (p, low) => hatches.reduce((a, h) => streets(low ? h.down : h, p) < streets(low ? a.down : a, p) ? h : a);
+    const map = spot(M.map[0]), breaker = spot(M.breaker[0]), mast = { ...spot(M.mast[0]), top: M.mast[0].top }, pad = spot(M.pad[0]), above = M.fuse.filter(f => !f.deep), deep = M.fuse.filter(f => f.deep);
+    // The boarded house and its key (never side by side), one place everybody knew, and two fuses in the tunnels, well apart,
+    // the first one nearer to the way down from the waterworks.
+    const down = ladder(breaker, false); let best = null, off = Infinity;
+    for (let i = 0; i < 60 && off > 0; i++) {
+      const s = pick(M.sealed), k = pick(M.key), f = pick(above), a = pick(deep), b = pick(deep); if (gap(k, s) < 40 || gap(a, b) < 70) continue; const low = streets(a, down.down) <= streets(b, down.down) ? [a, b] : [b, a], out = ladder(low[1], true);
+      const way = streets(START, k) + streets(k, s) + streets(s, f) + streets(f, breaker) + streets(breaker, down) + streets(down.down, low[0]) + streets(low[0], low[1]) + streets(low[1], out.down) + streets(out, mast), miss = Math.max(0, WAY[0] - way, way - WAY[1]); if (miss < off) { off = miss; best = { s, k, f, low, way }; }
     }
-    // (not in the house it opens; within a few minutes of the bus)
-    let key;
-    if (have('key', M.key)) { const l = M.key.filter(k => gap(k, sealed) > 20); key = spot(pick(l.length ? l : M.key)); }
-    else { const l = near.filter(h => gap(h, sealed) > 20 && gap(h, START) < 170 && gap(h, START) > 30); key = l.length ? room(pick(l)) : { ...free(-30, 100), y: .9 }; }
-    // The second fuse lies in one of the places everybody knew; the last two in the tunnels, well apart.
-    const above = (M.fuse || []).filter(f => !f.deep), deep = (M.fuse || []).filter(f => f.deep); let second, low;
-    if (have('fuse', above)) second = spot(pick(above));
-    else { const p = at[pick(['cinema', 'clinic', 'school', 'baths'])], found = houses(world, p.x, p.z, 90).filter(h => gap(h, sealed) > 20 && gap(h, START) > 40).reduce((f, h) => f || hall(h), null); second = { ...(found || { ...free(p.x, p.z), y: .08 }), place: p.name }; }
-    if (have('fuse (deep)', deep, 2)) { const a = pick(deep), rest = deep.filter(f => f !== a), far = rest.filter(f => gap(f, a) > 70 && gap(f, a) < 300); low = [spot(a), spot(pick(far.length ? far : rest))]; }
-    else low = [[-70, -36], [96, 60]].map(([x, z]) => ({ ...free(x, P.under(z)), y: .9 }));
-    const fuses = [sealed.fuse, second, ...low].map((f, id) => Object.freeze({ id, x: f.x, y: f.y || .9, z: f.z, yaw: f.yaw || 0, deep: id > 1, place: f.place || '' }));
-    const breaker = have('breaker', M.breaker) ? spot(M.breaker[0]) : { ...free(at.water.x - 14, at.water.z), y: 1.2, yaw: at.water.yaw };
-    const hatches = (have('hatch', M.hatch, 2) ? M.hatch.map(h => ({ x: h.x, z: h.z, y: h.y || 0, yaw: h.yaw || 0, down: h.down, place: h.place || '' }))
-      : [['x', 0, 74], ['x', 0, -84], ['z', 0, 96], ['z', 0, -130], ['x', 1, -150], ['z', 2, -52], ['x', 0, 236]].map(([axis, k, t]) => { const p = road(axis, k, t); return { ...p, y: 0, yaw: 0, down: { ...free(p.x, P.under(p.z), .8), yaw: 0 } }; })).map((h, id) => {
-      // Where one stands on coming up: beside the lid, not on it.
-      const up = free(h.x + Math.sin(h.yaw) * .9, h.z + Math.cos(h.yaw) * .9, .45, 6); return Object.freeze({ id, ...h, down: Object.freeze({ yaw: 0, ...h.down }), up: Object.freeze({ x: up.x, z: up.z, yaw: h.yaw + Math.PI }) });
-    });
-    const mast = have('mast', M.mast) ? spot(M.mast[0]) : { x: at.mast.x, y: 0, z: at.mast.z, yaw: 0 }, pad = have('pad', M.pad) ? spot(M.pad[0]) : { ...free(at.pad.x, at.pad.z, 1.5, 10), y: 0, yaw: 0 };
+    const { s, k, f, low, way } = best, sealed = Object.freeze({ doors: [s.door], x: s.x, z: s.z, yaw: s.yaw, place: s.place, lamp: s.lamp }), key = Object.freeze(spot(k));
+    const fuses = Object.freeze([{ ...s.fuse, place: s.place }, f, ...low].map((q, id) => Object.freeze({ id, x: q.x, y: q.y || .9, z: q.z, yaw: q.yaw || 0, deep: id > 1, place: q.place || '' })));
     mast.use = free(mast.x + Math.sin(mast.yaw) * 1.4, mast.z + Math.cos(mast.yaw) * 1.4, .5, 5);
-    const flares = (have('flare', M.flare, FLARES) ? M.flare.slice(0, FLARES).map(spot) : [0, 1, 2].map(i => { const a = (i + .3) / 3 * TAU; return { ...free(pad.x + Math.sin(a) * 7, pad.z + Math.cos(a) * 7, .45, 4), y: 0 }; })).map((f, id) => Object.freeze({ id, x: f.x, y: f.y || 0, z: f.z }));
-    const stand = have('stand', M.stand) ? M.stand.map(spot) : near.filter(h => gap(h, mast) < 90).slice(0, 3).map(h => ({ x: h.x, y: 0, z: h.z, yaw: h.yaw }));
-    // Pickups on the High Street and by the waterworks; ammunition along the way, in rooms where there are some.
+    const flares = Object.freeze(M.flare.slice(0, FLARES).map((q, id) => Object.freeze({ id, x: q.x, y: q.y || 0, z: q.z }))), stand = Object.freeze(M.stand.map(q => Object.freeze(spot(q))));
+    // As the breaker goes in: the lamps that hang on it and are nearest, each by itself, one after another; the rest of its half
+    // of the town follows them (power).
+    const wake = [], near = []; _lamps.length = 0; for (const l of world.spots('lamps', breaker.x, breaker.z, 110, _lamps)) if (l.group === 'mains' && l.id && !isUnder(l.z)) near.push([gap(l, breaker), l.id]);
+    near.sort((a, b) => a[0] - b[0]); for (const [, id] of near) if (wake.length < 12 && !wake.includes(id)) wake.push(id);
+    // Pickups on the High Street and by the waterworks; ammunition where a fight is likely, within a hand's reach of the errand.
     const cars = [[3.1, 118, 0], [-3.1, -96, Math.PI], [P.line('z', 2)(-40) + 2.4, -40, 0]].map(([x, z, yaw], i) => { const p = free(x, z, 1.35, 14); return { id: 1 + i, kind: 'pickup', x: p.x, z: p.z, yaw }; });
-    const stock = [[START.x - 2.4, START.z - 6], [START.x + 3, START.z - 14], [pad.x + 4, pad.z - 5], [mast.x + 3, mast.z + 4], ...[second, breaker, sealed, ...low].map(p => [p.x + 1.4, p.z + 1.2])], doorsteps = near.filter(h => gap(h, START) > 60);
-    while (stock.length < 12 && doorsteps.length) { const p = room(doorsteps.splice(Math.floor(r() * doorsteps.length), 1)[0], stock.length); stock.push([p.x, p.z]); }
-    return Object.freeze({ seed: seed | 0, START, map, key, sealed, fuses, breaker, hatches, mast, pad, flares, stand, cars, ammo: stock, lasers: [[mast.x - 4, mast.z + 3], [low[0].x + 2, low[0].z]], missing,
+    const beside = p => { const y = p.yaw || 0, at = { x: p.x + Math.sin(y) * 1.1, z: p.z + Math.cos(y) * 1.1 }, side = r() < .5 ? 1 : -1, q = free(at.x + Math.cos(y) * side * .9, at.z - Math.sin(y) * side * .9, .42, 4, (x, z) => through(world, at, x, z)); return [q.x, q.z]; };
+    const stock = [[START.x - 2.4, START.z - 6], [pad.x + 4, pad.z - 5], [mast.x + 3, mast.z + 4], ...[fuses[1], breaker, fuses[0], fuses[2], fuses[3], key].map(beside), [START.x + 3, START.z - 14]];
+    return Object.freeze({ seed: seed | 0, START, map, key, sealed, fuses, breaker, hatches, mast, pad, flares, stand, wake, way: Math.round(way), cars, ammo: stock, lasers: [[mast.x - 4, mast.z + 3], beside({ ...fuses[2], x: fuses[2].x + Math.cos(fuses[2].yaw) * .8, z: fuses[2].z - Math.sin(fuses[2].yaw) * .8 })],
       MAST: mast, PAD: pad, HATCHES: hatches });
   }
 
   /* ---------- the night ---------- */
   function initialState(S, players = 1) {
     return { seed: S.seed, players, stage: 'search', clock: 0, map: 0, key: 0, breaker: 0, fuses: S.fuses.map(() => 0), flares: S.flares.map(() => 0), hold: 0, evacLeft: EVAC, landT: 0, boardT: 0, goneT: 0, aboard: [], calls: 0,
-      roll: { next: Infinity, open: 0, n: 0 }, marked: [], lurk: LURK.first, mimic: MIMIC.after, dip: 0, doors: new Map() };
+      roll: { next: Infinity, open: 0, n: 0 }, marked: [], lurk: LURK.first, lurks: 0, mimic: MIMIC.after, dip: 0, doors: new Map(), wake: S.wake, wakeT: 0 };
   }
   const count = l => { let n = 0; for (const v of l) if (v) n++; return n; };
   const fusesTaken = st => count(st.fuses);
   const holdFor = st => st.players > 1 ? HOLD.coop : HOLD.solo;
   // What burns, group by group: the street lamps go out while the roll is called, and for good when the helicopter comes (it
   // cannot see the pad then); what hangs on the breaker (the tunnels and the streets round the waterworks) is dark until somebody
-  // throws it, and again for a moment when a fuse is pulled down there (dip). As it lifts, the town lights up once more.
+  // throws it, comes on lamp by lamp, and is gone again for a moment when a fuse is pulled down there (dip): then even the tunnels'
+  // own lanterns only glow. As the helicopter lifts, the town lights up once more. The mast smoulders until it calls; then the town
+  // hall's clock, which stood, begins to run.
   function power(st, world) {
-    const on = !(st.roll.open > 0 || st.stage === 'evac' || st.stage === 'gone' && (st.goneT > RIDE - 3 || !st.aboard.length));
-    world.setLamp('street', on); world.setLamp('mains', on && !!st.breaker && !(st.dip > 0));
+    const on = !(st.roll.open > 0 || st.stage === 'evac' || st.stage === 'gone' && (st.goneT > RIDE - 3 || !st.aboard.length)), mains = on && !!st.breaker && !(st.dip > 0), n = Math.floor((st.wakeT - WAKE.first) / WAKE.step) + 1;
+    world.setLamp('street', on); for (let i = 0; i < st.wake.length; i++) world.setLamp(st.wake[i], mains && i < n); world.setLamp('mains', mains && n > st.wake.length);
+    world.setLamp('tunnel', st.dip > 0 ? .05 : 1); world.setLamp('wat:pilot', !st.breaker); world.setLamp('mark:mast', st.stage === 'search' && !st.calls ? .3 : 1); world.setLamp('mark:hands', st.stage === 'search' && !st.calls);
   }
+  // Seconds since the breaker went in, on every machine.
+  function waking(st, world, dt) { if (!st.breaker || st.wakeT > WAKE.first + WAKE.step * (st.wake.length + 1)) return; st.wakeT += dt; power(st, world); }
+  // A place's name, no longer than the line it stands in.
+  const brief = s => { s = s.replace(/^The /, 'the '); return s.length > 24 ? s.replace(/(,| in| by) .*$/, '') : s; };
   // The ten errands: which one it is, in a few words, and where.
   function objective(S, st) {
     const lit = count(st.flares), steps = [
-      [st.map || st.key || fusesTaken(st), 'Take the town map from the bus', S.map],
-      [st.key || st.fuses[0], 'Find the key to the boarded house', S.key],
+      [st.map || st.key || fusesTaken(st), 'Take the map from the bus', S.map],
+      [st.key || st.fuses[0], 'Find the key: ' + brief(S.key.place), S.key],
       [st.fuses[0], 'Take the fuse in the boarded house', S.fuses[0]],
-      [st.fuses[1], 'Take the fuse in ' + (S.fuses[1].place ? S.fuses[1].place.toLowerCase() : 'the other house'), S.fuses[1]],
+      [st.fuses[1], 'Take the fuse in ' + brief(S.fuses[1].place), S.fuses[1]],
       [st.breaker, 'Throw the breaker at the waterworks', S.breaker],
       [st.fuses[2] && st.fuses[3], `Take the fuses in the tunnels (${(st.fuses[2] ? 1 : 0) + (st.fuses[3] ? 1 : 0)}/2)`, S.fuses[st.fuses[2] ? 3 : 2]],
-      [st.stage !== 'search', st.calls ? 'Call the helicopter back' : 'Power the radio mast in the square', S.mast.use],
+      [st.stage !== 'search', st.calls ? 'Call the helicopter back' : 'Power the mast in the square', S.mast.use],
       [st.stage !== 'search' && st.stage !== 'call', 'Hold out until the helicopter finds you', S.mast],
-      [lit >= FLARES || st.stage === 'gone', `Light the flares round the pad (${lit}/${FLARES})`, S.flares.find(f => !st.flares[f.id]) || S.pad],
+      [lit >= FLARES || st.stage === 'gone', `Light the flares (${lit}/${FLARES})`, S.flares.find(f => !st.flares[f.id]) || S.pad],
       [st.stage === 'gone', 'Get on the helicopter', S.pad]];
     let i = steps.findIndex(s => !s[0]); if (i < 0) i = steps.length - 1; const t = steps[i][2];
     return { n: i + 1, of: steps.length, text: steps[i][1], target: { x: t.x, z: t.z, under: isUnder(t.z) } };
   }
-  // The lit house whose lamp goes next: round one of the survivors, nobody in it, and never one of the last ones there.
+  // The lit house whose lamp goes next: round one of the survivors, nobody in it, and never one of the last ones there; nor the
+  // one the key lies in, nor the two on the market. The first of all is one somebody is looking at (undefined: none just now).
+  const spared = (S, st, l) => l.id === S.key.lamp && !st.key || l.id === 'mark:hall' || l.id === 'mark:weigh';
   function prey(S, st, world, targets, rnd) {
     const out = targets.filter(t => !isUnder(t.z)), t = out.length ? out[Math.floor(rnd() * out.length)] : S.mast, lit = litNear(world, t.x, t.z, LURK.round); if (lit.length <= LURK.keep) return null;
-    const free = lit.filter(l => (l.house[0] - t.x) ** 2 + (l.house[1] - t.z) ** 2 > 144 && !targets.some(q => within(l.house, q.x, q.z, .6))); return free.length ? free[Math.floor(rnd() * free.length)] : null;
+    if (!st.lurks && st.clock < LURK.show) return before(world, t, lit.filter(l => !spared(S, st, l)));
+    const free = lit.filter(l => !spared(S, st, l) && (l.house[0] - t.x) ** 2 + (l.house[1] - t.z) ** 2 > 144 && !targets.some(q => within(l.house, q.x, q.z, .6))); return free.length ? free[Math.floor(rnd() * free.length)] : null;
+  }
+  // The spot before a house's front where its lamp's light falls out: there it stands to reach in.
+  const sill = (l, d = .75, to = {}) => { const [x, z, yaw, hx, hz] = l.house, s = Math.sin(yaw), c = Math.cos(yaw), u = Math.max(.6 - hx, Math.min(hx - .6, (l.x - x) * c - (l.z - z) * s)); to.x = x + u * c + s * (hz + d); to.z = z - u * s + c * (hz + d); return to; };
+  function before(world, t, lit) {
+    let best, bd = 1e9; const fx = -Math.sin(t.yaw || 0), fz = -Math.cos(t.yaw || 0), at = {};
+    for (const l of lit) {
+      sill(l, .75, at); const dx = at.x - t.x, dz = at.z - t.z, d = Math.sqrt(dx * dx + dz * dz); if (d < LURK.eyes[0] || d > LURK.eyes[1] || (dx * fx + dz * fz) / d < .8 || (dx * Math.sin(l.house[2]) + dz * Math.cos(l.house[2])) / d > -.25 || !world.clear(at.x, at.z, .36)) continue;
+      let open = true; for (let k = 1; open && k < d - .5; k++) open = !world.blocks(t.x + dx / d * k, 1.6, t.z + dz / d * k); if (open && Math.abs(d - 13) < bd) { bd = Math.abs(d - 13); best = l; }
+    }
+    return best;
   }
   // The Lurker's own hand on a lamp: it is out for good, for everybody.
   function snuff(world, l) { world.setLamp(l.id, false); return { type: 'lamp', id: l.id, x: l.x, z: l.z }; }
@@ -188,7 +180,7 @@
   // present() to show. lurk: who breaks lamps (create()'s creature); without one they go out by themselves.
   const _ev = [];                                    // (one list for all steps: it is read before the next)
   function step(S, st, world, { dt, targets = [], lurk = null }) {
-    const ev = _ev; ev.length = 0; st.clock += dt; if (st.dip > 0 && (st.dip -= dt) <= 0) power(st, world);
+    const ev = _ev; ev.length = 0; st.clock += dt; if (st.dip > 0 && (st.dip -= dt) <= 0) power(st, world); waking(st, world, dt);
     if (st.stage === 'call') {
       st.hold += dt; if (st.hold >= holdFor(st)) { st.stage = 'evac'; st.evacLeft = EVAC; st.landT = st.boardT = 0; st.flares.fill(0); st.roll.open = 0; ev.push({ type: 'evac' }); }
     } else if (st.stage === 'evac') {
@@ -221,7 +213,7 @@
     st.lurk -= dt;
     if (st.lurk <= 0) {
       const rnd = P.dice((st.seed + Math.floor(st.clock * 10)) | 0); st.lurk = LURK.every[0] + rnd() * (LURK.every[1] - LURK.every[0]);
-      const l = prey(S, st, world, targets, rnd); if (l) { if (lurk) lurk(l); else ev.push(snuff(world, l)); }
+      const l = prey(S, st, world, targets, rnd); if (l === undefined) st.lurk = 1.5; else if (l) { const first = !st.lurks++ && st.clock < LURK.show; if (lurk) lurk(l, first); else ev.push(snuff(world, l)); }
     }
     st.mimic -= dt;
     if (ev.length || st.stage === 'gone') power(st, world);
@@ -233,7 +225,7 @@
   // Nothing in between: no key through a wall (the last stretch is the cabinet or the table it is on).
   function through(world, p, x, z) { for (let k = 1; k < 5; k++) { const t = k * .17; if (world.blocks(p.x + (x - p.x) * t, 1.35, p.z + (z - p.z) * t)) return false; } return true; }
   // (what hangs on a wall is reached from the room it looks into)
-  const before = (f, p) => f.y < 1.1 || (p.x - f.x) * Math.sin(f.yaw) + (p.z - f.z) * Math.cos(f.yaw) > -.05;
+  const reachable = (f, p) => f.y < 1.1 || (p.x - f.x) * Math.sin(f.yaw) + (p.z - f.z) * Math.cos(f.yaw) > -.05;
   const names = new Map(), called = (kind, id) => { let m = names.get(kind); if (!m) names.set(kind, m = new Map()); let s = m.get(id); if (!s) m.set(id, s = kind + ':' + id); return s; };   // (asked for every frame)
   // What a survivor at p could use now: 'map', 'key', 'breaker', 'fuse:i', 'sealed:i', 'flare:i', 'mast', 'down:i', 'up:i',
   // 'door:<id>'; or null. yaw: which way they look, so that of two doors it is the one before them.
@@ -242,7 +234,7 @@
     if (!st.map && want('map') && near(S.map, 1.3)) return 'map';
     if (!st.key && want('key') && item(S.key)) return 'key';
     if (!st.breaker && want('breaker') && near(S.breaker)) return 'breaker';
-    for (const f of S.fuses) if (!st.fuses[f.id] && before(f, p) && item(f)) { const id = called(f.deep && !st.breaker ? 'sealed' : 'fuse', f.id); if (want(id)) return id; }
+    for (const f of S.fuses) if (!st.fuses[f.id] && reachable(f, p) && item(f)) { const id = called(f.deep && !st.breaker ? 'sealed' : 'fuse', f.id); if (want(id)) return id; }
     if (st.stage === 'evac') for (const f of S.flares) if (!st.flares[f.id] && near(f)) { const id = called('flare', f.id); if (want(id)) return id; }
     if (st.stage === 'search' && fusesTaken(st) >= FUSES && want('mast') && (near(S.mast.use, 1.4) || near(S.mast, 1.3))) return 'mast';
     for (const h of S.hatches) { if (near(h, .85) && want(called('down', h.id))) return called('down', h.id); if (near(h.down, .9) && want(called('up', h.id))) return called('up', h.id); }
@@ -274,6 +266,10 @@
 
   const SCRIPT = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '', QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
 
+  // The switch at the waterworks: a part of the town that life.js moves (its `move`), by as much as the story says here.
+  const LEVER = { at: 0, down: 1.9 };
+  P.spot('rocks', { ...P.MARKED.breaker[0], far: 46, move: { axis: 'x', angle: () => LEVER.at } });
+
   /* ================================================================ the level in the game */
   function create(env) {
     const THREE = env.THREE, TSL = env.TSL, scene = env.scene, { uv, vec3, float, pow, dot, clamp, uniform, texture, normalView, positionViewDirection, sin, time } = TSL;
@@ -290,23 +286,24 @@
     /* ---------- the town ---------- */
     // Shapes, sky, ground, life and sound (public/town), made when the level is first loaded and given back when it is left.
     const land = env.landscape || (typeof self !== 'undefined' && self.HollowLandscape && self.HollowLandscape.kit) || null;
-    let plain = null, tier = '', sound = null; const parts = [], scenery = {}, facing = new THREE.Vector3(0, 0, -1);
+    let plain = null, tier = '', sound = null, guests = null; const parts = [], scenery = {}, facing = new THREE.Vector3(0, 0, -1), LAMPS = 10.5, INDOORS = { high: .4, medium: .4, low: .55 };   // LAMPS: how strong the lamps are against the night's own light. INDOORS: how much of that a roof keeps out: the rest comes in by the windows (low has no shade in its corners, so it lets less in)
     function stage() {
       if (plain || !land) return;
       const it = { THREE, TSL, renderer: env.renderer, scene, camera: env.camera, land, quality: tier = quality() };
-      it.plain = plain = P.stream({ ...it, live: P.live && P.live(TSL) }); group.add(plain.group); parts.push(plain);
+      it.plain = plain = P.stream({ ...it, live: P.live && P.live(TSL) }); group.add(plain.group); parts.push(plain); if (plain.lamps) { plain.lamps.gain.value = LAMPS; plain.lamps.dim.value = INDOORS[tier]; }
       for (const name of P.scenery) {
         if (typeof P[name] !== 'function') { console.warn('[The Hollow] the town has no', name, 'yet'); continue; }
         try { const s = it[name] = scenery[name] = P[name](it); parts.push(s); if (s.group) group.add(s.group); } catch (error) { console.warn('[The Hollow] city:', name, 'skipped:', error); }
       }
       if (typeof P.sound === 'function') try { sound = P.sound({ ...it, audio: env.audio, local: env.local }); } catch (error) { console.warn('[The Hollow] city: sound skipped:', error); }
+      guests = scenery.ground?.smears?.guests || null; if (guests) guests.length = 0;
       // (what life does by itself is heard too: a lamp that goes out behind a window, a door that falls to)
       if (scenery.life) scenery.life.hear = (what, x, y, z) => { const name = what === 'light' ? 'relay' : what === 'shut' ? 'doorShut' : ''; if (name && sound) sound.play?.(name, x, y, z, { gain: .5 }); };
       if (world) for (const p of parts) p.use?.(world);
     }
     function townStep(dt, eye) {
       if (!plain) return;
-      const q = quality(); if (q !== tier) { tier = q; for (const p of parts) p.setQuality?.(q); sound?.setQuality?.(q); useShadow(true); }
+      const q = quality(); if (q !== tier) { tier = q; for (const p of parts) p.setQuality?.(q); if (plain.lamps) plain.lamps.dim.value = INDOORS[q]; sound?.setQuality?.(q); useShadow(true); }
       // (from the helicopter it is the picture's eye that counts, not the survivor's)
       if (shot.weight > 0 && riding()) { eye = shot.position; facing.set(0, 0, -1).applyQuaternion(shot.quaternion); } else env.camera.getWorldDirection(facing);
       plain.update(eye, facing, dt);
@@ -333,14 +330,32 @@
     }
     function useShadow(on) {
       const light = env.lights.sun, spec = on && moonShade ? SHADOW[quality()] : null; light.castShadow = !!spec; shadeX = shadeZ = 1e9;
-      if (spec) { moonShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; }
-      else { light.shadow.autoUpdate = true; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
+      if (spec) { moonShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; light.shadow.filterNode = plain?.thrift?.() || null; }
+      else { light.shadow.autoUpdate = true; light.shadow.filterNode = null; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
     }
-    function lightStep(eye) {
-      const sky = scenery.sky, r = sky && sky.recipe ? sky.recipe(1) : PLAIN_NIGHT, e = env.lights, light = e.sun;
+    // The eye gets used to the dark. In a lane, a garden, a house without a lamp the picture opens, slowly; under the lamps of the
+    // High Street it closes again, quicker: so both can be read, and lamplight stays the brighter of the two. Out of doors all
+    // lamps round the survivor count, the near ones most; under a roof what falls on them there.
+    const PUPIL = Object.freeze({ dark: 1.5, lit: .73, full: 14, range: 60, indoors: 24 }), eyes = { k: 1, want: 1, x: 1e9, z: 1e9, t: 0, roof: 0, in: 0 };   // (in: how far one has come in under a roof)
+    function eyeStep(eye, dt) {
+      const jump = (eye.x - eyes.x) ** 2 + (eye.z - eyes.z) ** 2 > 400; eyes.x = eye.x; eyes.z = eye.z;
+      if ((jump || (eyes.t -= dt) <= 0) && world) {
+        let g = 0; eyes.t = .3;
+        if (eyes.roof = +(world.under(eye.x, eye.z) > eye.y)) g = P.lightAt(world, eye.x, eye.z) * PUPIL.indoors;
+        else {
+          _lamps.length = 0; world.spots('lamps', eye.x, eye.z, PUPIL.range, _lamps);
+          for (let i = 0; i < _lamps.length; i++) { const l = _lamps[i], d = (l.x - eye.x) ** 2 + (l.z - eye.z) ** 2, w = 1 - d / (PUPIL.range * PUPIL.range); if (w > 0) g += world.strength(l) * (l.power ?? 1) * w * w / (1 + d / 200); }
+        }
+        g = Math.min(1, g / PUPIL.full); eyes.want = PUPIL.dark + (PUPIL.lit - PUPIL.dark) * g * (2 - g);
+      }
+      eyes.in = jump ? eyes.roof : eyes.in + (eyes.roof - eyes.in) * Math.min(1, dt * 4);
+      return eyes.k = jump ? eyes.want : eyes.k + (eyes.want - eyes.k) * Math.min(1, dt * (eyes.want > eyes.k ? .45 : 1.3));
+    }
+    function lightStep(eye, dt) {
+      const sky = scenery.sky, r = sky && sky.recipe ? sky.recipe(1) : PLAIN_NIGHT, e = env.lights, light = e.sun, pupil = eyeStep(eye, dt);
       e.hemi.color.fromArray(r.hemi.sky); e.hemi.groundColor.fromArray(r.hemi.ground); env.setLight(e.hemi, r.hemi.intensity / (e.hemi.userData.scale || 1));
-      light.color.fromArray(r.sun.color); env.setLight(light, r.sun.intensity / (light.userData.scale || 1));
-      scene.fog.color.fromArray(r.fog.color); scene.fog.density = r.fog.density; env.renderer.toneMappingExposure = r.exposure;
+      light.color.fromArray(r.sun.color); env.setLight(light, r.sun.intensity * (light.castShadow ? 1 : 1 - .8 * eyes.in) / (light.userData.scale || 1));   // (without shadows nothing would keep the moon out of a room)
+      scene.fog.color.fromArray(r.fog.color); scene.fog.density = r.fog.density; env.renderer.toneMappingExposure = r.exposure * pupil;
       MOON.fromArray(r.sun.dir).normalize(); FILL.value.fromArray(r.body); env.lightBodies?.(FILL.value);
       if (!light.castShadow || !moonShade) { light.target.position.set(eye.x, 0, eye.z); light.position.copy(MOON).multiplyScalar(60).add(light.target.position); light.target.updateMatrixWorld(); return; }
       if ((eye.x - shadeX) ** 2 + (eye.z - shadeZ) ** 2 > 2.25) { moonShade.follow(eye.x, 0, eye.z, MOON); shadeX = eye.x; shadeZ = eye.z; shadeLists = -1; }
@@ -348,8 +363,8 @@
     }
 
     /* ---------- the things of the story ---------- */
-    // Small things with a halo, so that they are found: the map, the key, the fuses, the lamp on the breaker, the flares, the
-    // mast's red lamp, a ring of lamps round the pad. Nothing here is a block's, so nothing of it is in the kit.
+    // Small things with a halo, so that they are found: the map, the key, the fuses, a lamp at the breaker's lever, the flares, the
+    // mast's topmost lamp, a ring of lamps round the pad. Nothing here is a block's, so nothing of it is in the kit.
     const FILL = uniform(new THREE.Color(0, 0, 0));
     const softTexture = (() => { let t = null; return () => {
       if (t) return t; const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -373,7 +388,7 @@
     let things = null;
     function thingsOnce() {
       if (things) return things;
-      const brass = solid(0x9a7a3a, .35, .5), paper = solid(0xd8cfae, .9), steel = solid(0x5c6266, .45, .5), wax = solid(0xa03018, .7), ceramic = solid(0xa39b88, .4);
+      const brass = solid(0x9a7a3a, .35, .5), paper = solid(0xd8cfae, .9), wax = solid(0xa03018, .7), ceramic = solid(0xa39b88, .4);
       // A cartridge fuse as long as a hand: glazed china between two brass caps, a red band.
       const fuse = () => { const g = new THREE.Group(), body = new THREE.Group(); g.add(body); body.rotation.z = Math.PI / 2; const cap = new THREE.CylinderGeometry(.062, .062, .07, 14);
         body.add(mesh(new THREE.CylinderGeometry(.05, .05, .24, 14), ceramic), mesh(cap, brass, 0, .14), mesh(cap, brass, 0, -.14), mesh(new THREE.CylinderGeometry(.052, .052, .03, 14), wax), mesh(new THREE.BoxGeometry(.03, .12, .012), brass, 0, .22), mesh(new THREE.BoxGeometry(.03, .12, .012), brass, 0, -.22)); return g; };
@@ -381,51 +396,55 @@
       const chart = new THREE.Group(); chart.add(mesh(new THREE.BoxGeometry(.4, .006, .28), paper), mesh(new THREE.BoxGeometry(.006, .012, .28), solid(0x8c846a, .9)), mesh(new THREE.BoxGeometry(.11, .008, .09), solid(0x6a2a1e, .9), .1, .002, .04));
       const flare = () => { const g = new THREE.Group(); const stick = mesh(new THREE.CylinderGeometry(.022, .022, .3, 10), wax, 0, .05); stick.rotation.z = 1.35; g.add(stick); return g; };
       const make = (piece, color, size) => { const o = new THREE.Group(), h = halo(color, size), g = whole(piece); o.add(g, h); o.visible = false; props.add(o); return { o, g, h, size, x: 0, z: 0 }; };
-      // The switch: a red grip on an arm that swings through half a circle. Where the town has no switchgear of its own yet it hangs
-      // in a pillar of cast iron with its door open, as they stand at the kerb; and the mast is three legs and their stays.
-      const lever = new THREE.Group(); lever.add(mesh(new THREE.BoxGeometry(.035, .2, .03), steel, 0, .1, .06), mesh(new THREE.CylinderGeometry(.03, .034, .13, 12), solid(0x9a2416, .45), 0, .25, .06), mesh(new THREE.CylinderGeometry(.045, .045, .06, 14).rotateX(Math.PI / 2), steel, 0, 0, .04));
-      const iron = solid(0x1f3a30, .6, .2); let pillar = new THREE.Group(), tower = new THREE.Group(); pillar.add(mesh(new THREE.BoxGeometry(.72, 1.5, .36), iron, 0, .75, -.2), mesh(new THREE.BoxGeometry(.8, .09, .44), iron, 0, 1.55, -.2), mesh(new THREE.BoxGeometry(.8, .12, .44), iron, 0, .06, -.2), mesh(new THREE.BoxGeometry(.6, 1.2, .02), solid(0x0c0f0e, .9), 0, .82, -.01), mesh(new THREE.BoxGeometry(.66, 1.3, .03).translate(.33, 0, 0).rotateY(-1.9), iron, .34, .8, 0));
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) pillar.add(mesh(new THREE.CylinderGeometry(.035, .035, .17, 10), ceramic, -.16 + i * .16, .42 + j * .24, .03));
-      pillar = whole(pillar); pillar.visible = false; props.add(pillar);
-      { const H = 26, foot = 1.5, rod = (a, b, r) => { const v = new THREE.Vector3().subVectors(b, a), m = mesh(new THREE.CylinderGeometry(r, r, v.length(), 6), steel); m.position.addVectors(a, b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(UP, v.normalize()); tower.add(m); };
-        const leg = (i, y) => { const k = foot * (1 - y / H * .86), a = i / 3 * TAU; return new THREE.Vector3(Math.sin(a) * k, y, Math.cos(a) * k); }; for (let i = 0; i < 3; i++) { rod(leg(i, 0), leg(i, H), .05); for (let y = 0; y < H - 2; y += 2.6) rod(leg(i, y), leg((i + 1) % 3, y + 2.6), .022); } rod(new THREE.Vector3(0, H - 1, 0), new THREE.Vector3(0, H + 1.1, 0), .03); }
-      tower = whole(tower); tower.visible = false; props.add(tower);
-      things = { map: make(chart, 0xfff0c0, .5), key: make(key, 0xffd060, .4), fuses: [0, 1, 2, 3].map(() => make(fuse(), 0xffc860, .6)), breaker: make(lever, 0xff3020, .45), flares: [0, 1, 2].map(() => make(flare(), 0xff3018, .5)), pillar, tower };
+      things = { map: make(chart, 0xfff0c0, .5), key: make(key, 0xffd060, .4), fuses: [0, 1, 2, 3].map(() => make(fuse(), 0xffc860, .6)), flares: [0, 1, 2].map(() => make(flare(), 0xff3018, .5)) };
+      things.breaker = halo(0xff3020, .5); props.add(things.breaker);
       // The mast's lamp far up, and the pad's ring that wakes when the mast calls.
-      things.mast = halo(0xff2010, 2.6, false); props.add(things.mast);
+      things.mast = halo(0xff2010, 5, false); props.add(things.mast);
       things.ring = Array.from({ length: 8 }, () => { const h = halo(0xff2a1a, .5); props.add(h); return h; });
       return things;
     }
     function lay() {                                 // where this run's story puts them
       const T = thingsOnce(), at = (t, s, y) => { t.x = s.x; t.z = s.z; t.o.position.set(s.x, y ?? (s.y || .9), s.z); t.g.rotation.y = s.yaw || 0; };
-      at(T.map, S.map); at(T.key, S.key); S.fuses.forEach((f, i) => at(T.fuses[i], f)); at(T.breaker, S.breaker, S.breaker.y || 1.2); S.flares.forEach((f, i) => at(T.flares[i], f, (f.y || 0) + .05));
-      T.pillar.position.set(S.breaker.x, 0, S.breaker.z); T.pillar.rotation.y = S.breaker.yaw || 0; T.pillar.userData.on = S.missing.includes('breaker'); T.tower.position.set(S.mast.x, 0, S.mast.z); T.tower.userData.on = S.missing.includes('mast');
-      T.mast.position.set(S.mast.x, (S.mast.top || 27), S.mast.z);
+      at(T.map, S.map); at(T.key, S.key); S.fuses.forEach((f, i) => at(T.fuses[i], f)); T.breaker.position.set(S.breaker.x + Math.sin(S.breaker.yaw) * .3, S.breaker.y + .72, S.breaker.z + Math.cos(S.breaker.yaw) * .3); S.flares.forEach((f, i) => at(T.flares[i], f, (f.y || 0) + .05));
+      T.mast.position.set(S.mast.x, S.mast.top, S.mast.z); LEVER.at = st.breaker ? LEVER.down : 0;
       T.ring.forEach((h, i) => { const a = i / 8 * TAU; h.position.set(S.pad.x + Math.sin(a) * PAD_R, .12, S.pad.z + Math.cos(a) * PAD_R); });
     }
     // Two lights for all the story lights itself (always there: one more or less would build every lit surface anew): the flares,
     // or the fuse one stands before; and the helicopter's searchlight.
+    const POUR = { y: 9, glow: 18 };
     const ember = env.physical(new THREE.PointLight(0xff3a18, 0, 26), 8, 1.4); group.add(ember);
     const beam = env.physical(new THREE.SpotLight(0xdfe9ff, 0, 150, .17, .55), 1600, 1.6); group.add(beam, beam.target);
     const coneLevel = uniform(0), coneMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
     coneMat.colorNode = vec3(.62, .76, 1); coneMat.opacityNode = pow(uv().y, 1.7).mul(.16).mul(coneLevel).mul(dot(normalView, positionViewDirection).abs().pow(2)).mul(sin(uv().y.mul(9).sub(time.mul(1.3))).mul(.1).add(.9));
     const cone = new THREE.Mesh(new THREE.CylinderGeometry(.14, 1, 1, 28, 1, true).translate(0, -.5, 0), coneMat); cone.renderOrder = 3; cone.frustumCulled = false; group.add(cone);
+    const mirrored = () => ({ x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, soft: .02 }), FIRES = [mirrored(), mirrored(), mirrored()], RED = mirrored(), LIGHT = mirrored(), wet = (o, x, y, z, r, g, b) => { o.x = x; o.y = y; o.z = z; o.r = r; o.g = g; o.b = b; return o; };
     function storyStep(dt, me, eye) {
       if (!things) return; const T = things, under = isUnder(eye.z); let glowX = 0, glowZ = 0, glowY = .5, glow = 0, warm = false;
       const show = (t, on, spin) => { const d2 = (t.x - eye.x) ** 2 + (t.z - eye.z) ** 2, v = on && d2 < 4900 && isUnder(t.z) === under; if (t.o.visible !== v) t.o.visible = v; if (!v) return false; if (spin) t.g.rotation.y += dt * spin; t.h.material.opacity = .38 + .2 * Math.sin(vis * 2.6 + t.x); return d2 < 30; };
       const near = t => { if (!glow) { glowX = t.x; glowZ = t.z; glowY = t.o.position.y + .3; glow = .1; warm = true; } };
       if (show(T.map, !st.map)) near(T.map); if (show(T.key, !st.key, .9)) near(T.key);
       for (let i = 0; i < 4; i++) if (show(T.fuses[i], !st.fuses[i], .7)) near(T.fuses[i]);
-      show(T.breaker, true); T.tower.visible = T.tower.userData.on && !under; T.pillar.visible = T.pillar.userData.on && T.breaker.o.visible;
-      if (T.breaker.o.visible) { T.breaker.g.rotation.x = st.breaker ? 1.9 : 0; T.breaker.h.material.color.setHex(st.breaker ? 0x40ff70 : 0xff3020); }
+      // (the lever goes over in a quarter of a second, and its lamp from red to green)
+      LEVER.at += ((st.breaker ? LEVER.down : 0) - LEVER.at) * Math.min(1, dt * 9); T.breaker.visible = !under && (S.breaker.x - eye.x) ** 2 + (S.breaker.z - eye.z) ** 2 < 4900;
+      if (T.breaker.visible) { T.breaker.material.color.setHex(st.breaker ? 0x40ff70 : 0xff3020); T.breaker.material.opacity = st.breaker ? .8 : .45 + .4 * Math.sin(vis * 4); }
       let burning = 0;
       for (let i = 0; i < 3; i++) {
         const t = T.flares[i], lit = !!st.flares[i] && st.stage !== 'search'; show(t, st.stage === 'evac' || st.stage === 'gone');
         if (lit) { burning++; glowX = (burning === 1 ? 0 : glowX) + t.x; glowZ = (burning === 1 ? 0 : glowZ) + t.z; t.h.scale.setScalar(1.5 + Math.random() * .7); t.h.material.opacity = 1; } else t.h.scale.setScalar(t.size * (1 + .3 * Math.sin(vis * 5 + i)));
       }
       if (burning) { glowX /= burning; glowZ /= burning; glowY = .7; glow = (.35 + burning * .28) * (.8 + Math.random() * .4); warm = false; }
+      const beat = st.stage === 'search' ? (Math.sin(vis * 2.2) > .6 ? 1 : .06) : .7 + .3 * Math.sin(vis * 9);
+      // (as long as the mast calls, its red comes down over the whole square: one sees there who comes, from every side)
+      if (!glow && st.stage === 'call') { glowX = S.mast.x; glowZ = S.mast.z; glowY = POUR.y; glow = POUR.glow * Math.min(1, st.hold / 3) * (.55 + .45 * beat); warm = false; }
       ember.color.setHex(warm ? 0xffb050 : 0xff3414); ember.position.set(glowX, glowY, glowZ); env.setLight(ember, glow);
-      T.mast.visible = !under; T.mast.material.opacity = st.stage === 'search' ? (Math.sin(vis * 2.2) > .6 ? 1 : .06) : .7 + .3 * Math.sin(vis * 9);
+      T.mast.visible = !under; T.mast.material.opacity = beat;
+      // What is no lamp of the town's lies in the wet as they do: the flares, the mast's lamp, the light the helicopter carries.
+      if (guests) {
+        guests.length = 0; if (!under) {
+          for (let i = 0; i < 3; i++) if (st.flares[i] && st.stage !== 'search') guests.push(wet(FIRES[i], T.flares[i].x, .32, T.flares[i].z, 12 * T.flares[i].h.scale.x, 1.6, .5));
+          guests.push(wet(RED, S.mast.x, S.mast.top, S.mast.z, 26 * beat, 1.1, .4)); if (heli.visible) guests.push(wet(LIGHT, lampAt.x, Math.max(.6, lampAt.y), lampAt.z, 22, 26, 34));
+        }
+      }
       const ring = !under && st.stage !== 'search'; for (let i = 0; i < T.ring.length; i++) { const h = T.ring[i]; h.visible = ring; if (ring) h.material.opacity = st.stage === 'evac' ? .35 + .5 * Math.max(0, Math.sin(vis * 5 - i * .785)) : .25; }
       void me;
     }
@@ -605,7 +624,7 @@
     function stride(e, goal, speed, dt, direct) {
       const K = KINDS[e.type]; if (direct) { _way.x = goal.x; _way.z = goal.z; _way.far = gap(goal, e.pos); } else nav.steer(e.pos, goal, .4, _way);
       const dx = _way.x - e.pos.x, dz = _way.z - e.pos.z, d = Math.sqrt(dx * dx + dz * dz); e.moving = d > .05; if (!e.moving) return _way.far;
-      const k = Math.min(d, speed * dt), ox = e.pos.x, oz = e.pos.z; e.pos.x += dx / d * k; e.pos.z += dz / d * k;
+      const k = Math.min(d, speed * dt * waded(e.pos.x, e.pos.z, .3)), ox = e.pos.x, oz = e.pos.z; e.pos.x += dx / d * k; e.pos.z += dz / d * k;
       for (const o of bodies) if (o !== e && o.state !== 'dead' && o.type !== 'mimic') { const ex = e.pos.x - o.pos.x, ez = e.pos.z - o.pos.z, dd = Math.sqrt(ex * ex + ez * ez), min = (KINDS[o.type].radius + K.radius) * .9; if (dd < min && dd > 1e-4) { e.pos.x += ex / dd * (min - dd) * .5; e.pos.z += ez / dd * (min - dd) * .5; } }
       world.resolve(e.pos, Math.min(.46, K.radius)); e.stuck = Math.hypot(e.pos.x - ox, e.pos.z - oz) < k * .25 ? e.stuck + dt : 0;
       e.yaw = angle(e.yaw, Math.atan2(dx, dz), Math.min(1, dt * 8)); return _way.far;
@@ -630,7 +649,7 @@
       // Whom it can see (looked for ten times a second); the marked it always knows.
       if ((frameN + e.id) % 6 === 0 || e.prey === null && (frameN + e.id) % 3 === 0) {
         e.prey = null; let bd = 1e9; for (const t of targets) {
-          if (t.hidden || isUnder(t.z) !== isUnder(e.pos.z)) continue; const d = gap(t, e.pos), sight = e.march ? 15 : K.vision;
+          if (t.hidden || isUnder(t.z) !== isUnder(e.pos.z)) continue; const d = gap(t, e.pos), sight = e.march ? 15 : e.creep && e.creep.bold ? 6 : K.vision;
           if (d < bd && (isMarked(t.id) || d < sight && (d < 2.2 || nav.sees(e.pos, t)))) { bd = d; e.prey = t.id; }
         }
       }
@@ -690,18 +709,21 @@
       }
       if (w.t > 1.2) stride(e, w, K.walk, dt, true);
     }
-    // The Lurker on its way to a lamp, along the walls, still as long as anybody looks; then the house goes dark.
+    // The Lurker on its way to a lamp, along the walls, still as long as anybody looks; then the house goes dark. The first of the
+    // night (bold) lets itself be watched: it walks up to the lit front, looks in, the light in there flutters, and it reaches.
     function creepOn(e, dt, targets) {
-      const K = KINDS.lurker, c = e.creep; c.t += dt; if ((frameN + e.id) % 5 === 0) c.seen = lookedAt(e, targets, 34); if (c.seen && !c.done) { e.still = true; c.stare += dt; if (c.stare > 3.2) { e.creep = null; e.state = 'hunt'; const t = targets[0]; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; } } return; }
-      if (c.t > 60 || world.strength(c.lamp) <= 0) { e.creep = null; return; }
-      const near = within(c.lamp.house, e.pos.x, e.pos.z, 1.1) || gap(c.lamp, e.pos) < 2.4; if (!near) { stride(e, c.lamp, K.walk * 1.7, dt, false); return; }
-      e.yaw = angle(e.yaw, Math.atan2(c.lamp.x - e.pos.x, c.lamp.z - e.pos.z), Math.min(1, dt * 6)); e.still = true; c.wait += dt;
-      if (c.wait > 1.1 && !c.done) { c.done = true; e.attackN++; e.seenAttack = e.attackN; const ev = snuff(world, c.lamp); note('l', c.lamp.id, 0); present(ev, true); }
-      if (c.wait > 2.6) { e.creep = null; e.wander.t = 0; }
+      const K = KINDS.lurker, c = e.creep; c.t += dt; if ((frameN + e.id) % 5 === 0 && !c.bold) c.seen = lookedAt(e, targets, 34); if (c.seen && !c.done) { e.still = true; c.stare += dt; if (c.stare > 3.2) { e.creep = null; e.state = 'hunt'; const t = targets[0]; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; } } return; }
+      if (c.t > (c.bold ? 40 : 60) || world.strength(c.lamp) <= 0 && !c.done) { if (c.bold && !c.done) out(c.lamp); e.creep = null; return; }
+      const near = c.bold ? gap(c.at, e.pos) < .7 || e.stuck > 1.5 && gap(c.at, e.pos) < 3 : within(c.lamp.house, e.pos.x, e.pos.z, 1.1) || gap(c.lamp, e.pos) < 2.4; if (!near && !c.done) { stride(e, c.bold ? c.at : c.lamp, K.walk * (c.bold ? 2.2 : 1.7), dt, false); return; }
+      e.yaw = angle(e.yaw, Math.atan2(c.lamp.x - e.pos.x, c.lamp.z - e.pos.z), Math.min(1, dt * 6)); e.still = true; if (c.bold && !c.wait) cry('strain', e.pos.x, e.pos.z, { gain: 2.4 }); c.wait += dt; const long = c.bold ? 2.2 : 1.1;
+      if (c.bold && c.beat < LURK.flick.length && c.wait > LURK.flick[c.beat]) { const v = c.beat++ % 2 ? 1 : .2; world.setLamp(c.lamp.id, v); note('l', c.lamp.id, v); present({ type: 'flutter', x: c.lamp.x, z: c.lamp.z }, true); }
+      if (c.wait > long - .4 && !c.arm) { c.arm = true; e.attackN++; e.seenAttack = e.attackN; } if (c.wait > long && !c.done) { c.done = true; out(c.lamp); }
+      if (c.wait > long + 1.5) { e.creep = null; e.wander.t = 0; }
     }
-    function sendLurker(l) {
-      let best = null, bd = 60; for (const e of bodies) if (e.type === 'lurker' && e.state === 'roam' && !e.creep) { const d = gap(e.pos, l); if (d < bd) { bd = d; best = e; } }
-      if (!best) best = emerge('lurker', lastTargets, 14, 30, l); if (best) best.creep = { lamp: l, t: 0, wait: 0, stare: 0, seen: false, done: false }; else { snuff(world, l); note('l', l.id, 0); present({ type: 'lamp', id: l.id, x: l.x, z: l.z }, true); }
+    const out = l => { const ev = snuff(world, l); note('l', l.id, 0); present(ev, true); };
+    function sendLurker(l, first = false) {
+      let best = null, bd = 60; if (!first) for (const e of bodies) if (e.type === 'lurker' && e.state === 'roam' && !e.creep) { const d = gap(e.pos, l); if (d < bd) { bd = d; best = e; } }
+      if (!best) best = emerge('lurker', lastTargets, first ? 8 : 14, 30, l); if (best) best.creep = { lamp: l, at: sill(l), t: 0, wait: 0, stare: 0, seen: false, arm: false, done: false, bold: first, beat: 0 }; else out(l);
     }
     // The Mimic: walks like one of you, stops in doorways and looks at you. Come close, or hold your eyes on it too long, and it
     // comes apart. Or it waits behind a door in a house with a light on, and knocks from inside.
@@ -709,9 +731,11 @@
       const K = KINDS.mimic; let near = null, nd = 1e9; for (const t of targets) { if (t.hidden || isUnder(t.z) !== isUnder(e.pos.z)) continue; const d = gap(t, e.pos); if (d < nd) { nd = d; near = t; } }
       if ((frameN + e.id) % 5 === 0) e.watched = !!near && nd < MIMIC.look && lookedAt(e, targets, MIMIC.look);
       e.stare = e.watched ? e.stare + dt : Math.max(0, e.stare - dt * .5); const open = !e.wait || st.doors.get(e.wait.door.id);
-      if (near && open && (nd < MIMIC.reveal && nav.sees(e.pos, near) || e.stare > MIMIC.stare) || e.hitAt > vis - 1) { reveal(e); return; }
+      // (Behind its door it stands with its back to whoever opens, and has the time to turn round.)
+      if (e.wait && open && near && nd < MIMIC.look) e.wait.met += dt; const shy = e.wait && e.wait.met < MIMIC.turn;
+      if (near && open && (nd < (shy ? 1.4 : MIMIC.reveal) && nav.sees(e.pos, near) || !shy && e.stare > MIMIC.stare) || e.hitAt > vis - 1) { reveal(e); return; }
       if (e.wait) {
-        const w = e.wait; e.still = true; w.t -= dt; w.left -= dt; e.yaw = angle(e.yaw, near && open ? Math.atan2(near.x - e.pos.x, near.z - e.pos.z) : w.yaw, Math.min(1, dt * 4));
+        const w = e.wait; e.still = true; w.t -= dt; w.left -= dt; e.yaw = angle(e.yaw, near && w.met > .5 ? Math.atan2(near.x - e.pos.x, near.z - e.pos.z) : w.yaw, Math.min(1, dt * 3));
         if (!open && nd < 30 && w.t <= 0) { w.t = rand(2.6, 4.4); w.knocks++; e.attackN++; }
         // Whoever comes to the door finds that it opens.
         if (!open && nd < 5.5 && w.knocks > 1 && w.t < 2.4 || !open && w.left < 0) { setDoor(w.door.id, 1); present({ type: 'open', id: w.door.id }, true); }
@@ -731,7 +755,7 @@
       const t = targets.length ? targets[Math.random() * targets.length | 0] : null; if (!t || isUnder(t.z)) return false; let best = null, bd = 60;
       for (const d of doorsNear(world, t.x, t.z, 50).slice()) { if (st.doors.get(d.id) || S.sealed.doors.includes(d.id)) continue; const x = midX(d), z = midZ(d), far = Math.hypot(x - t.x, z - t.z); if (far < 9 || far > bd) continue; const l = houseBehind(d); if (!l || world.strength(l) < .3 || targets.some(q => within(l.house, q.x, q.z, 1))) continue; bd = far; best = { d, l, x, z }; }
       if (!best) return false; const { d, l, x, z } = best, s = Math.sin(d.yaw), c = Math.cos(d.yaw), side = (l.house[0] - x) * s + (l.house[1] - z) * c > 0 ? 1 : -1; _p.x = x + s * side * 1.25; _p.z = z + c * side * 1.25; world.resolve(_p, .32);
-      const e = mimicOut() || spawn('mimic', _p.x, _p.z, 0, 'roam', wornName()); e.pos.x = _p.x; e.pos.z = _p.z; e.wait = { door: d, yaw: Math.atan2(-s * side, -c * side), t: 1.5, left: ROLL.window - 4, knocks: 0 }; e.yaw = e.wait.yaw; return true;
+      const e = mimicOut() || spawn('mimic', _p.x, _p.z, 0, 'roam', wornName()); e.pos.x = _p.x; e.pos.z = _p.z; e.wait = { door: d, yaw: Math.atan2(s * side, c * side), t: 1.5, left: ROLL.window - 4, knocks: 0, met: 0 }; e.yaw = e.wait.yaw; return true;
     }
     const houseBehind = d => { _lamps.length = 0; world.spots('lamps', d.x, d.z, 14, _lamps); for (const l of _lamps) if (l.house && within(l.house, midX(d), midZ(d), .7)) return l; return null; };
 
@@ -763,23 +787,25 @@
     const say = text => { if (!quiet) env.msg(text, 3.2); }, announce = (title, kicker, tone, duration = 3) => { if (!quiet) env.banner(title, { tone, kicker, duration }); };
     // From one step to the next there is more of them, and it is worse.
     const wave = (n, type, from, to) => { for (let i = 0; i < n; i++) { const e = emerge(typeof type === 'function' ? type(i) : type, lastTargets, from, to); if (e) { const t = lastTargets[i % Math.max(1, lastTargets.length)]; e.state = 'rise'; if (t) { e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; e.then = 'hunt'; } } } };
+    // The town's own small tricks (life.js), where the story wants one: near a place, or wherever it fits.
+    const trick = (after, ...kinds) => later(after, () => { const l = scenery.life; if (l && l.scare) for (const [kind, x, z] of kinds) if (l.scare(kind, x, z)) break; });
     function present(ev, host) {
       const t = ev.type;
-      if (t === 'map') { announce('THE TOWN MAP', 'Your next errand is marked on it', 'objective', 3); clank(S.map.x, S.map.z, 'paper'); later(2.4, () => cry('bell', P.SPOTS.hall.x, P.SPOTS.hall.z)); }
-      else if (t === 'key') { announce('A HOUSE KEY', 'It opens the boarded house', 'objective', 2.8); clank(S.key.x, S.key.z, 'key'); if (host) { hear(S.key.x, S.key.z, NOISE.fuse * 2); later(1.6, () => wave(1, 'grinner', 16, 30)); } }
+      if (t === 'map') { announce('THE TOWN MAP', 'Your next errand is marked on it', 'objective', 3); clank(S.map.x, S.map.z, 'paper'); later(2.4, () => cry('bell', P.SPOTS.hall.x, P.SPOTS.hall.z)); trick(5, ['dark'], ['figure']); }
+      else if (t === 'key') { announce('A HOUSE KEY', 'It opens the boarded house', 'objective', 2.8); clank(S.key.x, S.key.z, 'key'); trick(.9, ['door', S.key.x, S.key.z], ['dark']); if (host) { hear(S.key.x, S.key.z, NOISE.fuse * 2); later(3, () => wave(1, 'grinner', 16, 30)); } }
       else if (t === 'locked') { const d = doorAt(ev.id); say('Locked. The key is somewhere else in town'); if (d) clank(d.x, d.z, 'locked'); }
       else if (t === 'sealed') say('Sealed. No power down here: find the breaker');
       else if (t === 'fuse') {
         const f = S.fuses[ev.id]; clank(f.x, f.z, 'fuse'); announce(`FUSE ${ev.n} / ${FUSES}`, ev.n < FUSES ? ev.n === 1 ? 'Something heard you take it' : 'They are closer now' : 'All four. Get them to the radio mast', ev.n < FUSES ? 'warn' : 'objective', 2.6);
-        if (host) { hear(f.x, f.z, NOISE.fuse * 3); if (ev.id > 1) later(2, () => wave(ev.n > 3 ? 2 : 1, 'hound', 14, 30)); else if (!ev.id) later(1.3, slam); if (ev.id < 2 && ev.n > 1) later(2.5, () => wave(2, i => i ? 'lurker' : 'grinner', 18, 34)); }
+        if (host) { hear(f.x, f.z, NOISE.fuse * 3); if (ev.id > 1) { later(2.6, intrude); later(4.5, () => wave(1, 'hound', 14, 30)); } else if (!ev.id) later(1.3, slam); if (ev.id < 2 && ev.n > 1) later(2.5, () => wave(2, i => i ? 'lurker' : 'grinner', 18, 34)); }
         // Pulled out of the mains, it takes the light down there with it: three seconds of nothing at all.
-        if (ev.id > 1) { st.dip = 3.2; power(st, world); breakers(); env.shake(.2); }
+        if (ev.id > 1) { st.dip = 3.2; power(st, world); breakers(); env.shake(.2); later(3.2, () => cry('wake', f.x + 2, f.z, { y: 2.4 })); } else if (ev.id === 1) later(9, () => cry('train'));
         if (ev.n === FUSES) later(3.2, () => groan(1));
       }
-      else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(true); env.shake(.3); later(2.4, siren); later(6, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(3, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
-      else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${holdFor(st)} seconds to find you`, 'danger', 4); radio(); later(5, () => groan(1)); if (host) { hear(S.mast.x, S.mast.z, NOISE.mast); waveT = 6; } }
+      else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(true); env.shake(.3); later(6.6, siren); later(9, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(7, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
+      else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${holdFor(st)} seconds to find you`, 'danger', 4); for (let i = 0; i < FUSES; i++) later(i * .3, () => clank(S.mast.use.x, S.mast.use.z, 'set')); later(1.4, radio); later(5, () => groan(1)); if (host) { hear(S.mast.x, S.mast.z, NOISE.mast); waveT = 6; } }
       else if (t === 'butcher') { announce('THE BUTCHER', 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1); }
-      else if (t === 'evac') { announce('THE LAMPS ARE OUT', `It cannot see the pad. Light the ${FLARES} flares`, 'objective', 4); breakers(); }
+      else if (t === 'evac') { announce('THE LAMPS ARE OUT', `It cannot see the pad. Light the ${FLARES} flares`, 'objective', 4); breakers(); later(1.8, () => cry('strain', S.mast.x, S.mast.z, { y: 30 })); }
       else if (t === 'flare') { const f = S.flares[ev.id]; hiss(f.x, f.z); announce(`FLARE ${ev.n} / ${FLARES}`, ev.n < FLARES ? 'Everything can see it' : 'It sees you. It is coming down', ev.n < FLARES ? 'warn' : 'objective', 2.6); if (host) hear(f.x, f.z, NOISE.door * 3); }
       else if (t === 'landed') announce('IT IS ON THE PAD', 'Get aboard. Now', 'objective', 3);
       else if (t === 'gone') { if (!ev.aboard || !ev.aboard.includes(String(me()))) announce('IT LEFT WITHOUT YOU', 'The mast can call it back', 'danger', 4); else later(2.4, () => groan(1)); }
@@ -787,14 +813,26 @@
       else if (t === 'again') say('Power the mast again');
       else if (t === 'roll') { announce('WHO IS ALIVE?', `Get inside a lit house. ${ROLL.window} seconds`, 'danger', 3.6); siren(ROLL.window); if (host && ev.n > 1) later(5, () => mimicWaits(lastTargets)); }
       else if (t === 'rollEnd') {
-        const out = ev.out.includes(String(me())); if (out) { announce('YOU DID NOT ANSWER', 'They know where you are now. Run', 'danger', 3.2); later(.5, () => env.shake(.3)); } else announce('ANSWERED', ev.out.length ? `${ev.out.length} of you stayed in the dark` : 'Everyone is in the light. For now', 'objective', 2.4);
+        const out = ev.out.includes(String(me())); later(1.2, () => cry('doors', undefined, undefined, { near: out })); if (out) { announce('YOU DID NOT ANSWER', 'They know where you are now. Run', 'danger', 3.2); later(.5, () => env.shake(.3)); } else announce('ANSWERED', ev.out.length ? `${ev.out.length} of you stayed in the dark` : 'Everyone is in the light. For now', 'objective', 2.4);
         if (host && ev.out.length) later(1, () => wave(1 + Math.min(2, st.roll.n), i => i === 1 ? 'lurker' : 'grinner', 20, 36));
       }
+      else if (t === 'flutter') cry('relay', ev.x, ev.z, { y: 2.2, gain: 1.6 });
       else if (t === 'lamp') { pop(ev.x, ev.z); env.debris?.(ev.x, 2, ev.z); }
       else if (t === 'open' || t === 'shut') { const d = doorAt(ev.id); if (d) { creak(d.x, d.z, t === 'shut'); if (host) hear(d.x, d.z, NOISE.door); } }
       else if (t === 'slam') { const d = doorAt(ev.id); if (d) { bang(d.x, d.z); const m = env.local(); if (Math.hypot(m.x - d.x, m.z - d.z) < 12) env.shake(.3); } }
       else if (t === 'broken') { const d = doorAt(ev.id); if (d) { crash(d.x, d.z); const m = env.local(); if (Math.hypot(m.x - d.x, m.z - d.z) < 9) env.shake(.4); env.debris?.(midX(d), 1.2, midZ(d)); } }
       else if (t === 'reveal') { announce('THAT WAS NOT THEM', `It wore ${ev.name || 'a survivor'}'s face`, 'danger', 3); shriek(ev.x, ev.z); env.blood(ev.x, 1.4, ev.z, null, 2); env.shake(.35); }
+    }
+
+    // What the town does once, as one comes to a place (asked five times a second, on every machine by itself).
+    const came = new Set(), first = (id, on) => { if (!on || came.has(id)) return false; came.add(id); return true; }, by = (p, r) => gap(p, _here) < r, _here = { x: 0, z: 0 };
+    function moments(at) {
+      _here.x = at.x; _here.z = at.z; if (st.stage !== 'search' || st.roll.open > 0) return;
+      if (first('bus', st.clock > 2 && !st.map)) cry('doorOpen', S.map.x, S.map.z, { gain: 1.4 });           // (it stands behind one: it is heard)
+      if (first('sealed', by(S.sealed, 30) && !st.fuses[0])) { trick(.2, ['figure', S.sealed.x, S.sealed.z], ['curtain']); cry('strain', S.sealed.x, S.sealed.z, { gain: 2 }); }
+      if (first('second', by(S.fuses[1], 44) && !st.fuses[1])) { trick(.5, ['cat'], ['rat'], ['curtain']); cry('doors', undefined, undefined, { near: false }); }
+      if (first('water', by(S.breaker, 60) && !st.breaker)) { trick(.5, ['figure'], ['crows'], ['dark']); later(2, () => groan(.5)); }
+      if (first('mast', by(S.mast, 60) && fusesTaken(st) >= FUSES)) trick(.3, ['dark'], ['curtain'], ['paper']);
     }
 
     /* ---------- update ---------- */
@@ -839,6 +877,13 @@
         e.alone = d > 95 ? e.alone + 30 * dt : 0; if (e.alone > 9 && targets.length) { removeBody(e); bodies.splice(i, 1); }
       }
     }
+    // While it is dark in the tunnels: as the light comes back, something stands before whoever pulled the fuse, and looks at them.
+    function intrude() {
+      for (const t of lastTargets) if (isUnder(t.z) && aliveN() <= cap()) for (let i = 0; i < 90; i++) {
+        const a = (t.yaw || 0) + rand(-1, 1) * (i < 20 ? .7 : 3.1), d = rand(i < 50 ? 7 : 4.5, 15); _p.x = t.x - Math.sin(a) * d; _p.z = t.z - Math.cos(a) * d; if (!world.clear(_p.x, _p.z, .45) || !nav.sees(t, _p)) continue;
+        const e = spawn('lurker', _p.x, _p.z, 0, 'hunt'); e.yaw = Math.atan2(t.x - _p.x, t.z - _p.z); e.goal.x = t.x; e.goal.z = t.z; e.goal.on = true; e.lost = 0; return;
+      }
+    }
     // He comes down the middle of the High Street, under its lamps, from the end one looks at; there is all the time in the world.
     function sendButcher(targets) {
       const t = targets[0]; let z = -66; if (t && Math.cos(t.yaw || 0) < 0 || S.pad.z < -40) z = 74; const x = P.line('z', 0); _p.x = x(z); _p.z = z; world.resolve(_p, .6);
@@ -852,7 +897,7 @@
       swingStep(dt);
       if (authoritative) rule(dt, targets);
       else {
-        st.clock += dt; if (st.dip > 0 && (st.dip -= dt) <= 0) power(st, world); if (st.stage === 'call') st.hold += dt; else if (st.stage === 'evac') { st.evacLeft = Math.max(0, st.evacLeft - dt); if (st.landT > 0) st.landT = Math.min(LAND, st.landT + dt); } else if (st.stage === 'gone') st.goneT += dt;
+        st.clock += dt; if (st.dip > 0 && (st.dip -= dt) <= 0) power(st, world); waking(st, world, dt); if (st.stage === 'call') st.hold += dt; else if (st.stage === 'evac') { st.evacLeft = Math.max(0, st.evacLeft - dt); if (st.landT > 0) st.landT = Math.min(LAND, st.landT + dt); } else if (st.stage === 'gone') st.goneT += dt;
         if (st.roll.open > 0) st.roll.open = Math.max(.01, st.roll.open - dt); else st.roll.next -= dt;
         for (const e of bodies) {
           e.t += dt; if (e.state === 'dead') { e.deadT += dt; continue; } const k = Math.min(1, dt * 10), ahead = e.state === 'down' ? 0 : lead(e.age = (e.age || 0) + dt);
@@ -867,9 +912,9 @@
         if (!cry(e.boss ? 'cleave' : 'swing', e.pos.x, e.pos.z)) whoosh(e.boss ? 300 : 700, .35, .05, 0, 2, 150);
       }
       show(dt, eye, mine);
-      storyStep(dt, mine, eye); fly(dt, eye); lightStep(eye); townStep(dt, eye);
+      storyStep(dt, mine, eye); fly(dt, eye); lightStep(eye, dt); townStep(dt, eye);
       if (sound && sound.update) sound.update(eye, dt, ears()); else ambience(dt, eye);
-      if ((hereT -= dt) <= 0) { hereT = .2; arrive(mine || eye); } if (authoritative && frameN % 9 === 0) ways(mine || eye);
+      if ((hereT -= dt) <= 0) { hereT = .2; arrive(mine || eye); if (mine) moments(mine); } if (authoritative && frameN % 9 === 0) ways(mine || eye);
     }
     // Where creatures can walk in the nine blocks round a survivor, drawn a block at a time before anything hunts there.
     let wayN = 0;
@@ -896,20 +941,23 @@
       const r = world.at(at.x, at.z).roofs; for (let i = 0; i < r.length; i += 7) { const dx = at.x - r[i], dz = at.z - r[i + 1], c = r[i + 4], s = r[i + 5]; if (Math.abs(dx * c - dz * s) < r[i + 2] && Math.abs(dx * s + dz * c) < r[i + 3]) return true; } return false;
     }
 
+    // The world is flat; where the first metres of the Fold rise, and in the drowned streets, feet and eyes belong higher or lower
+    // than that. Who wades is slow: a survivor up to the knees at six tenths, what hunts them a little less.
+    const floorAt = (x, z) => isUnder(z) ? 0 : P.foldRise(x, z) - P.waterAt(x, z), waded = (x, z, k) => isUnder(z) ? 1 : 1 - k * Math.min(1, P.waterAt(x, z) / .42);
     const lod = [], byFar = (a, b) => a.off - b.off;
     function show(dt, eye, mine) {
       const under = isUnder(eye.z), q = quality();
       if (frameN % 8 === 0 && CR) {                  // the nearest few wear the full mesh and cast a shadow
         lod.length = 0; for (const e of bodies) if (e.cr) { e.off = Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z) - (e.boss ? 15 : 0); lod.push(e); } lod.sort(byFar); let casting = 0;
         for (let i = 0; i < lod.length; i++) { const e = lod[i], full = i < HC.nearMax(q) && e.off < HC.farAt(q) + 6; CR.setFar(e.cr, !full); const cast = q !== 'low' && !under && e.off < 34 && casting < 5; if (cast) casting++; if (e.casts !== cast) { e.casts = cast; for (const m of e.cr.near) m.castShadow = cast && !e.cr.far.length; for (const m of e.cr.far) m.castShadow = cast; } }
-        shadeRate = casting ? 1 : 0;
+        shadeRate = casting ? 2 : 0;      // (every other frame: nobody sees the difference)
       }
       if (mine) { who.x = mine.x; who.z = mine.z; who.yaw = mine.yaw || 0; }
       for (let i = 0; i < bodies.length; i++) {
-        const e = bodies[i], K = KINDS[e.type], f = e.g, s = e.state; f.position.set(e.pos.x, 0, e.pos.z); f.rotation.y = e.yaw; const off = Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z);
+        const e = bodies[i], K = KINDS[e.type], f = e.g, s = e.state; f.position.set(e.pos.x, floorAt(e.pos.x, e.pos.z), e.pos.z); f.rotation.y = e.yaw; const off = Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z);
         f.visible = off < 190 && isUnder(e.pos.z) === under && !(s === 'dead' && e.deadT > 6.5);
         const h = Math.max(dt, 1e-3), first = e.px === undefined, vx = first ? 0 : (e.pos.x - e.px) / h, vz = first ? 0 : (e.pos.z - e.pz) / h; e.px = e.pos.x; e.pz = e.pos.z; e.spd = (e.spd || 0) + (Math.min(Math.sqrt(vx * vx + vz * vz), 12) - (e.spd || 0)) * (1 - Math.exp(-dt * 6));
-        if (e.type === 'mimic') { if (!e.body && env.mimicBody) e.body = env.mimicBody(e.name); if (e.body) { const b = e.pose || (e.pose = {}); b.x = e.pos.x; b.z = e.pos.z; b.yaw = e.yaw; b.vx = Math.abs(vx) > 8 ? 0 : vx; b.vz = Math.abs(vz) > 8 ? 0 : vz; b.visible = f.visible && s !== 'dead'; b.name = e.name; e.body.pose(b, dt); } continue; }
+        if (e.type === 'mimic') { if (!e.body && env.mimicBody) e.body = env.mimicBody(e.name); if (e.body) { const b = e.pose || (e.pose = {}); b.x = e.pos.x; b.y = f.position.y; b.z = e.pos.z; b.yaw = e.yaw + Math.PI; b.vx = Math.abs(vx) > 8 ? 0 : vx; b.vz = Math.abs(vz) > 8 ? 0 : vz; b.visible = f.visible && s !== 'dead'; b.name = e.name; e.body.pose(b, dt); } continue; }
         const mdt = dread ? dread.hold(e, f, dt, creepy() && off > 5 && !e.boss && (s === 'hunt' || s === 'roam' && e.type !== 'hound')) : dt;
         if (dread && mine && (!e.rig || e.rig.info.eyes)) dread.shine(e, who, EYES[e.type], s === 'hunt' || s === 'attack' || s === 'bash' ? .8 : s === 'roam' ? .4 : 0, eyesMeet);
         if (e.mixer) {
@@ -937,7 +985,7 @@
         if (e.state === 'dead' || e.state === 'down' || e.state === 'rise' && e.t < .4 || (o.x - e.pos.x) ** 2 + (o.z - e.pos.z) ** 2 > (max + 3) ** 2) continue;
         if (e.type === 'hound' && CR && e.cr) { const t = CR.headAt(e.cr, e.rig, o, d, best ? best.distance : max); if (t >= 0) { best = { e, distance: t, y: o.y + d.y * t, head: true }; continue; } }   // (one on all fours is hit in the face where its face is)
         const K = KINDS[e.type], ox = o.x - e.pos.x, oz = o.z - e.pos.z, a = d.x * d.x + d.z * d.z; if (a < 1e-5) continue; const r = K.radius + .05, b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - r * r, disc = b * b - 4 * a * c; if (disc < 0) continue;
-        let t = (-b - Math.sqrt(disc)) / (2 * a); if (t < 0) t = (-b + Math.sqrt(disc)) / (2 * a); if (t < 0 || t >= max || best && t >= best.distance) continue; const y = o.y + d.y * t; if (y < 0 || y > K.height) continue; best = { e, distance: t, y, head: y > K.height * .82 };
+        let t = (-b - Math.sqrt(disc)) / (2 * a); if (t < 0) t = (-b + Math.sqrt(disc)) / (2 * a); if (t < 0 || t >= max || best && t >= best.distance) continue; const y = o.y + d.y * t - e.g.position.y; if (y < 0 || y > K.height) continue; best = { e, distance: t, y, head: y > K.height * .82 };
       }
       return best;
     }
@@ -988,10 +1036,10 @@
       // The lamps and doors: one after another as they changed; whoever has missed some waits for the whole.
       const n = num(data[13]), all = data[15]; if (n > told) {
         const list = data[14].filter(c => Array.isArray(c) && c[0] > told && isId(c[2])).sort((a, b) => a[0] - b[0]);
-        if (list.length === n - told) { for (const [, kind, id, v] of list) if (kind === 'l') { const l = lampBy(id); world.setLamp(id, num(v)); if (l) ev.push({ type: 'lamp', id, x: l.x, z: l.z }); } else { setDoor(id, num(v), false); ev.push({ type: kind === 's' ? 'slam' : v === 2 ? 'broken' : v ? 'open' : 'shut', id }); } told = logN = n; }
+        if (list.length === n - told) { for (const [, kind, id, v] of list) if (kind === 'l') { const l = lampBy(id); world.setLamp(id, num(v)); if (l) ev.push({ type: num(v) ? 'flutter' : 'lamp', id, x: l.x, z: l.z }); } else { setDoor(id, num(v), false); ev.push({ type: kind === 's' ? 'slam' : v === 2 ? 'broken' : v ? 'open' : 'shut', id }); } told = logN = n; }
       }
       if (all && n >= told && Array.isArray(all.lamps) && Array.isArray(all.doors)) { retell(all); power(st, world); told = logN = n; }
-      if (ev.length || st.stage === 'gone') power(st, world); quiet = ev.length > 6; for (const e of ev) present(e, false); quiet = false;
+      if (ev.length > 6 && st.breaker) st.wakeT = 99; if (ev.length || st.stage === 'gone') power(st, world); quiet = ev.length > 6; for (const e of ev) present(e, false); quiet = false;
       for (const v of data[9].slice(0, 16)) {
         if (!Array.isArray(v) || v.length < 8 || !v.slice(0, 8).every(Number.isFinite)) continue; const type = KIND_IDS[v[1]]; if (!type) continue; let e = bodies.find(o => o.id === v[0]);
         if (!e) { e = spawn(type, v[2] / 10, v[3] / 10, v[0], STATES[v[5]] || 'roam', typeof v[8] === 'string' ? v[8] : ''); e.seenAttack = v[6]; if (e.boss) butcher = e; }
@@ -1020,7 +1068,7 @@
     // This machine takes the town over from a host who left (co-op): new creatures get ids past the ones it mirrors, each
     // partner's running hit totals count as already dealt, and what the old host knew this survivor by (their peer id) becomes 'me'.
     function adopt(myPeer) {
-      let top = 0; for (const e of bodies) { top = Math.max(top, e.id | 0); e.goal.on = false; e.via = e.trail = e.wait = null; e.wander.t = 0; if (e.boss) butcher = e; }
+      let top = 0; st.lurks = 1; for (const e of bodies) { top = Math.max(top, e.id | 0); e.goal.on = false; e.via = e.trail = e.wait = null; e.wander.t = 0; if (e.boss) butcher = e; }
       nextId = Math.max(nextId, top + 1); dealt.clear(); applied.clear(); went.clear(); shotSeen.clear(); baseline = true; authoritative = true; guestBuild = false; frames = 0; spawnT = Math.max(spawnT, 8);
       if (st && myPeer) { for (const m of st.marked) { if (m.id === String(myPeer)) m.id = 'me'; m.t = Math.max(m.t, 6); } st.aboard = st.aboard.map(id => id === String(myPeer) ? 'me' : id); }
     }
@@ -1028,8 +1076,8 @@
     /* ---------- on and off ---------- */
     function build(worldSeed) {
       clearEnemies(); const seed = worldSeed | 0 || 1;
-      world = P.world(seed); nav = P.nav(world, { patient: true }); S = plot(seed, world); st = initialState(S, players); if (S.missing.length) console.info('[The Hollow] city: places of our own for', S.missing.join(', '));
-      power(st, world); nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); went.clear(); heard.length = queue.length = swings.length = log.length = 0; logN = told = frames = 0; butcher = null;
+      world = P.world(seed); nav = P.nav(world, { patient: true }); S = plot(seed, world); st = initialState(S, players); 
+      power(st, world); nextId = 1; vis = 0; baseline = false; dealt.clear(); applied.clear(); shotSeen.clear(); went.clear(); came.clear(); heard.length = queue.length = swings.length = log.length = 0; logN = told = frames = 0; butcher = null;
       spawnT = 14; waveT = 10; mimicT = 0; usedAt = -1; hereT = 0;
       for (const p of parts) p.use?.(world); if (sound && sound.use) sound.use(world); if (things) lay(); if (plain && loaded) plain.prepare(S.START.x, S.START.z);
       // Two are about already, some streets away from the bus.
@@ -1082,23 +1130,32 @@
       if (ev.length) power(st, world); return ev.length > 0;
     }
     // Two leaves that meet in the middle of one doorway.
-    const twins = (a, b) => { const w = wide(a), v = wide(b); return Math.hypot(a.x + Math.cos(a.yaw) * w - b.x - Math.cos(b.yaw) * v, a.z - Math.sin(a.yaw) * w + Math.sin(b.yaw) * v) < .3; };
+    const twins = (a, b) => { const w = 2 * mid(a), v = 2 * mid(b); return Math.hypot(a.x + Math.cos(a.yaw) * w - b.x - Math.cos(b.yaw) * v, a.z - Math.sin(a.yaw) * w + Math.sin(b.yaw) * v) < .3; };
     function label(id) {
       const s = String(id), i = s.indexOf(':'), k = i < 0 ? s : s.slice(0, i), rest = s.slice(i + 1);
       return k === 'fuse' ? 'TAKE FUSE' : k === 'sealed' ? 'SEALED · NO POWER' : k === 'map' ? 'TAKE THE MAP' : k === 'key' ? 'TAKE THE KEY' : k === 'breaker' ? 'THROW THE BREAKER' : k === 'flare' ? 'LIGHT THE FLARE' : k === 'mast' ? 'POWER THE MAST'
         : k === 'down' ? 'CLIMB DOWN' : k === 'up' ? 'CLIMB UP' : k === 'door' ? lockedDoor(S, st, rest) ? 'LOCKED' : st.doors.get(rest) ? 'CLOSE' : 'OPEN' : '';
     }
     const status = () => ({ stage: st.stage, fuses: fusesTaken(st), need: FUSES, hold: st.hold, holdFor: holdFor(st), evacLeft: Math.ceil(st.evacLeft), roll: st.roll.open > 0 ? Math.ceil(st.roll.open) : 0, rollIn: st.roll.next === Infinity ? null : Math.max(0, Math.ceil(st.roll.next)), rolls: st.roll.n, marked: st.marked.map(m => m.id),
-      map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: count(st.flares), landed: st.landT >= LAND, aboard: st.aboard.slice(), away: riding(), rideFor: st.stage === 'gone' ? st.goneT : 0, objective: objective(S, st), doors: st.doors.size, broken: [...st.doors.values()].filter(v => v === 2).length, enemies: bodies.filter(e => e.state !== 'dead' && e.type !== 'mimic').length, mimic: !!mimicOut(), missing: S.missing, area: here });
-    // The map: the next errand (without the map from the bus only that), then what the map shows: fuses, the breaker, hatches, the pad;
-    // and while the roll is called, every lit house about.
+      map: !!st.map, key: !!st.key, breaker: !!st.breaker, flares: count(st.flares), landed: st.landT >= LAND, aboard: st.aboard.slice(), away: riding(), rideFor: st.stage === 'gone' ? st.goneT : 0, objective: objective(S, st), doors: st.doors.size, broken: [...st.doors.values()].filter(v => v === 2).length, enemies: bodies.filter(e => e.state !== 'dead' && e.type !== 'mimic').length, mimic: !!mimicOut(), to: way(), area: here });
+    // The way to the next errand: the thing itself, or the hatch that is nearest on the way there. Metres as the crow flies; 0
+    // where there is nothing to walk to, or while one does not know where (without the map from the bus only that is known).
+    const goal = { x: 0, z: 0, on: false };
+    function way() {
+      const o = objective(S, st), to = o.target, m = env.local(), under = isUnder(m.z); goal.on = !!st.map || o.n === 1; if (!goal.on || st.stage === 'gone') return 0; goal.x = to.x; goal.z = to.z; let far = gap(goal, m);
+      if (to.under !== under) { far = 1e9; for (const h of S.hatches) { const p = under ? h.down : h, q = under ? h : h.down, d = gap(p, m) + gap(q, to); if (d < far) { far = d; goal.x = p.x; goal.z = p.z; } } }
+      return st.stage === 'call' ? 0 : Math.round(far);
+    }
+    // The map: that, then what the map from the bus shows: fuses, hatches, the pad; while the roll is called every lit house about
+    // (on the small map only: on the wide one the houses of two streets run together into one shape), and while the mast calls the
+    // two on the square.
     const marksLit = [];
-    function mapMarks({ ctx, mark, dot, inside, wide: big }) {
-      const o = objective(S, st), under = isUnder(env.local().z), to = o.target; if (st.map) for (const h of S.hatches) { const p = under ? h.down : h; if (inside(p.x, p.z)) dot(p.x, p.z, big ? 1.4 : 2.2, '#8fb0b8'); }
+    function mapMarks({ mark, dot, inside, wide: big }) {
+      const m = env.local(), under = isUnder(m.z); if (st.map) for (const h of S.hatches) { const p = under ? h.down : h; if (inside(p.x, p.z)) dot(p.x, p.z, big ? 1.4 : 2.2, '#8fb0b8'); }
       if (st.map && !under) for (const f of S.fuses) if (!f.deep && !st.fuses[f.id] && inside(f.x, f.z)) dot(f.x, f.z, 2.6, '#f3cf7a');
-      if (st.roll.open > 0 && !under) { litNear(world, env.local().x, env.local().z, 120, marksLit); for (const l of marksLit) if (inside(l.house[0], l.house[1])) dot(l.house[0], l.house[1], 2.6, '#ffd9a0'); }
-      if (st.stage === 'evac') dot(S.pad.x, S.pad.z, 4, '#96eac5'); void ctx;
-      if (st.map || o.n === 1) { if (to.under === under) mark(to.x, to.z, '#ffffff', 4.5); else { let h = null, hd = 1e9; const m = env.local(); for (const q of S.hatches) { const p = under ? q.down : q, d = Math.hypot(p.x - m.x, p.z - m.z) + (under ? Math.hypot(q.x - to.x, q.z - to.z) : Math.hypot(q.down.x - to.x, q.down.z - to.z)); if (d < hd) { hd = d; h = p; } } if (h) mark(h.x, h.z, '#ffffff', 4.5); } }
+      if (st.roll.open > 0 && !under && !big) { litNear(world, m.x, m.z, 120, marksLit); for (const l of marksLit) if (inside(l.house[0], l.house[1])) dot(l.house[0], l.house[1], 2, '#ffd9a0'); }
+      if (st.stage === 'call') for (const h of S.stand) if (gap(h, S.mast) < 70) dot(h.x, h.z, 2.6, '#ffd9a0');
+      if (st.stage === 'evac') dot(S.pad.x, S.pad.z, 4, '#96eac5'); way(); if (goal.on) mark(goal.x, goal.z, '#ffffff', 4.5);
     }
 
     return {
@@ -1106,8 +1163,8 @@
       stopSound() { sound?.stop?.(); }, show: () => setShown(true), hide: () => setShown(false), keepSky() { if (shown) useLight(true); }, guest(on) { guestBuild = !!on; },
       // An open world, as the game knows one (docs/REALMS.md).
       open: P, drives: true, get world() { return world; }, get nav() { return nav; }, sight: 34, mapNear: 95, mapWide: 520, mapMarks, camera, get cinematic() { return riding(); }, skip() { if (riding() && authoritative) st.goneT = RIDE; },
-      get darkness() { return .92; }, get life() { return scenery.life || null; }, get sky() { return scenery.sky || null; }, get plain() { return plain; }, get ground() { return scenery.ground || null; }, get sound() { return sound; },
-      startle(x, z, r) { scenery.life?.startle?.(x, z, r); }, footing(x, z) { sound?.step?.(x, z); return P.footing ? P.footing(world, x, z) : here.house ? 'wood' : undefined; },
+      get darkness() { return .92; }, weather: DRY, get life() { return scenery.life || null; }, get sky() { return scenery.sky || null; }, get plain() { return plain; }, get ground() { return scenery.ground || null; }, get sound() { return sound; },
+      startle(x, z, r) { scenery.life?.startle?.(x, z, r); }, floorAt, wade: p => waded(p.x, p.z, .4), footing(x, z) { sound?.step?.(x, z); return P.footing(world, x, z); },
       resolve: (p, r) => world && world.resolve(p, r), blocks: (x, y, z) => !!world && world.blocks(x, y, z), clear: (ax, az, bx, bz) => eyesMeet(ax, az, bx, bz), prepare: (x, z) => plain && loaded ? plain.prepare(x, z) : Promise.resolve(),
       usable: usableHere, reaches: (id, p, slack = 1.5) => usable(S, st, world, p, null, String(id), slack) === String(id), use: useNow, label, passing,
       objective: () => objective(S, st), leaving: () => leaving(st, me()), inLight: () => here.lit, area: () => here, status, layout: () => S, quest: () => S, fuseList: () => S.fuses.map(f => ({ ...f, taken: !!st.fuses[f.id] })),
@@ -1125,5 +1182,5 @@
     };
   }
 
-  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, LURK, MIMIC, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, START: P.START, plot, houses, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, fusesTaken, objective, power, lockedDoor, prey, step, usable, use, leaving, create });
+  return Object.freeze({ FUSES, HOLD, EVAC, FLARES, LAND, RIDE, PAD_R, ROLL, LURK, MIMIC, WAKE, WAY, USE_REACH, STAGES, NOISE, KINDS, KIND_IDS, STATES, START: P.START, plot, within, lampOver, inLight, litNear, doorsNear, midX, midZ, initialState, fusesTaken, objective, power, lockedDoor, prey, sill, step, usable, use, leaving, create });
 });

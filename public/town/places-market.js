@@ -101,7 +101,7 @@
     for (const [part, x, z, yaw] of [['mark_stall', 38.6, 12.6, -Q], ['mark_stall_b', 38.8, 17, -Q - .08], ['high_stall', 38.4, 21.2, -Q + .1], ['mark_stall', 33.4, 14.6, Q + .06], ['high_stall_up', 33.2, 19, Q], ['mark_stall', 22.4, 40, PI + .1], ['high_stall', 17.8, 40.2, PI], ['mark_barrow', 13, 36.2, 2.6]]) add(part, x, z, yaw);
     /* ---------- the market ---------- */
     add('mark_arcade', ARCADE.x, ARCADE.z, ARCADE.yaw); b.whileLit('mark:arcade', 'mark_arcade_glow', ARCADE.x, ARCADE.z, ARCADE.yaw);
-    for (const u of [-12, 0, 12]) b.lamp(ARCADE.x + 2.7, 3, ARCADE.z - u, WARM, .6, { id: 'mark:arcade', group: 'street', reach: 15, power: 2.2, live: u > 0 ? 1 : 0 });
+    for (const u of [-12, 0, 12]) b.lamp(ARCADE.x + 2.7, 3.2, ARCADE.z - u, WARM, .6, { id: 'mark:arcade', group: 'street', reach: 19, power: 5.6, live: u > 0 ? 1 : 0 });
     add('mark_weigh', WEIGH.x, WEIGH.z, WEIGH.yaw); b.whileLit('mark:weigh', 'mark_weigh_glow', WEIGH.x, WEIGH.z, WEIGH.yaw);
     b.lamp(WEIGH.x, 2.4, WEIGH.z + .2, WARM, .5, { id: 'mark:weigh', group: 'house', reach: 11, power: 1, house: [WEIGH.x, WEIGH.z, WEIGH.yaw, M.WEIGH.w / 2, M.WEIGH.d / 2] });
     // Two lanes of stalls, room for a car between them; the row by the hall was struck, the others were left as they stood.

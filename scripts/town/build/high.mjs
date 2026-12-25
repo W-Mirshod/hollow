@@ -73,7 +73,7 @@ function upper(s, F, [x, w, sill, head], W, wall, q, r) {
   const h = head - sill, st = W.stone || { layer: 'stone', tint: [.6, .58, .53] }, deep = .11, T = W.trim || C.ivory, arch = W.head === 'arch' ? w * .22 : 0;
   if (q === 2) { Pn(s, x, sill, F + .012, w, h, 'glass', C.glass); if (W.head !== 'metal') { Pn(s, x, head, F + .02, w + .3, .2, st.layer, st.tint); } return; }
   s.add(reveal('x', F, [x, w, sill, head], -deep - .03, 0), wall.layer, { tint: times(wall.tint, .7) });
-  if (q === 1) { Pn(s, x, sill, F - deep, w, h, 'paint', times(T, .8)); const m = h / 2; for (const y of [sill + .06, sill + m + .03]) Pn(s, x, y, F - deep + .02, w - .12, m - .09, 'glass', C.glass); if (W.head !== 'none') Pn(s, x, head, F + .04, w + .3, .2, st.layer, st.tint); B(s, x, sill - .1, F + .04, w + .2, .1, .12, st.layer, st.tint); return; }
+  if (q === 1) { Pn(s, x, sill, F - deep, w, h, 'paint', times(T, .8)); const m = h / 2; for (const y of [sill + .06, sill + m + .03]) Pn(s, x, y, F - deep + .004, w - .12, m - .09, 'glass', C.glass); if (W.head !== 'none') Pn(s, x, head, F + .04, w + .3, .2, st.layer, st.tint); B(s, x, sill - .1, F + .04, w + .2, .1, .12, st.layer, st.tint); return; }
   // Sill, on two small blocks where it is a good house.
   s.add(prism(CILL(.11, .1), w + .22), st.layer, { at: [x, sill - .1, F], tint: (X, Y, Z, nx, ny) => times(st.tint, ny > .5 ? .8 : 1) });
   if (W.head === 'key' || W.head === 'hood') for (const e of [-1, 1]) B(s, x + e * (w / 2 - .02), sill - .26, F + .035, .1, .16, .09, st.layer, times(st.tint, .85));

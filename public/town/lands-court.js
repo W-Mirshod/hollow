@@ -118,7 +118,7 @@
     bare(b, y) { side(b, y, 'stuff_chair', .5); b.paint('wet', y.cx, y.cz, 3, .8, 1.5); }
   };
   function side(b, y, name, off) { const [x0, z0, x1, z1] = y.yard, k = Math.floor(b.rnd() * 4), t = b.rand(.2, .8), x = k === 1 ? x1 - off : k === 3 ? x0 + off : x0 + (x1 - x0) * t, z = k === 0 ? z0 + off : k === 2 ? z1 - off : z0 + (z1 - z0) * t; return P.PARTS.has(name) && b.put(name, x, z, [0, -PI / 2, PI, PI / 2][k]); }
-  function drying(b, y) { const [x0, , x1] = y.yard, n = Math.floor((x1 - x0) / 3.4), z = y.cz + b.rand(-3, 3); for (let i = 0; i < n; i++) if (b.rnd() < .75) b.add('cour_wash', y.cx + (i - (n - 1) / 2) * 3.4, z, b.rnd() < .5 ? 0 : PI, 1, 1.95); }
+  function drying(b, y) { const [x0, , x1] = y.yard, n = Math.floor((x1 - x0) / 3.4), z = y.cz + b.rand(-3, 3); for (let i = 0; i < n; i++) { const x = y.cx + (i - (n - 1) / 2) * 3.4; if (b.rnd() < .75 && [-1.6, 0, 1.6].every(u => b.free(x + u, z, .25, .05))) b.add('cour_wash', x, z, b.rnd() < .5 ? 0 : PI, 1, 1.95); } }
 
   /* ---------------------------------------------------------------- compositions */
   // What one finds in the middle. k: { b, c (the court), cx, cz, w, d, houses (those that look at it), Q, id }.

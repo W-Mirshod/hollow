@@ -221,7 +221,7 @@ export function bay(s, plan, i, own, o, q = 0) {
     B.add(slat(l + .1, .26, .1, true), T.layer, { ...on(0, head, -.02), tint: T.tint }); if (!q) B.add(slat(l + .2, .06, .2, true), T.layer, { ...on(0, head + .22, .03), tint: times(T.tint, 1.05) });
     if (glass) B.add(pane(l, head - sill), look.glass.layer, { ...on(0, sill, -.05), tint: look.glass.tint });
     if (q < 2) for (const e of [-1, 1]) B.add(slat(.1, head - sill, .1, true), T.layer, { ...on(e * (l / 2 - .04), sill, -.03), tint: T.tint });
-    if (!q) { B.add(slat(l - .12, .05, .05, true), T.layer, { ...on(0, sill + .06, -.04), tint: T.tint }); B.add(slat(l - .12, .05, .06, true), T.layer, { ...on(0, sill + (head - sill) * .55, -.04), tint: T.tint }); }
+    if (!q) { B.add(slat(l - .12, .05, .05, true), T.layer, { ...on(0, sill + .06, -.04), tint: T.tint }); const n = Math.round(l / .62) - 1; for (let k = 1; k <= n; k++) B.add(slat(.045, head - sill - .1, .05, true), T.layer, { ...on(-l / 2 + l * k / (n + 1), sill + .08, -.04), tint: T.tint }); }      // (uprights only: a rail across would make a cross of every corner post)
     // its roof: a slope from over this side up to the wall
     const f = 1 + over / o.out, P = v => [v[0] * (1 + over / (o.w / 2)), head + .27, v[1] * f], C = blank(), ra = o.w / 2 - (o.cant ?? .5) * .7, up = v => [Math.max(-ra, Math.min(ra, v[0])), head + .27 + rise, 0], c = [P(p), P(r), up(r), up(p)];
     face(C, c, [0, 1, 0]); B.add(C, look.roof.layer, { tint: times(look.roof.tint, .95) });

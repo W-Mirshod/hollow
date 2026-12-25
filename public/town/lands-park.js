@@ -59,9 +59,9 @@
     }
     return ways;
   }
-  // Lengths of `long` metres from the corner to the way in, and on from there to the other corner.
-  function along(s, t, wide, long, off, put) {
-    for (const [a, e] of [[s.from + .3, t - wide / 2], [t + wide / 2, s.to - .3]]) { const n = Math.max(1, Math.round((e - a) / long)), l = (e - a) / n; for (let i = 0; i < n; i++) { const p = s.at(a + (i + .5) * l, s.edge + off); put(p.x, p.z, p.yaw, i, l / long); } }
+  // Lengths of `long` metres from the corner to the way in, and on from there to the other corner. (None under the Fold's paper.)
+  function along(b, s, t, wide, long, off, put) {
+    for (const [a, e] of [[s.from + .3, t - wide / 2], [t + wide / 2, s.to - .3]]) { const n = Math.max(1, Math.round((e - a) / long)), l = (e - a) / n; for (let i = 0; i < n; i++) { const p = s.at(a + (i + .5) * l, s.edge + off); if (P.foldDepth(b.x0 + p.x, b.z0 + p.z) > 0) put(p.x, p.z, p.yaw, i, l / long); } }
   }
   const curve = (a, m, c, t) => { const u = 1 - t; return [u * u * a[0] + 2 * u * t * m[0] + t * t * c[0], u * u * a[1] + 2 * u * t * m[1] + t * t * c[1]]; };
   // A path: a curve from a to c that bows out at m, laid in strips; at(i) of its points for what stands along it.
@@ -169,7 +169,7 @@
 
   function park(b) {
     const ways = borders(b, { wide: 5.4,
-      edge(s, t, wide) { along(s, t, wide, 8, .35, (x, z, yaw, i, k) => { const r = b.rnd(), a = P.lean(b, x, z) * .1, [tx, tz] = a > .01 ? P.tilt(b, x, z, yaw, a) : [0, 0]; b.add(r < .09 ? 'park_rail_gap' : 'park_rail', x, z, yaw + (r < .09 && r > .05 ? PI : 0), k, 0, tx, tz); if (b.rnd() < .22) { const w = s.at(i * 7 + 12, s.edge + 1.2); b.add('weeds', w.x, w.z, b.rand(0, 6)); } }); },
+      edge(s, t, wide) { along(b, s, t, wide, 8, .35, (x, z, yaw, i, k) => { const r = b.rnd(), a = P.lean(b, x, z) * .1, [tx, tz] = a > .01 ? P.tilt(b, x, z, yaw, a) : [0, 0]; b.add(r < .09 ? 'park_rail_gap' : 'park_rail', x, z, yaw + (r < .09 && r > .05 ? PI : 0), k, 0, tx, tz); if (b.rnd() < .22) { const w = s.at(i * 7 + 12, s.edge + 1.2); b.add('weeds', w.x, w.z, b.rand(0, 6)); } }); },
       gate(s, t) { const p = s.at(t, s.edge + .35), id = `gate${b.bx}:${b.bz}${s.id}`; const { x, z, yaw } = p; b.add('park_gate', x, z, yaw); b.reserve(x, z, 3.4); if (b.rnd() < .75) { b.lamp(x, 3.6, z, GAS, .5, { id, group: 'park', reach: 13, power: .9, live: b.rnd() < .15 ? 1 : 0 }); b.whileLit(id, 'park_gate_glow', x, z, yaw); } if (b.rnd() < .5) { const n = s.at(t + 5.2, s.edge + 1.3); b.add('park_notice', n.x, n.z, n.yaw + PI); } } });
     // Which lawn: no two neighbours the same, and another round of them in another night.
     const turn = Math.floor(hash(b.seed, 5, 613, 1) * OFTEN.length), name = OFTEN[(((b.bx * 3 + b.bz * 4 + turn) % OFTEN.length) + OFTEN.length) % OFTEN.length];
@@ -216,7 +216,7 @@
     // A shed, its butt under the gutter, a bed before it.
     shed(b, g, { lit = .24, w = null } = {}) {
       const id = b.pick(['park_shed_a', 'park_shed_b']), e = b.rnd() < .5 ? -1 : 1, q = g.at(e * 2.8, -1.7), H = P.put(b, id, q[0], q[1], g.yaw + b.rand(-.06, .06), { lit, v: w, shut: .3 }); g.paint('grass', e * 2.8, -1.7, 2, 0, .4, true); g.paint('yard', e * 2.8, -1.5, 2, .8, .3);
-      g.set('park_butt', e * 2.8 - 2.15, -2.6, 0); g.set(b.pick(['park_pots', 'stuff_crates', 'park_pots', 'stuff_sacks']), e * 2.8 + (e > 0 ? 1.8 : 1.7), 1.1, b.rand(0, 6)); bed(g, -e * 2.4, -2); g.set(b.pick(['park_beans', 'park_dug', 'park_cabbages', 'park_beans_down']), -e * 2.4, -2); bed(g, -e * 2.4, .1); g.set(b.pick(['park_cabbages', 'park_sprouts', 'park_dug']), -e * 2.4, .1); if (H && b.rnd() < .5) g.set('stuff_chair', e * 2.8 - 1.3, .9, b.rand(-.5, .5)); g.grave(e * 2.8 - .2, 2.5); g.grave(e * 2.8 - .3, -4.7); return H;
+      g.set('park_butt', e * 2.8 - 2.15, -2.6, 0); g.set(b.pick(['park_pots', 'stuff_crates', 'park_pots', 'stuff_sacks']), e * 2.8 + (e > 0 ? 1.8 : 1.7), 1.1, b.rand(0, 6)); bed(g, -e * 2.4, -2); g.set(b.pick(['park_beans', 'park_dug', 'park_cabbages', 'park_beans_down']), -e * 2.4, -2); bed(g, -e * 2.4, .1); g.set(b.pick(['park_cabbages', 'park_sprouts', 'park_dug']), -e * 2.4, .1); if (H && b.rnd() < .5) g.set('stuff_chair', e * 2.8 + (id === 'park_shed_a' ? .75 : -1.3), .75, b.rand(-.5, .5)); g.grave(e * 2.8 - .2, 2.5); g.grave(e * 2.8 - .3, -4.7); return H;
     }
   };
   const USUAL = ['shed', 'beans', 'cabbages', 'dug', 'shed', 'frames', 'compost', 'beans', 'glass', 'fallow', 'cabbages', 'hens', 'hives'];
@@ -263,7 +263,7 @@
   function allot(b) {
     const mode = hash(b.bx, b.bz, 614, b.seed), ways = borders(b, { wide: 3.4,
       // Hedge along one street, doors and bedsteads along the next, a gap where they fell.
-      edge(s, t, wide) { const r = hash(s.line, s.along === 'x' ? b.bx : b.bz, 615, 5); if (r < .4) along(s, t, wide, 8, .35, (x, z, yaw, i, k) => b.add(b.rnd() < .16 ? 'park_rail_gap' : 'park_rail', x, z, yaw, k)); else along(s, t, wide, 7.3, .4, (x, z, yaw, i) => { const q = b.rnd(); if (q < .1) { b.add('weeds', x, z, yaw); b.add('bush_b', x + 1, z, yaw); return; } if (q < .26) { for (const u of [-2.42, 0, 2.42]) b.add('hedge_wild', x + Math.cos(yaw) * u, z - Math.sin(yaw) * u, yaw, 1); return; } const a = P.lean(b, x, z) * .12, [tx, tz] = a > .01 ? P.tilt(b, x, z, yaw, a) : [0, b.rand(-.02, .02)]; b.add('park_fence_long', x, z, yaw + (b.rnd() < .5 ? PI : 0), 1, 0, tx, tz); }); },
+      edge(s, t, wide) { const r = hash(s.line, s.along === 'x' ? b.bx : b.bz, 615, 5); if (r < .4) along(b, s, t, wide, 8, .35, (x, z, yaw, i, k) => b.add(b.rnd() < .16 ? 'park_rail_gap' : 'park_rail', x, z, yaw, k)); else along(b, s, t, wide, 7.3, .4, (x, z, yaw, i) => { const q = b.rnd(); if (q < .1) { b.add('weeds', x, z, yaw); b.add('bush_b', x + 1, z, yaw); return; } if (q < .26) { for (const u of [-2.42, 0, 2.42]) b.add('hedge_wild', x + Math.cos(yaw) * u, z - Math.sin(yaw) * u, yaw, 1); return; } const a = P.lean(b, x, z) * .12, [tx, tz] = a > .01 ? P.tilt(b, x, z, yaw, a) : [0, b.rand(-.02, .02)]; b.add('park_fence_long', x, z, yaw + (b.rnd() < .5 ? PI : 0), 1, 0, tx, tz); }); },
       gate(s, t) { const p = s.at(t, s.edge + .4), { x, z, yaw } = p; b.add('gate_yard_open', x, z, yaw); b.reserve(x, z, 2.2); const n = s.at(t + 3.4, s.edge + 1.4), nx = n.x, nz = n.z, ny = n.yaw; b.add('park_notice', nx, nz, ny + PI); if (b.rnd() < .5) { const l = s.at(t - 2.8, s.edge + 1.2); lampAt(b, l.x, l.z, l.yaw, { live: b.rnd() < .3 ? 1 : 0 }); } } });
     const turn = Math.floor(hash(b.seed, 7, 613, 1) * YARD.length), name = YARD[(((b.bx * 2 + b.bz * 3 + turn) % YARD.length) + YARD.length) % YARD.length], Y = YARDS[name];
     let cx = 64, cz = 64, found = false; for (let i = 0; i < 9 && !found; i++) { cx = 64 + [0, -7, 7, 0, 0, -13, 13, 0, 0][i]; cz = 64 + [0, 0, 0, -7, 7, 0, 0, -13, 13][i]; found = b.free(cx, cz, Y.r + 1, 2); }
@@ -291,6 +291,7 @@
     const rim = () => { const t = b.rand(5, 123), d = 4 + b.rnd() * 9; return b.pick([[t, d], [t, BLOCK - d], [d, t], [BLOCK - d, t]]); };
     sow(b, 5, () => b.pick(['tree_bare_a', 'tree_poplar', 'tree_bare_b', 'tree_willow']), { on: rim, keep: 2.6 }); sow(b, 9, () => b.pick(['bush_a', 'bush_b', 'weeds', 'weeds']), { on: rim, keep: 1.4 }); for (let i = 0; i < 6; i++) b.paint('wet', b.rand(8, 120), b.rand(8, 120), b.rand(2, 5), b.rand(.65, .9), .9);
     for (let i = 0, c = 0; i < 24 && c < 3; i++) { const x = b.rand(8, 120), z = b.rand(8, 120); if (b.free(x, z, 1.6, 2)) { grave(b, x, z); c++; } }
+    P.copse(b, { most: 3 });                             // (plots nobody has taken for years)
   }
 
   P.land('park', { name: 'The Park', ground: { grass: .92, mud: .12, wet: .32 }, make: park });

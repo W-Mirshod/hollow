@@ -9,7 +9,7 @@
 // not one picture read, for all that the ground knows of itself it has already read.
 //
 //   P.ground(env) -> what P.floor returns, and
-//     smears    { gain (uniform: how strong they are), stats { lamps }, guests }
+//     smears    { gain (.value: how strong they are), stats { lamps }, guests }
 //               guests: a list for lights that are no lamps of the world (flares, a car's, the helicopter's): push
 //               { x, y, z, r, g, b (a street lamp is 25, 9, 2), soft (.01: a point, .06: a window) }, move it, take it out again
 //     rain      uniform 0..1: how thick the drops fall that ring the puddles
@@ -36,7 +36,7 @@
   ];
   // How much of the smears each quality can have: lamps worked out for a pixel, lamps watched (many of them are behind
   // houses), metres. LONG, WIDE: how far a facet may lean along and across the way to the eye and still be drawn.
-  const SMEARS = { high: { lamps: 30, pool: 160, far: 230 }, medium: { lamps: 22, pool: 120, far: 190 }, low: { lamps: 14, pool: 56, far: 150 } }, LONG = .52, WIDE = .3;
+  const SMEARS = { high: { lamps: 22, pool: 160, far: 230 }, medium: { lamps: 15, pool: 120, far: 190 }, low: { lamps: 8, pool: 56, far: 150 } }, LONG = .52, WIDE = .3;
 
   /* ================================================================ what is drawn by arithmetic */
   // The nearest street each way as the shader knows it: its middle as a curve round the corner everything is measured from,
@@ -156,7 +156,7 @@
       return c.add(vec3(.030, .046, .036).mul(one.sub(open)));      // (in the tunnels it is their walls)
     };
     const def = {
-      layers: LAYERS, lie: .3, swell: .1, stain: .26, aniso: 3,
+      layers: LAYERS, frugal: true, lie: .3, swell: .1, stain: .26, aniso: 3,
       water: { mask: 'wet', level: .17, hollows: .8, color: [.004, .005, .006], ripple: .35 },
       sky: seen => above(normalize(seen.add(vec3(ripple.x, 0, ripple.y).mul(2))).toVar()),
       dress({ col, rough, tilt, mask, is, n, N, at, dist, eye, water, low }) {
@@ -213,31 +213,34 @@
   // asphalt does so the brighter the nearer r is to its own tilt. Seen low, r changes slowly along the line from the eye to
   // the lamp and fast across it: that is what draws a lamp out into a streak.
   function smear(env, wet) {
-    const { TSL, THREE, scene, plain } = env, { Fn, If, Loop, vec2, vec3, vec4, float, int, mix, max, abs, dot, sqrt, normalize, smoothstep, inverseSqrt, uniform } = TSL, one = float(1);
+    const { TSL, THREE, scene, plain } = env, { Fn, If, Loop, select, vec2, vec3, vec4, float, int, mix, max, abs, dot, sqrt, normalize, smoothstep, inverseSqrt, uniform } = TSL, one = float(1);
     let quality = env.quality || 'high', tier = SMEARS[quality] || SMEARS.high, world = null; const live = P.live && P.live(TSL), N = SMEARS.high.lamps, POOL = SMEARS.high.pool, GAIN = 15.5;
-    // three rows of four numbers a lamp: x, height, z, soft; its colour and how bright it is; the way from it to the eye, what
-    // the air leaves of it, how much of it is `live`
-    const data = Array.from({ length: N * 3 }, () => new THREE.Vector4()), rows = TSL.uniformArray(data), U = { eye: uniform(new THREE.Vector3()), gain: uniform(GAIN), many: uniform(0, 'int') };
+    // three rows of four numbers a lamp: the way from it to the eye, the middle of its streak along that way and half its length, all
+    // counted in half the streak's width; x, height, z, soft (and before the point how much of it is `live`, in eighths); its
+    // colour and how bright it is (what the air leaves of it, all counted in)
+    const data = Array.from({ length: N * 3 }, () => new THREE.Vector4()), rows = TSL.uniformArray(data), U = { eye: uniform(new THREE.Vector3()), many: uniform(0, 'int') }, gain = { value: GAIN };
 
     // Laid over the finished ground, one lamp after the other: a streak covers what is under it the more the brighter it is, up
     // to its lamp's own colour. So ten lamps down one street lie over each other without burning out to white; only still
     // water shows them as bright as they are.
     const over = () => Fn(() => {
       const c = TSL.output.toVar(), p = wet.at, v = vec3(U.eye.x.sub(p.x), U.eye.y, U.eye.z.sub(p.y)).toVar(), eye = v.mul(inverseSqrt(dot(v, v))).toVar(), nv = eye.y, cap = mix(float(2.4), float(.8), smoothstep(.022, .05, wet.lean)).toVar();
+      // First which streaks a pixel lies in at all (one row and two products each), a bit for each lamp; then only those, the
+      // dimmest first. (A slow machine walks through the whole inside of a loop whether its Ifs hold or not: what is dear must
+      // not stand in the long one.)
+      const mine = int(0).toVar();
       Loop({ start: int(0), end: U.many, type: 'int', condition: '<' }, ({ i }) => {
-        const A = rows.element(i.mul(3)).toVar(), C = rows.element(i.mul(3).add(2)).toVar();
-        // (most pixels lie beside most streaks: how far beside is told by two products, before anything dear is worked out)
-        If(abs(v.x.mul(C.y).sub(v.z.mul(C.x))).lessThan(A.w.add(WIDE).mul(max(A.y, v.y))), () => {
-          const l = vec3(A.x.sub(p.x), A.y, A.z.sub(p.y)).toVar(), near = dot(l, l).toVar(), toLamp = l.mul(inverseSqrt(near)).toVar(), h = eye.add(toLamp).toVar(), r = h.xz.div(h.y).toVar(), side = vec2(C.y.negate(), C.x);
-          const edge = one.sub(smoothstep(.45, 1, abs(dot(r, C.xy)).div(LONG))).mul(one.sub(smoothstep(.4, 1, abs(dot(r, side)).div(A.w.add(WIDE))))).toVar();
-          If(edge.greaterThan(.01), () => {
-            const B = rows.element(i.mul(3).add(1)).toVar(), q = r.sub(wet.tilt).toVar(), along = dot(q, C.xy), across = dot(q, side), sl = wet.lean.mul(1.55).add(A.w.mul(.4)).toVar(), sc = wet.lean.mul(.8).add(A.w).toVar(), f = along.mul(along).div(sl.mul(sl)).add(across.mul(across).div(sc.mul(sc))).add(1).toVar();
-            const nl = toLamp.y, k = one.sub(sqrt(dot(h, h)).mul(.5)).max(0).toVar(), k2 = k.mul(k), fres = k2.mul(k2).mul(k).mul(.96).add(.04), a2 = sl.mul(sl).toVar(), dull = one.sub(a2), shade = nl.mul(sqrt(nv.mul(nv).mul(dull).add(a2))).add(nv.mul(sqrt(nl.mul(nl).mul(dull).add(a2))));
-            let lit = fres.mul(nl).mul(C.z).mul(U.gain).mul(wet.carry).div(near.add(2).mul(f.mul(f)).mul(sl.mul(sc)).mul(shade).mul(Math.PI)).mul(B.w); if (live) lit = lit.mul(mix(one, live(TSL.modelWorldMatrix.mul(vec4(A.xyz, 1)).xyz), C.w));
-            const x = lit.div(cap).toVar(), cover = x.div(x.add(1)).mul(edge).toVar();
-            c.rgb.assign(mix(c.rgb, B.rgb.mul(cap), cover));
-          });
-        });
+        const C = rows.element(i.mul(3)); mine.addAssign(select(max(abs(v.x.mul(C.y).sub(v.z.mul(C.x))), abs(v.x.mul(C.x).add(v.z.mul(C.y)).sub(C.z)).div(C.w)).lessThan(1), int(1).shiftLeft(TSL.uint(i)), int(0)));
+      });
+      Loop({ start: int(0), end: int(N), type: 'int', condition: '<' }, () => {
+        const i = int(TSL.log2(max(float(mine.bitAnd(mine.negate())), 1)).add(.5)).mul(3).toVar(), here = TSL.step(1, float(mine)), C = normalize(rows.element(i).xy).toVar(), A = rows.element(i.add(1)).toVar(), B = rows.element(i.add(2)).toVar(), softly = TSL.fract(A.w).toVar();
+        const l = vec3(A.x.sub(p.x), A.y, A.z.sub(p.y)).toVar(), near = dot(l, l).toVar(), toLamp = l.mul(inverseSqrt(near)).toVar(), h = eye.add(toLamp).toVar(), r = h.xz.div(h.y).toVar(), side = vec2(C.y.negate(), C.x);
+        const edge = one.sub(smoothstep(.45, 1, abs(dot(r, C)).div(LONG))).mul(one.sub(smoothstep(.4, 1, abs(dot(r, side)).div(softly.add(WIDE)))));
+        const q = r.sub(wet.tilt).toVar(), along = dot(q, C), across = dot(q, side), sl = wet.lean.mul(1.55).add(softly.mul(.4)).toVar(), sc = wet.lean.mul(.8).add(softly).toVar(), f = along.mul(along).div(sl.mul(sl)).add(across.mul(across).div(sc.mul(sc))).add(1).toVar();
+        const nl = toLamp.y, k = one.sub(sqrt(dot(h, h)).mul(.5)).max(0).toVar(), k2 = k.mul(k), fres = k2.mul(k2).mul(k).mul(.96).add(.04), a2 = sl.mul(sl).toVar(), dull = one.sub(a2), shade = nl.mul(sqrt(nv.mul(nv).mul(dull).add(a2))).add(nv.mul(sqrt(nl.mul(nl).mul(dull).add(a2))));
+        let lit = fres.mul(nl).mul(wet.carry).mul(B.w).div(near.add(2).mul(f.mul(f)).mul(sl.mul(sc)).mul(shade).mul(Math.PI)); if (live) lit = lit.mul(mix(one, live(TSL.modelWorldMatrix.mul(vec4(A.xyz, 1)).xyz), TSL.floor(A.w).div(8)));
+        const x = lit.div(cap).toVar();
+        c.rgb.assign(mix(c.rgb, B.rgb.mul(cap), x.div(x.add(1)).mul(edge).mul(here))); mine.assign(mine.bitAnd(mine.sub(1))); If(mine.lessThan(1), () => { TSL.Break(); });
       });
       return c;
     })();
@@ -287,9 +290,16 @@
       stats.lamps = U.many.value = n; const thick = (scene.fog ? scene.fog.density : 0) * .8;
       for (let i = 0; i < n; i++) {
         const s = best[i], k = much[i], y = Math.max(.1, s.y), dx = eye.x - s.x, dz = eye.z - s.z, d = Math.sqrt(dx * dx + dz * dz) || 1, m = Math.sqrt(d * d + (y + eye.y) * (y + eye.y)) * thick, top = Math.max(s.r, s.g, s.b, 1e-4);
-        data[i * 3].set(s.x - x, y, s.z - z, s.soft || .01); data[i * 3 + 1].set(s.r / top, s.g / top, s.b / top, top * k); data[i * 3 + 2].set(dx / d, dz / d, .5 * Math.exp(-m * m), beats[i]);
+        // (the streak ends where the ground would have to lean by more than LONG: found by halving, along the line from the eye to the lamp)
+        const w = ((s.soft || .01) + WIDE) * Math.max(y, eye.y), lo = ends(-LONG * 1.2, eye.y, y, d), hi = ends(LONG * 1.2, eye.y, y, d);
+        data[i * 3].set(dx / d / w, dz / d / w, (lo + hi) / 2 / w, (hi - lo) / 2 / w); data[i * 3 + 1].set(s.x - x, y, s.z - z, Math.min(.9, s.soft || .01) + Math.round(beats[i] * 8)); data[i * 3 + 2].set(s.r / top, s.g / top, s.b / top, top * k * gain.value * .5 * Math.exp(-m * m));
       }
       U.eye.value.set(eye.x - x, eye.y, eye.z - z);
+    }
+    // How far from the eye (e high) towards a lamp (y high, d off) the ground must lean by r to throw it here.
+    function ends(r, e, y, d) {
+      let a = -40, b = d + 40; for (let i = 0; i < 13; i++) { const t = (a + b) / 2, u = 1 / Math.sqrt(t * t + e * e), v = 1 / Math.sqrt((d - t) * (d - t) + y * y); if ((t * u - (d - t) * v) / (e * u + y * v) < r) a = t; else b = t; }
+      return (a + b) / 2;
     }
     // The strongest of them, brightest last: how bright each is where the ground mirrors it, on the best of wet stones. What
     // is dimmer there than the ground itself is let go.
@@ -310,7 +320,7 @@
       best[i] = s; much[i] = k; rank[i] = v; beats[i] = beat; return n;
     }
     return {
-      over, gain: U.gain, many: U.many, stats, guests, update,
+      over, gain, many: U.many, stats, guests, update,
       use(w) { world = w; taken.clear(); for (const s of seats) { s.lamp = null; s.seen = 0; } wait = 0; },
       setQuality(q) { if (q === quality) return; quality = q; tier = SMEARS[q] || SMEARS.high; for (let i = tier.pool; i < POOL; i++) if (seats[i].lamp) { taken.delete(seats[i].lamp); seats[i].lamp = null; } wait = 0; }
     };

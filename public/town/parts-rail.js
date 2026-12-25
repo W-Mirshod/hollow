@@ -80,7 +80,7 @@
     in: [['z', WEST, -4, 4, .16, []], ['z', PARCELS, -4, 4, .16, [[-2.6, .95, 0, 2.05, 'arch'], [.4, .8, 1.05, 1.8, 'open'], [1.9, .8, 1.05, 1.8, 'open']]], ['z', HALL, -4, 4, .16, [[-2.4, 1.1, 0, 2.2, 'arch']]], ['z', WAIT, -4, 4, .16, []]],
     zones: [['lamps', -17, -4.3, WEST, 4.3], ['parcels', WEST, -4.3, PARCELS, 4.3], ['hall', PARCELS, -4.3, HALL, 4.3], ['wait', HALL, -4.3, WAIT, 4.3], ['master', WAIT, -4.3, 17, 4.3]],
     doors: [{ x: -14.525, z: -4.15, yaw: PI, open: 1.9 }, { x: 6.0, z: -4.15, yaw: PI, open: 2.2, leaf: 'leaf_glazed' }, { x: 13.275, z: -4.15, yaw: PI, open: 1.7 }],
-    lamps: [{ x: 7.9, y: 2.75, z: .6, power: .95, reach: 12 }, { x: 10.6, y: .5, z: .7, power: .75, reach: 7, color: [1, .36, .1], live: 1, size: .01, bare: true }, { x: -.5, y: 2.85, z: .2, power: .85, reach: 11 }, { x: -9.2, y: 2.75, z: .4, power: .75, reach: 10 }],
+    lamps: [{ x: 7.9, y: 2.75, z: .6, power: 1.1, reach: 13 }, { x: 10.6, y: .5, z: .7, power: .75, reach: 7, color: [1, .36, .1], live: 1, size: .01, bare: true }, { x: -.5, y: 2.85, z: .2, power: 1.05, reach: 13 }, { x: -9.2, y: 2.75, z: .4, power: 1.05, reach: 12 }],
     rooms: [{ id: 'wait', x: 7.9, z: 0, hx: 3.2, hz: 3.4 }, { id: 'hall', x: -.5, z: 0, hx: 4, hz: 3.4 }, { id: 'parcels', x: -9.2, z: 0, hx: 3.4, hz: 3.4 }, { id: 'lamps', x: -15, z: 0, hx: 1.4, hz: 3.2 }, { id: 'master', x: 14.2, z: 0, hx: 1.8, hz: 3.2 }], finds: [[-15.9, .6], [15.4, 2.2]], lits: ['a'],
     insides: { a: [
       // the lamp room: shelves of hand lamps (drawn in build/rail.mjs)

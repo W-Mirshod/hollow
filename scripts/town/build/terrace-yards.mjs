@@ -124,7 +124,8 @@ function hung(s, q, L, sag, seed, share = .8, y0 = 0) {
 }
 function line(s, q, a, b, seed, share = .7) { if (q === 2) return; const L = Math.hypot(b[0] - a[0], b[2] - a[2]), W = new Shape(); hung(W, q, L, .14, seed, share); s.join(W, { at: a, rot: [0, -Math.atan2(b[2] - a[2], b[0] - a[0]), Math.atan2(b[1] - a[1], L)] }); }
 for (const [n, seed, share] of [['a', 3, .95], ['b', 18, .75]]) parts['terr_wash_' + n] = () => levels((s, q) => { const W = new Shape(); hung(W, q, 4.8, .16, seed, share); s.join(W, { at: [-2.4, 0, 0] }); });
-parts.terr_post = () => shaded(levels((s, q) => { s.add(tube([[0, 0, 0, .055], [.02, 2.42, .01, .045]], q ? 4 : 7), 'planks', { tint: WOOD }); if (!q) s.add(cylinder(.02, .16, 5), 'iron', { at: [.02, 2.3, .03], rot: [PI / 2.4, 0, 0], tint: IRON }); }));
+// (it ends at its line: a post that stands up past a line looks like a cross from afar)
+parts.terr_post = () => shaded(levels((s, q) => { s.add(tube([[0, 0, 0, .055], [.02, 2.33, .01, .045]], q ? 4 : 7), 'planks', { tint: WOOD }); if (!q) s.add(cylinder(.02, .16, 5), 'iron', { at: [.02, 2.24, .05], rot: [PI / 2.4, 0, 0], tint: IRON }); }));
 
 /* ---------------------------------------------------------------- before the houses */
 // Privet, clipped once: a dark body and tufts all over it.

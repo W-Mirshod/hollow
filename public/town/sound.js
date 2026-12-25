@@ -608,7 +608,7 @@
     function play(name, x, y, z, opts) { if (!Object.prototype.hasOwnProperty.call(EVENTS, name) || ended || !g || !complete) return false; const ok = v => v === undefined || v === null || Number.isFinite(v); if (!ok(x) || !ok(y) || !ok(z)) return false; const nowhere = x === undefined || x === null || z === undefined || z === null; EVENTS[name](nowhere ? me.x : x, y ?? undefined, nowhere ? me.z : z, opts || NO, nowhere); return true; }
     const NO = Object.freeze({}); let steppedX = 0, steppedZ = 0;
     // (asked at a shot, too: only who has moved has stepped)
-    function step(x, z) { if (!g || !world || me.under && me.wet < .5) return; if (Math.abs(x - steppedX) + Math.abs(z - steppedZ) < .5) return; steppedX = x; steppedZ = z; const w = roofAt(x, z) ? 0 : mask('wet', x, z); if (w < .34) return; sound3('splash', 2, x, .05, z, { gain: .05 + .3 * ((w - .34) / .66) ** 1.5, ref: 2.4, roll: 1, top: 3500 + 7000 * w, send: .12, rate: R(.88, 1.12), roof: me.roof }); }
+    function step(x, z) { if (!g || !world || me.under && me.wet < .5) return; if (Math.abs(x - steppedX) + Math.abs(z - steppedZ) < .5) return; steppedX = x; steppedZ = z; const deep = isUnder(z) ? 0 : P.waterAt(x, z), w = deep > .06 ? Math.min(1, .5 + deep) : roofAt(x, z) ? 0 : mask('wet', x, z); if (w < .34) return; sound3('splash', 2, x, .05, z, { gain: .05 + .3 * ((w - .34) / .66) ** 1.5, ref: 2.4, roll: 1, top: 3500 + 7000 * w, send: .12, rate: R(.88, 1.12), roof: me.roof }); }
 
     /* ---------------------------------------------------------------- on and off */
     // Everything sinks in a tenth of a second and is taken apart; the next update() begins anew.
@@ -632,9 +632,9 @@
     return (c < 4 ? m.a : m.b)[((Math.floor(z - b.z0) & 127) * B + (Math.floor(x - b.x0) & 127)) * 4 + (c & 3)] / 255;
   }
   // Streets, setts, flags and vaults ring alike ('concrete'); grass, mud and gravel swallow a step; a house has its boards behind and
-  // a carpet in the front room.
+  // a carpet in the front room. In standing water the ground is only a dull knock below the splash.
   function footing(world, x, z) {
-    if (isUnder(z) || !world) return 'concrete'; const b = world.has(Math.floor(x / P.BLOCK), Math.floor(z / P.BLOCK)) && world.at(x, z); if (!b) return 'concrete'; const r = b.roofs;
+    if (isUnder(z) || !world) return 'concrete'; if (P.waterAt(x, z) > .12) return 'grass'; const b = world.has(Math.floor(x / P.BLOCK), Math.floor(z / P.BLOCK)) && world.at(x, z); if (!b) return 'concrete'; const r = b.roofs;
     for (let i = 0; i < r.length; i += 7) { const dx = x - r[i], dz = z - r[i + 1], u = dx * r[i + 4] - dz * r[i + 5], v = dx * r[i + 5] + dz * r[i + 4]; if (Math.abs(u) < r[i + 2] && Math.abs(v) < r[i + 3]) return r[i + 2] > 9 || r[i + 3] > 9 ? 'concrete' : v > .4 && P.hash(Math.round(r[i]), Math.round(r[i + 1]), 78, world.seed) < .6 ? 'carpet' : 'wood'; }
     const hard = Math.max(masked(world, 'asphalt', x, z), masked(world, 'cobble', x, z), masked(world, 'pave', x, z), masked(world, 'yard', x, z)), soft = Math.max(masked(world, 'grass', x, z), masked(world, 'mud', x, z), masked(world, 'gravel', x, z)); return soft > .4 && soft > hard ? 'grass' : 'concrete';
   }

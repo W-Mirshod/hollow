@@ -188,6 +188,9 @@ if (atlas.length > 24) warn('skins', `${atlas.length} atlas skins, at most 24 fi
 // says (so many to one). Shapes lie one behind another, some fifty to a view, so the description stays short; three's
 // loader unpacks a view in one go.
 const GRAIN = { tile: 256, atlas: 4096, color: 42 };
+// (rooms, however large, and the town's great houses: a paper on a desk, the dial of a clock, a picture painted on a wall lie
+// closer on what bears them than a tower's grain would keep apart)
+const ROOM = /_in(_[a-z]\w*)?$|^(civ|care|mark|rail|wat)_/;
 function glb(list) {
   const j = { asset: { version: '2.0', generator: 'scripts/plain/pack.mjs' }, extensionsUsed: ['KHR_mesh_quantization', 'KHR_meshopt_compression'], extensionsRequired: ['KHR_mesh_quantization', 'KHR_meshopt_compression'], scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], accessors: [], bufferViews: [], buffers: [{ byteLength: 0 }, { byteLength: 0, extensions: { KHR_meshopt_compression: { fallback: true } } }] };
   const packed = []; let at = 0, whole = 0;
@@ -200,7 +203,7 @@ function glb(list) {
   for (let k = 0; k < list.length; k += 48) {
     const some = list.slice(k, k + 48), P = [], N = [], U = [], C = [], L = [], I = [[], []], from = j.accessors.length; let v = 0; const i0 = [0, 0];
     for (const { name, lod, set, size, g } of some) {
-      const V = g.p.length / 3, grain = size > 25 ? 128 : size > 12 ? 256 : size > 3 ? 512 : 1024, big = V > 65535 ? 1 : 0, p = new Int16Array(V * 4), n = new Int8Array(V * 4), u = new Int16Array(V * 2), c = new Uint8Array(V * 4), l = new Uint8Array(V * 4), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      const V = g.p.length / 3, grain = size > 12 && size < 60 && ROOM.test(name) ? 512 : size > 25 ? 128 : size > 12 ? 256 : size > 3 ? 512 : 1024, big = V > 65535 ? 1 : 0, p = new Int16Array(V * 4), n = new Int8Array(V * 4), u = new Int16Array(V * 2), c = new Uint8Array(V * 4), l = new Uint8Array(V * 4), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
       // (a tiled surface may be pushed along by whole repeats: brought near nothing, its numbers stay small)
       const push = [0, 1].map(q => { if (set === 'atlas') return 0; let a = 1e9, b = -1e9; for (let e = 0; e < V; e++) { a = Math.min(a, g.uv[e * 2 + q]); b = Math.max(b, g.uv[e * 2 + q]); } if ((b - a) * GRAIN.tile > 65000) warn(name, 'its surface repeats too often for whole numbers'); return Math.round((a + b) / 2); });
       for (let e = 0; e < V; e++) {

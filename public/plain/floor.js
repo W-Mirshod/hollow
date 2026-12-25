@@ -18,6 +18,8 @@
 //   water    { mask: 'wet', level: 0, hollows: .75, color: [r, g, b], ripple: 1 }: where it stands, black, a mirror of the sky.
 //            level: more or less of it; hollows: how much the lie of the land decides (0: only the mask). false: none.
 //   lie, swell, stain   how uneven the land looks near and far, and how much its colour drifts (.3, .26, .36)
+//   frugal   true: a pixel where two grounds meet shows one of them, chosen by a grain (not both mixed), and the two noises are read
+//            once each at the detail that fits, not stretched: a slow machine pays for every read a pixel might have needed
 //   aniso    how many reads a surface may take to stay sharp seen at a slant (8): the dearest thing about it on a slow machine
 //   dress    ({ TSL, col, rough, tilt, glow, metal, mask, is, n, N, at, dist, eye, water, low }) -> nothing: may assign to
 //            col, rough, tilt (the slope, east and south) and glow (light it gives off). is(i): layer i's share here.
@@ -146,7 +148,7 @@
   /* ================================================================ the ground of a realm */
   function floor(P, env, def) {
     const { THREE, TSL, scene, camera, plain } = env, LAYERS = def.layers, water = def.water === false ? null : { mask: 'wet', level: 0, hollows: .75, color: [.010, .010, .008], ripple: 1, ...def.water };
-    const { Fn, If, positionGeometry, cameraViewMatrix, vec2, vec3, vec4, float, int, mix, select, sin, step, smoothstep, clamp, abs, max, min, pow, sqrt, exp, dot, length, normalize, texture, varying, property, uniform, time, dFdx, dFdy } = TSL;
+    const frugal = !!def.frugal, { Fn, If, log2, positionGeometry, cameraViewMatrix, vec2, vec3, vec4, float, int, mix, select, sin, step, smoothstep, clamp, abs, max, min, pow, sqrt, exp, dot, length, normalize, texture, varying, property, uniform, time, dFdx, dFdy } = TSL;
     if (LAYERS.length < 2 || LAYERS.length > 9) throw new Error(P.id + ': a floor has two to nine layers');
     const fit = (period, v) => period / Math.max(1, Math.round(period / v)), S = LAYERS.map(l => { const tile = fit(SMALL, l.tile || 2.5); return { rag: .5, soaks: 1, lie: 1, metal: 0, ...l, at: l.at || [.3, .6], tile, turned: l.turned === 0 ? 0 : fit(12.8, l.turned || tile * 1.27) }; });
     const group = new THREE.Group(); group.name = P.id + '-ground'; (plain.group.parent || scene).add(group);
@@ -164,8 +166,10 @@
       const read = (arr, st, layer, gx, gy) => { const t = texture(arr, st).depth(layer).grad(gx, gy); cloth.samplers.push(t); return t; };
       m.colorNode = Fn(() => {
         const p = place.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), w = p.add(U.big).div(WINDOW), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
-        const a = texture(plain.masks.a, w).toVar(), b = texture(plain.masks.b, w).toVar(), mask = name => { const i = P.CHANNELS[name]; if (i === undefined) throw new Error(P.id + ': the ground has no mask named ' + name); return (i < 4 ? a : b)['xyzw'[i & 3]]; };
-        const n = texture(NOISE, p.add(U.small).div(SMALL)).toVar(), N = (low ? vec4(.5, .5, n.a, n.b) : texture(NOISE, turn(p.add(U.big)).div(204.8))).toVar();
+        const a = texture(plain.masks.a, w).level(0).toVar(), b = texture(plain.masks.b, w).level(0).toVar(), mask = name => { const i = P.CHANNELS[name]; if (i === undefined) throw new Error(P.id + ': the ground has no mask named ' + name); return (i < 4 ? a : b)['xyzw'[i & 3]]; };
+        // (frugal: the finer picture that fits half a pixel's length, read once; else as sharp as the machine can)
+        const wide = frugal ? log2(max(dot(dx, dx), dot(dy, dy)).max(1e-8)).mul(.5).sub(1).toVar() : null, noise = (at, metres) => frugal ? texture(NOISE, at.div(metres)).level(wide.sub(Math.log2(metres / 256)).clamp(0, 7)) : texture(NOISE, at.div(metres));
+        const n = noise(p.add(U.small), SMALL).toVar(), N = (low ? vec4(.5, .5, n.a, n.b) : noise(turn(p.add(U.big)), 204.8)).toVar();
         const fray = n.a.sub(.5).mul(.9).add(n.b.sub(.5).mul(.7)).toVar();       // what breaks every border: blotches of a metre or two and the lie of the ground
 
         // Who has the most to say here, and who comes second; each layer covers those under it.
@@ -196,9 +200,11 @@
           return { st: lay(small).mul(k).add(select(t, vec2(.5, .31), vec2(0))), gx: lay(dx).mul(k), gy: lay(dy).mul(k), rows };
         };
         const relief = (d, t, q) => { const v = d.xy.mul(2).sub(1); return select(t, select(q.rows, vec2(v.x.negate(), v.y), back(v)), v); };
-        const q1 = sample(top, turned), L1 = int(top.y.add(.5)), c = read(cloth.color, q1.st, L1, q1.gx, q1.gy).toVar(), d = (low ? vec4(.5, .5, .75, 1) : read(cloth.detail, q1.st, L1, q1.gx, q1.gy)).toVar();
-        const slope = (low ? vec2(0) : relief(d, turned, q1)).toVar(), k = float(0).toVar();
-        If(part.greaterThan(.02).and(pool.lessThan(.025)), () => {       // (under a closed film of water nobody sees the bed)
+        // (frugal: which of the two this pixel shows is settled before anything is read, by a grain where they meet)
+        const pick = frugal ? smoothstep(.42, .58, part).greaterThan(TSL.interleavedGradientNoise(TSL.screenCoordinate.xy)).toVar() : null, seen = frugal ? select(pick, other, top).toVar() : top, tseen = frugal ? select(pick, oturned, turned).toVar() : turned;
+        const q1 = sample(seen, tseen), L1 = int(seen.y.add(.5)), c = read(cloth.color, q1.st, L1, q1.gx, q1.gy).toVar(), d = (low ? vec4(.5, .5, .75, 1) : read(cloth.detail, q1.st, L1, q1.gx, q1.gy)).toVar();
+        const slope = (low ? vec2(0) : relief(d, tseen, q1)).toVar(), k = float(0).toVar();
+        if (!frugal) If(part.greaterThan(.02).and(pool.lessThan(.025)), () => {       // (under a closed film of water nobody sees the bed)
           const q2 = sample(other, oturned), L2 = int(other.y.add(.5)), c2 = read(cloth.color, q2.st, L2, q2.gx, q2.gy).toVar();
           // the higher texel of the two stands: stones out of mud, a crumbled edge instead of a soft one
           k.assign(smoothstep(.42, .58, part.add(c2.a.sub(c.a).mul(min(part.mul(1.7), .75)))));
@@ -209,7 +215,7 @@
           const hx = dFdx(c.a), hy = dFdy(c.a), det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x)), g = vec2(hx.mul(dy.y).sub(hy.mul(dx.y)), hy.mul(dx.x).sub(hx.mul(dy.x))).div(select(abs(det).lessThan(1e-9), float(1e-9), det));
           slope.assign(clamp(g.mul(-.006), -.35, .35).mul(one.sub(smoothstep(4, 13, dist))));
         }
-        const is = i => mix(step(abs(top.y.sub(i)), .5), step(abs(other.y.sub(i)), .5), k), each = f => mix(row(top.y, f), row(other.y, f), k);
+        const is = i => frugal ? step(abs(seen.y.sub(i)), .5) : mix(step(abs(top.y.sub(i)), .5), step(abs(other.y.sub(i)), .5), k), each = f => frugal ? row(seen.y, f) : mix(row(top.y, f), row(other.y, f), k);
         const col = c.rgb.toVar(), rough = d.z.toVar(), metal = each(l => l.metal).toVar(), uneven = each(l => l.lie).toVar();
         col.mulAssign(N.a.sub(.5).add(n.a.sub(.5).mul(.55)).mul(STAIN).add(1));                          // broad stains, so that no field is one colour
         // Damp darkens and smooths, before the water stands.
@@ -238,7 +244,7 @@
         return col;
       })();
       m.normalNode = cameraViewMatrix.mul(vec4(gN, 0)).xyz; m.roughnessNode = gR; m.emissiveNode = gE; if (S.some(l => l.metal)) m.metalnessNode = gM;
-      return m;
+      return plain.sober ? plain.sober(m) : m;
     }
     const mats = {}, wear = q => { const k = q === 'low' ? 'low' : 'full'; mesh.material = mats[k] || (mats[k] = material(k === 'low')); quality = q; };
     const mesh = new THREE.Mesh(disc(THREE), null); mesh.name = group.name; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.visible = false; mesh.renderOrder = 2; group.add(mesh);

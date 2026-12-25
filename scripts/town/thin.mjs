@@ -41,7 +41,8 @@ function cut(name, g, house) {
       // (two rays, not one: one may slip through where two faces do not quite meet)
       for (let q = 0; q < RAYS.length && open < 2; q++) { const [x, y, z] = RAYS[q]; ray.direction.set(0, 0, 0).addScaledVector(u, x).addScaledVector(n, y).addScaledVector(w, z); if (free()) open++; }
     }
-    if (open > 1) out.push(g.i[t], g.i[t + 1], g.i[t + 2]);
+    // (nobody sees the sheets that hang over a ceiling, but the moon does: without them it shines along the top of every wall, house.mjs, shell())
+    if (open > 1 || n.y < -.98 && area > 9 && Math.min(a.y, b.y, c.y) > 1.5) out.push(g.i[t], g.i[t + 1], g.i[t + 2]);
   }
   return out.length >= 12 ? out : g.i;
 }

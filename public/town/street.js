@@ -93,7 +93,8 @@
     const L = LAMPS[lamp] || LAMPS.lamp_post, power = more.power ?? L.power, reach = more.reach ?? L.reach, off = first ?? (s.id === 'n' || s.id === 'w' ? every * .25 : every * .75);
     for (let t = off, i = 0; t < BLOCK; t += every, i++) {
       if (t < s.from + .5 || t > s.to - .5) continue;
-      p = s.at(t, s.half + .45); x = p.x; z = p.z; const yaw = p.yaw, r = b.rnd(), a = lean(b, x, z) * .22, [tx, tz] = a ? tilt(b, x, z, yaw, a) : r < dead * .12 ? [b.rand(-.1, .06), b.rand(-.1, .1)] : [0, 0];
+      p = s.at(t, s.half + .45); x = p.x; z = p.z; if (P.foldDepth(b.x0 + x, b.z0 + z) < 3) continue;      // (where the paper of the Fold already rises, its own lamps stand)
+      const yaw = p.yaw, r = b.rnd(), a = lean(b, x, z) * .22, [tx, tz] = a ? tilt(b, x, z, yaw, a) : r < dead * .12 ? [b.rand(-.1, .06), b.rand(-.1, .1)] : [0, 0];
       if (r < dead) { b.add(r < dead * .5 && P.PARTS.has(lamp + '_dead') ? lamp + '_dead' : lamp, x, z, yaw, 1, 0, tx, tz); continue; }
       b.add(lamp, x, z, yaw, 1, 0, tx, tz); p = s.at(t, s.half + .45 - L.out); const id = `s${b.bx}:${b.bz}${s.id}${i}`;
       b.lamp(p.x, L.y, p.z, color, L.size, { id, group, reach, power, live: r > 1 - live ? 1 : 0 });

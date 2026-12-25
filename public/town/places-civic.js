@@ -44,7 +44,7 @@
     k.lamp('cinema:foyer', 0, 3.45, 17.2, WARM, 1.5, 14, { group: 'cinema', live: .4 }); k.lamp('cinema:foyer', 0, 1.9, 20.45, WARM, .4, 4, { group: 'cinema', live: .4 });
     // The picture. Its light goes down the hall and finds whoever sits there.
     k.lamp('cinema:screen', 0, 4.4, C.screen.z + 5.6, PALE, 20, 29, { live: .7, group: 'cinema' }); k.lit('cinema:screen', 'civ_screen_glow', 0, C.screen.z + .03, 0, C.screen.y0);
-    k.lamp('cinema:back', 3.4, 2.35, -21.7, SODIUM, .75, 9, { live: 1, group: 'cinema', size: .3 }); for (const e of [-1, 1]) k.lamp('cinema:exit', e * 10.2, 2.75, -13.6, GAS, .35, 6, { group: 'cinema' });
+    k.lamp('cinema:back', 3.4, 2.35, -21.7, SODIUM, 2.2, 15, { live: .6, group: 'cinema', size: .3 }); k.lamp('cinema:back', -7.4, 2.6, -20.4, [1, .62, .3], 1, 10, { live: .4, group: 'cinema' }); for (const e of [-1, 1]) k.lamp('cinema:exit', e * 10.2, 2.75, -13.6, GAS, .35, 6, { group: 'cinema' });
     k.add('tun_fuse', C.fuse.x, C.fuse.z);
     // Two hundred and forty seats, and those who kept theirs.
     const taken = []; for (const z of C.rows) for (const x of C.blocks) k.add('civ_row', x, z, PI);
@@ -69,7 +69,7 @@
     k.lamp('arcade:gallery', 0, 4.1, 11, WARM, 3.6, 18, { group: 'arcade', live: .7, size: .5 }); k.lit('arcade:gallery', 'civ_arcade_glow', 0, 0);
     { const p = k.at(0, -4.5); k.lamp('arcade:case', CASE.x, 2.05, CASE.z + 1.1, WARM, 1.5, 12, { group: 'house', house: [ARC.x + p.x, ARC.z + p.z, ARC.yaw, 5, 3.3] }); k.lamp('arcade:case', CASE.x, 2.9, CASE.z - 1.6, [1, .44, .16], .9, 9, { group: 'house' }); k.lit('arcade:case', 'civ_case_glow', 0, 0); }
     for (const z of [10.6, 6.25, 1.9]) { k.add('civ_machines', 6.42, z, -H); k.lit('arcade:machines', 'civ_machines_glow', 6.42, z, -H); } for (const [z, c] of [[8.6, [1, .5, .24]], [3.4, [.55, .8, .72]]]) k.lamp('arcade:machines', 5.2, 1.7, z, c, 1.5, 8, { group: 'arcade', live: .8 });
-    k.lamp('arcade:shop', -5.4, 1.7, 14.2, WARM, .55, 7, { group: 'arcade', live: .4 }); k.lamp('arcade:mirrors', -1.2, 2.6, -15.1, PALE, 2.6, 13, { group: 'arcade', live: 1 }); k.lamp('arcade:mirrors', 3.6, 2.7, -21.4, PALE, .9, 9, { group: 'arcade' });
+    k.lamp('arcade:shop', -5.4, 1.7, 14.2, WARM, 1, 9, { group: 'arcade', live: .4 }); k.lamp('arcade:shop', -5, 1.75, 3.5, [1, .74, .42], .8, 8, { group: 'arcade' }); k.lamp('arcade:mirrors', -1.2, 2.6, -15.1, PALE, 2.6, 13, { group: 'arcade', live: 1 }); k.lamp('arcade:mirrors', 3.6, 2.7, -21.4, PALE, .9, 9, { group: 'arcade' });
     for (const [x, z, turn] of [[-2.38, 16.45, H - 1.9], [-2.38, 2.95, H - 1.5], [2.38, 18.25, -H - 1.7]]) k.add('leaf_shop', x, z, turn); k.add('leaf_steel', 4.34, -22.9, PI + 1.25);
     k.add('lamp_wall', 1.6, -23.02, PI, 2.5); k.lamp('arcade:yard', 1.6, 2.86, -23.5, SODIUM, .8, 12, { group: 'street', size: .7 }); k.lit('arcade:yard', 'lamp_wall_glow', 1.6, -23.02, PI, 2.5);
     k.add('stuff_rocking_horse', .9, 21.2, .5); k.add('stuff_crates', -5.6, -24.1, .05); k.add('bin_bags', -2.4, -24.1, .3); k.add('stuff_box', -1.7, 20.4, .5); k.add('litter', .6, 14, 1.1); k.add('glass_spill', .5, 17.2, .7); k.add('glass_spill', -.9, 9.4, 2.2); k.add('stuff_wheelchair', -1.55, -2.2, 2.7);
@@ -89,7 +89,7 @@
     k.lamp('baths:door', 0, 2.95, 24.1, GAS, 2, 15, { group: 'baths', size: 0 }); for (const e of [-1, 1]) k.lamp('baths:door', e * 2.15, 2.95, 23.7, GAS, .12, 4, { group: 'baths', size: .7 }); k.lit('baths:door', 'civ_baths_glow', 0, 0); k.lamp('baths:door', 0, 2.3, 18.4, WARM, 1, 9, { group: 'baths' });
     k.lamp('baths:hall', 0, 5.6, 4.6, [.72, .9, .82], 7.5, 21, { group: 'baths', size: .9 }); k.lamp('baths:hall', 0, 4.4, -8.6, [.72, .9, .82], 2, 15, { group: 'baths', live: 1, size: .5 });
     k.lamp('baths:slip', -8.4, 2.5, 18, PALE, .7, 8, { group: 'baths', live: 1 });
-    k.lamp('baths:boiler', 6.8, 1, -16.5, FIRE, 2.1, 12, { group: 'baths', live: .8 }); k.lit('baths:boiler', 'civ_boiler_glow', 0, 0); k.lamp('baths:work', .9, 2.5, -21.6, WARM, .5, 7, { group: 'baths', live: .3, size: .25 });
+    k.lamp('baths:boiler', 6.8, 1, -16.5, FIRE, 2.1, 12, { group: 'baths', live: .8 }); k.lit('baths:boiler', 'civ_boiler_glow', 0, 0); k.lamp('baths:work', .9, 2.5, -21.6, WARM, .9, 9, { group: 'baths', live: .3, size: .25 }); k.lamp('baths:work', -6.4, 2.7, -18.6, [1, .72, .4], 2.2, 14, { group: 'baths', size: .3 }); k.lamp('baths:slip', 9.4, 2.7, 18.4, [.78, .9, .8], 1.1, 11, { group: 'baths', size: .3 });
     k.add('tun_fuse', B.fuse.x, B.fuse.z);
     for (const [x, n] of [[-7.2, 0], [-6.3, 1], [5.4, 0]]) k.add(n ? 'civ_sitter_b' : 'civ_sitter', x, 13.65, PI, B.balcony.y + .02);
     pair(k, 'baths:door', 0, 22.86, -1.35, -.5, 1.14); k.add('leaf_steel', -11.52, -12.55, -H - 1.3); k.add('leaf_steel', -6.4, -22.86, PI + 1.5);

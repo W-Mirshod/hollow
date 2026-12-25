@@ -104,7 +104,7 @@
       h.put(what, t, 6.7, PI, 0, 1, what === 'rail_fence' ? b.rand(-.05, .05) : 0); for (const u of [-3, -1, 1, 3]) h.keep(t + u, 6.7, .7); run++; if (b.rnd() < .3) weeds(b, h, t + b.rand(-3, 3), 5.5);
     }
     /* cables beside the rails; wires on poles over the fence; pools, soft places in the ballast */
-    for (let t = lo + 8; t < hi - 7.9; t += 16) if (clear(t, 3) && b.rnd() < .62 && !h.taken(t, 4)) h.put('rail_run', t, 4.35, PI);
+    for (let t = lo + 8; t < hi - 7.9; t += 16) if (clear(t, 3) && b.rnd() < .62 && !h.taken(t, 4) && [-7.8, -5.2, -2.6, 0, 2.6, 5.2, 7.8].every(u => h.free(t + u, 4.8, .9, -99))) h.put('rail_run', t, 4.35, PI);   // (looked at along its whole length: it ran through the feet of signals)
     if (s.id === 's' && polesAt(b.bx)) for (let t = 0; t < BLOCK; t += 32) { const [x, z, yaw] = h.at(t + 16, 7.6), leanT = b.rand(-.03, .03); b.add('pole_wire', x, z, yaw, 1, 0, 0, leanT); h.keep(t + 16, 7.6, .4); if (t < 90 || polesAt(b.bx + 1)) h.put('wire_span', t + 32, 7.6, 0, 6.84); }
     for (let i = 0; i < 4; i++) { const t = b.rand(t0 + 2, t1 - 2); b.paint(b.pick(['wet', 'wet', 'mud', 'grass']), ...h.at(t, b.rand(3.4, 5.6)).slice(0, 2), b.rand(1.2, 3), b.rand(.4, .9), 1.4); }
     for (let i = 0; i < 2; i++) { const t = b.rand(t0 + 4, t1 - 4); if (clear(t, 1)) b.grave(...h.at(t, 5.5).slice(0, 2)); }

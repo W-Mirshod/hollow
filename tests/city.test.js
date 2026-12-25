@@ -82,18 +82,32 @@ test('nobody is asked in the tunnels, nor while the mast calls', () => {
 });
 
 test('the breaker brings its half of the town, the end of the night takes it all, and it burns once more from above', () => {
-  const n = night(7), { S, st, world } = n, s = g => world.strength({ group: g }); assert.equal(s('mains'), 0); C.use(S, st, 'breaker'); C.power(st, world); assert.equal(s('mains'), 1);
+  const n = night(7), { S, st, world } = n, s = g => world.strength({ group: g }); const each = () => S.wake.filter(id => world.strength({ id, group: 'mains' }) > 0).length, woken = (S.wake.length + 2) * C.WAKE.step + C.WAKE.first;
+  assert.equal(s('mains'), 0); assert.ok(S.wake.length > 6); C.use(S, st, 'breaker'); run(n, 2, [], .1); assert.ok(each() > 1 && each() < S.wake.length, `${each()} lamps after two seconds`); assert.equal(s('mains'), 0); run(n, woken, [], .1); assert.equal(each(), S.wake.length); assert.equal(s('mains'), 1);
   st.fuses.fill(1); all(n, 'mast'); st.hold = 1e3; const me = [{ id: 'me', x: S.pad.x, z: S.pad.z }]; run(n, .5, me); assert.equal(s('street'), 0); all(n, 'flare:0', 'flare:1', 'flare:2'); run(n, C.LAND + 2.5, me); assert.equal(st.stage, 'gone'); assert.equal(s('street'), 1); run(n, C.RIDE - 2, me); assert.equal(s('street'), 0);
 });
 
 test('the Lurker takes the lit houses one by one, never the last ones, and never over somebody\'s head', () => {
   for (const seed of SEEDS) {
-    const n = night(seed), { world } = n, home = homes(n)[0], me = [{ id: 'me', x: home.x, z: home.z }], round = () => C.litNear(world, home.x, home.z, C.LURK.round).length, before = round();
+    const n = night(seed), { world } = n, home = homes(n)[0], me = [{ id: 'me', x: home.x, z: home.z }]; n.st.key = 1; const round = () => C.litNear(world, home.x, home.z, C.LURK.round).length, before = round();
     const ev = run(n, 7200, me, 2), gone = of(ev, 'lamp'); assert.ok(before > C.LURK.keep, `seed ${seed}: ${before} lit houses to begin with`); assert.equal(round(), C.LURK.keep, `seed ${seed}`); assert.equal(gone.length, before - C.LURK.keep); assert.equal(new Set(gone.map(e => e.id)).size, gone.length);
     assert.equal(C.inLight(world, me[0]), true, 'the lamp over somebody'); for (const e of gone) assert.equal(world.strength({ id: e.id, group: 'house', on: 1 }), 0);
   }
 });
 
+test('the first lamp of the night goes out before somebody\'s eyes, in a house they look at', () => {
+  let shown = 0; for (const seed of SEEDS) {
+    const n = night(seed), { world, st } = n; let gone = null; const me = { id: 'me', x: 0, z: 150, yaw: 0 };
+    for (let t = 0; t < C.LURK.show && !gone; t += .5) { me.z = 150 - (t * 2.4) % 120; gone = of(run(n, .5, [me]), 'lamp')[0]; } if (!gone) continue; shown++; assert.ok(st.clock >= C.LURK.first);
+    const l = C.sill(world.spots('lamps', gone.x, gone.z, 4).find(l => l.id === gone.id)), dx = l.x - me.x, dz = l.z - me.z, d = Math.hypot(dx, dz); assert.ok(d > C.LURK.eyes[0] - 2 && d < C.LURK.eyes[1] + 2, `${d.toFixed(0)} m away`); assert.ok(-dz / d > .7, 'behind their back');
+  }
+  assert.ok(shown > 1, `only ${shown} nights had one`);
+});
+
+test('the middle of a doorway is where one walks: shut it stops a survivor, open it lets nearly every one by', () => {
+  const w = P.world(9); let n = 0, by = 0; for (const d of C.doorsNear(w, 0, 100, 260).slice()) { const x = C.midX(d), z = C.midZ(d); n++; assert.ok(!w.clear(x, z, .2), `the shut door ${d.id} stands beside its doorway`); w.door(d.id, { solid: false }); if (w.clear(x, z, .32)) by++; }
+  assert.ok(n > 60 && by > n * .95, `${by} of ${n}`);
+});
 test('a door: the one before one\'s eyes, open and shut; a broken one is gone', () => {
   const n = night(7), { S, st, world } = n; st.key = st.map = 1; let two = 0;
   for (const d of C.doorsNear(world, 0, 40, 200).slice(0, 60)) {
@@ -151,7 +165,7 @@ test('the boarded house shuts behind whoever takes its fuse, and a fuse pulled i
   host.at.x = guest.at.x = S.fuses[0].x; host.at.z = guest.at.z = S.fuses[0].z; host.c.use('map'); host.c.use('key'); host.c.use('door:' + id); both(1); assert.ok(!shut(host) && !shut(guest), 'the key does not open it');
   host.c.use('fuse:0'); both(1); assert.ok(!shut(host)); both(1); assert.ok(shut(host) && shut(guest), 'it did not fall shut'); assert.equal(host.c.use('door:' + id), true); both(.5); assert.ok(!shut(host) && !shut(guest), 'and never opens again');
   // Below: dark until the breaker, lit, dark for three seconds, lit.
-  const lit = m => m.c.world.strength({ group: 'mains' }) > 0; host.c.cheat('calm'); assert.ok(!lit(host) && !lit(guest)); host.c.use('breaker'); both(.3); assert.ok(lit(host) && lit(guest));
+  const lit = m => m.c.world.strength({ group: 'mains' }) > 0; host.c.cheat('calm'); assert.ok(!lit(host) && !lit(guest)); host.c.use('breaker'); both(1); assert.ok(!lit(host) && !lit(guest)); both(6); assert.ok(lit(host) && lit(guest));
   host.c.use('fuse:2'); both(1); assert.ok(!lit(host) && !lit(guest), 'the tunnels stayed light'); both(3); assert.ok(lit(host) && lit(guest), 'and never came back');
 });
 

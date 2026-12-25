@@ -129,7 +129,7 @@ function flood(w, from, reach) {
 const open = (w, x, z, range, but = []) => { for (const d of C.doorsNear(w, x, z, range).slice()) if (!but.includes(d.id)) w.door(d.id, { solid: false }); };
 
 for (const seed of [1, 7, 12345]) test(`seed ${seed}: the whole night can be walked, from the bus to the pad and under the town`, t => {
-  const w = P.world(seed), S = C.plot(seed, w), st = C.initialState(S), bad = []; if (S.missing.length) t.diagnostic('places of the level\'s own for: ' + S.missing.join(', '));
+  const w = P.world(seed), S = C.plot(seed, w), st = C.initialState(S), bad = [];
   const hand = (f, id, p) => { if (!f.reach(p, 3.2, q => C.usable(S, st, w, q, null, id) === id)) bad.push(`${id} at ${p.x.toFixed(1)},${p.z.toFixed(1)}`); };
   // Everybody opens doors; the boarded house's opens with the key, so the key lies on this side of it.
   open(w, 0, 0, 480, S.sealed.doors); let f = flood(w, S.START, 440); t.diagnostic(`${Math.round(f.size * N * N / 1000)} thousand square metres to walk`); assert.ok(f.size * N * N > 60000, 'the streets are shut off');
@@ -139,13 +139,17 @@ for (const seed of [1, 7, 12345]) test(`seed ${seed}: the whole night can be wal
   assert.equal(f.reach(S.fuses[0], 2.6, q => C.usable(S, st, w, q, null, 'fuse:0') === 'fuse:0'), null, 'the fuse in the boarded house is to be had without the key');
   st.key = 1; for (const id of S.sealed.doors) w.door(id, { solid: false }); f = flood(w, S.START, 440); hand(f, 'fuse:0', S.fuses[0]);
   st.fuses.fill(1); hand(f, 'mast', S.mast.use); st.stage = 'evac'; S.flares.forEach((p, i) => hand(f, 'flare:' + i, p)); if (!f.find(S.pad, 2)) bad.push('the pad'); st.fuses.fill(0); st.breaker = 1;
+  // (and whatever another seed would have chosen, in this very town)
+  const other = (f, id, q, more) => { if (!f.reach(q, 3.2, p => C.usable({ ...S, ...more }, st, w, p, null, id) === id)) bad.push(`${id} of another night at ${q.x.toFixed(1)},${q.z.toFixed(1)}`); }, lying = (q, deep) => ({ fuses: [{ id: 0, y: q.y || .9, x: q.x, z: q.z, yaw: q.yaw || 0, deep }] });
+  st.key = 0; for (const k of P.MARKED.key) other(f, 'key', k, { key: k }); st.key = 1; for (const q of P.MARKED.fuse) if (!q.deep) other(f, 'fuse:0', q, lying(q, false));
   for (const c of S.cars) if (!w.clear(c.x, c.z, 1.1) || !f.find(c, 3)) bad.push(`the car at ${c.x.toFixed(1)},${c.z.toFixed(1)}`);
   // Every hatch: a way to its lid, firm ground at its foot, and from any one of them to all the others and both fuses.
-  assert.ok(S.hatches.length >= 6); open(w, 0, P.UNDER, 480); const g = flood(w, S.hatches[0].down, 440);
+  assert.ok(S.hatches.length >= 6); open(w, 0, P.UNDER, 480); const g = flood(w, S.hatches[0].down, 460);
   for (const h of S.hatches) {
     hand(f, 'down:' + h.id, h); hand(g, 'up:' + h.id, h.down); assert.ok(P.isUnder(h.down.z) && !P.isUnder(h.z)); assert.ok(w.clear(h.down.x, h.down.z, R), `hatch ${h.id} ends in a wall`); assert.ok(w.clear(h.up.x, h.up.z, R) && f.find(h.up, 1), `hatch ${h.id} opens into a wall`);
   }
-  hand(g, 'fuse:2', S.fuses[2]); hand(g, 'fuse:3', S.fuses[3]);
+  hand(g, 'fuse:2', S.fuses[2]); hand(g, 'fuse:3', S.fuses[3]); for (const q of P.MARKED.fuse) if (q.deep) other(g, 'fuse:0', q, lying(q, true));
+  for (const [x, z] of S.ammo) if (!(P.isUnder(z) ? g : f).reach({ x, z }, 1.2, () => true)) bad.push(`ammunition at ${x.toFixed(1)},${z.toFixed(1)}`);
   assert.deepEqual(bad, [], 'out of reach'); assert.ok(C.litNear(w, S.START.x, S.START.z, 110).length >= 3, 'no lit house near the bus'); assert.ok(C.litNear(w, S.mast.x, S.mast.z, 130).length >= 3, 'no lit house near the market');
 });
 

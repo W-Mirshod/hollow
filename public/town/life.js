@@ -218,7 +218,7 @@
     const tell = (what, x, y, z) => { if (self.hear) self.hear(what, x, y, z); };
 
     /* ---------- draws ---------- */
-    const meshes = [], attr = (g, name, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(THREE.DynamicDrawUsage); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
+    const meshes = [], attr = (g, name, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
     // Marks elements from .. from + n for upload (one window an attribute: the smallest that holds all that changed).
     function push(a, from, n) {
       if (n <= 0) return; const w = a.window, k = a.itemSize, s = from * k, e = s + n * k;
@@ -480,8 +480,8 @@
     const ROOM = 26000, SLOTS = MAX.movers * 2 + 2, rows = Array.from({ length: SLOTS * 3 }, () => vector()), uRow = uniformArray(rows, 'vec4'); let gear = null, skin = null, skinOf = null;
     function makeMovers() {
       const one = new THREE.DataArrayTexture(new Uint8Array([90, 90, 90, 190]), 1, 1, 1), two = new THREE.DataArrayTexture(new Uint8Array([128, 128, 220, 255]), 1, 1, 1); one.needsUpdate = two.needsUpdate = true; skin = { color: null, bump: null, one, two };
-      const g = new THREE.BufferGeometry(), at = (name, A, k, norm) => { const a = new THREE.BufferAttribute(A, k, norm); a.setUsage(THREE.DynamicDrawUsage); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
-      const p = at('position', new Float32Array(ROOM * 3), 3), n = at('normal', new Int8Array(ROOM * 4), 4, true), t = at('uv', new Float32Array(ROOM * 2), 2), c = at('color', new Uint8Array(ROOM * 4), 4, true), l = at('_layer', new Uint8Array(ROOM * 4), 4, true), idx = new THREE.BufferAttribute(new Uint32Array(ROOM * 2), 1); idx.setUsage(THREE.DynamicDrawUsage); idx.window = { start: 0, count: 0 }; g.setIndex(idx); g.setDrawRange(0, 3);
+      const g = new THREE.BufferGeometry(), at = (name, A, k, norm) => { const a = new THREE.BufferAttribute(A, k, norm); a.window = { start: 0, count: 0 }; g.setAttribute(name, a); return a; };
+      const p = at('position', new Float32Array(ROOM * 3), 3), n = at('normal', new Int8Array(ROOM * 4), 4, true), t = at('uv', new Float32Array(ROOM * 2), 2), c = at('color', new Uint8Array(ROOM * 4), 4, true), l = at('_layer', new Uint8Array(ROOM * 4), 4, true), idx = new THREE.BufferAttribute(new Uint32Array(ROOM * 2), 1); idx.window = { start: 0, count: 0 }; g.setIndex(idx); g.setDrawRange(0, 3);
       const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 }), layer = attribute('_layer', 'vec4'), of = int(layer.y.mul(255).add(.5)).mul(3), r0 = uRow.element(of), r1 = uRow.element(of.add(1)), r2 = uRow.element(of.add(2));
       m.setupPositionView = () => highp.mul(vec4(positionLocal, 1)).xyz;
       m.positionNode = Fn(() => { const n0 = normalLocal.toVar(), g0 = positionGeometry; normalLocal.assign(vec3(r0.xyz.dot(n0), r1.xyz.dot(n0), r2.xyz.dot(n0))); return vec3(r0.xyz.dot(g0).add(r0.w), r1.xyz.dot(g0).add(r1.w), r2.xyz.dot(g0).add(r2.w)); })();
