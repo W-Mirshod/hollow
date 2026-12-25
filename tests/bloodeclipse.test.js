@@ -220,23 +220,40 @@ test('in a rage, from tier 3 on, a second blow follows: seen coming, never both 
     const L = duel(tier, { at: [0, 202.2], hp: .4 }); L.e.raged = true; L.go(9); const seconds = L.blows.filter(b => b.second); if (tier.tricks < 2) { assert.equal(seconds.length, 0, named(tier)); continue; }
     assert.ok(seconds.length >= 2); L.blows.forEach((b, i) => { if (!b.second) return; const gapT = b.t - L.blows[i - 1].t; assert.ok(gapT > .6 && gapT < tier.breath, `${gapT.toFixed(2)} s after the first, while ${tier.breath} s protect whoever that hit`); }); assert.ok(K.again.blow[0] >= .6 && K.blow[0] >= .6);
     // One step back is enough for the first and not for the second.
-    const S = duel(tier, { at: [0, 202.4], hp: .4 }); S.e.raged = true; S.e.cool = 0; let back = 0; S.go(1.6, t => { if (S.e.state === 'attack' && S.e.t > .45 && back < 2.2) { S.me.z -= 5 * DT; back += 5 * DT; } }); assert.equal(S.blows.length, 2); assert.ok(S.blows[0].d > K.reach + .55, `the first missed by ${S.blows[0].d.toFixed(2)}`); assert.ok(S.blows[1].d < K.reach + .55, `the second did not: ${S.blows[1].d.toFixed(2)}`);
-    // Whoever turns and runs half a second after the arms go up is hit by neither, at the pace the game gives it there.
-    const R = duel(tier, { at: [0, 204], hp: .4 }); R.e.raged = true; R.e.cool = 0; let up = 0; for (let t = 0; t < 12; t += DT) { if (R.e.state === 'attack' || up) up += DT; if (up > .5) R.me.z -= 5.4 * DT; R.it.update(DT, { targets: [R.me], tier, pace: tier.speed }); if (R.e.attackN > R.blows.length) R.blows.push(dist(R.e.pos, R.me)); } assert.ok(R.blows.length >= 1 && R.blows.every(d => d > K.reach + .55), named(tier) + ': ' + R.blows.map(d => d.toFixed(1)));
+    const S = duel(tier, { at: [0, 202.4], hp: .4 }); S.e.raged = true; S.e.rushT = ALONE; S.e.cool = 0; let back = 0; S.go(1.6, t => { if (S.e.state === 'attack' && S.e.t > .45 && back < 2.2) { S.me.z -= 5 * DT; back += 5 * DT; } }); assert.equal(S.blows.length, 2); assert.ok(S.blows[0].d > K.reach + .55, `the first missed by ${S.blows[0].d.toFixed(2)}`); assert.ok(S.blows[1].d < K.reach + .55, `the second did not: ${S.blows[1].d.toFixed(2)}`);
   }
+});
+
+test('from tier 3 on it rushes whoever keeps away: seen coming, past whoever runs, and never through a pillar', () => {
+  // d: how far off it stands. runs: metres a second, `late` seconds after it raised its arms, `way`: radians from straight away.
+  const rush = (tier, d, { runs = 0, late = 0, way = 0, pillars = [], hp } = {}) => {
+    const me = survivor(0, 200), L = level([me], { world: field({ pillars }) }); L.it.st.clock = -ALONE; L.it.st.next = ALONE; L.it.update(DT, { targets: [me], tier }); const e = L.it.spawn('eclipsed', 0, 200 + d, 'hunt'); if (hp) { e.hp = e.max * hp; e.raged = true; } e.rushT = e.cool = 0; const near = []; let saw = null, up = 0, first = 0;
+    for (let t = 0; t < 4; t += DT) { L.it.update(DT, { targets: [me], tier, pace: tier.speed }); if (e.state === 'rush' && !saw) saw = { x: e.pos.x, z: e.pos.z }; if (saw) up += DT; if (up > late && runs) { me.x += Math.sin(way) * runs * DT; me.z -= Math.cos(way) * runs * DT; } if (e.attackN > near.length) { near.push(dist(e.pos, me)); first = first || up; } if (near.length && e.state === 'hunt') break; }
+    return { near, first, up, saw };
+  };
+  for (const tier of EVERY) {
+    if (tier.tricks < 2) { const R = rush(tier, 8); assert.equal(R.up, 0, named(tier)); continue; }
+    for (const d of [4.5, 6, 8, 9.4]) {
+      const still = rush(tier, d); assert.equal(still.near.length, 1); assert.ok(still.near[0] < K.reach + .55, `${named(tier)}: ${still.near[0].toFixed(1)} m from who stood ${d} m off`); assert.ok(still.first > 1.3, 'more than a second to see it coming');
+      // Whoever runs half a second after its arms went up is hit by nothing, not in its rage either, whichever way they run.
+      for (const way of [0, .8, Math.PI / 2]) for (const hp of [1, .4]) { const R = rush(tier, d, { runs: 6.8 * .9, late: .5, way, hp }); assert.ok(R.near.length >= 1 && R.near.every(n => n > K.reach + .55), `${named(tier)}, ${d} m off, way ${way.toFixed(1)}: ${R.near.map(n => n.toFixed(1))}`); assert.equal(R.near.length, hp < .5 ? 2 : 1); }
+    }
+    const round = rush(tier, 9, { pillars: [{ x: 0, z: 204, r: 1.2 }] }); assert.ok(round.saw && Math.abs(round.saw.x) > .5, 'it comes round the pillar first');
+  }
+  assert.ok(K.rush.wind >= .6);
 });
 
 test('its shadow slows the lens from tier 3 on, until it falls; at tier 4 it comes at a quarter, and hunts on until it is full day', () => {
   for (const tier of EVERY) {
-    const me = survivor(0, 12), L = level([me]), ctx = { tier }, burnt = seconds => { const was = L.it.st.burn; L.go(seconds, ctx, () => { L.it.st.next = ALONE; for (const e of L.it.bodies) { e.cool = 9; e.raged = true; e.sinceCall = 0; } }); return (L.it.st.burn - was) * B.BURN / seconds; };
-    L.it.st.k = .7; L.it.st.stage = 2; L.it.st.clock = -ALONE; L.it.st.mirrors.fill(1); L.it.light(); burnt(B.BURN * .24); assert.equal(L.it.boss, null); burnt(B.BURN * .03); assert.equal(!!L.it.boss, tier.tricks >= 3, named(tier)); if (!L.it.boss) burnt(B.BURN * .24); assert.ok(L.it.boss && L.it.boss.state === 'descend'); assert.ok(burnt(1) > .97, 'no shadow yet'); burnt(K.falls); const slow = burnt(2); assert.ok(tier.tricks >= 2 ? Math.abs(slow - K.shadow) < .03 : slow > .97, `${named(tier)}: ${slow}`);
+    const me = survivor(0, 12), L = level([me]), ctx = { tier }, burnt = seconds => { const was = L.it.st.burn; L.go(seconds, ctx, () => { L.it.st.next = ALONE; for (const e of L.it.bodies) { e.cool = 9; e.raged = true; e.sinceCall = 0; e.rushT = 9; } }); return (L.it.st.burn - was) * B.BURN / seconds; };
+    L.it.st.k = .7; L.it.st.stage = 2; L.it.st.clock = -ALONE; L.it.st.mirrors.fill(1); L.it.light(); burnt(B.BURN * .24); assert.equal(L.it.boss, null); burnt(B.BURN * .03); assert.equal(!!L.it.boss, tier.tricks >= 3, named(tier)); if (!L.it.boss) burnt(B.BURN * .24); assert.ok(L.it.boss && L.it.boss.state === 'descend'); assert.ok(burnt(1) > .97, 'no shadow yet'); burnt(K.falls); const slow = burnt(2); assert.ok(tier.tricks >= 2 ? Math.abs(slow - K.shadow[tier.tricks - 2]) < .03 : slow > .97, `${named(tier)}: ${slow}`);
     const e = L.it.boss; L.it.hit(e, 1e4); burnt(.1); assert.ok(burnt(2) > .97, 'and none while it lies'); e.hp = e.max; e.state = 'hunt'; L.it.free(); const all = { ...ctx }; L.go(2, all); assert.equal(e.state === 'gone', tier.tricks < 3, named(tier)); if (tier.tricks >= 3) { L.go(B.DAWN.time - 4, all); assert.notEqual(e.state, 'gone'); L.go(3, all); assert.equal(e.state, 'gone'); } L.go(4, all); assert.equal(L.it.boss, null);
   }
 });
 
 test('a partner is shown its call and its second blow, and knows its health', () => {
   const tier = D.at(3), L = duel(tier, { at: [0, 202.2] }), told = [], g = B.play({ moment: ev => told.push(ev), tier: () => tier }), seen = new Set(); g.build(5, 'start', field()); g.guest(true); let n = 0, ts = 0; const show = () => { if (++n % 3 === 0) g.apply(JSON.parse(JSON.stringify(L.it.frame())), ts += .1); g.update(DT, { targets: [L.me], authoritative: false, tier }); if (g.boss) seen.add(g.boss.state); };
-  L.go(1, show); assert.equal(g.boss.max, tier.boss.hp); assert.equal(g.boss.stats.damage * tier.hurt, tier.boss.blow); L.it.hit(L.e, L.e.max * .6); L.go(9, show); for (const s of ['attack', 'call', 'again']) assert.ok(seen.has(s), s); assert.ok(told.some(v => v.type === 'boss' && v.what === 'call')); assert.ok(g.boss.attackN >= 2);
+  L.go(1, show); assert.equal(g.boss.max, tier.boss.hp); assert.equal(g.boss.stats.damage * tier.hurt, tier.boss.blow); L.it.hit(L.e, L.e.max * .6); L.go(9, show); L.me.z -= 6; L.e.state = 'hunt'; L.e.rushT = L.e.cool = 0; L.go(3, show); for (const s of ['attack', 'call', 'again', 'rush']) assert.ok(seen.has(s), s); assert.ok(told.some(v => v.type === 'boss' && v.what === 'call')); assert.ok(g.boss.attackN >= 2);
   // Whoever takes the level over in the middle of a call goes on with it.
   L.e.raged = false; L.e.hp = L.e.max * .4; L.e.state = 'hunt'; L.go(.3, show); assert.equal(g.boss.state, 'call'); g.adopt(); for (let t = 0; t < 4; t += DT) g.update(DT, { targets: [L.me], tier }); assert.notEqual(g.boss.state, 'call');
 });

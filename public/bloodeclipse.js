@@ -159,15 +159,18 @@
   // Speeds in m/s, times in seconds. blow: when the arm lands, and when it is over.
   const SHADE = Object.freeze({ name: 'A Shade', hp: 4.5, walk: 1.5, hunt: 5.1, circle: 2.3, round: 4.2, rush: 6.4, reach: 1.45, stand: 1.3, damage: 22, cooldown: 1.25, radius: .4, height: 2.3, head: 2.05, vision: 26, hearing: 1, burn: 2.5, scorch: 1.1, dawn: .5, rise: 1.8, blow: Object.freeze([.5, 1.1]), line: 'A Shade pulled you down into the long shadows.' });
   const ECLIPSED = Object.freeze({ name: 'The Eclipsed', hp: 70, speed: 3.3, rage: 4.4, reach: 2.6, stand: 2.35, damage: 52, cooldown: 1.8, radius: .75, height: 3.4, head: 2.95, down: 22, laser: 25, falls: 5, rise: 2.5, blow: Object.freeze([.7, 1.6]), line: 'The Eclipsed put out your light.',
-    // In a rage, from tier 3: it raises its arms from `reach` metres away and comes gliding under them, for `glide` seconds, and a
-    // second blow follows from the other side, `from` seconds into the first, with a glide of its own. Whoever runs gets away.
+    // From tier 3 it rushes: it stops `near` to `far` metres away, howls and raises its arms for `wind` seconds, then slides, in `slide`
+    // seconds, to where its prey stood at that moment, and strikes. Whoever runs is gone from there, and a pillar stops it.
+    rush: Object.freeze({ near: 4, far: 9.5, wind: .75, slide: .5, blow: Object.freeze([1.35, 2.2]), every: 4.7 }),
+    // In a rage, from tier 3: a second blow from the other side, `after` seconds after the first, for which it glides after its prey.
     // (sooner than game.js lets another blow land: no one is ever hit by both, it is for whoever stepped back from the first)
-    again: Object.freeze({ reach: 4.4, from: .8, glide: .4, speed: 5.6, blow: Object.freeze([.62, 1.42]) }),
+    again: Object.freeze({ after: .1, glide: .4, speed: 5.6, blow: Object.freeze([.62, 1.42]) }),
     // It calls Shades: how long it stands there, when the first comes up and the seconds between them, how far from its prey; tier 4 calls again after `every`.
     call: Object.freeze({ time: 2.2, first: .9, next: .25, near: 16, far: 32, every: 32 }),
-    shadow: .5 });                                   // from tier 3 its shadow lies on the lens while it stands within the Wheel: the lens burns at this part of its speed
+    desperate: .75,                                  // so much of the lens burnt, and it is in a rage whatever its health
+    shadow: Object.freeze([.4, .6]) });                                   // from tier 3 its shadow lies on the lens while it stands within the Wheel: the lens burns at this part of its speed (tier 4: it comes sooner, so that it is about a minute there too)
   const KINDS = Object.freeze({ shade: SHADE, eclipsed: ECLIPSED }), KIND_IDS = Object.keys(KINDS);
-  const STATES = Object.freeze(['rise', 'roam', 'hunt', 'search', 'attack', 'burn', 'down', 'descend', 'gone', 'again', 'call']);
+  const STATES = Object.freeze(['rise', 'roam', 'hunt', 'search', 'attack', 'burn', 'down', 'descend', 'gone', 'again', 'call', 'rush']);
   // How many at once. want: Shades round one survivor in town by the stage (and `more` while the lens burns); far out in the
   // country; the run at dawn.
   const MANY = Object.freeze({ solo: 12, coop: 18, few: 8, fewCoop: 12, want: Object.freeze([4, 6, 8, 9]), more: 4, out: Object.freeze([0, 1, 1, 2]), run: 5,
@@ -252,15 +255,15 @@
         prey: null, eyeT: 0, lost: 99, heard: false, hx: 0, hz: 0, goal: false, gx: x, gz: z, wanderT: 0, home: null, lure: 0, light: 0, beam: false, lightT: 0, edgeT: 0, held: false, holdT: 0, ex: 0, ez: 0, awayT: 0,
         led: false, side: id & 1, feelT: 0, feelX: x, feelZ: z, stuck: 0, tx: x, tz: z, tyaw: 0, vx: 0, vz: 0, age: 0,
         post: null, behind: false, pa: 0, pr: 0, postX: 0, postZ: 0, postT: 0, loose: 0, dash: 0, offs: 0, back: 0, waits: false, waited: 0, go: 0 };
-      if (!e.boss) e.hp = e.max = K.hp * tier.health; else { const b = D.boss(tier, K, players); e.hp = e.max = b.hp; e.stats.damage = b.damage; e.raged = false; e.sinceCall = 0; e.toCome = 0; e.ways = NOBODY; }
-      bodies.push(e); if (e.boss) boss = e; if (o.born) o.born(e); enter(e, state); return e;
+      if (e.boss) { const b = D.boss(tier, K, players); e.hp = e.max = b.hp; e.stats.damage = b.damage; e.raged = false; e.sinceCall = 0; e.toCome = 0; e.ways = NOBODY; e.rushT = 4; }
+      if (!e.boss) e.hp = e.max = K.hp * tier.health; bodies.push(e); if (e.boss) boss = e; if (o.born) o.born(e); enter(e, state); return e;
     }
     // Every change of what one of them does goes through here, on the host and on whoever is shown it.
     function enter(e, state) {
       if (e.state === state) return; const was = e.state, x = e.pos.x, z = e.pos.z; e.state = state; e.t = 0; e.struck = false; e.dead = state === 'down' || state === 'gone';
       if (e.boss) {
         if (state === 'descend') { say(e, 'howl', 1); tell({ type: 'boss', what: 'come', x, z, again: !!was }); } else if (state === 'down') { say(e, 'death', 1); tell({ type: 'boss', what: 'down', x, z, lies: Math.round(lies()) }); }
-        else if (state === 'rise') { e.raged = false; say(e, 'wake', 1); tell({ type: 'boss', what: 'up', x, z, calls: tier.tricks >= 1 }); } else if (state === 'call') { if (!host) e.raged = true; say(e, 'howl', 1); tell({ type: 'boss', what: 'call', x, z }); } else if (state === 'gone') { say(e, 'death', 1); tell({ type: 'boss', what: 'gone', x, z }); } else if (was === 'descend') tell({ type: 'boss', what: 'lands', x, z, shades: tier.tricks >= 2 }); else if (state === 'attack' || state === 'again') say(e, 'attack', 1);
+        else if (state === 'rise') { e.raged = false; say(e, 'wake', 1); tell({ type: 'boss', what: 'up', x, z, calls: tier.tricks >= 1 }); } else if (state === 'call') { if (!host) e.raged = true; say(e, 'howl', 1); tell({ type: 'boss', what: 'call', x, z }); } else if (state === 'rush') { say(e, 'howl', 1); tell({ type: 'boss', what: 'roar', x, z }); } else if (state === 'gone') { say(e, 'death', 1); tell({ type: 'boss', what: 'gone', x, z }); } else if (was === 'descend') tell({ type: 'boss', what: 'lands', x, z, shades: tier.tricks >= 2 }); else if (state === 'attack' || state === 'again') say(e, 'attack', 1);
       } else if (state === 'rise') { say(e, 'wake', .6); tell({ type: 'rise', x, z }); } else if (state === 'burn') { say(e, 'scream', .7); tell({ type: 'hiss', x, z }); }
       else if (state === 'down') { say(e, 'death', .9); if (was === 'burn' || st.free) tell({ type: 'ash', x, z }); } else if (state === 'attack') say(e, 'attack', 1); else if (state === 'hunt' && (was === 'roam' || was === 'search')) say(e, 'scream', .85);
     }
@@ -461,9 +464,10 @@
 
     /* ---------- the Eclipsed ---------- */
     // It floats, it does not stop, light is nothing to it, and it only falls for a while. What more it does goes by the level's
-    // place in the run: from tier 2 Shades come up with it when it rises; from tier 3 its shadow slows the lens, and at half its
-    // health it calls Shades once more and strikes twice from there on; at tier 4 it comes sooner, calls again and again, and only the full day takes it.
-    const lies = () => ECLIPSED.down * tier.rests, comesAt = () => tier.tricks >= 3 ? .25 : .5, raging = e => tier.tricks >= 2 && e.hp < e.max / 2;
+    // place in the run: from tier 2 Shades come up with it when it rises; from tier 3 its shadow slows the lens, it rushes whoever
+    // keeps away, and at half its health, or three
+    // quarters through the lens, it calls Shades once more and strikes twice from there on; at tier 4 it comes sooner, calls again and again, and only the full day takes it.
+    const lies = () => ECLIPSED.down * tier.rests, comesAt = () => tier.tricks >= 3 ? .25 : .5, raging = e => tier.tricks >= 2 && (e.hp < e.max / 2 || st.lit && !st.free && st.burn > ECLIPSED.desperate);
     // One after the other, each from its own side of whoever is nearest, no nearer than any other Shade would come up.
     function gather(e, K) {
       if (!e.struck) { e.struck = true; e.sinceCall = 0; const t = closest(e); if (!t) return; e.toCome = tier.group; e.ways = D.sides(tier, tier.group, Math.atan2(e.pos.x - t.x, e.pos.z - t.z)); }
@@ -475,8 +479,14 @@
       const A = ECLIPSED.again, t = e.t < A.glide ? closest(e) : null; if (!t) return;
       if (dist(t, e.pos) > ECLIPSED.stand) walk(e, t.x, t.z, A.speed * rush, dt, ECLIPSED, true, false); face(e, t.x, t.z, dt * 9);
     }
+    // To the place it has set its mind on, straight, and no further than the first wall.
+    function rushes(e, dt) {
+      const R = ECLIPSED.rush; if (e.t < R.wind) { const t = closest(e); if (t) { face(e, t.x, t.z, dt * 8); e.gx = t.x; e.gz = t.z; } return; } if (e.t > R.wind + R.slide) return;
+      const x = e.gx - e.pos.x, z = e.gz - e.pos.z, d = Math.sqrt(x * x + z * z), left = Math.max(dt, R.wind + R.slide - e.t + dt), go = Math.min(R.far / R.slide * rush * dt, Math.max(0, d - 1.4) * dt / left);
+      if (go > 0) { e.pos.x += x / d * go; e.pos.z += z / d * go; world.resolve(e.pos, girth(ECLIPSED.radius)); if (machines) machines.push(e.pos, girth(ECLIPSED.radius)); e.pos.y = floorAt(e.pos.x, e.pos.z); }
+    }
     function eclipsed(e, dt) {
-      const K = ECLIPSED; e.t += dt; e.cool -= dt; e.voiceT -= dt; e.sinceCall += dt; if (e.state === 'gone') return;
+      const K = ECLIPSED; e.t += dt; e.cool -= dt; e.voiceT -= dt; e.sinceCall += dt; e.rushT -= dt; if (e.state === 'gone') return;
       if (st.free && (tier.tricks < 3 || st.dawn >= 1 || e.state === 'down' || e.state === 'descend')) { enter(e, 'gone'); return; }
       if (e.state === 'descend') { if (e.t > K.falls) enter(e, 'hunt'); return; }
       if (e.state === 'down') { if (e.t > lies()) { e.hp = e.max; enter(e, 'rise'); } return; }
@@ -486,14 +496,18 @@
         glide(e, dt); if (strike(e, K.again)) { enter(e, 'hunt'); e.cool = K.cooldown * tier.react; } return;
       }
       const t = closest(e); if (!t) return; const d = dist(t, e.pos);
-      if (e.state === 'attack') { if (raging(e)) glide(e, dt); if (strike(e, K)) { enter(e, 'hunt'); e.cool = K.cooldown * tier.react; } else if (e.t > K.again.from && raging(e)) enter(e, 'again'); return; }
+      if (e.state === 'attack' || e.state === 'rush') {
+        const W = e.state === 'rush' ? K.rush : K; if (W !== K) rushes(e, dt);
+        if (strike(e, W)) { enter(e, 'hunt'); e.cool = K.cooldown * tier.react; } else if (e.t > W.blow[0] + K.again.after && raging(e)) enter(e, 'again'); return;
+      }
       if (!st.free && (raging(e) && !e.raged || tier.tricks >= 3 && e.sinceCall > K.call.every)) { e.raged = e.raged || raging(e); enter(e, 'call'); return; }
-      if (d < (raging(e) && sees(e.pos.x, e.pos.z, t.x, t.z) ? K.again.reach : K.reach) && e.cool <= 0) { face(e, t.x, t.z, 1); enter(e, 'attack'); return; }
+      if (d < K.reach && e.cool <= 0) { face(e, t.x, t.z, 1); enter(e, 'attack'); return; }
+      if (tier.tricks >= 2 && e.rushT <= 0 && e.cool <= 0 && d > K.rush.near && d < K.rush.far && sees(e.pos.x, e.pos.z, t.x, t.z)) { e.rushT = K.rush.every; enter(e, 'rush'); return; }
       // Whoever leaves it far behind finds that it has gone back into the sun, and comes down again nearer.
       e.awayT = d > 58 && !st.free ? e.awayT + dt : 0;
       if (e.awayT > 9) { e.awayT = 4; const p = comeUp(t.x, t.z, 24, 42, K.radius, undefined, false); if (p) { e.pos.x = e.tx = p.x; e.pos.z = e.tz = p.z; e.awayT = 0; e.led = false; e.state = 'gone'; enter(e, 'descend'); return; } }
       // (it stops at arm's length: any nearer and one would see nothing but its robe)
-      if (d > K.stand || !sees(e.pos.x, e.pos.z, t.x, t.z)) walk(e, t.x, t.z, (e.hp < e.max / 2 ? K.rage : K.speed) * rush, dt, K, true, false); face(e, t.x, t.z, dt * 4);
+      if (d > K.stand || !sees(e.pos.x, e.pos.z, t.x, t.z)) walk(e, t.x, t.z, (e.hp < e.max / 2 || raging(e) ? K.rage : K.speed) * rush, dt, K, true, false); face(e, t.x, t.z, dt * 4);
       if (e.voiceT <= 0) { e.voiceT = rand(4, 8); const roars = Math.random() < .5; say(e, roars ? 'howl' : 'growl', 1); if (roars) tell({ type: 'boss', what: 'roar', x: e.pos.x, z: e.pos.z }); }
     }
 
@@ -513,7 +527,7 @@
     function happen(list) { for (let i = 0; i < list.length; i++) { if (host) answer(list[i]); tell(list[i]); } const any = list.length > 0; list.length = 0; return any; }
     // It comes down at the altar at totality, or once the lens has burnt half through the moon (a quarter, at tier 4).
     function descent() {
-      st.shadow = tier.tricks >= 2 && boss && upright(boss) && boss.state !== 'descend' && inWheel(boss.pos) ? ECLIPSED.shadow : 1;
+      st.shadow = tier.tricks >= 2 && boss && upright(boss) && boss.state !== 'descend' && inWheel(boss.pos) ? ECLIPSED.shadow[tier.tricks - 2] : 1;
       if (boss || st.free || !targets.length || !(st.stage === 3 || st.lit && st.burn >= comesAt())) return;
       let t = targets[0]; for (const q of targets) if (dist(q, ALTAR) < dist(t, ALTAR)) t = q; const a = Math.atan2(t.x - ALTAR.x, t.z - ALTAR.z), p = world.resolve({ x: ALTAR.x + Math.sin(a + 2.4) * 15, z: ALTAR.z + Math.cos(a + 2.4) * 15 }, ECLIPSED.radius);
       spawn('eclipsed', p.x, p.z, 'descend').yaw = a;
@@ -610,7 +624,7 @@
     function reckon(e, x, z, ts) {
       if (gap(x, z, e.tx, e.tz) > 9) { e.pos.x = e.tx = x; e.pos.z = e.tz = z; e.hostTs = undefined; }
       if (!Number.isFinite(ts) || !Number.isFinite(e.hostTs)) e.vx = e.vz = 0;
-      else if (ts > e.hostTs) { const span = Math.max(.05, ts - e.hostTs), vx = (x - e.tx) / span, vz = (z - e.tz) / span, ok = span < .6 && vx * vx + vz * vz < 144; e.vx = ok ? vx : 0; e.vz = ok ? vz : 0; }
+      else if (ts > e.hostTs) { const span = Math.max(.05, ts - e.hostTs), vx = (x - e.tx) / span, vz = (z - e.tz) / span, ok = span < .6 && vx * vx + vz * vz < (e.boss ? 400 : 144); e.vx = ok ? vx : 0; e.vz = ok ? vz : 0; }
       e.hostTs = ts; e.age = 0; e.tx = x; e.tz = z;
     }
     // This machine takes the level over from a host who left: new creatures get numbers past those it knows, and partners' sums
