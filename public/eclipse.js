@@ -58,14 +58,15 @@
   const HORDE = Object.freeze({ count: 100, from: 1.5, charge: 36, speed: 4.4, rise: ['zombie', 'ghoul', 'crawler', 'burnt'],
     chase: Object.freeze({ every: .55, near: 34, low: 20 }), stand: Object.freeze({ count: 26, low: 14, near: 175 }) });
   // The same by the level's place in the run (difficulty.js): how many, when they charge, how many run after one survivor and
-  // how fast others come up ahead, how many wait before the gate. A phone never meets more than HORDE says.
+  // how fast others come up ahead, how many wait before the gate, how fast the slow ones run and who they are: on the first level
+  // none that outrun a walk by much, so that whoever goes on foot gets there. A phone never meets more than HORDE says.
   const HORDES = Object.freeze([
-    Object.freeze({ count: 60, charge: 46, every: 1.6, near: 14, stand: 10, said: 'Sixty' }),
-    Object.freeze({ count: 80, charge: 36, every: .9, near: 22, stand: 18, said: 'Eighty' }),
-    Object.freeze({ count: 100, charge: 30, every: .6, near: 30, stand: 26, said: 'A hundred' }),
-    Object.freeze({ count: 100, charge: 24, every: .45, near: 34, stand: 26, said: 'A hundred' })
+    Object.freeze({ count: 60, charge: 46, every: 2.4, near: 8, stand: 8, speed: 3.6, rise: Object.freeze(['zombie', 'ghoul', 'zombie', 'crawler']), said: 'Sixty' }),
+    Object.freeze({ count: 80, charge: 34, every: .7, near: 28, stand: 18, speed: HORDE.speed, rise: HORDE.rise, said: 'Eighty' }),
+    Object.freeze({ count: 100, charge: 30, every: .6, near: 30, stand: 26, speed: HORDE.speed, rise: HORDE.rise, said: 'A hundred' }),
+    Object.freeze({ count: 100, charge: 24, every: .45, near: 34, stand: 26, speed: HORDE.speed, rise: HORDE.rise, said: 'A hundred' })
   ]);
-  const AS_WAS = Object.freeze({ count: HORDE.count, charge: HORDE.charge, every: HORDE.chase.every, near: HORDE.chase.near, stand: HORDE.stand.count, said: 'A hundred' });
+  const AS_WAS = Object.freeze({ count: HORDE.count, charge: HORDE.charge, every: HORDE.chase.every, near: HORDE.chase.near, stand: HORDE.stand.count, speed: HORDE.speed, rise: HORDE.rise, said: 'A hundred' });
   const horde = (tier = D.PLAIN) => HORDES[tier.place - 1] || AS_WAS;
   // By day, far from the altar, a few of the dead are already about.
   const STRAYS = Object.freeze({ from: 260, every: 15, most: 3, rise: ['zombie', 'zombie', 'crawler', 'zombie', 'ghoul'] });
@@ -78,26 +79,29 @@
     Object.freeze({ every: 1.7, ground: 14, air: 4, rise: ['zombie', 'ghoul', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] }),
     Object.freeze({ every: 1.9, ground: 13, air: 5, rise: ['zombie', 'ghoul', 'burnt', 'burnt', 'crawler'], fly: ['wraith', 'fiend', 'skull', 'maw', 'stonewing'] })
   ]);
-  // With a difficulty: seconds between two groups per wave (a larger group is followed by a longer pause: `gap`), the part of
-  // the tier's number that is about, and on the easiest level the slow ones first.
+  // With a difficulty. EVERY: seconds between two groups, by the level's place, before its tempo (the harder places send larger
+  // groups, and a larger group is followed by a longer pause: `gap`). PACE, per wave: that times `pace`, the part of the tier's
+  // number that is about (`fill`), and gentler kinds: on the easiest level because they are slow, on the hardest because there
+  // the numbers do the work. The two between take PLAN's kinds. AIR: about one in the air to five on the ground.
+  // Measured with scripts/difficulty (docs/DIFFICULTY.md has the goals).
+  const EVERY = Object.freeze([4, 2, 5.4, 6.75]), AIR = .16;
   const PACE = Object.freeze([
-    Object.freeze({ every: 6.2, fill: .75, rise: ['zombie', 'zombie', 'zombie', 'zombie', 'crawler'], fly: ['wraith', 'skull'] }),
-    Object.freeze({ every: 5.4, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler'], fly: ['wraith', 'skull', 'stonewing'] }),
-    Object.freeze({ every: 5.4, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] })
+    Object.freeze({ pace: 1.15, fill: .75, rise: ['zombie', 'zombie', 'zombie', 'zombie', 'crawler'], fly: ['wraith', 'skull'] }),
+    Object.freeze({ pace: 1, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler'], fly: ['wraith', 'skull', 'stonewing'] }),
+    Object.freeze({ pace: 1, fill: 1, rise: ['zombie', 'zombie', 'ghoul', 'crawler', 'burnt'], fly: ['wraith', 'fiend', 'skull', 'stonewing'] })
   ]);
   const SLOW = Object.freeze(['zombie', 'zombie', 'ghoul']), QUICK = Object.freeze(['burnt', 'crawler']);
   function caps(wave, players, low, tier = D.PLAIN) {
     const plan = PLAN[wave - 1], crowd = 1 + .3 * Math.max(0, players - 1), scale = crowd * (low ? .65 : 1);
     const own = { every: plan.every / crowd, ground: Math.min(24, Math.round(plan.ground * scale)), air: Math.min(8, Math.round(plan.air * scale)) };
     if (!tier.most) return own;
-    // About four on the ground to one in the air.
-    const all = Math.min(D.crowd(tier, own.ground + own.air, low, players), Math.round(D.crowd(tier, 0, false, players) * PACE[wave - 1].fill)), air = Math.min(own.air, Math.max(1, Math.round(all * .2)));
-    return { every: PACE[wave - 1].every / tier.tempo / crowd, ground: Math.min(own.ground + own.air, all - air), air };
+    const all = Math.min(D.crowd(tier, own.ground + own.air, low, players), Math.round(D.crowd(tier, 0, false, players) * PACE[wave - 1].fill)), air = Math.min(own.air, Math.max(1, Math.round(all * AIR)));
+    return { every: EVERY[tier.place - 1] * PACE[wave - 1].pace / tier.tempo / crowd, ground: Math.min(own.ground + own.air, all - air), air };
   }
   // Seconds until the next group, after one of n.
   const gap = (every, n) => every * (.6 + .4 * n);
   // What may come in a wave of this tier.
-  const cast = (wave, tier) => tier.most && tier.tricks < 1 ? PACE[wave - 1] : PLAN[wave - 1];
+  const cast = (wave, tier) => tier.place === 1 || tier.place === D.TIERS.length ? PACE[wave - 1] : PLAN[wave - 1];
 
   // The creatures (creatures.js, models/creatures): size: metres tall in the world; model: the creature it is drawn as.
   // models: the several it is drawn as, picked by its id (the same one for every player).
@@ -859,7 +863,7 @@
       // Straight at them, sliding off graves; one that stops making ground steps round for a moment.
       let heading = to;
       if (e.stuckT > .5) { heading += e.side * 1.25; if (e.stuckT > 1.5) { e.stuckT = 0; if (Math.random() < .4) e.side = -e.side; } }
-      const speed = (phase === 'dawn' ? Math.max(K.speed, HORDE.speed) : K.speed) * (e.flinch > 0 ? .25 : 1) * (best > 30 ? 1.45 : 1) * rush;
+      const speed = (phase === 'dawn' ? Math.max(K.speed, HD.speed) : K.speed) * (e.flinch > 0 ? .25 : 1) * (best > 30 ? 1.45 : 1) * rush;
       const ox = e.pos.x, oz = e.pos.z;
       e.pos.x += Math.sin(heading) * speed * dt; e.pos.z += Math.cos(heading) * speed * dt;
       if (!K.boss) world.resolve(e.pos, K.r * .7);
@@ -962,6 +966,7 @@
     const facingOf = t => Math.atan2(-Math.sin(t.yaw || 0), -Math.cos(t.yaw || 0));
     const riding = t => { const v = paces[targetsNow.indexOf(t)]; return !!v && v.vx * v.vx + v.vz * v.vz > 36; };
     function send(dt, targets, wave, cap, walking, flying) {
+      if (boss && boss.state === 'roar') return;   // what it calls comes first (direct)
       for (let i = due.length - 1; i >= 0; i--) if ((due[i].t -= dt) <= 0) climbOut(due.splice(i, 1)[0]);
       const go = tide.step(dt, (walking + flying) / (cap.ground + cap.air)), kinds = cast(wave, level);
       const room = cap.ground - walking - due.length, up = cap.air - flying;
@@ -998,7 +1003,7 @@
       for (let n = 0; n < 5 && hordeUp < HD.count; n++, hordeUp++) {
         const a = hordeUp * 2.39996, r = 5 + 12 * Math.sqrt((hordeUp + .5) / HD.count) + (hordeAt === CENTRE ? 0 : 16);
         _g.x = hordeAt.x + Math.sin(a) * r; _g.z = hordeAt.z + Math.cos(a) * r; if (hordeAt !== CENTRE) world.resolve(_g, .5);
-        const e = spawn(HORDE.rise[hordeUp % HORDE.rise.length], _g.x, _g.z, 0, nextId++);
+        const e = spawn(HD.rise[hordeUp % HD.rise.length], _g.x, _g.z, 0, nextId++);
         e.voiceT = rand(2, 60);
         const at = targets[0]; if (at) e.yaw = Math.atan2(at.x - e.pos.x, at.z - e.pos.z);
       }
@@ -1013,13 +1018,13 @@
         chaseT = HD.every * rand(.7, 1.3);
         const t = pick(targets); let near = 0;
         for (const e of enemies.values()) if (!e.dead && !e.K.fly && (e.pos.x - t.x) ** 2 + (e.pos.z - t.z) ** 2 < 75 * 75) near++;
-        if (near < (low ? Math.min(HORDE.chase.low, HD.near) : HD.near) && enemies.size < 104 && t.z > GATE.z + 40) riser(pick(HORDE.rise), t, 20, 44, Math.atan2(GATE.x - t.x, GATE.z - t.z));
+        if (near < (low ? Math.min(HORDE.chase.low, HD.near) : HD.near) && enemies.size < 104 && t.z > GATE.z + 40) riser(pick(HD.rise), t, 20, 44, Math.atan2(GATE.x - t.x, GATE.z - t.z));
       }
       if (!stood && targets.some(t => Math.hypot(t.x - GATE.x, t.z - GATE.z) < HORDE.stand.near)) {
         stood = true;
         for (let i = 0, n = low ? Math.min(HORDE.stand.low, HD.stand) : HD.stand; i < n && enemies.size < 110; i++) {
           _g.x = GATE.x + (i % 2 ? 1 : -1) * (2.5 + (i >> 1) * 1.7 + rand(-.5, .5)); _g.z = GATE.z + 24 + (i % 3) * 5 + rand(-1.5, 1.5); world.resolve(_g, .5);
-          spawn(HORDE.rise[i % 4], _g.x, _g.z, 0, nextId++).yaw = 0;
+          spawn(HD.rise[i % 4], _g.x, _g.z, 0, nextId++).yaw = 0;
         }
         bell(0, .14); boom(.3, .45);
       }
@@ -1134,7 +1139,7 @@
       lodList.sort(nearer);
       for (let i = 0; i < lodList.length; i++) {
         const cr = lodList[i].body.cr, full = i < max && lodList[i].lodD < reach; CR.setFar(cr, !full);
-        const cast = shade && lodList[i].lodD < 40 && casting < 10; if (cast) casting++;
+        const cast = (wave, tier) => tier.place === 1 || tier.place === D.TIERS.length ? PACE[wave - 1] : PLAN[wave - 1];
         if (cr.casts !== cast) { cr.casts = cast; for (const m of cr.near) m.castShadow = cast && !cr.far.length; for (const m of cr.far) m.castShadow = cast; }
       }
       shadeRate = casting ? 1 : 0;

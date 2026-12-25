@@ -16,7 +16,7 @@ const ARMS = +(process.env.ARMS || 1.7);
 // The part of the plain between the start and the gate: for feet, and for a car.
 function plain(seed) {
   let p = plains.get(seed); if (p) return p; if (plains.size > 2) plains.clear(); const w = P.world(seed); w.gateOpen = true; const area = { x0: -90, x1: 90, z0: GATE.z - 24, z1: START.z + 40 };
-  plains.set(seed, p = { feet: ways(w, (x, z) => w.clear(x, z, .4), { ...area, step: 1 }), wheels: ways(w, (x, z) => w.clear(x, z, 1.5), { ...area, step: 2 }) }); return p;
+  plains.set(seed, p = { feet: ways(w, (x, z) => w.clear(x, z, .4) && w.clear(x, z + .5, .4) && w.clear(x, z - .5, .4) && w.clear(x + .5, z, .4) && w.clear(x - .5, z, .4), { ...area, step: 1 }), wheels: ways(w, (x, z) => w.clear(x, z, 1.5), { ...area, step: 2 }) }); return p;
 }
 export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill = SKILLS.middling }) {
   const clock = storyClock();
