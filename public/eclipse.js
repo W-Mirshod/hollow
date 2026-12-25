@@ -134,7 +134,7 @@
   const BOSS = Object.freeze({ windup: 1, end: 1.9, roar: 2.5, call: 1.1, sink: 1.6, rest: 7, warn: 1.8, reach: 2.2, over: .55, top: 6,
     guard: .25,                        // the part of a round it feels while it breaks out, roars or sinks
     // By how many of the level's tricks are awake: its turns, its stride, the part of it a round leaves, seconds more between blows.
-    turns: Object.freeze([[.5], [.5], [.5], [.5, .25]]), stride: Object.freeze([1, 1.1, 1.3, 1.4]), grit: Object.freeze([.6, .5, .6, .6]), pause: Object.freeze([1.2, .4, 0, 0]) });
+    turns: Object.freeze([[.5], [.5], [.5], [.5, .25]]), stride: Object.freeze([1, 1.1, 1.3, 1.5]), grit: Object.freeze([.6, .5, .6, .75]), pause: Object.freeze([1.2, .4, 0, 0]) });
   const bossGuard = e => e.state === 'rise' || e.state === 'roar' || e.state === 'under' ? BOSS.guard : 1;
   // How many of its turns are behind it.
   function bossTurns(e, tier) { let n = 0; for (const part of BOSS.turns[tier.tricks]) if (e.hp <= part * e.maxHp) n++; return n; }
@@ -541,7 +541,7 @@
     function spawn(type, x, z, y, id) {
       const K = KINDS[type];
       const body = acquire(type, modelFor(type, id, seed));
-      const made = K.boss ? D.boss(level, { hp: K.hp, damage: K.dmg }, players, .55) : { hp: K.hp * level.health, damage: K.dmg };
+      const made = K.boss ? D.boss(level, { hp: K.hp, damage: K.dmg }, players, level.boss ? .4 : .55) : { hp: K.hp * level.health, damage: K.dmg };
       const e = { id, type, K, body, g: body.g, eclipse: true, boss: false, kind: K.voice, voiceKind: K.voice,
         stats: { name: K.name, damage: made.damage, head: K.fly ? 0 : K.size * .88, radius: K.r, height: K.size },
         pos: new THREE.Vector3(x, y, z), yaw: 0, hp: made.hp, maxHp: 0, state: K.fly ? 'circle' : 'rise', t: 0,
