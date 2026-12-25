@@ -35,6 +35,7 @@
   const QUERY = SCRIPT.includes('?') ? SCRIPT.slice(SCRIPT.indexOf('?')) : '';
   const stamped = url => typeof self !== 'undefined' && self.HollowStamp ? self.HollowStamp(url, QUERY) : url + QUERY;
   const WINDOW = 1024, SMALL = 64, SNAP = 4;          // metres: the masks' period, the surfaces' period, the corner's step
+  const SMALLER = 512, FULLER = 1024;                  // texels a side of a surface's colour, on low and otherwise
   const GREY = .1;                                     // the mean light of a `tinted` surface once graded: its tint is laid over it
 
   /* ================================================================ shared with the plain's own ground (ground.js) */
@@ -164,7 +165,8 @@
       const m = plain.precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 })); m.name = P.id + '-ground' + (low ? '-low' : '');
       const bare = low && !!plain.tier && !!plain.tier.bare;      // (as little as will do: see bare() in stream.js)
       const place = varying(positionGeometry.xz, 'vGround'), gN = property('vec3', 'gNormal'), gR = property('float', 'gRough'), gE = property('vec3', 'gShine'), gM = property('float', 'gMetal');
-      const read = (arr, st, layer, gx, gy) => { const t = texture(arr, st).depth(layer).grad(gx, gy); cloth.samplers.push(t); return t; };
+      // (frugal on low: once, at the detail two reads along the slant would have shown, and not those two; .6 is as sharp and as calm in motion)
+      const once = low && frugal, read = (arr, st, layer, gx, gy) => { const t0 = texture(arr, st).depth(layer), t = once ? t0.level(log2(max(dot(gx, gx), dot(gy, gy)).max(1e-12)).mul(.5).add(Math.log2(SMALLER) - .6)) : t0.grad(gx, gy); cloth.samplers.push(t); return t; };
       m.colorNode = Fn(() => {
         const p = place.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), w = p.add(U.big).div(WINDOW), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
         const a = texture(plain.masks.a, w).level(0).toVar(), b = texture(plain.masks.b, w).level(0).toVar(), mask = name => { const i = P.CHANNELS[name]; if (i === undefined) throw new Error(P.id + ': the ground has no mask named ' + name); return (i < 4 ? a : b)['xyzw'[i & 3]]; };
@@ -259,8 +261,8 @@
       if (!lamps.hemi && lamps.looked++ % 120 === 0) scene.traverse(o => { if (o.isHemisphereLight && !lamps.hemi) lamps.hemi = o; });
       if (scene.fog) U.horizon.value.copy(scene.fog.color); if (lamps.hemi) U.zenith.value.copy(lamps.hemi.color).multiplyScalar(lamps.hemi.intensity * .2);
     }
-    const load = () => loading || (loading = (async () => { cloth.wear(await cloth.get(quality === 'low' ? 512 : 1024)); if (!mesh.geometry) return; wear(quality); corner.x = 1e9; mesh.visible = true; ready = true; })());
-    function setQuality(q) { if (q === quality) return; if (!ready) { quality = q; return; } wear(q); cloth.get(q === 'low' ? 512 : 1024).then(arr => { if (quality === q) cloth.wear(arr); }); }
+    const load = () => loading || (loading = (async () => { cloth.wear(await cloth.get(quality === 'low' ? SMALLER : FULLER)); if (!mesh.geometry) return; wear(quality); corner.x = 1e9; mesh.visible = true; ready = true; })());
+    function setQuality(q) { if (q === quality) return; if (!ready) { quality = q; return; } wear(q); cloth.get(q === 'low' ? SMALLER : FULLER).then(arr => { if (quality === q) cloth.wear(arr); }); }
     function free() { ready = false; if (group.parent) group.parent.remove(group); mesh.geometry.dispose(); for (const k in mats) mats[k].dispose(); cloth.free(); NOISE.dispose(); }
     return { group, mesh, load, use() {}, update, setQuality, free, mirror: { zenith: U.zenith, horizon: U.horizon }, level: U.level, stats: { draws: 1, triangles: mesh.geometry.index.count / 3 } };
   }

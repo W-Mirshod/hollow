@@ -80,6 +80,7 @@
   const ENTER = 3.4;   // how close a survivor must stand to get in (from the vehicle's middle, plus half its length)
   const MAX_ALT = 75;
   const SIGHT = 380;   // m from the eye at which one is no longer drawn (update's eye)
+  const GLASS = /glass|vitre|cabine/i;   // see-through: drawn from afar too
   const FAR = Object.freeze({ low: 28, medium: 40, high: 48 });   // m from which one standing still is one small shape, one draw instead of a dozen
 
   function make(spec) {
@@ -470,7 +471,7 @@
       }
       for (const c of v.body.children.slice()) if (!c.visible) v.body.remove(c);   // the stand-in is not needed again
       const small = smalls.get(v.kind);   // (both are there until the first update, so that a level's warm-up meets both)
-      if (small) { v.small = small.clone(true); v.small.traverse(m => { if (m.isMesh) m.castShadow = shadow; }); v.body.add(v.small); }
+      if (small) { v.small = small.clone(true); v.small.traverse(m => { if (m.isMesh) m.castShadow = shadow; }); v.body.add(v.small); v.whole = undefined; v.shell = []; shape.traverse(m => { if (m.isMesh && !(m.material.transparent && GLASS.test(m.material.name))) v.shell.push(m); }); }
       v.burnt = false;   // a wreck dressed late burns again on its next update
       place(v);
     }
@@ -580,9 +581,9 @@
         }
         // From afar one that stands still is its small shape.
         if (v.small) {
-          const still = c.eye && v.id !== c.driven && !(v.net && v.driver != null) && !(v.rotor > .01) && Math.abs(v.speed || 0) < .1, from = (FAR[quality] || FAR.high) * (v.shape.visible ? 1 : .92);
+          const still = c.eye && v.id !== c.driven && !(v.net && v.driver != null) && !(v.rotor > .01) && Math.abs(v.speed || 0) < .1, from = (FAR[quality] || FAR.high) * (v.whole ? 1 : .92);
           const small = !!still && (v.x - c.eye.x) ** 2 + (v.y - c.eye.y) ** 2 + (v.z - c.eye.z) ** 2 > from * from;
-          v.small.visible = small; v.shape.visible = !small;
+          if (v.whole !== !small) { v.small.visible = small; v.whole = !small; for (const m of v.shell) m.visible = !small; }
         }
         // Wheels, rotors, lamps.
         if (v.wheels) for (const wh of v.wheels) { wh.spin.rotation.x = -v.wheel; wh.pivot.rotation.y = wh.front ? -v.steer * .55 : 0; }

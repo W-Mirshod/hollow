@@ -261,6 +261,7 @@ test('the head count stays when it gets away and on the next levels; a dead one 
   B.phase = 'stalk'; brain.hit(400, W); run(brain, W, 30, s => s.phase === 'gone');
   assert.equal(B.heads, 4);
   assert.equal(brain.hit(1, W, true), false); assert.equal(B.heads, 4, 'out of sight it cannot be shot');
+  assert.equal(brain.hit(1, W, false, true), false); assert.equal(B.heads, 4, 'a late body shot is nothing');
   brain.enterLevel('l3', false); B.timer = 0; run(brain, W, 1, s => s.visible);
   assert.equal(B.heads, 4);
   for (let i = 0; i < 6; i++) brain.hit(1, W, true);
@@ -273,4 +274,14 @@ test('the head count stays when it gets away and on the next levels; a dead one 
   brain.setHeads(7); assert.equal(B.heads, 7); assert.equal(B.visible, true, 'a count alone does not send it away');
   brain.setHeads(99); assert.equal(B.heads, 10); assert.equal(B.phase, 'dead');
   brain.setHeads(NaN); assert.equal(B.heads, 0);
+});
+
+test('a partner\'s head shot that arrives late counts, out of sight too, and the last one leaves the body to be seen', () => {
+  const brain = N.createBrain(N.createMemory()), W = world([survivor()]), B = brain.state;
+  brain.enterLevel('b1', true); brain.setHeads(8); brain.banish(60);
+  assert.equal(brain.hit(1, W, true, true), false); assert.equal(B.heads, 9);
+  assert.equal(B.phase, 'gone'); assert.equal(B.visible, false, 'it stays away');
+  assert.equal(brain.hit(1, W, true, true), true);
+  assert.equal(B.phase, 'dead'); assert.equal(B.visible, true);
+  assert.equal(brain.hit(1, W, true, true), false); assert.equal(B.heads, 10, 'the dead take no more');
 });

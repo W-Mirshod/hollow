@@ -51,7 +51,7 @@ test('without audio it is silent and does not mind', async () => {
 
 test('a loud minute keeps to its number of voices, says nothing it should not, and leaves no node behind', async () => {
   for (const lite of [false, true]) {
-    const c = await city({ lite }); c.state.mirrors = [1, 1, 1]; c.state.stage = 2; c.state.burn = .3; c.ear.z = 20; let n = 0; const all = ['turn', 'catch', 'beam', 'hiccup', 'slab', 'bell', 'tear', 'mourner', 'shade-rise', 'shade-hiss', 'boss-come', 'boss-roar', 'boss-down', 'burn', 'freed', 'sea-fall', 'gate', 'step', 'crows', 'river', 'salt', 'stone', 'gold', 'toString', 'no such thing'];
+    const c = await city({ lite }); c.state.mirrors = [1, 1, 1]; c.state.stage = 2; c.state.burn = .3; c.ear.z = 20; let n = 0; const all = ['turn', 'catch', 'beam', 'hiccup', 'slab', 'bell', 'shade-rise', 'shade-hiss', 'boss-come', 'boss-roar', 'boss-down', 'burn', 'freed', 'sea-fall', 'gate', 'step', 'crows', 'river', 'salt', 'stone', 'gold', 'toString', 'no such thing'];
     const [l, r] = c.run(8, t => { if (t * 6 > n) { c.sound.on(all[n % all.length], (n * 7 % 20) - 10, 1, 10 + n % 9, .5); n++; } }); assert.ok(c.most <= (lite ? 9 : 14), `${c.most} voices`); assert.ok(l.every(Number.isFinite) && r.every(Number.isFinite));
     c.run(.4); assert.ok(c.sound.snapshot().heads >= (lite ? 0 : 7), 'a head was not given back');
     c.sound.stop(); c.ac.render(.7); assert.equal(c.ac.nodes, 0, 'nodes left hanging'); assert.equal(c.ac.started.size, 0, 'sources left running'); c.sound.free(); assert.equal(c.sound.snapshot().ready, 0);

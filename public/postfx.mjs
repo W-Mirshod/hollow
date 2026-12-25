@@ -10,7 +10,9 @@ import { RenderPipeline, RenderTarget, HalfFloatType, DataTexture, RGBAFormat, R
 import { Fn, If, Loop, PassNode, float, vec2, vec3, vec4, uvec2, ivec2, uniform, uv, texture, textureLoad, textureSize, screenCoordinate, mix, smoothstep,
   clamp, max, min, dot, cross, length, normalize, select, sin, acos, sqrt, inverseSqrt, floor, exp, exp2, step, hash, abs, uniformArray, rtt, interleavedGradientNoise, acesFilmicToneMapping,
   agxToneMapping, neutralToneMapping, sRGBTransferOETF, pow } from 'three/tsl';
-import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+
+// The page's stamp for the file, so that it comes from the same download as the preload in index.html.
+const { bloom, PASSES: BLOOM_PASSES } = await import(window.HollowStamp ? window.HollowStamp('./bloom.mjs', new URL(import.meta.url).search) : './bloom.mjs');
 
 // bloomScale = bloom resolution vs. the drawing buffer, capped so the bloom chain never exceeds bloomMax pixels wide.
 // ao: GTAO at aoScale of the drawing buffer (occlusion() below), then a 3x3 depth-aware blur that cancels its noise tile.
@@ -73,14 +75,6 @@ function oncePerRender(node, ctx) {
   node.updateBefore = frame => { if (seen !== ctx.serial) { seen = ctx.serial; update(frame); } };
   return node;
 }
-
-// Soft-knee bright pass on the peak channel (saturated red exit signs still bloom; lit walls below threshold do not).
-const softKneeHighPass = Fn(({ input, threshold, smoothWidth }) => {
-  const c = input.rgb, peak = max(c.r, max(c.g, c.b));
-  const soft = clamp(peak.sub(threshold).add(smoothWidth), 0, smoothWidth.mul(2));
-  const w = max(soft.mul(soft).div(smoothWidth.mul(4).add(1e-4)), peak.sub(threshold)).div(max(peak, 1e-4));
-  return vec4(c.mul(w), 1);
-});
 
 // Procedural lens grime (no external assets): soft smudges, a few bokeh rings and finger smears.
 function makeDirtTexture() {
@@ -236,7 +230,7 @@ const rcas = (tex, p, sharpness) => {
 // flashes, pulses, flicker and grain (game "effects" preference); motion = 0 removes tearing/shake/zoom.
 function makeSums() {
   const D = {}; for (const k of ['exposure', 'glow', 'tick', 'corner', 'rim', 'tear', 'sway', 'zoom', 'ca', 'slow', 'slowReach', 'aim', 'contrast', 'sat', 'satRed', 'cool', 'warm', 'white', 'vignette', 'breath',
-    'hurtFrom', 'hurt', 'hit', 'scan', 'scanAt', 'flicker', 'grain', 'sharp']) D[k] = uniform(0);
+    'hurtFrom', 'hurt', 'hit', 'scan', 'scanAt', 'flicker', 'grain', 'sharp', 'mood', 'harm', 'dim']) D[k] = uniform(0);
   D.wide = uniform(new Vector2(1, 1)); D.gammaInv = uniform(new Vector3(1, 1, 1)); D.night = uniform(new Vector3(1, 1, 1));
   return D;
 }
@@ -262,6 +256,8 @@ function sumUp(D, U, I, size) {
   D.hurtFrom.value = mixed(0.66, 0.3, injury); D.hurt.value = injury * 0.8 + beat * critical * fx * 0.3; D.hit.value = hit;
   D.night.value.set(mixed(1, 0.75, blackout), mixed(1, 0.82, blackout), 1);
   D.scan.value = surge * fx; D.scanAt.value = (t * 36) % (2 * Math.PI); D.flicker.value = ((Math.imul(tick + 1, 2654435761) >>> 8) % 1000) / 1000 * 0.08;
+  // Most of the time none of these is about: one question each, and not a sum of nothing in every pixel.
+  D.mood.value = Math.max(D.cool.value, D.warm.value, D.white.value); D.harm.value = Math.max(D.breath.value, D.hurt.value, D.hit.value); D.dim.value = Math.max(blackout, D.scan.value);
   D.grain.value = (c01(U.grain.value) + danger * 0.2) * fx * 0.11; D.sharp.value = 2 ** -I.sharpness.value;
 }
 
@@ -294,10 +290,8 @@ function buildChain(ctx, tierName) {
   const sceneAt = q => withGun(worldAt(q), q);
   const blurTaps = fpTex ? tier.blur | 0 : 0;
 
-  const bloomNode = bloom(vec4(min(sceneAt(uv()).mul(exposure), vec3(16)), 1), D.glow, I.bloomRadius, I.bloomThreshold);
-  oncePerRender(bloomNode, ctx);
-  bloomNode.highPassFn = softKneeHighPass; bloomNode.smoothWidth = I.bloomKnee; bloomNode.setResolutionScale(tier.bloomScale);
-  [[1, 1, 1], [1, 0.98, 0.95], [1.03, 0.95, 0.88], [1.06, 0.92, 0.8], [1.1, 0.9, 0.74]].forEach((c, i) => bloomNode.bloomTintColors[i].set(...c));
+  const bloomNode = oncePerRender(bloom(vec4(min(sceneAt(uv()).mul(exposure), vec3(16)), 1), { strength: D.glow, radius: I.bloomRadius, threshold: I.bloomThreshold, knee: I.bloomKnee,
+    tints: [[1, 1, 1], [1, 0.98, 0.95], [1.03, 0.95, 0.88], [1.06, 0.92, 0.8], [1.1, 0.9, 0.74]].map(c => new Vector3(...c)) }), ctx).setResolutionScale(tier.bloomScale);
   const bloomTex = bloomNode.getTextureNode();
   const dirtTex = tier.dirt ? ctx.dirt() : null;
   const toneMap = TONEMAPS[ctx.toneMapping] || acesFilmicToneMapping;
@@ -362,17 +356,22 @@ function buildChain(ctx, tierName) {
     // reds keep their colour while the rest drains: blood, fire, eyes and exit signs stay where the eye goes
     const red = smoothstep(0.03, 0.2, s.r.sub(max(s.g, s.b))).mul(I.keepReds);
     s.assign(mix(vec3(dot(s, LUMA)), s, mix(D.sat, D.satRed, red)));
-    s.assign(mix(s, s.mul(vec3(0.72, 0.97, 1.3)).add(vec3(0, 0.02, 0.055)), D.cool));
-    s.assign(mix(s, s.mul(vec3(1.12, 1.02, 0.86)).add(vec3(0.04, 0.02, 0)), D.warm));
-    s.assign(mix(s, vec3(1, 0.95, 0.86), D.white));
+    If(D.mood.greaterThan(0), () => {
+      s.assign(mix(s, s.mul(vec3(0.72, 0.97, 1.3)).add(vec3(0, 0.02, 0.055)), D.cool));
+      s.assign(mix(s, s.mul(vec3(1.12, 1.02, 0.86)).add(vec3(0.04, 0.02, 0)), D.warm));
+      s.assign(mix(s, vec3(1, 0.95, 0.86), D.white));
+    });
     // screen-edge treatments: vignette, danger breathing frame, heartbeat health frame, damage pulse
     const rad = rim.mul(D.rim).toVar();
-    s.mulAssign(one.sub(smoothstep(0.3, 1.15, rad).mul(D.vignette)).mul(one.sub(smoothstep(0.2, 1.0, rad).mul(D.breath))));
-    s.assign(mix(s, s.mul(vec3(0.45, 0.04, 0.05)).add(vec3(0.13, 0, 0.012)), smoothstep(D.hurtFrom, 1.1, rad).mul(D.hurt).min(0.92)));
-    s.assign(mix(s, s.mul(vec3(1.06, 0.9, 0.88)), D.hit.mul(0.6)));
-    s.assign(mix(s, s.mul(vec3(0.5, 0.08, 0.07)).add(vec3(0.24, 0, 0.012)), smoothstep(0.32, 1.12, rad).mul(D.hit).mul(0.8)));
+    s.mulAssign(one.sub(smoothstep(0.3, 1.15, rad).mul(D.vignette)));
+    If(D.harm.greaterThan(0), () => {
+      s.mulAssign(one.sub(smoothstep(0.2, 1.0, rad).mul(D.breath)));
+      s.assign(mix(s, s.mul(vec3(0.45, 0.04, 0.05)).add(vec3(0.13, 0, 0.012)), smoothstep(D.hurtFrom, 1.1, rad).mul(D.hurt).min(0.92)));
+      s.assign(mix(s, s.mul(vec3(1.06, 0.9, 0.88)), D.hit.mul(0.6)));
+      s.assign(mix(s, s.mul(vec3(0.5, 0.08, 0.07)).add(vec3(0.24, 0, 0.012)), smoothstep(0.32, 1.12, rad).mul(D.hit).mul(0.8)));
+    });
     // blackout, surge scanlines + low-amplitude flicker (photosensitive-safe)
-    s.mulAssign(D.night.mul(one.sub(D.scan.mul(sin(screenCoordinate.y.mul(1.7).add(D.scanAt)).mul(0.06).add(0.06).add(D.flicker)))));
+    If(D.dim.greaterThan(0), () => { s.mulAssign(D.night.mul(one.sub(D.scan.mul(sin(screenCoordinate.y.mul(1.7).add(D.scanAt)).mul(0.06).add(0.06).add(D.flicker))))); });
     return s;
   })();
 
@@ -395,7 +394,7 @@ function buildChain(ctx, tierName) {
   pipeline.outputColorTransform = false;
   return {
     tier, pipeline, scenePass, bloomNode, blurTaps,
-    passes: (scenePass.fpTarget ? 2 : 1) + 12 + (aoRaw ? 2 : 0) + (aaTex ? 2 : 0) + 1,
+    passes: (scenePass.fpTarget ? 2 : 1) + BLOOM_PASSES + (aoRaw ? 2 : 0) + (aaTex ? 2 : 0) + 1,
     dispose() {
       pipeline.dispose(); scenePass.dispose(); bloomNode.dispose();
       for (const t of [aoRaw, aoBlur, gradedTex, aaTex]) if (t) { t.renderTarget.dispose(); t.dispose(); }
@@ -426,7 +425,7 @@ function create(opts = {}) {
   // Tone curve follows the renderer's (so low and pipeline tiers match) unless overridden; ACES is the default look.
   const rendererCurve = () => renderer.toneMapping === AgXToneMapping ? 'agx' : renderer.toneMapping === NeutralToneMapping ? 'neutral' : 'aces';
   const D = makeSums(), ctx = { renderer, scene, fpScene, camera, U, I, D, tiers, serial: 0, toneMapping: TONEMAPS[opts.toneMapping] ? opts.toneMapping : rendererCurve(), dirt: () => dirtTex || (dirtTex = makeDirtTexture()) };
-  const size = new Vector2();
+  const size = new Vector2(), plain = renderer.contextNode;
   // Camera motion blur: I.turn takes a view ray of this frame to where it pointed SHUTTER seconds earlier (a slerp of
   // the last frame's turn). blurOn is 0 when motion is off, on a cut, and while the game says so (I.motionBlur).
   const rotNow = new Matrix4(), rotPrev = new Matrix4(), delta = new Matrix4();
@@ -445,12 +444,16 @@ function create(opts = {}) {
   const backend = () => renderer.backend && renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   const normalize = level => level === 'low' || level === 'medium' || level === 'high' ? level : level === 'auto' ? 'high' : 'medium';
 
-  // Same result as "clear, render world, clearDepth, render fpScene" but with render-pass clears: half the output passes,
-  // and explicit clear() calls proved unreliable on WebGPU when rendering through an output render target.
+  // Same result as "clear, render world, clearDepth, render fpScene" but with render-pass clears (explicit clear() calls
+  // proved unreliable on WebGPU when rendering through an output render target). The world goes straight into the renderer's
+  // own HDR frame buffer, where it ends up anyway: told to draw it to the screen, the engine would tone map the whole picture
+  // once without the gun, for nobody to see, and once more with it.
   function direct() {
-    const ac = renderer.autoClear, acc = renderer.autoClearColor, acd = renderer.autoClearDepth;
+    const ac = renderer.autoClear, acc = renderer.autoClearColor, acd = renderer.autoClearDepth, rt = renderer.getRenderTarget();
+    const hdr = fpScene && rt === null && renderer.needsFrameBufferTarget && typeof renderer._getFrameBufferTarget === 'function' ? renderer._getFrameBufferTarget() : null;
     renderer.autoClear = true; renderer.autoClearColor = true; renderer.autoClearDepth = true;
-    renderer.render(scene, camera);
+    if (hdr) renderer.setRenderTarget(hdr);
+    try { renderer.render(scene, camera); } finally { if (hdr) renderer.setRenderTarget(rt); }
     if (fpScene) { renderer.autoClearColor = false; renderer.render(fpScene, camera); }
     renderer.autoClear = ac; renderer.autoClearColor = acc; renderer.autoClearDepth = acd;
   }
@@ -527,8 +530,13 @@ function create(opts = {}) {
       const tanY = Math.tan((camera.fov || 70) * Math.PI / 360) / (camera.zoom || 1); I.tanHalf.value.set(tanY * (camera.aspect || 1), tanY);
       sumUp(D, U, I, size);
       ctx.serial++;
+      // Shapes being prepared in the background (compile, compileObject) leave the engine pointed at the pass's own picture
+      // between two frames: this one goes to the screen all the same, and they go on where they were.
+      const rt = renderer.getRenderTarget(), taken = rt !== null && (rt === chain.scenePass.renderTarget || rt === chain.scenePass.fpTarget), mrt = renderer.getMRT(), context = renderer.contextNode;
+      if (taken) { renderer.setRenderTarget(null); renderer.setMRT(null); renderer.contextNode = plain; }
       try { chain.pipeline.render(); }
       catch (e) { failure = String(e && e.message || e); console.warn('HollowPostFX: pipeline failed, falling back to direct rendering.', e); teardown(); direct(); }
+      if (taken) { renderer.setRenderTarget(rt); renderer.setMRT(mrt); renderer.contextNode = context; }
     },
     setQuality(level) {
       const next = normalize(level);
@@ -545,7 +553,7 @@ function create(opts = {}) {
       return fx.snapshot();
     },
     snapshot() {
-      return { quality, enabled: !!chain, bloom: !!chain, passes: chain ? chain.passes : 2, backend: backend(),
+      return { quality, enabled: !!chain, bloom: !!chain, passes: chain ? chain.passes : 3, backend: backend(),
         aa: chain && chain.tier.aa ? (chain.tier.sharpen ? 'fxaa+rcas' : 'fxaa') : 'none', motionBlur: !!(chain && chain.blurTaps), ao: !!(chain && chain.tier.ao), bloomScale: chain ? +chain.bloomNode.getResolutionScale().toFixed(3) : 0, lensDirt: !!(chain && chain.tier.dirt),
         toneMapping: chain ? ctx.toneMapping : 'renderer', effects: I.effects.value > 0, motion: I.motion.value > 0, failure };
     },
