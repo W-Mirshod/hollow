@@ -21,7 +21,7 @@ async function expectMenuLayout(page,viewport){
   await page.setViewportSize(viewport);
   const menu=page.locator('#menu');
   await menu.evaluate(node=>node.scrollTop=0);
-  // Minimal menu: no title and no scoreboard on the main screen, just the actions and the player's name.
+  // The wordmark, the actions and the player's name; no scoreboard on the main screen.
   await expect(menu.locator('#menuTitle')).toHaveCount(0);
   await expect(menu.locator('aside.scores-detail')).toBeHidden();
   await expect(menu.locator('.menu-foot .who #changeName #whoName')).toBeVisible();
@@ -70,36 +70,55 @@ test('menu keeps actions in view, the scoreboard off the main screen across view
   await expect(board).toBeHidden();
 });
 
-// Alpha of the torch's darkness layer at a viewport point: low inside the beam, near-opaque outside.
-const shade=(canvas,x,y)=>canvas.evaluate((node,[x,y])=>node.getContext('2d').getImageData(
-  Math.min(node.width-1,Math.floor(x*node.width/innerWidth)),Math.min(node.height-1,Math.floor(y*node.height/innerHeight)),1,1).data[3],[x,y]);
+const scene=page=>page.evaluate(()=>HollowMenuScene.snapshot());
 
-test('torch follows the pointer and shows the watcher',async({page})=>{
+test('the scene behind the menus lives while they are open and gives everything back when they close',async({page})=>{
   await page.route('**/api/scores',route=>route.fulfill({json:[]}));
-  await page.setViewportSize({width:1280,height:800});
-  await ready(page,'Torch QA',null,{motion:true,effects:true});
-  const canvas=page.locator('#menu .torchlight.live canvas');
-  await expect(canvas).toHaveCount(1);
-  await expect(page.locator('html')).not.toHaveClass(/calm-entry/);
-  await expect(page.locator('#menu .watcher')).toBeVisible();
-  await page.mouse.move(980,560,{steps:4});
-  await expect.poll(()=>shade(canvas,980,560),{message:'The torch follows the pointer'}).toBeLessThan(60);
-  expect(await shade(canvas,40,40)).toBeGreaterThan(150);
-  await page.mouse.move(240,200,{steps:4});
-  await expect.poll(()=>shade(canvas,240,200)).toBeLessThan(60);
-  await expect.poll(()=>shade(canvas,980,560)).toBeGreaterThan(150);
+  await page.setViewportSize({width:960,height:600});
+  await page.addInitScript(()=>{localStorage.setItem('hollow.playerName','Scene QA');localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:true,effects:true,volume:0,sensitivity:1}));});
+  // The test machine draws in software, where the scene would be a still picture: menufx=1 asks for the live one.
+  await page.goto('/?menufx=1');await page.waitForFunction(()=>!!window.HollowGame);
+  await expect.poll(async()=>(await scene(page)).ready).toBe(true);
+  expect(await scene(page)).toMatchObject({mode:'live',view:'wide',near:false});
+  const before=(await scene(page)).frames;
+  await expect.poll(async()=>(await scene(page)).frames).toBeGreaterThan(before);
+  // The light falters, and they are nearer when it is back.
+  await page.waitForTimeout(4500);await page.evaluate(()=>HollowMenuScene.falter());
+  await expect.poll(async()=>(await scene(page)).near,{timeout:15000}).toBe(true);
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(async()=>(await scene(page)).view).toBe('tall');
+  await page.locator('#coopBtn').click();await expect(page.locator('#menuScene')).toBeVisible();expect((await scene(page)).running).toBe(true);
+  await page.locator('#coopBack').click();await page.locator('#startDarkBtn').click();
+  await expect(page.locator('#menuScene')).toBeHidden();
+  await expect.poll(async()=>(await scene(page)).mode).toBe('none');
+  await expect(page.locator('#menuScene canvas')).toHaveCount(0);
 });
 
-test('calm settings keep the torch steady and hide the watcher',async({page})=>{
+test('with disturbing effects off the scene is a still picture',async({page})=>{
   await page.route('**/api/scores',route=>route.fulfill({json:[]}));
-  await page.setViewportSize({width:1280,height:800});
-  await ready(page,'Calm QA');
-  const canvas=page.locator('#menu .torchlight.live canvas');
-  await expect(page.locator('html')).toHaveClass(/calm-entry/);
-  await expect(page.locator('#menu .watcher')).toBeHidden();
-  await expect(canvas).toHaveCount(1);
-  // With no title on the menu, the light rests at its fixed spot (public/menu.js restingPoint).
-  await expect.poll(()=>shade(canvas,1280*.32,800*.42),{message:'The resting light sits at its resting point'}).toBeLessThan(60);
+  await page.addInitScript(()=>{localStorage.setItem('hollow.playerName','Calm QA');localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:false,volume:0,sensitivity:1}));});
+  await page.goto('/?menufx=1');await page.waitForFunction(()=>!!window.HollowGame);
+  await expect.poll(async()=>(await scene(page)).ready).toBe(true);
+  expect(await scene(page)).toMatchObject({mode:'still',running:false});
+});
+
+test('level pictures pick the level, and the two pickers and their pictures stay the same',async({page})=>{
+  await page.route('**/api/scores',route=>route.fulfill({json:[]}));
+  await ready(page,'Level QA');
+  const cards=page.locator('#menu .level');
+  await expect(cards).toHaveCount(5);
+  await expect(cards.locator('small')).toHaveText(['Level 1','Level 2','Level 3','Level 4','One night']);
+  await expect(cards.locator('b')).toHaveText(['The Eclipse','Who is alive?','Blood Eclipse','The Hollow Heart','Who is alive?']);
+  await expect(page.locator('#menu .level.on b')).toHaveText('The Eclipse');
+  await cards.nth(2).click();
+  await expect(page.locator('#startFloor option:checked')).toHaveText('Level 3');
+  await expect(page.locator('#coopFloor option:checked')).toHaveText('Level 3');
+  await expect(page.locator('#menu .level.on b')).toHaveText('Blood Eclipse');
+  await page.locator('#startFloor').focus();await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#menu .level.on b')).toHaveText('The Hollow Heart');
+  for(const picture of await cards.locator('i').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundImage.slice(5,-2)))){
+    expect((await page.request.get(picture)).headers()['content-type'],picture).toBe('image/webp');
+  }
 });
 
 for(const source of ['shared','local fallback']){

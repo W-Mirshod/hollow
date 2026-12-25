@@ -436,7 +436,7 @@ function createGameServer(options = {}) {
   // index.html: point the import map and preloads at the cache-forever three.js path, stamp every local script,
   // stylesheet and font with ?v=<its own stamp>, and hand the page the stamps of everything it may load later
   // (window.HollowAssets: v the whole set's version, f each file's stamp), so scripts can stamp what they fetch.
-  const LOCAL_REF_RE = /\b(src|href)="(?![a-z][\w+.-]*:|\/\/|#)([^"?#]+\.(?:m?js|css|woff2))"/gi;
+  const LOCAL_REF_RE = /\b(src|href)="(?![a-z][\w+.-]*:|\/\/|#)([^"?#]+\.(?:m?js|css|woff2|webp))"/gi;
   const MAPPED_RE = /\.(?:m?js|css|woff2|glb|mp3|json|webp)$/;
   function renderIndex(html, state) {
     const stampFor = ref => state.stamps.get(ref.replace(/^\.\//, '')) || state.value, map = {};
