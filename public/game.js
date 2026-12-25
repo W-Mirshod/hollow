@@ -2676,7 +2676,7 @@ function initAudio(){
   const air=noiseSrc(true),af=AC.createBiquadFilter();af.type='bandpass';af.frequency.value=260;af.Q.value=0.7;
   const ag=AC.createGain();ag.gain.value=0.25;air.connect(af);af.connect(ag);ag.connect(droneGain);air.start();
   worldBus=AC.createGain();worldBus.connect(master);samplesInit();
-  creatureAudio=HollowAudio.create({context:AC,output:master,noiseBuffer:noiseBuf,samples});
+  creatureAudio=HollowAudio.create({context:AC,output:master,noiseBuffer:noiseBuf,samples,ears:qualityLevel==='low'?3:8});
   playerAudio=HollowPlayerAudio.create({context:AC,output:bodyOut(),noiseBuffer:noiseBuf,samples});
   weaponAudio=HollowWeaponAudio.create({context:AC,output:master,noiseBuffer:noiseBuf,samples});
   scoreInit();audioPlace();
@@ -7037,7 +7037,7 @@ function logCue(src,cue,kind){audioLog.push({n:++audioSeq,t:Math.round(t*1000)/1
 function audioAfter(delay,fn){if(AC)audioLater.push({at:AC.currentTime+delay,fn});}
 
 /* recorded sounds (samples.js) and the danger director (tension.js) */
-// Phones decode at 24 kHz and do without the shared echo. ?samples=0 keeps every sound synthesized.
+// Phones decode at 24 kHz, do without the shared echo and play fewer things at once. ?samples=0 keeps every sound synthesized.
 const SAMPLES_ON=!!window.HollowSamples&&new URLSearchParams(location.search).get('samples')!=='0';
 const tension=window.HollowTension?HollowTension.create():null;
 let musicBus=null,murmurFree=0,strikeFree=0,tensionT=0,oldVoices=false,feetAt=new Map();
@@ -7045,7 +7045,7 @@ const soundUrl=url=>window.HollowStamp?HollowStamp(url,ASSET_QUERY):url+ASSET_QU
 function samplesInit(){
   if(!SAMPLES_ON||samples)return;
   const low=qualityLevel==='low';
-  try{samples=HollowSamples.create({context:AC,output:master,rate:low?24000:32000,space:!low}).from(new URL('audio/fx/',document.baseURI).href,soundUrl);}
+  try{samples=HollowSamples.create({context:AC,output:master,rate:low?24000:32000,space:!low,voices:low?12:20}).from(new URL('audio/fx/',document.baseURI).href,soundUrl);}
   catch(e){samples=null;console.warn('[The Hollow] recorded sounds unavailable:',e);}
 }
 // The older voice banks: the mazes' monsters, and any monster whose own recording did not come.
@@ -7090,7 +7090,7 @@ function monsterFeet(){
   _near.length=0;
   for(const o of threatList)if(o.d<26&&FEET[o.e.type]&&o.e.pos.y<1.5)_near.push(o);
   _near.sort((a,b)=>a.d-b.d);
-  for(let i=0;i<_near.length&&i<5;i++){
+  for(let i=0,most=qualityLevel==='low'?3:5;i<_near.length&&i<most;i++){
     const e=_near[i].e,[sound,stride,rate]=FEET[e.type];let f=feetAt.get(e);
     if(!f){feetAt.set(e,{x:e.pos.x,z:e.pos.z,walked:Math.random()*stride});continue;}
     const moved=Math.hypot(e.pos.x-f.x,e.pos.z-f.z);f.x=e.pos.x;f.z=e.pos.z;if(moved>3)continue;

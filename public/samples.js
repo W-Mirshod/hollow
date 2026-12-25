@@ -35,7 +35,7 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const number = (value, fallback) => Number.isFinite(value) ? value : fallback;
 
-  function create({ context, output, random = Math.random, rate = 32000, space: roomy = true } = {}) {
+  function create({ context, output, random = Math.random, rate = 32000, space: roomy = true, voices: most = MAX_VOICES } = {}) {
     if (!context || typeof context.createGain !== 'function' || typeof context.createBufferSource !== 'function' || !output) {
       throw new TypeError('HollowSamples needs an AudioContext and a node to play into');
     }
@@ -185,7 +185,7 @@
     function room(priority) {
       const now = context.currentTime;
       for (const v of voices) if (v.end + .3 < now) end(v);
-      if (voices.size < MAX_VOICES) return true;
+      if (voices.size < most) return true;
       let victim = null;
       for (const v of voices) if (!victim || v.priority < victim.priority) victim = v;
       if (victim.priority > priority) return false;
@@ -252,7 +252,7 @@
       let seconds = 0;
       const seen = new Set();
       for (const sounds of packs.values()) for (const list of Object.values(sounds)) for (const t of list) if (!seen.has(t.buffer)) { seen.add(t.buffer); seconds += t.buffer.duration || 0; }
-      return { packs: [...packs.keys()], loading: [...loading.keys()], voices: voices.size, maxVoices: MAX_VOICES, steals, space: air ? air.kind : null,
+      return { packs: [...packs.keys()], loading: [...loading.keys()], voices: voices.size, maxVoices: most, steals, space: air ? air.kind : null,
         megabytes: Math.round(seconds * rate * 4 / 1048576 * 10) / 10 };
     }
     const api = Object.freeze({ from, load, drop, has, adopt, throats, take, voice, heard, space, wetness, play, at, sound, loop, fade, stop, snapshot, rand });

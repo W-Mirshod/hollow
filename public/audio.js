@@ -153,7 +153,8 @@
   const random = (min, max) => min + Math.random() * (max - min);
   const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-  function create({ context, output, noiseBuffer, samples = null } = {}) {
+  // `ears`: how many voices at once are placed with the full head model; the rest pan plainly, at half the cost.
+  function create({ context, output, noiseBuffer, samples = null, ears = MAX_VOICES } = {}) {
     const methods = ['createGain', 'createBufferSource', 'createOscillator', 'createPeriodicWave',
       'createBiquadFilter', 'createPanner', 'createDynamicsCompressor', 'createWaveShaper'];
     if (!context || methods.some(method => typeof context[method] !== 'function') ||
@@ -240,7 +241,10 @@
       const gain = node(context.createGain()), wall = node(context.createBiquadFilter()), panner = node(context.createPanner());
       gain.gain.value = voice.gain;
       wall.type = 'lowpass'; wall.frequency.value = voice.lowpass; wall.Q.value = .7;
-      panner.panningModel = 'HRTF'; panner.distanceModel = 'exponential';
+      let full = 0;
+      for (const other of voices.values()) if (other.ear) full++;
+      voice.ear = full < ears;
+      panner.panningModel = voice.ear ? 'HRTF' : 'equalpower'; panner.distanceModel = 'exponential';
       panner.refDistance = definition.ref; panner.rolloffFactor = definition.rolloff;
       panner.maxDistance = 60;
       const { x, y, z } = voice.position;

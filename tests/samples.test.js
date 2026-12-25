@@ -85,3 +85,10 @@ test('one-shots are capped, and a louder matter takes the place of a lesser one'
   assert.equal(samples.snapshot().voices, samples.snapshot().maxVoices);
   assert.equal(samples.at('steps', 'stone', NaN, 0, 0), null);
 });
+
+test('a phone is given fewer voices at once', () => {
+  const { context, output } = fake(), samples = HollowSamples.create({ context, output, voices: 12 }), b = buffer(10); b.data[50] = 1;
+  samples.adopt('steps', b, { stone: [[1, 2]] });
+  for (let i = 0; i < 30; i++) samples.at('steps', 'stone', i, 0, 0, { priority: 1 });
+  assert.equal(samples.snapshot().voices, 12);
+});
