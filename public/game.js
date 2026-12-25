@@ -473,7 +473,7 @@ const LEVELS=HollowLevels.create(FLOOR_LIST.length,ROUTE);
 const DIFF=window.HollowDifficulty,TIER_QA=Number(new URLSearchParams(location.search).get('tier'))||0;
 const tierOf=i=>TIER_QA?DIFF.at(TIER_QA):LEVELS.place(i)>=0?DIFF.at(LEVELS.place(i)+1):DIFF.PLAIN;
 const tier=()=>tierOf(floor);
-// A checkpointpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
+// A checkpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
 const resumable=c=>!!c&&(c.floor>0||c.arrive==='back');
 const isEclipse=()=>!!FLOOR().eclipse;
 const isOssuary=()=>!!FLOOR().ossuary;
