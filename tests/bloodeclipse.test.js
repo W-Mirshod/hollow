@@ -159,7 +159,7 @@ test('the kings of the avenue are stone: a plinth each, the same in every run, a
   };
   const a = kings(1); assert.deepEqual(kings(7), a); assert.ok(a.includes('king_headless') && a.filter(k => k === 'king_seated').length > 24);
   const me = survivor(0, 250, { yaw: Math.PI }), { it, go, events } = level([me], { stage: 2 }); go(150);
-  assert.ok(it.bodies.every(e => e.type === 'shade' || e.type === 'eclipsed')); assert.ok(it.enemies().every(e => it.bodies.includes(e))); assert.ok(events.every(e => !['tear', 'stone', 'crumble', 'behind'].includes(e.type))); assert.equal(it.frame().length, 11);
+  assert.ok(it.bodies.every(e => e.type === 'shade' || e.type === 'eclipsed')); assert.ok(it.enemies().every(e => it.bodies.includes(e))); assert.ok(events.every(e => !['tear', 'stone', 'crumble', 'behind'].includes(e.type))); assert.equal(it.frame().length, 12);
 });
 
 test('the Eclipsed comes at totality, is driven off for a while, and the sun can still be freed', () => {
