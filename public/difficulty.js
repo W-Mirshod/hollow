@@ -57,8 +57,8 @@
     const more = 1 + each * (Math.max(1, players) - 1), b = tier.boss; return b ? { hp: Math.round(b.hp * more), damage: b.blow / tier.hurt } : { hp: Math.round(own.hp * more), damage: own.damage };
   }
 
-  // Every machine keeps the same ones, and they stay spread over the whole way.
-  function share(list, part) { return part >= 1 ? list.slice() : list.filter((_, i) => Math.ceil((i + 1) * part - 1e-9) > Math.ceil(i * part - 1e-9)); }
+  // Every machine keeps the same ones, and they stay spread over the whole way. One marked [x, z, true] is never left out.
+  function share(list, part) { return part >= 1 ? list.slice() : list.filter((v, i) => v[2] === true || Math.ceil((i + 1) * part - 1e-9) > Math.ceil(i * part - 1e-9)); }
 
   // Medicine lies in a grid of squares, one tin in some of them. hash(ix, iz, k, seed): 0 to 1 (HollowPlain.hash); some: the
   // part of the squares that have one before the tier's own `packs`. Harder tiers keep some of the easier ones' tins.

@@ -31,6 +31,7 @@ test('a phone never draws more than it did; more survivors meet more', () => {
 test('what is left out leaves the rest spread over the way, the same everywhere', () => {
   const list = Array.from({ length: 20 }, (_, i) => i);
   assert.deepEqual(D.share(list, 1), list); assert.deepEqual(D.share([], .5), []); assert.deepEqual(D.share([7], .2), [7]);
+  const promised = [[0, 0], [1, 0], [2, 0, true], [3, 0]]; assert.deepEqual(D.share(promised, .25), [[0, 0], [2, 0, true]]);
   for (const part of [.85, .65, .5]) { const kept = D.share(list, part); assert.equal(kept.length, Math.ceil(20 * part)); assert.equal(kept[0], 0); for (let i = 1; i < kept.length; i++) assert.ok(kept[i] - kept[i - 1] <= Math.ceil(1 / part)); }
 });
 

@@ -473,7 +473,7 @@ const LEVELS=HollowLevels.create(FLOOR_LIST.length,ROUTE);
 const DIFF=window.HollowDifficulty,TIER_QA=Number(new URLSearchParams(location.search).get('tier'))||0;
 const tierOf=i=>TIER_QA?DIFF.at(TIER_QA):LEVELS.place(i)>=0?DIFF.at(LEVELS.place(i)+1):DIFF.PLAIN;
 const tier=()=>tierOf(floor);
-// A checkpointpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
+// A checkpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
 const resumable=c=>!!c&&(c.floor>0||c.arrive==='back');
 const isEclipse=()=>!!FLOOR().eclipse;
 const isOssuary=()=>!!FLOOR().ossuary;
@@ -534,8 +534,8 @@ const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT.graveyard,locked:'The cemetery
 const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT.hollow,wing:'BW / THE GREAT CEMETERY',
   intro:'B2 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
 const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRRORS',one:'mirror',many:'mirrors',wing:'L3 / BLOOD ECLIPSE',
-  areas:['THE SUN ALTAR','THE WEEPING AVENUE','THE SHADOW MARKET'],
-  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. The Mourners move only when unseen. Shades fear light. The way out is the Sun Gate, in the north.'});
+  areas:['THE SUN ALTAR','THE AVENUE OF KINGS','THE SHADOW MARKET'],
+  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. Shades fear light. The way out is the Sun Gate, in the north.'});
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
   areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
   intro:'L5 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
@@ -4897,6 +4897,8 @@ function healthPlaces(){
       if(Math.hypot(p.x-x,p.z-z)>HEALTH_GRID*.3||blocksRay(p.x,.3,p.z)||healthSpots.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<3))continue;
       healthSpots.push({id:ix+','+iz,x:p.x,z:p.z});
     }
+    // Those the level promises, however hard it is: its `tins`, [{x,z}].
+    (openLevel()?.tins||[]).forEach((q,i)=>{if(Math.hypot(q.x-P.pos.x,q.z-P.pos.z)<HEALTH_GRID*4)healthSpots.push({id:'own'+i,x:q.x,z:q.z});});
     return;
   }
   const key=`m:${floor}:${worldSeed}`;
@@ -7231,7 +7233,7 @@ function loadOldVoices(){
 }
 // Every place: who lives there (their throats are loaded, the last place's let go) and the air it has.
 function soundPlace(){
-  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed','mourner']]:
+  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed']]:
     isHeart()?['cave',['ringer','drowned','mother']]:isCity()?['city',['lurker','hound','brute','mimic']]:['hall',[]];
 }
 const THROAT_PACKS=['dead','wet','hound','giant','shade','wing','stalk'];
@@ -7743,9 +7745,9 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // "Who is alive?": the town world (status(), cheat('fuses'|'call'|'evac'|'roll'|'calm'), qaSpawn, layout()).
     city:()=>cityWorld,
     cityIndex:()=>CITY_INDEX,
-    // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
     // How hard this level is (difficulty.js).
     tier:()=>({...tier()}),
+    // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
     route:()=>({route:ROUTE.slice(),ossuary:OSSUARY_INDEX,next:nextFloor(floor),prev:prevFloor(floor)}),
     // Things carried between levels: carry('eclipse-shard') gives one; carried() lists them.
     carry:id=>{carry(id);return carried.slice();},carried:()=>carried.slice(),
