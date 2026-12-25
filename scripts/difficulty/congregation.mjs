@@ -1,6 +1,6 @@
 // The Congregation alone, for the ruler: the real create(env) of The Eclipse without a picture (tests/helpers/eclipse-stage.js),
 // from the moment it breaks out of the ground, against the test survivor (player.mjs).
-//   node scripts/difficulty/boss-eclipse.mjs [--runs 24] [--players 2] [--low] [--expert] [--crowd]
+//   node scripts/difficulty/congregation.mjs [--runs 24] [--players 2] [--low] [--expert] [--crowd]
 // Only it and those it calls are met; --crowd leaves the map's own risers in as well.
 import { fileURLToPath } from 'node:url';
 import { D, need } from './game.mjs';
@@ -37,11 +37,7 @@ export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, 
       // (how near the giant is, is how near its body is, not the middle of it)
       for (const f of foes) if (f.boss) { const d = gap(f.e.pos, b) || 1, r = Math.min(d - .1, f.e.K.r); f.x = f.e.pos.x + (b.x - f.e.pos.x) / d * r; f.z = f.e.pos.z + (b.z - f.e.pos.z) / d * r; }
       const fallen = us.fallen(b); if (fallen) us.lift(b, fallen, DT);
-      // Anybody runs from a giant that has come close, once they notice, until they have room or are out of breath.
-      const d = boss && boss.state !== 'rise' && boss.state !== 'under' ? gap(b, boss.pos) : 99;
-      if (d > 15 || b.spentOut) b.away = false; else if (d < 7 && (b.look = (b.look || 0) - DT) <= 0) { b.look = .5; if (Math.random() < .6) b.away = true; }
-      o.race = !!b.away; const flee = b.away && { x: b.x + (b.x - boss.pos.x) / d * 9, z: b.z + (b.z - boss.pos.z) / d * 9 };
-      b.act(DT, flee || fallen || (boss ? boss.pos : START), flee ? .1 : fallen ? 1.4 : 14, foes, o);
+      b.act(DT, fallen || (boss ? boss.pos : START), fallen ? 1.4 : 14, foes, o);
     }
     for (const e of world.enemies()) { const n = seen.get(e) || 0; if (e.attackN === n) continue; seen.set(e, e.attackN); if (!e.dead) for (const b of us.targets) if (gap(b, e.pos) < e.K.r + (e.K.boss ? 3 : 1.7) + (e.K.neck || 0) && b.blow(e.stats.damage, e.type) && e.K.boss) count.blows++; }
     us.step(DT, up, 99, true, !!boss);

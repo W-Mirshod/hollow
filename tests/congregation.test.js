@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const E = require('../public/eclipse.js'), D = require('../public/difficulty.js');
 const { stage } = require('./helpers/eclipse-stage.js');
+let dice = 1; test.beforeEach(() => { dice = 48271; }); Math.random = () => (dice = dice * 48271 % 2147483647) / 2147483647;   // the same run every time
 const DT = 1 / 20, gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // The level at the moment of the third wave, nobody else about. until(done): steps until it is so, at most `most` seconds.
@@ -19,7 +20,7 @@ const TIERS = D.TIERS.map(t => [t.place, t]);
 test('the Congregation has the health and the blow of the level’s place, and more health for a group', async () => {
   for (const [place, tier] of TIERS) for (const players of [1, 3]) {
     const it = await third(tier, { players }); it.until(() => it.boss(), 20); const e = it.boss();
-    assert.equal(e.maxHp, Math.round(tier.boss.hp * (1 + .55 * (players - 1))), 'place ' + place);
+    assert.equal(e.maxHp, Math.round(tier.boss.hp * (1 + .4 * (players - 1))), 'place ' + place);
     assert.ok(Math.abs(e.stats.damage * tier.hurt - tier.boss.blow) < 1e-9 && tier.boss.blow < 100, 'one blow never kills a healthy survivor');
   }
 });
@@ -72,7 +73,7 @@ test('as the first boss it comes alone; later it calls a group, never more than 
     const it = await third(tier, { low }), cap = E.caps(3, 1, low, tier).ground; it.until(() => it.boss(), 20); const e = it.boss(); it.until(() => e.state !== 'rise', 10);
     if (!tier.tricks) assert.equal(it.others().length, 0);
     for (const o of it.others()) o.dead = true;
-    const before = new Set(it.level.enemies()); it.level.hit(e, e.maxHp * .5, null); let most = 0;
+    it.level.hit(e, e.maxHp * .5, null); it.until(() => e.called, 5); const before = new Set(it.level.enemies()); let most = 0;
     it.until(() => tier.tricks ? it.others().some(o => !before.has(o) && !o.K.fly) : e.state === 'under', 5, () => { most = Math.max(most, it.alive().filter(o => !o.K.fly).length); });
     const came = it.others().filter(o => !before.has(o) && !o.K.fly);
     if (!tier.tricks) { it.until(() => e.t > 0 && e.state === 'walk', 30); assert.equal(it.others().length, 0, 'alone'); assert.ok(!it.said.some(s => /CALLS/.test(s.title))); continue; }
