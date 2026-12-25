@@ -1922,8 +1922,6 @@ torch.position.set(-0.25,-0.27,-0.44);torch.rotation.set(0.06,-0.07,0);torch.vis
 
 // Seven distinct, fully modeled weapons share the same first-person rig.
 const weaponDefs=RULES.WEAPONS;
-// The touch weapon wheel's labels: the gun's own name without its model number ("Carbine", "Coach gun").
-const WHEEL_NAMES=weaponDefs.map(w=>String(w.name).split(' · ').pop());
 // HUD slot labels, the action shown over the rounds, and what an ammunition pickup calls each gun's rounds.
 const weaponModels=weaponDefs.map(w=>HollowVisuals.makeWeapon(THREE,w.id));
 let weaponIndex=0,weapons=weaponDefs.map(w=>({mag:w.capacity,reserve:w.reserve}));
@@ -1960,6 +1958,19 @@ createPostFX();
 // Seconds a drawn gun takes to come up, and until it can fire: quick, since a switch is most often made on the run.
 const DRAW_TIME=.3,DRAW_FIRE=.15;
 // step (Q): walk that way to the next gun carried. Without it the index is taken as given and must be carried.
+// The gun picker (gunpicker.js) over the rounds. It rolls after weaponIndex however that changes; a swipe on a phone
+// (controls.js) turns it by hand and asks for the gun it stops on. While it turns, the name and rounds are those of the
+// gun passing the middle. A car's driver sees only the one-handed guns (canHold).
+const gunList=()=>weaponDefs.map((w,i)=>i).filter(i=>canHold(i));
+const gunPicker=window.HollowGunPicker?HollowGunPicker.create({el:$('gunDial'),ticks:$('gunTicks'),keys:weaponDefs.map((w,i)=>'1234567890-'[i]||'='),
+  onPick:i=>{if(state==='play'&&canHold(i))selectWeapon(i);updateHUD();},
+  onPass:byHand=>{sDialTick();if(byHand)controls?.haptic('tick');}}):null;
+// The guns carried, the one in hand, and which are out of rounds altogether.
+function syncPicker(){gunPicker?.sync(gunList(),weaponIndex,weapons.map((r,i)=>i===weaponIndex?!mag&&!reserve&&!infiniteAmmo():!r.mag&&!r.reserve&&weaponDefs[i].id!=='pistol'));}
+function gunReadout(){
+  const i=gunPicker&&owned[gunPicker.reading]?gunPicker.reading:weaponIndex,w=weaponDefs[i],held=i===weaponIndex,m=held?mag:weapons[i].mag,r=held?reserve:weapons[i].reserve,endless=w.id==='pistol';
+  put($('weaponName'),'text',w.name);put($('magTxt'),'text',String(m));put($('resTxt'),'text','/ '+(endless?'∞':r));put($('magTxt'),'color',m===0?'var(--hp-bad)':!endless&&m<=Math.ceil(w.capacity*.25)?'var(--hp-warn)':'');
+}
 function selectWeapon(index,step,force){
   if(!force&&(downRec&&downRec.down||carryPeer&&!carryVeh))return;
   const n=weaponDefs.length;index=(index+n)%n;
@@ -2728,6 +2739,8 @@ function onMonsterFootstep(m,intensity){
   sCreature(m,'step',(m.state==='stalk'?.3:1)*(.45+.55*intensity));
   if((m.kind==='warden'||m.boss)&&state==='play'){const d=Math.hypot(P.pos.x-m.pos.x,P.pos.z-m.pos.z),r=m.boss?16:9;if(d<r)camFX.addTrauma((m.boss?.2:.12)*(1-d/r));}
 }
+// One gun going by on the picker: a dry little click.
+function sDialTick(){if(!AC||!noiseBuf)return;const n=AC.currentTime,s=noiseSrc(),f=AC.createBiquadFilter(),g=AC.createGain();f.type='bandpass';f.frequency.value=2900;f.Q.value=3.5;s.connect(f);f.connect(g);g.connect(master);env(g,n,.001,.09,.02);s.start(n,Math.random());s.stop(n+.04);}
 function sClick(){if(!AC)return;const n=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=2400;o.connect(g);g.connect(master);env(g,n,0.002,0.06,0.03);o.start(n);o.stop(n+0.05);}
 function sMetal(at,f,v){if(!AC)return;const n=AC.currentTime+at,o=AC.createOscillator(),g=AC.createGain();o.type='triangle';o.frequency.value=f;o.connect(g);g.connect(master);env(g,n,0.002,v,0.09);o.start(n);o.stop(n+0.15);
   const s=noiseSrc(),hf=AC.createBiquadFilter(),hg=AC.createGain();hf.type='highpass';hf.frequency.value=2500;s.connect(hf);hf.connect(hg);hg.connect(master);env(hg,n,0.001,v*0.8,0.04);s.start(n,Math.random());s.stop(n+0.08);}
@@ -2849,7 +2862,7 @@ function inputAction(action,pressed){
   if(action==='map'){mapExpanded=!mapExpanded;$('map').classList.toggle('expanded',mapExpanded);mapT=0;}
 }
 const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;},
-  onSelectWeapon:i=>{if(state==='play'&&canHold(i))selectWeapon(i);},haptics:preferences.vibration,fullscreen:preferences.fullscreen}):null;
+  onGuns:(phase,x,t,side)=>gunPicker?.hand(phase,x,t,side),haptics:preferences.vibration,fullscreen:preferences.fullscreen}):null;
 // On a phone, the tap that starts or resumes play also asks for the full screen (and, on Android, landscape).
 function lock(){if(controls?controls.touch:IS_TOUCH){controls?.immersive();return;}try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}
 function showScreen(id){renderRequested=true;['name','menu','pause','dead','win','coop','coopEnd','descend'].forEach(s=>$(s).hidden=s!==id);$('hud').hidden=!(id===null&&state==='play');
@@ -5319,7 +5332,7 @@ function updateHUD(){
     put($('horrorCaption'),'text',String(active?captionText:''));
     put($('escapeStatus'),'text',String(active&&exitPowered&&!exitOpen&&!bossHolds()?Math.ceil(exitRelease)+'s':''));
     document.body.classList.toggle('reading-record',active&&captionT>0&&captionText[0]!=='[');
-  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,grenade:ORD?{label:`${ORD.GRENADES[grenadeKind].short} ${grenades[grenadeKind]||0}`,count:grenadeCount()}:null,seat:ride?`Seat ${ride.seat+1}/${VEH.seatCount(ride.kind)}`:null,weapons:{names:WHEEL_NAMES,owned,current:weaponIndex}});
+  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,grenade:ORD?{label:`${ORD.GRENADES[grenadeKind].short} ${grenades[grenadeKind]||0}`,count:grenadeCount()}:null,seat:ride?`Seat ${ride.seat+1}/${VEH.seatCount(ride.kind)}`:null,gun:w.name});
   if(!active)return;
   aboveGroundHUD();
   if(isEclipse())eclipseHUD();
@@ -5350,11 +5363,9 @@ function updateHUD(){
     put(el.children[0],'text',String(Math.round(Math.abs(v.speed)*3.6)));
     put(el.children[2],'text',`${K.name} ${crew}/${K.seats.length}${K.type==='heli'?` · ${Math.round(v.y)} m`:''} · fuel ${Math.round(v.fuel/K.fuel*100)}${K.gun?` · gun ${gunshipHeat>=1?'hot':Math.round((1-gunshipHeat)*100)}`:''}${K.rockets?` · rkt ${v.rockets}`:''}`);
     el.classList.toggle('low',v.fuel<K.fuel*VEH.PUMP.low);}}}
-  put($('weaponName'),'text',w.name);put($('magTxt'),'text',String(mag));put($('resTxt'),'text','/ '+(infiniteAmmo()?'∞':reserve));put($('magTxt'),'color',mag===0?'var(--hp-bad)':!infiniteAmmo()&&mag<=Math.ceil(w.capacity*.25)?'var(--hp-warn)':'');
+  syncPicker();gunReadout();
   $('ammoLbl').classList.toggle('busy',reloadT>0);
   put($('ammoLbl'),'text',String(reloadT>0?`${reloadT.toFixed(1)}s`:''));
-  if($('weaponSlots').children.length!==weaponDefs.length){$('weaponSlots').textContent='';weaponDefs.forEach((v,i)=>{const slot=document.createElement('span');slot.textContent=String(i<9?i+1:i===9?0:i===10?'-':'=');$('weaponSlots').appendChild(slot);});}
-  [...$('weaponSlots').children].forEach((slot,i)=>{slot.classList.toggle('selected',i===weaponIndex);slot.classList.toggle('locked',!owned[i]);put(slot,'title',owned[i]?weaponDefs[i].name:'Not found yet');});
   $('reticleHit').style.opacity=hitMarkerT>0?1:0;$('cross').classList.toggle('aiming',aiming);$('cross').classList.toggle('sighted',rigOn&&!!gunRig&&gunRig.sighted);
   // Prompts are the key alone; a revive in progress is its percent; a gate still missing pieces shows its count.
   let prompt='';const key=touch?'USE':'E';
@@ -5723,6 +5734,7 @@ function loop(){
   if(state==='play')$('flash').style.opacity=preferences.effects&&damageT>.7?Math.max(0,(damageT-.7)*.7):0;
   }
   hudT-=dt;if(hudT<=0){hudT=.08;updateHUD();}
+  if(state==='play'&&gunPicker){if(gunPicker.dial.current!==weaponIndex)syncPicker();if(gunPicker.frame(dt,!preferences.motion))gunReadout();}
   if(state==='play'||state==='spect'){mapT-=dt;if(mapT<=0){mapT=.2;drawMap();}}
   if(!post&&preferences.effects&&qualityLevel!=='low'&&frame%6===0)drawGrain();
   envModsApply(dt);
@@ -7634,6 +7646,7 @@ function snapshot(){return {
   checkpoint:checkpoint?{floor:checkpoint.floor,elapsed:checkpoint.elapsed,owned:weaponDefs.filter((w,i)=>checkpoint.kit.owned[i]).map(w=>w.id)}:null,
   savedFloor:savedCampaign()?.floor||0,
   levels:LEVELS.save().levels,arrive:checkpoint?.arrive||'start',
+  gunPicker:gunPicker?gunPicker.snapshot():null,
   viewmodel:{weapons:weaponModels.filter(model=>model.visible).map(model=>model.userData.kind),torch:torch.visible,rig:gunRig?gunRig.snapshot():null},
   player:{speed:Math.hypot(P.vel.x,P.vel.z),sprint:P.sprint,stamina:P.stamina,exhausted:P.exhausted,sliding:slideT>0,strafe:P.strafe},
   camera:{...camFX.snapshot(),y:camFX.pose.pos.y,x:camFX.pose.pos.x,roll:camFX.pose.rot.roll,pitch:camFX.pose.rot.pitch,fovAdd:camFX.pose.fov,fov:camera.fov,weaponZ:camFX.pose.weapon.z},
@@ -7759,7 +7772,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     steady:seconds=>{if(downRec&&downRec.down)downRec.safe=finiteNumber(seconds,downRec.safe,0,DWN.RULES.safeTime);return downRec?downRec.safe:0;},
     // Sets the laser charges carried (0 to LZ.max); returns them.
     lasers:value=>{lasers=Math.floor(finiteNumber(value,LZ.start,0,LZ.max));laserCD=0;return lasers;},
-    advance:seconds=>{if(NET.inGame)return;let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='play'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;elapsed+=dt;stepSurvival(dt);updateCameraRig(dt);updateGun(dt);monsters.forEach(m=>animateMonster(m,dt));updatePuffs(dt);}updateHUD();updateHealthVignette();},
+    advance:seconds=>{if(NET.inGame)return;let remaining=finiteNumber(seconds,0,0,10);while(remaining>0&&state==='play'){const dt=Math.min(.05,remaining);remaining-=dt;t+=dt;elapsed+=dt;stepSurvival(dt);updateCameraRig(dt);updateGun(dt);monsters.forEach(m=>animateMonster(m,dt));updatePuffs(dt);gunPicker?.frame(dt,!preferences.motion);}updateHUD();updateHealthVignette();},
     hit:(index,damage)=>hitMonster(monsters[index],damage),
     aim:(index,part)=>aimAtPart(monsters[index],part),
     // Kill sequences: slot `index` (placed at x, z when given) kills the survivor with `kind`'s track (its own by
