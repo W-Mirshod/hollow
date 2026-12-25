@@ -28,7 +28,7 @@ test('four teammates ride one pickup truck: one at the wheel, three along, each 
     await ready(host,'Host');for(const [i,g] of guests.entries())await ready(g,'Mate '+(i+1));
     await host.locator('#coopBtn').click();await host.locator('#coopCreate').click();await expect(host.locator('#coopLobby')).toBeVisible();
     // The round starts on The Eclipse, where the vehicles are parked.
-    const eclipse=await host.evaluate(()=>[...document.querySelectorAll('#coopFloor option')].find(o=>o.dataset.code==='B2')?.value);
+    const eclipse=await host.evaluate(()=>[...document.querySelectorAll('#coopFloor option')].find(o=>o.dataset.code==='L1')?.value);
     expect(eclipse).toBeTruthy();await host.locator('#coopFloor').selectOption(eclipse);
     const code=await host.locator('#coopCode').textContent();
     for(const g of guests){await g.locator('#coopBtn').click();await g.locator('#coopCodeIn').fill(code);await g.locator('#coopJoinForm button').click();}

@@ -79,7 +79,7 @@
         e.cr.casts = cast; for (const m of e.cr.near) m.castShadow = cast && !e.cr.far.length; for (const m of e.cr.far) m.castShadow = cast;
       });
     }
-    const RISES = 1.8, UP = 2.5, FALLS = 5;          // seconds: a Shade out of the salt, the Eclipsed onto its feet, and down from the sun (bloodeclipse.js)
+    const RISES = 1.8, UP = 2.5, FALLS = 5, AGAIN = 1.42, CALL = 2.2, RUSH = [1.35, .85];          // seconds: a Shade out of the salt, the Eclipsed onto its feet, down from the sun, its second blow, its call, its rush until the arms come down and after (bloodeclipse.js)
     function show(e, dt, eye, sunny) {
       const S = SHAPE[e.type], st = e.state, f = e.g, off = Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z), has = n => !!e.actions[n], goes = st === 'roam' || st === 'search' || st === 'hunt';
       f.visible = off < 300 && !(st === 'down' && !e.boss && e.t > 4) && !(st === 'gone' && e.t > 2.5); if (!f.visible) return;
@@ -106,9 +106,10 @@
       e.inner.position.y = st === 'descend' ? 34 * (1 - k) * (1 - k) + .4 : st === 'down' ? own ? .45 * (1 - clamp01(t / .3)) : -.9 : st === 'rise' && own ? .45 * clamp01((t - 1.6) / .9) : st === 'gone' ? -t * 1.2 : .45 + Math.sin(e.phase * 1.7) * .18;
       e.halo.visible = st !== 'down' && st !== 'gone' && !(st === 'rise' && t < 1.6); e.halo.scale.setScalar(3 + Math.sin(e.phase * 6) * .12 + (st === 'descend' ? 5 * (1 - k) : 0));
       if (!own) { e.inner.rotation.x = st === 'down' ? -.5 : 0; return; }
-      if (st === 'attack' && !/^attack/.test(e.current)) e.blow = (e.blow || 0) + 1;
-      pose(e, st === 'down' ? 'death' : st === 'attack' ? e.blow % 2 === 0 && has('attack2') ? 'attack2' : 'attack' : (st === 'rise' || st === 'descend') && has('rise') ? 'rise' : st === 'gone' && has('hit') ? 'hit' : has('idle2') ? 'idle2' : 'idle', st === 'down' || st === 'attack' || st === 'rise' || st === 'descend');
-      const now = e.actions[e.current]; if (now) now.timeScale = st === 'rise' ? now.getClip().duration / UP : st === 'descend' ? now.getClip().duration / FALLS : st === 'attack' ? now.getClip().duration / 1.6 : 1; e.mixer.update(dt);
+      const strikes = st === 'attack' || st === 'again' || st === 'rush', calls = st === 'call' && has('scream');
+      if (strikes && e.struckAs !== st) e.blow = (e.blow || 0) + 1; e.struckAs = strikes ? st : '';      // (the second blow comes from the other side)
+      pose(e, st === 'down' ? 'death' : strikes ? e.blow % 2 === 0 && has('attack2') ? 'attack2' : 'attack' : calls ? 'scream' : (st === 'rise' || st === 'descend') && has('rise') ? 'rise' : st === 'gone' && has('hit') ? 'hit' : has('idle2') ? 'idle2' : 'idle', st === 'down' || strikes || calls || st === 'rise' || st === 'descend');
+      const now = e.actions[e.current]; if (now) now.timeScale = st === 'rise' ? now.getClip().duration / UP : st === 'descend' ? now.getClip().duration / FALLS : strikes ? now.getClip().duration / (st === 'again' ? AGAIN : 1.6) * (st !== 'rush' ? 1 : t < RUSH[0] ? .7 / RUSH[0] : .9 / RUSH[1]) : calls ? now.getClip().duration / CALL : 1; e.mixer.update(dt);
     }
     function frameHead(e) {
       const head = e && e.g && e.g.userData.head; if (!head || !e.headBone || head.parent !== e.g) return;         // (it rides on the head bone already)

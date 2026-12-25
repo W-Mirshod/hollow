@@ -397,13 +397,14 @@
         B.reel = 0; to(B.heads >= T.heads ? 'dead' : 'dormant', first ? T.graceFirst : T.grace);
       },
       // Shot (damage in creature health points; head: this shot met its head). Returns true when this drove it off or
-      // killed it. A shot to the head counts whatever it is doing, and only those can kill it.
-      hit(damage, W, head = false) {
+      // killed it. A shot to the head counts whatever it is doing, and only those can kill it. late: a partner's shot
+      // that met its head on their own machine, and may arrive when it has got out of sight here.
+      hit(damage, W, head = false, late = false) {
         B.events.length = 0;   // (the game has dealt with the last ones by now)
-        if (!B.visible || !(damage > 0) || B.phase === 'dead') return false;
+        if (!(damage > 0) || B.phase === 'dead' || !B.visible && !(head && late)) return false;
         if (head) {
-          B.heads++; B.reel = T.reel; ev('head', { heads: B.heads });
-          if (B.heads >= T.heads) { B.reel = 0; B.speed = 0; B.mode = ''; to('dead', 0); ev('died'); return true; }
+          B.heads++; B.reel = B.visible ? T.reel : 0; ev('head', { heads: B.heads });
+          if (B.heads >= T.heads) { B.reel = 0; B.speed = 0; B.mode = ''; B.visible = true; to('dead', 0); ev('died'); return true; }
           if (B.phase === 'shadow') to('slip', 6);
           return false;
         }

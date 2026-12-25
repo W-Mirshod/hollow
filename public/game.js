@@ -166,7 +166,7 @@ const ENV={
   graveyard:{sky:lin(0x86a0ae),gnd:lin(0x1a1d1b),hi:0.27,fog:untone(0x0c1314),fd:0.025,moon:.42},
   // L3 the white city: for the first frame only; its sky says how its light stands (helion/sky.js).
   bloodeclipse:{sky:lin(0xb8aeb0),gnd:lin(0x9a8e84),hi:1.1,fog:untone(0x6a4a48),fd:0.0012},
-  // L5 under the hill: for the first frame only; the vault says how its light stands (abyss/vault.js).
+  // The Heart, under the hill: for the first frame only; the vault says how its light stands (abyss/vault.js).
   heart:{sky:lin(0x4a7f86),gnd:lin(0x14201f),hi:0.9,fog:untone(0x0d2a30),fd:0.004},
   // "Who is alive?": a blue night over the town, sodium lamps doing the rest (city.js).
   city:{sky:lin(0x3c4c7a),gnd:lin(0x120f0d),hi:0.75,fog:untone(0x0a111d),fd:0.03}
@@ -431,34 +431,43 @@ let horror=HollowHorror.create(0),caseNotes=[],readNotes=new Set(),captionText='
 // banked score carried onto this floor (retry and Continue start from it). scoreBase: kills and points from floors
 // already cleared (the streak restarts on every floor).
 let floor=0,checkpoint=null,scoreBase={points:0,kills:0},owned=[],sleepHint=false,wakeBannerT=-99,wakeStingT=-99,howlAt=-99;
-// Level 2 is The Eclipse (eclipse.js): an open graveyard with its own world, creatures and way out. ?eclipse=0 keeps
+// The Eclipse (eclipse.js), where a run starts: an open graveyard with its own world, creatures and way out. ?eclipse=0 keeps
 // the underground Hollow instead. Per-level tables below are keyed by the level's id (RULES.FLOORS), never by its
 // place in the campaign, so a level can be added or moved by editing RULES.FLOORS and adding its entries here.
 const ECLIPSE_ON=!!window.HollowEclipse&&new URLSearchParams(location.search).get('eclipse')!=='0';
-// Level 3 is Blood Eclipse (bloodeclipse.js, public/helion): the white city on the floor of a sea that stands, under a sun
+// Blood Eclipse, the third level (bloodeclipse.js, public/helion): the white city on the floor of a sea that stands, under a sun
 // the moon is swallowing. It plays in the slot The Ossuary had and through the same hooks, so the names below
-// (ossuaryLevel, isOssuary...) stay: they mean "level 3's own world". ?blood=0 leaves it out. It is appended to the
-// level list, so every other level keeps its index (saves, co-op, QA), and played after The Eclipse through ROUTE.
+// (ossuaryLevel, isOssuary...) stay: they mean "Blood Eclipse's own world". ?blood=0 leaves it out. It is appended to
+// the level list, so every other level keeps its index (saves, co-op, QA), and played where ORDER has it.
 const HollowOssuary=window.HollowBloodEclipse;
 const OSSUARY_ON=!!HollowOssuary&&new URLSearchParams(location.search).get('blood')!=='0';
-// L5 is The Hollow Heart (heart.js, public/abyss): the dark country under the hill. It takes S2's place
+// "Who is alive?" (city.js, public/town), the folded night town, is the second level of a run. ?town=0 takes it out again: three
+// levels, as they were before it joined them, under their old codes.
+const TOWN_ON=!!window.HollowCity&&new URLSearchParams(location.search).get('town')!=='0';
+// The last level is The Hollow Heart (heart.js, public/abyss): the dark country under the hill. It takes S2's place
 // (and index) in the level list, so saves and co-op keep their numbering. ?heart=0 brings back S2 Blackwater.
 const HEART_ON=!!window.HollowHeart&&new URLSearchParams(location.search).get('heart')!=='0';
-const HEART_FLOOR=Object.freeze({id:'heart',code:'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'last stair',active:0,sleepers:0,ammo:17,lasers:5,release:25,heart:true,weapons:Object.freeze({})});
-const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f.id==='graveyard'&&HEART_ON?HEART_FLOOR:f)
+const HEART_FLOOR=Object.freeze({id:'heart',code:TOWN_ON?'L4':'L5',name:'The Hollow Heart',item:'bell',items:'bells',exit:'last stair',active:0,sleepers:0,ammo:17,lasers:5,release:25,heart:true,weapons:Object.freeze({})});
+const CITY_FLOOR=Object.freeze({id:'city',code:'WA',name:'Who is alive?',item:'fuse',items:'fuses',exit:'helicopter',active:0,sleepers:0,ammo:10,lasers:2,release:0,city:true,weapons:Object.freeze({})});
+const FLOOR_LIST=RULES.FLOORS.map(f=>f.id==='hollow'&&ECLIPSE_ON?Object.freeze({...f,code:TOWN_ON?'L1':f.code,name:'The Eclipse',exit:'north gate',outdoor:true,eclipse:true,ammo:0,lasers:3}):f.id==='graveyard'&&HEART_ON?HEART_FLOOR:f)
   .concat(OSSUARY_ON?[Object.freeze({id:'bloodeclipse',code:'L3',name:'Blood Eclipse',item:'mirror',items:'mirrors',exit:'Sun Gate',active:0,sleepers:0,ammo:0,lasers:0,release:0,ossuary:true,weapons:Object.freeze({})})]:[])
-  // "Who is alive?" (city.js): the co-op town, off the campaign route. The menu's own button starts it.
-  .concat(window.HollowCity?[Object.freeze({id:'city',code:'WA',name:'Who is alive?',item:'fuse',items:'fuses',exit:'helicopter',active:0,sleepers:0,ammo:10,lasers:2,release:0,city:true,weapons:Object.freeze({})})]:[]);
-const CITY_INDEX=FLOOR_LIST.findIndex(f=>f.city);
-// The way through the run, in play order, as FLOOR_LIST indexes: B2, L3 Blood Eclipse, L5 The Hollow Heart. Levels are linked both
-// ways along it (levels.js): nextFloor is where a level's way on leads, prevFloor where its way in leads back to.
+  // The night town is in the list twice, the same world both times. CITY_INDEX is a night of its own, off the route: the level
+  // picker's "Who is alive?", over when the helicopter leaves. TOWN_INDEX is the town as a level of the run.
+  .concat(window.HollowCity?[CITY_FLOOR]:[]).concat(TOWN_ON?[Object.freeze({...CITY_FLOOR,code:'L2',run:true})]:[]);
+const CITY_INDEX=FLOOR_LIST.findIndex(f=>f.city&&!f.run),TOWN_INDEX=FLOOR_LIST.findIndex(f=>f.run);
 const OSSUARY_INDEX=FLOOR_LIST.findIndex(f=>f.ossuary);
-// S1's slot is Blood Eclipse's: S1 · The Overgrown Garden is off the route while Blood Eclipse is on (?blood=0 brings it back).
-// B1 · Blackwater Ward is off the route: a run starts on B2 · The Eclipse. Its index, world and code stay (saves, co-op,
-// QA), and ?b1=1 puts it back at the head of the route. Without The Eclipse (?eclipse=0) the underground B2 is the start.
+// The way through the run, by the levels' ids: to swap two maps, swap them here (and their codes, L1 to L4, in FLOOR_LIST).
+// Each boss is stronger than the last, and the light turns with every level. The Eclipse hands out the guns and the armor, so it
+// has to come first. The night town: errands on foot, lit houses to hide in, the Butcher. Blood Eclipse: against the clock, the
+// Eclipsed, who gets up again. The Hollow Heart: the Hollow Mother, then the vault comes down, and the run is over.
+// Where two stand together the first that is switched on is played: S1 and S2 are Blood Eclipse's and the Heart's stand-ins
+// (?blood=0, ?heart=0). B1 · Blackwater Ward is off the route; its index, world and code stay (saves, co-op, QA), and ?b1=1
+// puts it back at the head. Without The Eclipse (?eclipse=0) the underground B2 is the start.
 const B1_ON=new URLSearchParams(location.search).get('b1')==='1';
-const ROUTE=Object.freeze(FLOOR_LIST.map((f,i)=>i).filter(i=>i!==OSSUARY_INDEX&&i!==CITY_INDEX&&(B1_ON||FLOOR_LIST[i].id!=='b1'))
-  .map(i=>FLOOR_LIST[i].id==='garden'&&OSSUARY_INDEX>=0?OSSUARY_INDEX:i));
+const ORDER=[B1_ON?['b1']:[],['hollow'],TOWN_ON?['city']:[],['bloodeclipse','garden'],['heart','graveyard']];
+// The same as FLOOR_LIST indexes, in play order. Levels are linked both ways along it (levels.js): nextFloor is where a level's
+// way on leads, prevFloor where its way in leads back to.
+const ROUTE=Object.freeze(ORDER.map(ids=>ids.map(id=>id==='city'?TOWN_INDEX:FLOOR_LIST.findIndex(f=>f.id===id)).find(i=>i>=0)).filter(i=>i>=0));
 // Where a new run starts: the first level on the route.
 const START_FLOOR=ROUTE[0];
 const nextFloor=i=>LEVELS.nextOf(i);
@@ -532,16 +541,16 @@ const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT.graveyard,locked:'The cemetery
   powered:'The chain runs up to the bell, and the bell begins to toll. The gate is unchaining. Hold out until it opens.',
   intro:'S2 · BLACKWATER GRAVEYARD · Three crypt keys unchain the cemetery gate, the last way out.'});
 const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT.hollow,wing:'BW / THE GREAT CEMETERY',
-  intro:'B2 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
+  intro:'L1 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
 const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRRORS',one:'mirror',many:'mirrors',wing:'L3 / BLOOD ECLIPSE',
   areas:['THE SUN ALTAR','THE AVENUE OF KINGS','THE SHADOW MARKET'],
   intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. Shades fear light. The way out is the Sun Gate, in the north.'});
-const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
+const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L4 / THE HOLLOW HEART',
   areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
-  intro:'L5 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
+  intro:'L4 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
 const CITY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'FUSE',tags:'FUSES',one:'fuse',many:'fuses',wing:'WHO IS ALIVE?',
   areas:['THE STREETS','THE HOUSES','THE TUNNELS'],
-  intro:'WHO IS ALIVE? · Find four fuses in the houses and the tunnels, power the radio mast, and get on the helicopter. When the siren sounds, get inside a lit house.'});
+  intro:'L2 · WHO IS ALIVE? · Somebody folded this town shut, and the only way out is by air. Find four fuses in the houses and the tunnels, power the radio mast, and get on the helicopter. When the siren sounds, get inside a lit house.'});
 const TEXT=()=>isCity()?CITY_TEXT:isHeart()?HEART_TEXT:isOssuary()?OSSUARY_TEXT:isEclipse()?ECLIPSE_TEXT:FLOOR().boss&&NET.inGame?COOP_GATE_TEXT:FLOOR_TEXT[FLOOR().id]||FLOOR_TEXT.b1;
 const more=n=>`${n} more ${n===1?TEXT().one:TEXT().many}`;
 const dynamicWorld=new THREE.Group();scene.add(dynamicWorld);
@@ -842,7 +851,7 @@ function buildMaze(){
   maze.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});
 }
 
-/* ---------- B2 · The Eclipse ---------- */
+/* ---------- L1 · The Eclipse ---------- */
 // The level itself is eclipse.js. Here: what it needs from the game, and the pieces the game keeps (guns, ammunition,
 // laser charges, damage and armour, score, the map and the co-op wire).
 let eclipseWorld=null;
@@ -1063,7 +1072,7 @@ function onEclipseHits(d,peer){const r=eclipseFrom(d,peer);if(r&&NET.role==='hos
 
 /* ---------- weather ---------- */
 // Each level takes the weather its own way (weather.mjs PROFILES): open sky gets rain, cloud and bolts; B1 hears the storm
-// on its roof and windows; L5 only the thunder, deep under the hill.
+// on its roof and windows; the Heart only the thunder, deep under the hill.
 function weatherArrive(){
   if(!weather)return;
   if(!ENV_MODS.includes(weather.modifier))ENV_MODS.push(weather.modifier);   // after Blood Moon's: a strike flashes white over it
@@ -1108,9 +1117,9 @@ function onWeatherFrame(d,peer){
 // The level itself is bloodeclipse.js (the story, its creatures) and public/helion (the white city and ten kilometres of dry
 // sea round it, as an open world: docs/REALMS.md, docs/HELION.md). Here: what it needs from the game, and the pieces the
 // game keeps (guns, ammunition, lasers, damage, score, co-op).
-// ossuaryArrive: 'start' (down the stair from the floor before it) or 'back' (back down from the floor after it,
-// arriving inside the opened gate).
-let ossuaryWorld=null,ossuaryArrive='start';
+// worldArrive, for the levels that are built as they were left (this one and the town): 'start' (from the floor before it) or
+// 'back' (back from the floor after it, just inside its opened way on).
+let ossuaryWorld=null,worldArrive='start';
 function ossuaryLevel(){
   return ossuaryWorld||(ossuaryWorld=unseeded(()=>HollowOssuary.create(openHooks({...dreadHooks(),hurt:ossuaryHurt}))));
 }
@@ -1119,7 +1128,7 @@ function buildOssuary(){
   clearOpen();
   // A guest's creatures arrive with the host's first frame.
   world.guest(NET.inGame&&NET.role==='guest');
-  unseeded(()=>world.build(worldSeed,ossuaryArrive));
+  unseeded(()=>world.build(worldSeed,worldArrive));
   stockOpen({ammo:L.SUPPLIES.ammo,lasers:L.SUPPLIES.lasers,vehicles:VEH?L.PADS.map((p,i)=>({id:41+i,kind:'pickup',x:p.x,z:p.z,yaw:p.yaw})):[]});
 }
 // The dead have no skeleton for the other kills' grips: each takes the survivor face to face. Inside a car a blow lands on
@@ -1177,11 +1186,11 @@ function ossuaryNet(){
 const ossuaryPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isOssuary()&&ossuaryWorld?REMOTES.get(peer):null;
 function onOssuaryFrame(d,peer){const r=ossuaryPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'oTs',d);if(ts!==null)ossuaryWorld.apply(d[1],ts);}
 function onOssuaryHits(d,peer){const r=ossuaryPeer(d,peer);if(r&&NET.role==='host')ossuaryWorld.applyHits(peer,d[1]);}
-/* ---------- L5 · The Hollow Heart ---------- */
+/* ---------- L4 · The Hollow Heart ---------- */
 // The level itself is heart.js (the story, its creatures) and public/abyss (ten kilometres of country round the Heart, as an
 // open world: docs/REALMS.md, docs/ABYSS.md). Here: what it needs from the game, and the pieces the game keeps (guns,
 // ammunition, lasers, damage, score, co-op). It is the last level: its way on is the top of the last stair, out into the air.
-// The creepier creatures' hooks for the levels that keep their own (L3, L5): whether disturbing motion is on, a line
+// The creepier creatures' hooks for the levels that keep their own (Blood Eclipse, the Heart): whether disturbing motion is on, a line
 // of the captions, the torch's own stutter (the stop of a heart), and whether the scare director may act on its own.
 function dreadHooks(){return{
   creepy:()=>preferences.effects===true,
@@ -1282,7 +1291,7 @@ const heartPeer=(d,peer)=>Array.isArray(d)&&d[0]===NET.gen&&NET.inGame&&isHeart(
 function onHeartFrame(d,peer){const r=heartPeer(d,peer);if(!r||r.role!=='host'||NET.role!=='guest')return;const ts=levelFrameTs(r,'hTs',d);if(ts!==null)heartWorld.apply(d[1],ts);}
 function onHeartHits(d,peer){const r=heartPeer(d,peer);if(r&&NET.role==='host')heartWorld.applyHits(peer,d[1]);}
 
-/* ---------- Who is alive? · the co-op town ---------- */
+/* ---------- L2 · Who is alive?, the night town ---------- */
 // The level itself is city.js on the town of public/town: the houses, the tunnels, the fuses, the mast, the roll call, the
 // Mimic and the creatures. Here: what it needs from the game (damage, the partner bodies the Mimic wears) and the pieces the
 // game keeps (guns, cars, HUD, co-op).
@@ -1304,7 +1313,7 @@ function buildCity(){
   const world=cityLevel();
   clearOpen();cityLid=null;
   world.guest(NET.inGame&&NET.role==='guest');
-  unseeded(()=>world.build(worldSeed));
+  unseeded(()=>world.build(worldSeed,worldArrive));
   // The cars in the drives, ammunition in some of the houses and tunnels, laser charges by the mast (its layout says where).
   const L=world.layout();
   stockOpen({...(VEH?{vehicles:L.cars}:{}),ammo:L.ammo.slice(0,FLOOR().ammo),lasers:L.lasers.slice(0,FLOOR().lasers)});
@@ -1366,7 +1375,7 @@ function cityHUD(){
   put($('objectivePips'),'hidden',true);
   if($('legendObj').textContent!=='fuse')$('legendObj').textContent='fuse';
   // The night's errands, one at a time: what to do now, and how far along the night is.
-  const o=s.objective,what=s.stage==='call'?`HOLD OUT · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'?`${o.text.toUpperCase()} · ${s.evacLeft}s`:s.stage==='gone'&&!s.away?'IT LEFT':o.text.toUpperCase();
+  const o=s.objective,what=s.stage==='call'?`HOLD OUT · ${Math.max(0,Math.ceil(s.holdFor-s.hold))}s`:s.stage==='evac'&&!s.settled?`${o.text.toUpperCase()} · ${s.evacLeft}s`:s.stage==='gone'&&!s.away?'IT LEFT':o.text.toUpperCase();
   const line=$('objectiveText');if(line.style.textWrap!=='balance')line.style.textWrap='balance';   // (too long for one line, it breaks in the middle, not before its last word)
   put(line,'text',String(`${o.n}/${o.of} · ${what}${s.to>9?`\u00a0· ${s.to}\u00a0m`:''}`));
   put($('escapeStatus'),'text',String(s.roll>0?`WHO IS ALIVE? ${s.roll}s · ${lit?'YOU ARE IN THE LIGHT':'GET TO A LIT HOUSE'}`:s.marked.includes(NET.inGame&&NET.role==='guest'?NET.myPeer:'me')?'THEY KNOW WHERE YOU ARE':''));
@@ -1678,14 +1687,14 @@ function findInteraction(){
     else if(isOssuary()){const w=ossuaryWorld,i=w.relicAt(P.pos);if(i>=0)found={type:'relic',item:i};else if(w.atGate(P.pos)&&!w.gateOpen&&w.status().gate===0)found={type:'bonegate'};}
     else if(Math.hypot(P.pos.x-(W-1)*S,P.pos.z-((W-2)*S+S/2))<3&&!exitPowered)found={type:'exit'};
   if(!found&&drives()){const v=vehicles.nearest(P.pos,VEH.ENTER);if(v)found={type:'vehicle',item:v};}
-  // The way back: the double doors the survivor came in by, or the stair-head behind The Eclipse's start.
-  if(!found&&prevFloor(floor)>=0&&!isOssuary()&&!isHeart()&&!isCity()&&(isEclipse()?eclipseLevel().atBack(P.pos):P.pos.x<2.6&&P.pos.z>DZ0+.2&&P.pos.z<DZ1-.2))found={type:'back'};
+  // The way back: the double doors the survivor came in by, the stair-head behind The Eclipse's start, or the road behind the bus.
+  if(!found&&prevFloor(floor)>=0&&!isOssuary()&&!isHeart()&&(isEclipse()?eclipseLevel().atBack(P.pos):isCity()?cityLevel().atBack(P.pos):P.pos.x<2.6&&P.pos.z>DZ0+.2&&P.pos.z<DZ1-.2))found={type:'back'};
   const fallen=graveNear();if(fallen)found={type:'revive',item:fallen};
   return found;
 }
 function automaticLoot(type){return type==='ammo'||type==='supplies';}
 function pickupReach(item,player,radius=1.15){
-  // The Eclipse and L3–L5 have no maze to navigate: only something solid in between can stop a hand there.
+  // The open levels have no maze to navigate: only something solid in between can stop a hand there.
   return (player.y||0)<.65&&Math.hypot(player.x-item.x,player.z-item.z)<radius&&
     (ownWorld()?los(player.x,player.z,item.x,item.z):movementClear(player.x,player.z,item.x,item.z,.01));
 }
@@ -2326,7 +2335,7 @@ function leaveWorlds(){
 }
 // The level after this one, while this one is played: an open world's files are only fetched (two of them do not fit on a
 // phone at once), any other level is made ready.
-function readyNext(){const next=FLOOR_LIST[nextFloor(floor)],w=!next?null:next.eclipse?eclipseLevel():next.ossuary?ossuaryLevel():next.heart?heartLevel():null;
+function readyNext(){const next=FLOOR_LIST[nextFloor(floor)],w=!next?null:next.eclipse?eclipseLevel():next.ossuary?ossuaryLevel():next.heart?heartLevel():next.city?cityLevel():null;
   if(w)(w.ahead||w.load)();}
 // The ward's look: the dark hemisphere/fog, the torch on and the rifle out.
 function setHell(){
@@ -2498,8 +2507,8 @@ const startCarry=index=>index?{kit:startKit(index),score:{points:0,kills:0},elap
 function pickedFloor(id){return Math.floor(finiteNumber(Number($(id)?.value),0,0,FLOOR_LIST.length-1));}
 function fillFloorPickers(){
   for(const id of ['startFloor','coopFloor']){const sel=$(id);if(!sel||sel.options.length)continue;
-    // Level 1, Level 2 ..: the run's own order, then the town (Who is alive?) as the last level.
-    [...ROUTE,...(CITY_INDEX>=0&&!ROUTE.includes(CITY_INDEX)?[CITY_INDEX]:[])].forEach((i,n)=>{const f=FLOOR_LIST[i],o=document.createElement('option');o.value=String(i);o.textContent=`Level ${n+1}`;o.title=f.name;o.dataset.code=f.code;sel.appendChild(o);});
+    // Level 1, Level 2 ..: the run's own order, then the town as a night of its own (Who is alive?).
+    [...ROUTE,...(CITY_INDEX>=0?[CITY_INDEX]:[])].forEach((i,n)=>{const f=FLOOR_LIST[i],o=document.createElement('option');o.value=String(i);o.textContent=TOWN_ON&&i===CITY_INDEX?f.name:`Level ${n+1}`;o.title=f.name;o.dataset.code=f.code;sel.appendChild(o);});
     sel.addEventListener('change',()=>{for(const other of ['startFloor','coopFloor'])if($(other)&&other!==id)$(other).value=sel.value;if(state==='menu'&&!$('coop').hidden)renderLobby();});}
 }
 fillFloorPickers();
@@ -2523,9 +2532,9 @@ function startFloor(kit,arrive='start'){
   if(isEclipse()){const at=back?arrivalPoint():HollowEclipse.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
   else if(isOssuary()){const at=back?arrivalPoint():HollowOssuary.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
   else if(isHeart()){const at=HollowHeart.START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
-  else if(isCity()){const at=cityWorld.layout().START;P.pos.set(at.x,0,at.z);P.yaw=0;hideMonsters();monCount=0;}
+  else if(isCity()){const at=back?arrivalPoint():cityWorld.layout().START;P.pos.set(at.x,0,at.z);P.yaw=at.yaw;hideMonsters();monCount=0;}
   else{if(back){const at=arrivalPoint();P.pos.set(at.x,0,at.z);P.yaw=at.yaw;}spawnMonsters(counts.active,counts.sleepers,back?arrivalCell():[3,2]);}
-  ossuaryArrive='start';
+  worldArrive='start';
   // The graveyard's and the catacomb's models are fetched while the level before them is played.
   readyNext();
   grace=tier().grace;state='play';
@@ -2540,16 +2549,17 @@ function startFloor(kit,arrive='start'){
 // A level already visited this run is built again from its own seed.
 function enterFloor(index,kit,seed,arrive='start'){
   floor=Math.max(0,Math.min(FLOOR_LIST.length-1,index|0));
-  worldSeed=seed||LEVELS.seed(floor)||1+Math.floor(Math.random()*2e9);ossuaryArrive=ossuaryMode(arrive);buildMazeSeeded(worldSeed);
+  worldSeed=seed||LEVELS.seed(floor)||1+Math.floor(Math.random()*2e9);worldArrive=arriveMode(arrive);buildMazeSeeded(worldSeed);
   startFloor(kit,arrive);
 }
 /* ---------- connected levels ---------- */
-// How Blood Eclipse is built for this arrival (floor and worldSeed already set): its sun free and its gate open ('back')
-// coming back from the level after it, or coming down again once it was opened; otherwise from the start.
-function ossuaryMode(arrive){const r=LEVELS.get(floor);return FLOOR().ossuary&&(arrive==='back'||r&&r.seed===worldSeed&&r.open)?'back':'start';}
+// How Blood Eclipse or the town is built for this arrival (floor and worldSeed already set): 'back', its way on open (the sun
+// free and the gate open; the helicopter waiting on its pad), coming back from the level after it, or coming in again once
+// that was so; otherwise from the start.
+function arriveMode(arrive){const r=LEVELS.get(floor);return (FLOOR().ossuary||FLOOR().city)&&(arrive==='back'||r&&r.seed===worldSeed&&r.open)?'back':'start';}
 // This level as it is left: its seed, what was taken and read, and how far its way on got.
 function snapshotLevel(){
-  const ec=isEclipse()&&eclipseWorld,os=isOssuary()&&ossuaryWorld,open=os?ossuaryWorld.gateOpen:exitOpen||!!(ec&&eclipseWorld.gateOpen);
+  const ec=isEclipse()&&eclipseWorld,os=isOssuary()&&ossuaryWorld,open=os?ossuaryWorld.gateOpen:isCity()&&cityWorld?cityWorld.flown:exitOpen||!!(ec&&eclipseWorld.gateOpen);
   return {seed:worldSeed,fuses,powered:exitPowered,open,bossDead:!!FLOOR().boss&&exitOpen,eclipseDone:!!(ec&&eclipseWorld.gateOpen),
     loot:roomLoot.filter(l=>l.taken&&l.type!=='weapon').map(l=>l.id),boxes:ammoBoxes.map((b,i)=>b.taken?i:-1).filter(i=>i>=0),
     lasers:laserPickups.filter(l=>l.taken).map(l=>l.id),notes:[...readNotes]};
@@ -2562,6 +2572,7 @@ function arrivalPoint(slot=0){
   const side=[0,.8,-.8,1.6][Math.min(3,slot)];
   if(isEclipse()){const g=HollowEclipse.GATE;return {x:g.x+side*1.4,z:g.z+14+Math.abs(side),yaw:Math.PI};}
   if(isOssuary()){const b=HollowOssuary.BACK_ENTRY;return {x:b.x+side*1.2,z:b.z+Math.abs(side)*.6,yaw:b.yaw};}
+  if(isCity()){const b=cityWorld.layout().back;return {x:b.x+side*1.2,z:b.z+Math.abs(side)*.6,yaw:b.yaw};}
   const [x,z]=center(...arrivalCell());return {x:x-Math.abs(side)*.6,z:z+side,yaw:Math.PI/2};
 }
 // Puts a remembered level back as it was left. Coming back through its way on, that way is open whatever was recorded.
@@ -2578,7 +2589,7 @@ function restoreLevel(rec,back){
     for(const id of rec.notes)readNotes.add(id);
   }
   // Blood Eclipse keeps its ammunition and laser charges taken; its gate was built open already if it had been opened
-  // (ossuaryMode), and its mirrors and creatures are its own.
+  // (arriveMode), and its mirrors and creatures are its own.
   if(isOssuary()||isHeart()||isCity())return true;
   const ex=rec?HollowLevels.exitOnReturn(rec,FLOOR()):{open:false};
   if(back||ex.open){
@@ -2618,7 +2629,7 @@ function goBack(){
   LEVELS.remember(floor,snapshotLevel());
   scoreBase=runScore();const kit=currentKit(),prev=FLOOR_LIST[to];
   sThud(P.pos.x,1,P.pos.z,.7,50);
-  transition(prev.code,prev.name,`Back the way you came, out by the ${prev.exit}. Everything you carry comes with you.`,()=>enterFloor(to,kit,0,'back'),'Going back');
+  transition(prev.code,prev.name,`${backText(prev)} Everything you carry comes with you.`,()=>enterFloor(to,kit,0,'back'),'Going back');
 }
 function copyKit(k){return {health:k.health,armor:k.armor||0,armorUsed:!!k.armorUsed,owned:k.owned.slice(),weapons:k.weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:k.weapon,decoys:k.decoys,lasers:k.lasers,battery:k.battery,items:cleanItems(k.items),grenades:cleanGrenades(k.grenades)};}
 // The score of the whole run: floors already cleared plus this floor's streak.
@@ -2629,7 +2640,7 @@ const CARD_MS=1600,CARD_AFTER_MS=700;
 function transition(code,name,note,build,way){
   state='descend';releaseInput();stopAudio();
   $('descendCode').textContent=code;$('descendName').textContent=name;$('descendNote').textContent=note;
-  $('descendWay').textContent=way||(FLOOR_LIST.find(f=>f.code===code)?.outdoor?'Above ground':'Going down');
+  $('descendWay').textContent=way||wayLabel(FLOOR_LIST.find(f=>f.code===code));
   showScreen('descend');const shown=performance.now();
   const run=()=>{
     if(state!=='descend')return;
@@ -2642,9 +2653,13 @@ function transition(code,name,note,build,way){
   };
   setTimeout(run,90);
 }
-// How the way on reads on the card between floors.
+// How the way on, or back, reads on the card between floors.
+const wayLabel=next=>next?.city?'Into the night':next?.outdoor?'Above ground':'Going down';
+const backText=to=>to.city?'Back up the stair, to where the helicopter waits.':`Back the way you came, out by the ${to.exit}.`;
 function wayText(next){
   const from=FLOOR().exit;
+  if(next.city)return `Through the ${from}, and down the road into a town that somebody folded shut.`;
+  if(isCity())return `The ${from} carries you out through the hole in the sky${next.ossuary?', and sets you down where a stair goes down to the floor of a sea that never fell':''}.`;
   if(next.ossuary)return `Through the ${from}, and down the pilgrims' stair to the floor of a sea that never fell.`;
   if(next.heart)return isOssuary()?`Through the ${from}, up the stair between the waters, and down into the cathedral under the hill.`:`Down the stair into the cathedral under the hill.`;
   if(isOssuary())return `Through the ${from}, and on into the night.`;
@@ -4884,7 +4899,7 @@ function healthPlaces(){
     }
     return;
   }
-  // L3–L5 are built by their own modules, with no maze grid: the same grid round the survivor, set clear by the level's
+  // The other open levels are built by their own modules, with no maze grid: the same grid round the survivor, set clear by the level's
   // own collision (a pack shoved far from its square was inside something solid and is left out).
   if(ownWorld()){
     const E=HollowEclipse,gx=Math.floor(P.pos.x/HEALTH_GRID),gz=Math.floor(P.pos.z/HEALTH_GRID),key=`w:${floor}:${worldSeed}:${gx}:${gz}`;
@@ -5394,6 +5409,7 @@ function updateHUD(){
     else if(t==='vehicle'){const K=VEH.KINDS[it.kind],held=seatsTaken(it),free=K.seats.length-held.size;prompt=`${key} · ${K.name.toUpperCase()}${free<=0?' · FULL':held.has(0)?` · ${free} SEAT${free===1?'':'S'} FREE`:''}`;}
     else if(t==='leave')prompt=`${key} · OUT`;
     else if(t==='cityuse')prompt=`${key} · ${cityWorld.label(it)}`;
+    else if(t==='back'&&isCity())prompt=`${key} · WALK BACK`;
     else prompt=key;
   }
   put($('interactionPrompt'),'text',String(prompt));
@@ -5407,7 +5423,7 @@ function updateHUD(){
 // Its memory is kept on the device between levels and runs. ?follower=0 leaves it out.
 const NEM_ON=!!window.HollowNemesis&&new URLSearchParams(location.search).get('follower')!=='0';
 const NEMESIS=window.HollowNemesis,LS_NEMESIS='hollow.follower.v1';
-let nem=null,nemMemory=null,nemBrain=null,nemSaveT=0,nemSentAt=0,nemStrikeSeen=0,nemNet=null,nemAdaptSeen=0,nemWorld=null,nemLastPhase='',nemHeadsSeen=0,nemHeadT=-99,nemHeadD=0,nemHinted=false;
+let nem=null,nemMemory=null,nemBrain=null,nemSaveT=0,nemSentAt=0,nemStrikeSeen=0,nemNet=null,nemAdaptSeen=0,nemWorld=null,nemLastPhase='',nemHeadsSeen=0,nemHeadD=0,nemKiller=null,nemHinted=false;
 const NEM_DAMAGE_SCALE=7; // a gun's per-round damage (creature units) to the Follower's health
 // How many times it was shot in the head on this run, kept through a retry, Continue and a reload (solo; in co-op the
 // host's frames carry it). A new run starts from none.
@@ -5553,11 +5569,29 @@ function nemesisShot(damage,head=false,distance=0){
   if(!nemBrain||!nem.g.visible||nem.dead||!(damage>0))return;
   const d=damage*NEM_DAMAGE_SCALE;
   nem.stagger=Math.min(1,(nem.stagger||0)+.35);
-  if(head){nemHeadT=simulationTime;nemHeadD=distance;hud.hit({headshot:true});}
-  if(NET.inGame&&NET.role==='guest'){NET.g?.emit('nh',[NET.gen,Math.max(1,Math.min(400,Math.round(d))),head?1:0]);return;}
-  nemBrain.hit(d,nemWorld,head);for(const e of nemBrain.state.events)nemesisEvent(e);
+  if(head){nemHeadD=distance;hud.hit({headshot:true});}
+  if(NET.inGame&&NET.role==='guest'){
+    // A shot to its head may not get lost: the running total goes with the presence, which is said again until it
+    // arrives (sendNet; the host's side is nemesisHeadsFrom). A body shot is a passing message.
+    if(head){NET.nk++;sendNet(true);}else NET.g?.emit('nh',[NET.gen,Math.max(1,Math.min(400,Math.round(d)))]);
+    return;}
+  nemesisHit(d,head,NEM_ME);
 }
-function onNemHit(d,peer){const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||NET.role!=='host'||!nemBrain)return;const n=Number(d[1]);if(n>0&&n<=400){nemBrain.hit(n,nemWorld,d[2]===1);for(const e of nemBrain.state.events)nemesisEvent(e);}}
+// Who fired: a name for this page that stays the same when its connection is made again (a peer id does not).
+const NEM_ME=Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(36)).join('');
+// The host's (or a solo run's) creature takes a hit from survivor `who`; who fired the last one has the kill.
+function nemesisHit(damage,head=false,who=null,late=false){
+  if(nemBrain.hit(damage,nemWorld,head,late)&&nemBrain.state.phase==='dead')nemKiller=who;
+  for(const e of nemBrain.state.events)nemesisEvent(e);
+}
+function onNemHit(d,peer){const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||NET.role!=='host'||!nemBrain)return;const n=Number(d[1]);if(n>0&&n<=400)nemesisHit(n);}
+// Shots to its head that the host has not counted yet, from the running total of survivor `who`. What it has counted
+// (NET.nkSeen) goes to everyone with the count itself, so a new host carries on from exactly there.
+function nemesisHeadsFrom(who,total){
+  const n=total-(NET.nkSeen[who]||0);if(!nemBrain||!who||n<=0)return;
+  NET.nkSeen[who]=total;
+  for(let i=Math.min(n,NEMESIS.TUNE.heads);i>0;i--)nemesisHit(1,true,who,true);
+}
 // On every machine: each new shot to its head makes it reel and shows the count, and the last one drops it. Whoever
 // fired that one has the kill. The body stays where it fell for as long as the survivors are on the level.
 function nemesisWounds(heads,phase){
@@ -5566,10 +5600,10 @@ function nemesisWounds(heads,phase){
   const dead=phase==='dead';if(dead===nem.dead)return;
   nemesisLies(dead);if(!dead)return;
   sCreature(nem,'death');playStinger('climax','follower');sThud(nem.pos.x,.3,nem.pos.z,.4,90);camFX.addTrauma(.2);
-  if(simulationTime-nemHeadT<=1.6){hud.hit({headshot:true,kill:true});dopaKill(nem,true,nemHeadD);}
+  if(nemKiller===NEM_ME){hud.hit({headshot:true,kill:true});dopaKill(nem,true,nemHeadD);}
   hud.banner('THE FOLLOWER IS DEAD',{tone:'objective',kicker:'Nothing follows you now',duration:4});
 }
-function nemesisLies(dead){if(nem.dead===dead)return;nem.dead=dead;if(!dead){nem.anim.reset();nem.stagger=0;}}
+function nemesisLies(dead){if(nem.dead===dead)return;nem.dead=dead;if(!dead){nemKiller=null;nem.anim.reset();nem.stagger=0;}}
 // Ray against its head: distance along the ray, or -1. (A little larger than the skull, which is small and never still.)
 const NEM_HEAD_GROW=1.35,NEM_NECK=2.1;
 // Where its head is now ({x, y, z}), for the tests.
@@ -5587,7 +5621,7 @@ function nemesisTrace(o,dir,far){
 function nemesisNet(){
   if(!NET.g||!NET.inGame||NET.over||NET.role!=='host'||!nemBrain)return;
   const now=performance.now();if(now-nemSentAt<100)return;nemSentAt=now;
-  NET.g.emit('nm',[NET.gen,[...nemBrain.frame(0),nemesisMask(),nemBrain.state.heads],Math.round(now)]);
+  NET.g.emit('nm',[NET.gen,[...nemBrain.frame(0),nemesisMask(),nemBrain.state.heads],Math.round(now),nemKiller,NET.nkSeen]);
 }
 function onNemFrame(d,peer){
   const r=Array.isArray(d)&&d[0]===NET.gen&&NET.inGame?REMOTES.get(peer):null;if(!r||r.role!=='host'||NET.role!=='guest')return;
@@ -5597,7 +5631,8 @@ function onNemFrame(d,peer){
   const heads=Math.max(0,Math.min(NEMESIS.TUNE.heads,Number(d[1][10])|0));
   // The count is kept here too, in case this machine becomes the host. What happened before the first frame is not news.
   if(!nemNet){nemHeadsSeen=heads;nemesisLies(f.phase==='dead');}
-  nemBrain.setHeads(heads);
+  nemBrain.setHeads(heads);nemKiller=f.phase==='dead'&&typeof d[3]==='string'?d[3]:null;
+  NET.nkSeen={};if(d[4]&&typeof d[4]==='object')for(const k of Object.keys(d[4]).slice(0,16))NET.nkSeen[k]=Math.floor(finiteNumber(d[4][k],0,0,1e6));
   nemNet={...f,mask:Number(d[1][9])|0,heads};
   if(fresh&&f.visible){nem.pos.set(f.x,0,f.z);nem.yaw=f.yaw;}
 }
@@ -5659,7 +5694,7 @@ function loop(){
     else if(isOssuary()){const way=ossuaryWorld.leaving(P.pos);
       if(way==='forward'){if(NET.inGame)coopLocalDone('out');else descend();}
       else if(way==='back')goBack();}
-    else if(isCity()){if(cityWorld.leaving(P.pos)==='forward'){if(NET.inGame)coopLocalDone('out');else cityWin();}}
+    else if(isCity()){if(cityWorld.leaving(P.pos)==='forward'){if(NET.inGame)coopLocalDone('out');else if(lastFloor(floor))cityWin();else descend();}}
     else if(isHeart()){const way=heartWorld.leaving(P.pos);
       if(way==='forward'){if(NET.inGame)coopLocalDone('out');else if(lastFloor(floor))heartWin();else descend();}
       else if(way==='back')goBack();}
@@ -5762,13 +5797,13 @@ function loop(){
 }
 
 /* ---------- co-op (two to four players over the live room) ---------- */
-const NET={room:null,roomState:'loading',g:null,code:null,role:null,inGame:false,recorded:false,gen:0,seed:0,shots:0,tk:[],lk:[],lb:[0,0,0,0],dm:[],ff:{},myPeer:null,sendT:0,slowT:0,slowKey:'',monSig:new Array(MAX_MON).fill(''),monSame:new Array(MAX_MON).fill(0),smp:{x:0,z:0,y:0,yaw:0,pitch:0},joinT:0,over:false,unsubs:[],actions:[],actionSeq:0,actionAck:0,ackSeen:0,claimed:new Set(),joining:false,joinToken:0,spect:null,watched:null,pts:[],ptsKey:'',cp:null,retry:null,rv:{},rvPeer:null,rvT:0,rvSeen:'',
+const NET={room:null,roomState:'loading',g:null,code:null,role:null,inGame:false,recorded:false,gen:0,seed:0,shots:0,nk:0,nkSeen:{},tk:[],lk:[],lb:[0,0,0,0],dm:[],ff:{},myPeer:null,sendT:0,slowT:0,slowKey:'',monSig:new Array(MAX_MON).fill(''),monSame:new Array(MAX_MON).fill(0),smp:{x:0,z:0,y:0,yaw:0,pitch:0},joinT:0,over:false,unsubs:[],actions:[],actionSeq:0,actionAck:0,ackSeen:0,claimed:new Set(),joining:false,joinToken:0,spect:null,watched:null,pts:[],ptsKey:'',cp:null,retry:null,rv:{},rvPeer:null,rvT:0,rvSeen:'',
   // Host handoff: ht is the host's term (it goes up with each handoff); hostHt, hostAcks, hostSf are what the last host
   // said, kept so the next one carries on from there. hadHost: this room has had a host while we were in it.
   ht:0,hostHt:0,hostAcks:null,hostSf:0,hadHost:false,knownRoom:false,hostCheckT:null,hostlessT:0,pendingAdvance:null};
 // Everyone else in the room, keyed by peer id: the host sees every guest, a guest sees the host and the other guests.
 const REMOTES=new Map(),MAX_GUESTS=3;
-function newRemote(peer){return {present:false,peer,role:'',nm:'Partner',lastNm:'',gn:-1,al:1,out:0,sh:0,lastSh:0,ff:0,ffApplied:0,rv:0,rvApplied:0,rg:'',rp:0,tk:[],lk:[],lb:[0,0,0,0],lastLb:0,dm:[],dmApplied:new Array(MAX_MON).fill(0),ph:'',seed:0,mc:0,mon:null,el:0,
+function newRemote(peer){return {present:false,peer,role:'',nm:'Partner',lastNm:'',gn:-1,al:1,out:0,sh:0,lastSh:0,ff:0,ffApplied:0,rv:0,rvApplied:0,rg:'',rp:0,tk:[],lk:[],lb:[0,0,0,0],lastLb:0,nk:0,nkBy:'',dm:[],dmApplied:new Array(MAX_MON).fill(0),ph:'',seed:0,mc:0,mon:null,el:0,
   dn:0,bo:0,lc:0,sf:0,cb:'',iv:0,cr:'',cv:0,dnSeen:0,dnLabel:'',
   raw:{x:0,z:0,y:0,yaw:0,pitch:0,torch:false,run:false,crouch:false,hidden:false,reload:false,aim:false,health:100,weapon:0},pos:new THREE.Vector3(),vx:0,vz:0,yaw:0,pitch:0,stepD:0,seen:false,actions:[],actionAck:0,grants:[],gk:0,rig:null,
   // ts: the sender's clock on the newest pose taken (s); clock, track: when and where to draw them; rt: the sender time drawn this frame
@@ -6228,10 +6263,12 @@ function promoteHost(){
   NET.monSig.fill('');NET.monSame.fill(0);NET.slowKey='';
   if(NET.inGame){
     const w=levelWorld();if(w){w.guest?.(false);w.adopt?.(NET.myPeer);}
+    // A shot of ours to its head that the last host never counted is ours to count now.
+    if(nemNet)nemesisHeadsFrom(NEM_ME,NET.nk);
     // The Follower slips away while it changes hands, and comes back on this machine's brain.
     if(nemBrain&&nemNet){if(nemNet.phase==='dead')nemBrain.state.visible=nemNet.visible;else{nemBrain.banish(12);nem.g.visible=false;}nemNet=null;}
   }
-  NET.g.presence({role:'host',ht:NET.ht,dm:null,actions:null,gk:null}).catch(()=>{});
+  NET.g.presence({role:'host',ht:NET.ht,dm:null,nk:null,actions:null,gk:null}).catch(()=>{});
   onPeers({peers:NET.g.peers()});
   sendNet(true);
   if(state==='descend'&&NET.pendingAdvance){const a=NET.pendingAdvance;NET.pendingAdvance=null;const next=FLOOR_LIST[a.to],seed=LEVELS.seed(a.to)||1+Math.floor(Math.random()*2e9),gen=NET.gen+1;
@@ -6268,7 +6305,7 @@ function readRemote(peer,pr){
   if(NET.inGame&&r.gn===NET.gen&&r.ph==='play')mergeVisited(pr.vm);
   if(Array.isArray(pr.lb)&&pr.lb.length>=3)r.lb=[Math.floor(finiteNumber(pr.lb[0],0,0,1e6)),finiteNumber(pr.lb[1],0,...spanX()),finiteNumber(pr.lb[2],0,...spanZ()),finiteNumber(pr.lb[3],0,0,H)];
   // A guest's hits and requests: the host acts on them; every guest keeps them too, to carry on if it takes over.
-  if(r.role==='guest'){r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
+  if(r.role==='guest'){const nk=Array.isArray(pr.nk)&&typeof pr.nk[0]==='string'&&pr.nk[0].length<=16?pr.nk:['',0];r.nkBy=nk[0];r.nk=Math.floor(finiteNumber(nk[1],0,0,1e6));r.dm=Array.isArray(pr.dm)?pr.dm.slice(0,MAX_MON).map(v=>finiteNumber(v,0,0)):[];r.actions=Array.isArray(pr.actions)?pr.actions.slice(0,32):[];
     r.gk=Math.floor(finiteNumber(pr.gk,0,0));if(r.grants.length)r.grants=r.grants.filter(g=>g.n>r.gk);}
   if(NET.role==='guest'&&r.role==='host'){NET.hostHt=hostTerm({presence:pr});NET.hostAcks=pr.acks&&typeof pr.acks==='object'?pr.acks:null;NET.hostSf=Math.floor(finiteNumber(pr.sf,0,0,FLOOR_LIST.length-1));
     if(was&&wasRole==='guest'){showMsg(`${r.nm} · host`,2.5);if(state==='coopEnd'&&pr.ph!=='play')$('ceWait').textContent=`Waiting for ${r.nm} to start another round.`;}}
@@ -6327,7 +6364,7 @@ function renderLobby(){
   const resume=resumable(NET.retry)?FLOOR_LIST[NET.retry.floor]:null;
   $('coopStart').textContent=resume?`Resume ${resume.code}`:'Start';$('coopFloor').parentElement.hidden=!!resume;
   $('coopStart').disabled=!(list.length&&list.every(remoteReady));
-  // The town (the last level) can be started alone while nobody has joined.
+  // The town as a night of its own can be started alone while nobody has joined.
   if(cityPicked()&&!resume){$('coopStart').textContent=list.length?'Start':'Start alone';$('coopStart').disabled=!list.every(remoteReady);}
   const host=hostRemote();
   if(NET.role==='guest'&&host&&!NET.inGame)coopErr(`Connected. Waiting for ${host.nm} to start the game.`);
@@ -6362,9 +6399,9 @@ function coopCarry(){
 function coopAdvance(dir=1){
   NET.over=true;LEVELS.remember(floor,snapshotLevel());
   const carry=coopCarry(),back=dir<0,to=back?prevFloor(floor):nextFloor(floor),next=FLOOR_LIST[to],from=FLOOR().exit;
-  const way=back?`Back the way you came, out by the ${next.exit}.`:wayText(next);
+  const way=back?backText(next):wayText(next);
   const note=`${way} ${NET.myOut?'Everything you carry comes with you.':'You come round with what you carried.'}`;
-  const label=back?'Going back':next.outdoor?'Above ground':'Going down';
+  const label=back?'Going back':wayLabel(next);
   if(NET.role==='host'){const seed=LEVELS.seed(to)||1+Math.floor(Math.random()*2e9),gen=NET.gen+1;transition(next.code,next.name,note,()=>startCoopRound(seed,gen,to,carry,back?'back':'start'),label);return;}
   // A guest waits on the card for the host's next floor (readRemote starts it when the host's new round arrives),
   // or takes the group there itself if it becomes the host meanwhile (promoteHost).
@@ -6376,7 +6413,7 @@ function coopAdvance(dir=1){
 // arrive: 'start' at the entrance, or 'back' just inside the way on (the group came back from the level after).
 function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   initAudio();settleQuality();
-  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.pendingAdvance=null;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
+  NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.pendingAdvance=null;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.nk=0;NET.nkSeen={};NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
   runToken++;$('ceRank').textContent='';
   rigLights(true);
   NET.actions=[];NET.actionSeq=0;NET.actionAck=0;NET.ackSeen=0;NET.claimed.clear();NET.spect=null;NET.watched=null;NET.rv={};NET.rvPeer=null;NET.rvT=0;NET.rvSeen='';
@@ -6389,7 +6426,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   if(!carry||carry.fresh)nemesisNewRun();
   NET.arrive=arrive==='back'?'back':'start';
   scoreBase=carry?{...carry.score}:{points:0,kills:0};NET.carry=null;checkpoint=null;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
-  worldSeed=seed;ossuaryArrive=ossuaryMode(NET.arrive);buildMazeSeeded(seed);resetSurvivor(carry?carry.kit:null);
+  worldSeed=seed;worldArrive=arriveMode(NET.arrive);buildMazeSeeded(seed);resetSurvivor(carry?carry.kit:null);
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
   if(!carry){battery=1;elapsed=0;}else if(Number.isFinite(carry.elapsed))elapsed=carry.elapsed;danger=0;ambientT=14;$('flash').style.opacity=0;
   visited=new Uint8Array(W*W);
@@ -6402,7 +6439,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   if(isEclipse()){if(!back){const to=HollowEclipse.START;P.pos.set(to.x+at[1]*2,0,to.z-at[0]);P.yaw=to.yaw;}hideMonsters();monCount=0;}
   else if(isOssuary()){if(!back){const to=HollowOssuary.START;P.pos.set(to.x+at[1]*1.4,0,to.z+at[0]*.6);P.yaw=to.yaw;}hideMonsters();monCount=0;}
   else if(isHeart()){const to=HollowHeart.START;P.pos.set(to.x+at[1]*1.4,0,to.z+at[0]*.6);P.yaw=to.yaw;hideMonsters();monCount=0;}
-  else if(isCity()){const to=cityWorld.layout().START;P.pos.set(to.x+at[1]*1.6,0,to.z+at[0]*.8);P.yaw=0;hideMonsters();monCount=0;}
+  else if(isCity()){if(!back){const to=cityWorld.layout().START;P.pos.set(to.x+at[1]*1.6,0,to.z+at[0]*.8);P.yaw=to.yaw;}hideMonsters();monCount=0;}
   else if(NET.role==='host')spawnMonsters(hunters,sleepers,back?arrivalCell():[3,2]);else{hideMonsters();monCount=hunters;}
   readyNext();
   // This floor's checkpoint: if everyone falls on it, the group tries it again from here.
@@ -6534,7 +6571,7 @@ function sendNet(force){
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
   if(live&&NET.rvPeer){const R=REMOTES.get(NET.rvPeer);pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/reviveTime(R)*10));}else{pk.rg='';pk.rp=0;}
   if(downRec){if(live)downPresence(pk);else{pk.dn=0;pk.cb='';pk.iv=0;pk.cr='';pk.cv=0;}}
-  if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}
+  if(NET.role==='guest'){pk.dm=NET.dm.slice(0,MAX_MON).map(r2);pk.nk=[NEM_ME,NET.nk];pk.actions=NET.actions.slice(0,12);pk.gk=NET.ackSeen;}
   if(NET.role==='host'){pk.seed=NET.seed;pk.fl=floor;pk.ar=NET.arrive==='back'?1:0;pk.sf=NET.startFl||0;pk.mc=monCount;pk.pts=NET.pts;
     pk.doors=roomDoors.map(d=>[d.open?1:0,d.locked?1:0,Math.round(d.health)]);pk.fuses=roomLoot.filter(l=>l.type==='fuse'&&l.taken).map(l=>l.id);pk.power=exitPowered?1:0;pk.exitOpen=exitOpen?1:0;
     pk.loot=roomLoot.filter(l=>l.taken&&l.type!=='weapon'&&l.type!=='grenades').map(l=>l.id);
@@ -6651,7 +6688,7 @@ function netTick(dt){
     if(R.lb[0]>R.lastLb){R.lastLb=R.lb[0];if(R.al&&!R.out&&state!=='coopEnd'){const near=Math.hypot(R.lb[1]-R.raw.x,R.lb[2]-R.raw.z)<3;laserBlast(near?R.lb[1]:R.raw.x,R.lb[3]||0,near?R.lb[2]:R.raw.z,R);}}
     // the host applies each guest's hits and actions
     if(NET.role==='host'&&R.role==='guest'){for(let i=0;i<monCount;i++){const tot=Number(R.dm[i])||0,d=tot-(R.dmApplied[i]||0);if(d>0){R.dmApplied[i]=tot;hitMonster(monsters[i],Math.min(d,30),{x:R.raw.x,z:R.raw.z});}}
-      hostActions(R);}
+      nemesisHeadsFrom(R.nkBy,R.nk);hostActions(R);}
   }
   // spectating: the watched partner's torch is the light we see by
   if(state==='spect'){const w=watched();setLight(spot,w.raw.torch&&w.al?2.6:0);}
@@ -6964,7 +7001,7 @@ function dramaIntro(arrive,force){
   dramaSeen.add(floor);
   if(cinematic())return false;
   const parts=String(TEXT().intro||'').split(' · '),rest=parts.slice(2).join(' · ');
-  const code=parts.length>2?parts[0]:FLOOR().code,name=parts.length>2?parts[1]:FLOOR().name,sub=(rest.match(/^[^.!?]*[.!?]/)||[rest])[0].trim();
+  const code=FLOOR().code,name=parts.length>2?parts[1]:FLOOR().name,sub=(rest.match(/^[^.!?]*[.!?]/)||[rest])[0].trim();
   const y=P.pos.y+(P.eye||EYE),shot=preferences.motion?dramaShot(P.pos.x,y,P.pos.z,P.yaw):{outdoor:false,back:0,up:0,side:1};
   drama.startIntro({code,name,sub,eye:{x:P.pos.x,y,z:P.pos.z},yaw:P.yaw,outdoor:shot.outdoor,motion:preferences.motion,back:shot.back,up:shot.up,side:shot.side});
   $('dramaCode').textContent=code;$('dramaName').textContent=name;$('dramaSub').textContent=sub;
@@ -7730,7 +7767,9 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
       if(cmd==='summon'){nemWorld.targets=nemTargets();nemBrain.summon(nemWorld);}
       else if(cmd==='reset'){nemMemory=NEMESIS.createMemory(null);const was=nemBrain.state.levelId;nemBrain=NEMESIS.createBrain(nemMemory,{rnd:Math.random});nemBrain.state.pos=nem.pos;nemBrain.enterLevel(was,false);nemesisSave();nemesisHeadsSave();}
       else if(cmd==='teach')nemMemory.escaped(arg);
-      else if(cmd==='head'){nemBrain.hit(1,nemWorld,true);for(const e of nemBrain.state.events)nemesisEvent(e);}
+      else if(cmd==='banish')nemBrain.banish(600);
+      else if(cmd==='head')nemesisHit(1,true);
+      else if(cmd==='shot')nemesisShot(20,true,6); // (this survivor's own round, met its head)
       else if(cmd==='place'&&arg){if(arg.grace===0)grace=0;nem.pos.set(arg.x,0,arg.z);if(Number.isFinite(arg.yaw))nemBrain.state.yaw=nem.yaw=arg.yaw;if(arg.phase){const b=nemBrain.state,tg=nemTargets();let v=tg[0];for(const t of tg)if(Math.hypot(t.x-arg.x,t.z-arg.z)<Math.hypot(v.x-arg.x,v.z-arg.z))v=t;b.phase=arg.phase;b.timer=arg.timer??30;b.visible=true;b.victim=v?v.id:'local';}}
       const s=nemBrain.state;return {phase:s.phase,visible:s.visible,drawn:nem.g.visible,x:r2(nem.pos.x),z:r2(nem.pos.z),hp:s.hp,timer:r2(s.timer),strikes:s.strikeN,heads:s.heads,dead:nem.dead,head:nemesisHeadAt(),level:s.levelId,
         victim:s.victim,grace:r2(grace),adaptations:nemMemory.adaptations(),tactics:nemMemory.tactics(),spots:nemMemory.spots(s.levelId),meets:nemMemory.meets(),style:nemMemory.style(),
@@ -7748,7 +7787,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // How hard this level is (difficulty.js).
     tier:()=>({...tier()}),
     // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
-    route:()=>({route:ROUTE.slice(),ossuary:OSSUARY_INDEX,next:nextFloor(floor),prev:prevFloor(floor)}),
+    route:()=>({route:ROUTE.slice(),ossuary:OSSUARY_INDEX,town:TOWN_INDEX,next:nextFloor(floor),prev:prevFloor(floor)}),
     // Things carried between levels: carry('eclipse-shard') gives one; carried() lists them.
     carry:id=>{carry(id);return carried.slice();},carried:()=>carried.slice(),
     // The host takes a co-op round straight to floor `index`; the guests follow it there.
