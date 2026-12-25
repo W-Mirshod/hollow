@@ -963,9 +963,10 @@
     // fight. A machine that shows fewer of them is sent the next ones sooner.
     function press(dt, targets, below) {
       let near = 0; for (const e of bodies) if (e.state === 'hunt' || e.state === 'attack' || e.state === 'bash') for (const t of targets) if (gap(t, e.pos) < 45) { near++; break; }
-      const most = cap(), go = tide.step(dt, near / most), haste = T.tempo * Math.sqrt(D.crowd(T, 8, false, players) / most) * go, call = st.stage !== 'search', want = Math.min(most, Math.round((2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker) * T.most / 8));
+      // As many as there may be only in the big fights: at the mast, and from the siren until the marked are forgotten. On the way, half.
+      const most = cap(), all = D.crowd(T, 8, false, players), call = st.stage !== 'search', full = call || st.roll.open > 0 || st.marked.length > 0 ? most : Math.min(most, Math.ceil(all / 2)), go = tide.step(dt, near / full), haste = T.tempo * Math.sqrt(all / most) * go, want = Math.min(full, Math.round((2 + (players > 1 ? 1 : 0) + fusesTaken(st) + st.breaker) * T.most / 8));
       const n = Math.max(1, Math.round(T.group * rand(.6, 1))), kind = () => below ? 'hound' : Math.random() < .55 ? 'grinner' : 'lurker';
-      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; const room = want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= most && !below && !call && drives++ % 2 === 0 && drive(targets))) band(Math.min(n, room), kind, targets, 30, 48); }
+      spawnT -= dt * haste; if (spawnT <= 0) { spawnT = rand(16, 28) - (players - 1) * 2; const room = want - aliveN(); if (room > 0 && !(T.tricks > 0 && aliveN() + 2 <= full && !below && !call && drives++ % 2 === 0 && drive(targets))) band(Math.min(n, room), kind, targets, 30, 48); }
       if (call) { waveT -= dt * haste; if (waveT <= 0) { waveT = rand(9, 14) - (players - 1) * 1.5; band(n + (players > 1 ? 1 : 0) + (st.stage === 'evac' ? 1 : 0), kind, targets, 26, 44); } }
     }
     // While it is dark in the tunnels: as the light comes back, something stands before whoever pulled the fuse, and looks at them.
