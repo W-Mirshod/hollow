@@ -307,7 +307,8 @@
       heart.strain = follow(heart.strain, strain, step, strain > heart.strain ? .7 : 4);
       heart.bpm = 60 + 90 * clamp(heart.strain, 0, 1);
       heart.level = HEART * ease(.1, .32, heart.strain) * (.45 + .55 * heart.strain) * (input.hidden ? 1.25 : 1);
-      music.target = input.active ? (input.chase ? Math.max(.6, input.danger) : .75 * input.danger) * (input.hidden ? .7 : 1) : 0;
+      // `drama`: how far it may go for what is hunting. The whole charge is kept for a boss.
+      music.target = input.active ? (input.chase ? Math.max(.6 * input.drama, Math.min(input.danger, input.drama)) : .75 * Math.min(input.danger, input.drama)) * (input.hidden ? .7 : 1) : 0;
       music.intensity = follow(music.intensity, music.target, step,
         music.target > music.intensity ? .5 : input.active ? 3 : .8);
       if (music.intensity < 1e-5 && !music.target) music.intensity = 0;
@@ -536,6 +537,7 @@
       input.health = Number.isFinite(source.health) ? clamp(source.health, 0, 100) : 100;
       input.effects = source.effects !== false;
       input.dread = unit(source.dread, 0);
+      input.drama = unit(source.drama, 1);
       for (const key of FLAGS) input[key] = !!source[key];
     }
     function update(dt, state) {
@@ -804,7 +806,8 @@
       play(voice, source, start, start + take.length - from, take.at + from);
       return true;
     }
-    function stinger(kind) {
+    // strength 0..1: a smaller threat gets a smaller hit.
+    function stinger(kind, strength = 1) {
       if (typeof kind !== 'string' || !STINGERS.includes(kind)) return null;
       const soft = !input.effects, [level, softened] = LEVELS[kind], now = context.currentTime;
       const confirm = kind === 'kill' || kind === 'headshot';
@@ -812,11 +815,11 @@
       const step = confirm && now - combo.at < 2.5 ? Math.min(combo.step + 1, LADDER.length - 1) : 0;
       const ratio = Math.pow(2, LADDER[step] / 12);
       const hit = STRUCK[kind] && samples && samples.has('danger') ? STRUCK[kind] : null;
-      const id = oneShot(kind, hit ? hit[1] * (soft ? hit[2] : 1) : level * (soft ? softened : 1), (voice, start) => {
+      const id = oneShot(kind, hit ? hit[1] * (soft ? hit[2] : 1) * unit(strength, 1) : level * (soft ? softened : 1) * unit(strength, 1), (voice, start) => {
         if (!hit || !struck(voice, start, hit[0], soft, hit[3])) KITS[kind](voice, start, soft, ratio);
       });
       if (id !== null && confirm) { combo.step = step; combo.at = now; }
-      if (id !== null && kind === 'chase' && live) music.intensity = Math.max(music.intensity, .5);
+      if (id !== null && kind === 'chase' && live && unit(strength, 1) > .8) music.intensity = Math.max(music.intensity, .5);
       return id;
     }
     function stop() {
