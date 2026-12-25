@@ -534,8 +534,8 @@ const COOP_GATE_TEXT=Object.freeze({...FLOOR_TEXT.graveyard,locked:'The cemetery
 const ECLIPSE_TEXT=Object.freeze({...FLOOR_TEXT.hollow,wing:'BW / THE GREAT CEMETERY',
   intro:'B2 · THE ECLIPSE · Open sky, and graves to the horizon. Arm yourself, then walk into the light to the north.'});
 const OSSUARY_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'MIRROR',tags:'MIRRORS',one:'mirror',many:'mirrors',wing:'L3 / BLOOD ECLIPSE',
-  areas:['THE SUN ALTAR','THE WEEPING AVENUE','THE SHADOW MARKET'],
-  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. The Mourners move only when unseen. Shades fear light. The way out is the Sun Gate, in the north.'});
+  areas:['THE SUN ALTAR','THE AVENUE OF KINGS','THE SHADOW MARKET'],
+  intro:'L3 · BLOOD ECLIPSE · A white city on the floor of a sea that stood up and never fell. Turn the three sun mirrors, then burn the lens over the altar before totality. Shades fear light. The way out is the Sun Gate, in the north.'});
 const HEART_TEXT=Object.freeze({...FLOOR_TEXT.hollow,tag:'BELL',tags:'BELLS',one:'bell',many:'bells',wing:'L5 / THE HOLLOW HEART',
   areas:['THE NARTHEX','THE PROCESSIONAL','THE HEART'],
   intro:'L5 · THE HOLLOW HEART · Under the hill lies the inside of something that never quite died. Open the bronze door, ring the four bells, light the four altars. Then run north.'});
@@ -7231,7 +7231,7 @@ function loadOldVoices(){
 }
 // Every place: who lives there (their throats are loaded, the last place's let go) and the air it has.
 function soundPlace(){
-  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed','mourner']]:
+  return isEclipse()?['plain',['zombie','ghoul','crawler','burnt','colossus','wraith','fiend']]:isOssuary()?['plain',['shade','eclipsed']]:
     isHeart()?['cave',['ringer','drowned','mother']]:isCity()?['city',['lurker','hound','brute','mimic']]:['hall',[]];
 }
 const THROAT_PACKS=['dead','wet','hound','giant','shade','wing','stalk'];
