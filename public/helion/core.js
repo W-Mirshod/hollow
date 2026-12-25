@@ -1,9 +1,9 @@
 // The Hollow: the core of Helion, every place of the story from the Pilgrims' Stair to the Sun Gate. This file: what the
-// story asks for by name, the tools the core is put together with, the Stair, the Weeping Avenue and the streets. The three
+// story asks for by name, the tools the core is put together with, the Stair, the Avenue of Kings and the streets. The three
 // mirrors and the Hall of Hours are in core-mirrors.js, the Sun Altar and the Sun Gate in core-altar.js. Contract:
 // docs/HELION.md, "How the story reaches the stones"; P.landmark in public/plain/world.js.
 //
-//   P.STATUES   [{ x, z, yaw, y }]            the plinths of the Weeping Avenue: where the weeping ones stand, looking across it
+//   P.STATUES   [{ x, z, yaw, y }]            the plinths of the Avenue of Kings: where its stone kings sit, looking across it
 //   P.SLABS     [{ id, x, z, yaw, wide, way }]  the stones that rise and sink in streets and lanes. way: which way it shuts
 //                                             (P.WAYS: the ways of the core as pairs of places; the lanes beside a square are not among them)
 //   P.PADS      [{ x, z, yaw }]               free ground where a pickup stands (yaw as cars have it: 0 looks north)
@@ -20,7 +20,7 @@
   const freeze = list => Object.freeze(list.map(Object.freeze));
 
   /* ================================================================ what the story asks for */
-  // The weeping ones: every 16 m on both hands, from the Stair to the Wheel. (Two of them stand at the crossing's corners.)
+  // The stone kings: every 16 m on both hands, from the Stair to the Wheel. (Two of them sit at the crossing's corners.)
   const OUT = 9.4;                                   // metres from the avenue's middle to a plinth's
   P.STATUES = freeze(Array.from({ length: 38 }, (_, i) => ({ x: i & 1 ? OUT : -OUT, z: 400 - (i >> 1) * 16, yaw: i & 1 ? -PI / 2 : PI / 2, y: 1.1 })));
 
@@ -132,12 +132,14 @@
     }
   });
 
-  /* ================================================================ the Weeping Avenue */
+  /* ================================================================ the Avenue of Kings */
   // Sixteen metres at a time, from the Stair to the Wheel. Near the Stair few columns still stand and the field lies open on
   // both hands; toward the Wheel they stand closer, then come the great ones with their cornice. What stands on the left and
   // what on the right is the same in every run, so that the picture from the Stair is; what lies about is not.
   //   a: a column 9 m tall, A: 13 m, b: broken, s: a stump, f: fallen along the avenue, -: nothing
+  // On the plinths sit small kings of the sun, stone and nothing else; KINGS, left and right: k: whole, h: its head has come off
   const LEFT = 'asbaAb-abaA-f---a--', RIGHT = 'b-as-aAbf-Ab-a---b-', OF = { a: 'column_a', A: 'column_b', b: 'column_a_broken', s: 'column_a_stump' }, ROW = 13.4;
+  const KINGS = ['kkhkkkkhkkkhkkkkhkk', 'khkkkhkkkkkkkhkkkkk'], KING = { k: 'king_seated', h: 'king_headless' }, SMALL = .42;
   for (let k = 0; k < 19; k++) {
     const z = 400 - k * 16, mid = -8, wide = k < 5 ? 22 : 17;   // (the first five reach out to where the fields' own rows begin)
     place({
@@ -145,7 +147,7 @@
       build(s) {
         s.strip('salt', 0, 9, 0, -9, 9.5, 0, .3, true); s.strip('paved', 0, 8, 0, -8, 12.5, .85, .35); s.lane([[0, 9], [0, -9]], 7);
         for (const f of [-1, 1]) {
-          s.set('plinth_weep', f * OUT, 0, f * -PI / 2); s.paint('salt', f * (OUT + 1.6), 1.6, 3.6, .8, .8);
+          s.set('plinth_weep', f * OUT, 0, f * -PI / 2); s.add(KING[KINGS[f < 0 ? 0 : 1][k]], f * OUT, 0, f * -PI / 2, SMALL, 1.1); s.paint('salt', f * (OUT + 1.6), 1.6, 3.6, .8, .8);
           if (z === 176 || z === 160) s.keep(f * 12, z === 176 ? -8 : 8, 6);
           for (const run of [195, 139]) for (const q of [-6.4, 0, 6.4]) if (abs(run + q - z) < 18) s.keep(f * 17.4, run + q - z, 2);
           const what = (f < 0 ? LEFT : RIGHT)[k], x = f * ROW;
@@ -163,7 +165,7 @@
   }
   // the great ones, over the crossing and before the Wheel (local: the crossing)
   place({
-    id: 'avenue', name: 'The Weeping Avenue', x: 0, z: 168, r: 12,
+    id: 'avenue', name: 'The Avenue of Kings', x: 0, z: 168, r: 12,
     build(s) {
       s.add('colonnade_run', -17.4, 27, PI / 2); s.add('colonnade_run', 17.4, 27, -PI / 2); s.add('colonnade_run', -17.4, -29, PI / 2); s.add('colonnade_run', 17.4, -29, -PI / 2);
       for (const [x, z] of [[-17.4, 23.8], [17.4, 30.2], [-17.4, -32.2], [17.4, -25.8]]) s.add('veil_gate', x, z, PI / 2, 1.34, 12.95);
