@@ -275,7 +275,7 @@ test.describe('touch controls',()=>{
 });
 
 test('menus retain unique required IDs, remain horizontally contained and fit compact landscape pause',async({page})=>{
-  await page.setContent(markup);await page.addStyleTag({path:stylesPath});
+  await page.setContent(markup);for(const sheet of ['styles.css','hudfx.css','menus.css'])await page.addStyleTag({path:resolve(__dirname,'../public',sheet)});
   const ids=await page.locator('[id]').evaluateAll(nodes=>nodes.map(n=>n.id));
   expect(new Set(ids).size).toBe(ids.length);
   for(const id of ['healthBar','healthText','carText','carBar','objectiveText','interactionPrompt','controlsHint','weaponName','gunDial','reticleHit','fpsText','settingsQuality','settingsSensitivity','settingsVolume','settingsMotion','startDarkBtn','coopBtn','resumeBtn','pauseMenuBtn'])expect(ids).toContain(id);
