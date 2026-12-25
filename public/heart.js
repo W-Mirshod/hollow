@@ -634,19 +634,25 @@
       const low = K.height < 1.4, body = new THREE.Mesh(new THREE.CapsuleGeometry(.24, low ? .9 : 1.25, 4, 10), grey); body.position.y = low ? .4 : .9; if (low) body.rotation.x = Math.PI / 2;
       const g = new THREE.Group(); g.add(body); g.scale.setScalar(low ? 1 : K.size / 1.8); return g;
     }
+    // Bodies are made ahead, behind the curtain (prewarm), and go back into their pool: none is cloned in a fight.
+    const pools = new Map(KIND_IDS.map(k => [k, []]));
+    function dressed(type) { const b = CR.body(rigs.get(KINDS[type].model)); CR.paint(b, LOOK[type], 'heart:' + type); return b; }
     function dress(e) {
       const K = KINDS[e.type], rig = rigs.get(K.model), head = e.g.userData.head;
       e.inner.clear(); Object.assign(e, { mixer: null, actions: {}, headBone: null, current: null, cr: null, rig: null });
       if (head.parent !== e.g) { e.g.add(head); head.position.set(0, K.head, .075 * K.size); head.quaternion.identity(); head.scale.setScalar(1); }
       if (!rig || !CR) { e.inner.scale.setScalar(1); e.inner.add(standIn(K)); return; }
-      const b = CR.body(rig); CR.paint(b, LOOK[e.type], 'heart:' + e.type); e.inner.add(b.model); e.inner.scale.setScalar(K.size / rig.src);
+      const b = pools.get(e.type).pop() || dressed(e.type); e.inner.add(b.model); e.inner.scale.setScalar(K.size / rig.src);
       Object.assign(e, { cr: b, rig, mixer: b.mixer, actions: b.actions, headBone: b.headBone }); CR.anchor(b, e.g, head, LOOK[e.type].head); e.mixer.update(rand(0, 2));
     }
     function born(e) {
       const K = KINDS[e.type]; e.g = new THREE.Group(); e.inner = new THREE.Group(); e.g.add(e.inner); live.add(e.g);
       const head = new THREE.Object3D(); head.position.set(0, K.head, .075 * K.size); e.g.add(head); e.g.userData.head = head; e.g.userData.headHeight = K.head; dress(e);
     }
-    function gone(e) { live.remove(e.g); }
+    function gone(e) {
+      live.remove(e.g); if (!e.cr) return; const head = e.g.userData.head; if (head.parent !== e.g) e.g.add(head);
+      e.cr.mixer.stopAllAction(); e.cr.model.removeFromParent(); pools.get(e.type).push(e.cr); e.cr = e.mixer = null;
+    }
     function pose(e, name, once) {
       const a = e.actions[name], prev = e.current && e.actions[e.current]; if (!a || e.current === name) return;
       a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = !!once; a.play(); if (prev) a.crossFadeFrom(prev, .25, false); e.current = name;
@@ -812,10 +818,16 @@
       const eye = env.camera ? env.camera.position : START, undo = stage.prewarm(), staged = [];
       for (const type of KIND_IDS) {
         const K = KINDS[type], rig = rigs.get(K.model); if (!rig) continue;
-        const b = CR.body(rig), g = new THREE.Group(); CR.paint(b, LOOK[type], 'heart:' + type); for (const m of [...b.near, ...b.far]) { m.visible = true; m.frustumCulled = false; m.castShadow = quality() === 'high'; }
-        g.position.set(eye.x, -40, eye.z); g.scale.setScalar(K.size / rig.src); g.add(b.model); live.add(g); staged.push(g);
+        const pool = pools.get(type), n = K.boss ? 1 : quality() === 'low' ? 4 : 8; while (pool.length < n) pool.push(dressed(type));
+        for (const b of pool.splice(0)) {
+          const g = new THREE.Group(); for (const m of [...b.near, ...b.far]) { m.visible = true; m.frustumCulled = false; m.castShadow = quality() === 'high'; }
+          g.position.set(eye.x, -40, eye.z); g.scale.setScalar(K.size / rig.src); g.add(b.model); live.add(g); staged.push({ b, g, pool });
+        }
       }
-      return () => { undo(); for (const g of staged) live.remove(g); };
+      return () => {
+        undo();
+        for (const { b, g, pool } of staged) { live.remove(g); b.model.removeFromParent(); b.casts = null; b.isFar = true; CR.setFar(b, false); CR.cull(b, true); for (const m of [...b.near, ...b.far]) m.castShadow = false; pool.push(b); }
+      };
     }
 
     // For the HUD: one line of what to do, and where one is.
@@ -854,7 +866,7 @@
       adopt: it.adopt, clearEnemies: it.clear, stopSound() { if (sound) sound.stop(); },
       show: () => setShown(true), hide: () => setShown(false), guest: it.guest,
       // Gives everything of the country back: when the level is left for good.
-      free() { setShown(false); if (sound) sound.free(); stage.free(); loading = null; loaded = false; },
+      free() { setShown(false); if (sound) sound.free(); stage.free(); for (const l of pools.values()) l.length = 0; loading = null; loaded = false; },
       // The game sets the sky and the moon for every floor it enters; this takes them back.
       keepSky() { if (shown) stage.keepSky(); },
       prepare: (x, z) => stage.prepare(x, z),
