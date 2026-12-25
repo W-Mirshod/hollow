@@ -217,6 +217,15 @@ test('on the way there are half as many as in a big fight', async () => {
   for (const t of T) { const { m, c } = await held(t, .1, { awake: true }); c.use('map'); c.use('breaker'); for (let i = 0; i < 4; i++) c.state.fuses[i] = 1; c.state.lurk = c.state.mimic = 1e9; c.state.roll.next = Infinity; let most = 0; m.go(100, () => { most = Math.max(most, c.enemies().length); }); assert.ok(most <= Math.ceil(t.most / 2) + 1 && most > 1, `${most} on the way at ${t.place}`); }
 });
 
+test('what stands there as the light comes back in the tunnels keeps its distance from everybody', async () => {
+  const { m, c } = await held(T[1], .1), f = c.layout().fuses[2], mate = { x: 0, z: 0, yaw: 0 }; m.others = [{ id: 'g1', at: mate, shots: 0 }]; let came = 0;
+  for (let k = 0; k < 24; k++) {
+    close(m); c.cheat('calm'); m.at.x = f.x + Math.sin(f.yaw) * .9; m.at.z = f.z + Math.cos(f.yaw) * .9; m.at.yaw = k * .8; const p = c.world.resolve({ x: m.at.x + Math.sin(k) * 6, z: m.at.z + Math.cos(k) * 6 }, .35); mate.x = p.x; mate.z = p.z;
+    c.state.breaker = 1; c.state.fuses.fill(0); c.use('fuse:2'); let near = 99; const seen = new Set(c.bodies()); m.go(4, () => { for (const e of c.bodies()) if (!seen.has(e)) { seen.add(e); came++; near = Math.min(near, gap(e.pos, m.at), gap(e.pos, mate)); } }); assert.ok(near > 4.3, `${near.toFixed(1)} m from one of them`);
+  }
+  assert.ok(came > 12, String(came));
+});
+
 test('a phone draws no more of them than it did', async () => { for (const t of T) { const r = await held(t, 40, { start: calling, quality: 'low' }); assert.ok(r.most <= 6 + 1, `${r.most} at once`); } });
 
 test('drive and wait: a Lurker takes its stand down the street, a Grinner comes from behind, and then the Lurker comes too', async () => {
