@@ -23,6 +23,19 @@ const now=page=>page.evaluate(()=>{const s=HollowTest.store(),g=HollowGame.snaps
   gun:g.weapon,mag:g.mag,floor:g.floorCode,state:g.state,frags:HollowTest.grenades().counts?.frag??HollowTest.grenades().frag,cars:HollowTest.vehicles().map(v=>v.kind)};});
 const points=(page,n)=>page.evaluate(n=>{HollowTest.store('points',n);},n);
 const tile=id=>`#store .store-tile[data-id="${id}"]`;
+// What the line above the columns lies on (nothing, whatever it says): a column's head, a thing, Close, the words of the level. And
+// how many places the columns have while it speaks of one thing after the other: one, or they would move under the pointer.
+const line=page=>page.evaluate(()=>{
+  const $=s=>document.querySelector(s),[,name,text]=$('.store-say').children,was=[name.textContent,text.textContent],goal=$('#objectiveText'),said=goal.textContent,on=new Set(),tops=new Set();
+  const words=e=>{const out=[],walk=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);while(getComputedStyle(e).visibility!=='hidden'&&walk.nextNode()){const r=document.createRange();r.selectNode(walk.currentNode);out.push(...r.getClientRects());}return out.filter(b=>b.width>1);};
+  goal.textContent='1/10 · Take the map from the bus · 10 m';
+  for(const [a,b] of [['No medicine for sale','You are healed when a boss is on its way'],...Object.values(HollowStore.ITEMS).flatMap(i=>[[i.name,i.say],[i.name,'12,000 more points']])]){
+    name.textContent=a;text.textContent=b;const mine=words($('.store-say'));tops.add($('.store-side').getBoundingClientRect().top);
+    for(const e of [...document.querySelectorAll('.store-column h3, .store-tile'),$('.store-shut'),goal,$('#floorText')])
+      if((e.matches('.store-tile')?[e.getBoundingClientRect()]:words(e)).some(r=>mine.some(m=>Math.min(m.right,r.right)-Math.max(m.left,r.left)>1&&Math.min(m.bottom,r.bottom)-Math.max(m.top,r.top)>1)))on.add(e.dataset.id||e.textContent);
+  }
+  [name.textContent,text.textContent]=was;goal.textContent=said;return {on:[...on],tops:tops.size};
+});
 
 test('a run starts with an endless pistol and nothing lying about; every kill pays by its kind, a boss heals and pays; what was bought goes along',async({page})=>{
   test.setTimeout(420000);
@@ -75,6 +88,13 @@ test('B opens the store over the running game: the pointer and two digits buy, t
   // 5: the grenades; 3 there: a frag. Now it sells rounds for the shotgun, and the minigun says how much is missing.
   await page.keyboard.press('5');await page.keyboard.press('3');await expect.poll(async()=>(await now(page)).purse,{timeout:20000}).toBe(1100);expect((await now(page)).frags).toBe(1);
   await expect(page.locator(tile('shotgun')+' .store-note')).toContainText('rounds');await shot(page,'store-2-open');
+  // In windows of every kind, a phone's and a tablet's too, the line at the top lies on none of what stands below it.
+  const window0=page.viewportSize();
+  for(const [width,height,touch] of [[800,450],[960,540],[1000,620],[1280,600],[1920,1080],[568,320,true],[667,375,true],[844,390,true],[1024,600,true],[360,640,true],[390,844,true]]){
+    await page.setViewportSize({width,height});await page.evaluate(touch=>document.body.classList.toggle('touch-mode',!!touch),touch);
+    expect(await line(page),`${width} by ${height}${touch?', under a finger':''}`).toEqual({on:[],tops:1});
+  }
+  await page.evaluate(()=>document.body.classList.remove('touch-mode'));await page.setViewportSize(window0);
   const was=await page.evaluate(()=>HollowTest.me());await page.keyboard.down('w');
   await expect.poll(async()=>{const m=await page.evaluate(()=>HollowTest.me());return Math.hypot(m.x-was.x,m.z-was.z);},{timeout:20000}).toBeGreaterThan(.5);await page.keyboard.up('w');
   expect((await now(page)).open,'still open after a walk').toBe(true);if(from!==undefined)expect(await page.evaluate(()=>HollowGame.snapshot().simulationTime??HollowGame.snapshot().time)).toBeGreaterThan(from);
@@ -100,7 +120,7 @@ test.describe('on a phone',()=>{
 });
 
 test('co-op: each has points of their own, a car one buys stands there for both, the boss heals and pays both',async({page,browser})=>{
-  test.setTimeout(420000);
+  test.setTimeout(600000);
   // (the partner in a browser of its own: a page behind another in the same one gets no animation frames)
   const other=await browser.browserType().launch(test.info().project.use.launchOptions),mate=await other.newPage({viewport:{width:640,height:400}});await page.setViewportSize({width:640,height:400});
   try{
@@ -120,9 +140,10 @@ test('co-op: each has points of their own, a car one buys stands there for both,
     await expect.poll(()=>page.evaluate(()=>{const E=HollowTest.eclipse();if(E.phase==='ritual')E.skip(2);return E.phase;}),{timeout:60000}).toBe('night');
     for(const p of [page,mate])await p.evaluate(()=>HollowTest.health(30));const before=[(await now(page)).score,(await now(mate)).score];
     await page.evaluate(()=>HollowTest.eclipse().skip(HollowEclipse.WAVES[2]+1));
-    for(const p of [page,mate])await p.waitForFunction(()=>HollowTest.store().health===100,null,{timeout:40000});
+    // (It waits up to fifteen seconds of the game for the others to fall, and two games on one slow machine run at a fifth of the time.)
+    for(const p of [page,mate])await p.waitForFunction(()=>HollowTest.store().health===100,null,{timeout:180000});
     await page.evaluate(()=>{const E=HollowTest.eclipse();E.hit([...E.enemies()].find(e=>!e.dead&&e.type==='colossus'),9999,null);});
-    for(const [i,p] of [page,mate].entries())await expect.poll(async()=>(await now(p)).score-before[i],{timeout:40000}).toBeGreaterThanOrEqual(STORE.bounty('colossus'));
+    for(const [i,p] of [page,mate].entries())await expect.poll(async()=>(await now(p)).score-before[i],{timeout:120000}).toBeGreaterThanOrEqual(STORE.bounty('colossus'));
   }finally{await other.close().catch(()=>{});}
 });
 

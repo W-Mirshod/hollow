@@ -1,13 +1,16 @@
 /* The score store (store.js): see-through over the running game, three columns at either side, the middle left open. Nothing here
    blurs or moves by itself, so the game under it draws as fast as ever. */
 #store {
-  --tile-w: clamp(118px, 10.4vw, 186px); --tile-h: clamp(47px, 7.6vh, 78px); --gap: clamp(4px, .5vw, 8px);
+  --gap: clamp(4px, .5vw, 8px); --tile-h: clamp(47px, 7.6vh, 78px);
+  --tile-w: min(clamp(118px, 10.4vw, 186px), calc((100vw - var(--safe-left) - var(--safe-right) - 4 * var(--gap) - 24px) / 6));
+  --say-top: clamp(10px, 2.4vh, 28px); --side-top: max(clamp(54px, 11vh, 118px), calc(var(--say-top) + 60px));
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; align-content: flex-start;
   position: fixed; inset: 0; z-index: 6; contain: layout style; opacity: 0; visibility: hidden; pointer-events: none; user-select: none; -webkit-user-select: none;
   font: 600 15px/1.1 "Barlow Condensed", "Arial Narrow", "Roboto Condensed", var(--font-ui); color: #ece7db; transition: opacity .1s, visibility 0s .1s;
 }
 #store.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .1s; }
-.store-side { position: absolute; top: clamp(54px, 11vh, 118px); left: var(--safe-left); display: flex; gap: var(--gap); }
-.store-side.store-right { left: auto; right: var(--safe-right); }
+.store-side { display: flex; gap: var(--gap); margin-left: var(--safe-left); }
+.store-side.store-right { margin: 0 var(--safe-right) 0 0; }
 .store-column { display: flex; flex-direction: column; gap: var(--gap); width: var(--tile-w); }
 .store-column h3 { display: flex; align-items: center; gap: 7px; height: 20px; margin: 0 0 1px; font: 600 15px/1 inherit; font-family: inherit; color: #ece7db; text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, .7); white-space: nowrap; }
 #store kbd { min-width: 17px; padding: 2px 4px; border: 0; border-radius: 2px; background: rgba(236, 231, 219, .16); font: 600 12px/1.1 inherit; font-family: inherit; text-align: center; color: #ece7db; text-shadow: none; }
@@ -20,7 +23,7 @@
 .store-pic { position: absolute; left: 0; bottom: 1px; height: 64%; aspect-ratio: 384 / 168; background: url("textures/hud/guns.webp") 0 0 / 400% 500% no-repeat; }
 .store-pic.store-thing { background-image: url("textures/hud/things.webp"); background-size: 400% 300%; }
 .store-name, .store-price, .store-note { position: absolute; right: 8px; white-space: nowrap; }
-.store-name { left: 8px; top: 5px; overflow: hidden; text-overflow: ellipsis; }
+.store-name { left: 8px; top: 5px; padding-bottom: 2px; overflow: hidden; text-overflow: ellipsis; }   /* (the padding: a g is cut off below without it) */
 .store-price { bottom: 5px; font-size: 18px; font-variant-numeric: tabular-nums; color: #f3c98b; }
 .store-note { bottom: 23px; font-size: 13px; font-weight: 500; color: #d5dad0; }
 .store-tile kbd { position: absolute; right: 5px; top: 5px; display: none; }
@@ -33,13 +36,21 @@
 .is-picked .store-tile { box-shadow: inset 0 0 0 1px rgba(236, 231, 219, .5); }
 .is-picking .store-column:not(.is-picked) { opacity: .55; }
 
-/* Low windows: what stands in a tile moves together. */
-@media (max-height: 720px) { .store-name { top: 3px; font-size: 14px; } .store-price { bottom: 3px; font-size: 17px; } .store-note { bottom: 19px; font-size: 11px; } .store-pic { height: 60%; } }
+/* Low windows: what stands in a tile moves together, and the columns end above the rounds in the gun. */
+@media (max-height: 760px) { .store-name { top: 3px; font-size: 14px; } .store-price { bottom: 3px; font-size: 17px; } .store-note { bottom: 17px; font-size: 11px; } .store-pic { height: 60%; } }
+@media (max-height: 620px) {
+  #store { --tile-h: clamp(40px, calc((100vh - var(--side-top) - 21px - 6 * var(--gap) - 64px) / 6), 47px); }
+  body.shopping:not(.touch-mode) .weapon-top, body.shopping:not(.touch-mode) #gunDial { visibility: hidden; }
+}
+@media (max-height: 480px) { .store-name { top: 2px; font-size: 13px; } .store-price { bottom: 2px; font-size: 15px; } .store-note { bottom: 14px; font-size: 10px; } }
 
-/* Across the top, in the gap: what there is to spend, and what the thing under the pointer does. */
+/* Across the top: what there is to spend, and what the thing under the pointer does. It stands in one flow with the columns, so
+   they begin below it however tall it is, and lie nowhere under its words. Its rows stay the same for every thing, or the
+   columns would move under the pointer. */
 .store-say {
-  position: absolute; top: clamp(10px, 2.4vh, 28px); left: 50%; transform: translateX(-50%); display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 2px 9px; margin: 0;
-  width: calc(100vw - var(--safe-left) - var(--safe-right) - var(--tile-w) * 2); font-size: 17px; text-align: center; text-shadow: 0 1px 3px #000, 0 0 10px rgba(0, 0, 0, .8);
+  flex: 0 0 100%; box-sizing: border-box; min-height: var(--side-top); margin: 0; padding: var(--say-top) calc(var(--safe-left) + var(--tile-w)) 4px;
+  display: flex; align-items: baseline; align-content: flex-start; justify-content: center; flex-wrap: wrap; gap: 2px 9px;
+  font-size: 17px; text-align: center; white-space: nowrap; text-shadow: 0 1px 3px #000, 0 0 10px rgba(0, 0, 0, .8);
 }
 .store-say > span:last-child { font-weight: 500; color: #d5dad0; }
 .store-say.is-short > span:last-child { color: #e79b8b; }
@@ -47,7 +58,11 @@
 .store-purse b { font-size: 34px; font-variant-numeric: tabular-nums; line-height: 1; color: #f3c98b; }
 .store-purse small { font-size: 15px; color: #d5dad0; }
 /* In a narrow window what the level says at the top left comes close: two short lines instead of one long one. */
-@media (max-width: 1200px) { body:not(.touch-mode) .store-say > span:not(.store-purse) { flex-basis: 100%; } body:not(.touch-mode) .store-say { row-gap: 1px; font-size: 15px; } }
+@media (max-width: 1200px) {
+  body:not(.touch-mode) #store { --side-top: max(clamp(54px, 11vh, 118px), calc(var(--say-top) + 74px)); }
+  body:not(.touch-mode) .store-say { row-gap: 1px; font-size: 15px; }
+  body:not(.touch-mode) .store-say > span:last-child { flex-basis: 100%; }
+}
 
 /* Along the bottom, in the gap: who walks this map and what each pays. */
 .store-pays { position: absolute; bottom: clamp(12px, 3vh, 30px); left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 14px; width: min(42vw, 640px); margin: 0; padding: 0; list-style: none; font-weight: 500; color: #d5dad0; text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, .8); }
@@ -83,34 +98,46 @@ body.touch-mode .store-shut { display: grid; place-items: center; top: var(--saf
 @media (max-height: 520px) and (orientation: landscape) {
   /* A phone on its side: all six columns, below the health bar, still open down the middle. */
   body.touch-mode #store { --gap: 4px; --tile-w: min(150px, calc((100vw - var(--safe-left) - var(--safe-right) - 9vw - 16px) / 6)); --tile-h: calc((100vh - var(--safe-top) - 58px - 20px - 24px - 8px) / 6); font-size: 13px; }
-  body.touch-mode .store-side { top: calc(var(--safe-top) + 56px); }
+  body.touch-mode #store { --say-top: 6px; --side-top: calc(var(--safe-top) + 56px); }
   body.touch-mode .store-column h3 { height: 16px; font-size: 13px; }
   body.touch-mode .store-name { left: 6px; top: 3px; right: 4px; }
   body.touch-mode .store-price { right: 6px; bottom: 3px; font-size: 15px; }
-  body.touch-mode .store-note { right: 6px; bottom: 18px; font-size: 11px; }
+  body.touch-mode .store-note { right: 6px; bottom: 16px; font-size: 11px; }
   body.touch-mode .store-pic { height: 58%; }
-  body.touch-mode .store-say { top: 6px; width: calc(100vw - 420px); font-size: 14px; gap: 0 8px; }
+  body.touch-mode .store-say { padding: var(--say-top) 210px 0; font-size: 14px; gap: 0 8px; }
   body.touch-mode .store-purse b { font-size: 24px; }
   body.touch-mode .store-purse small { font-size: 13px; }
   body.touch-mode.shopping #weaponName { visibility: hidden; }   /* (the dearest gun lies on it, and its own tile says the name) */
 }
+/* A small phone on its side: two short rows between health and Close, and what the level says steps aside for them. The names
+   shrink with the tiles, so that the longest one still fits. */
+@media (max-height: 520px) and (max-width: 739px) and (orientation: landscape) {
+  body.touch-mode .store-name { left: 5px; right: 2px; font-size: min(13px, 1.87vw); }
+  body.touch-mode .store-say { padding: var(--say-top) 150px 0; }
+  body.touch-mode .store-say > span:last-child { flex-basis: 100%; }
+  body.touch-mode.shopping #objectiveText { display: none; }
+}
+/* In tiles this low a note would lie on the name; the line above says the same of a thing that is touched. */
+@media (max-height: 385px) and (orientation: landscape) { body.touch-mode .store-note { display: none; } }
+@media (max-height: 340px) and (orientation: landscape) { body.touch-mode .store-name { top: 1px; } body.touch-mode .store-price { bottom: 1px; font-size: 13px; } }
 @media (orientation: portrait) {
   /* Held upright: one kind under the other, three things to a row, and it scrolls where it must. */
-  body.touch-mode #store { --gap: 5px; --tile-h: 46px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; font-size: 14px; }
-  body.touch-mode .store-side, body.touch-mode .store-side.store-right { position: static; display: block; margin: 0 var(--safe-right) 0 var(--safe-left); }
-  body.touch-mode .store-side:first-of-type { padding-top: calc(var(--safe-top) + 104px); }
+  body.touch-mode #store { --gap: 5px; --tile-h: 46px; display: block; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; font-size: 14px; }
+  body.touch-mode .store-side, body.touch-mode .store-side.store-right { display: block; margin: 0 var(--safe-right) 0 var(--safe-left); }
   body.touch-mode .store-side.store-right { padding-bottom: 24px; }
   body.touch-mode .store-column { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: auto; margin-bottom: 4px; }
   body.touch-mode .store-column h3 { grid-column: 1 / -1; height: 17px; }
-  body.touch-mode .store-name { left: 6px; top: 3px; right: 4px; }
+  body.touch-mode .store-name { left: 6px; top: 3px; right: 4px; font-size: min(14px, 3.85vw); }
   body.touch-mode .store-price { right: 6px; bottom: 3px; font-size: 16px; }
   body.touch-mode .store-note { right: 6px; bottom: 16px; font-size: 11px; }
   body.touch-mode .store-pic { height: 60%; }
   body.touch-mode.shopping #ammo { visibility: hidden; }
   body.touch-mode .store-tile { touch-action: pan-y; }
-  body.touch-mode .store-say { position: absolute; top: calc(var(--safe-top) + 50px); width: calc(100vw - 36px); font-size: 15px; }
+  body.touch-mode .store-say { min-height: 0; padding: calc(var(--safe-top) + 50px) 18px 8px; font-size: 15px; }
   body.touch-mode .store-purse b { font-size: 26px; }
 }
+
+@media (orientation: portrait) and (max-width: 379px) { body.touch-mode .store-say > span:last-child { flex-basis: 100%; } }
 
 /* A boss is on its way and everybody is whole again: the health bar says so. */
 .vital-health.healed .bar i, .vital-health.healed .bar > * { animation: store-healed 1.1s ease-out 2; }

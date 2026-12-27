@@ -148,7 +148,7 @@
     // What a thing under the pointer (or the last one pressed) is, and what is missing for it; without one, where health comes from.
     function tell() {
       const t = hot && tiles.get(hot), it = t && ITEMS[hot], o = t && t.offer;
-      const name = t ? it.name : 'No medicine for sale', text = !t ? 'You are healed when a boss is on its way' : o && o.need ? count(o.need) + ' more points' : o && o.why || it.say;
+      const name = t ? it.name : 'No medicine for sale', text = !t ? 'You are healed when a boss is on its way' : o && o.need ? count(o.need) + ' more points' : o && o.why || (o && o.does === 'rounds' ? '+' + it.rounds + ' rounds' : it.say);
       if (sayName.textContent !== name) sayName.textContent = name; if (sayText.textContent !== text) sayText.textContent = text;
       say.classList.toggle('is-short', !!(o && (o.need || o.why)));
     }
@@ -178,7 +178,7 @@
     // locked: the mouse is the game's, so the store shows a pointer of its own.
     function toggle(on, locked = false) {
       if (on === open) return; open = on; pick(-1); hover(null); root.classList.toggle('on', on); root.setAttribute('aria-hidden', String(!on));
-      pointer.hidden = !(on && locked); if (on) { measure(); x = Math.round(view.innerWidth / 2); y = Math.round(view.innerHeight / 2); place(); tell(); }
+      pointer.hidden = !(on && locked); if (on) { tell(); measure(); x = Math.round(view.innerWidth / 2); y = Math.round(view.innerHeight / 2); place(); }
     }
     function move(dx, dy) {
       if (!open) return; if (pointer.hidden) pointer.hidden = false;
