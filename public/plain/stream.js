@@ -760,6 +760,7 @@
         const m = new Batch(g, mats[set][how], pile, own); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows && own.length > 0; m.things = mine; m.wears = [set, how];
         m.seen.table = at; at += pile.length; m.cast.table = at; at += own.length; m.draw(m.seen);
         if (!webgpu) m._multiDrawBytesPerElement = joined.index.array.BYTES_PER_ELEMENT;
+        m.renderOrder = .5;                           // (after what moves: a monster close by hides a good piece of street)
         group.add(m); meshes.push(m);
       });
       const g = new THREE.InstancedBufferGeometry(); for (const k of ['position', '_layer']) g.setAttribute(k, joined.attributes[k]); g.setIndex(joined.index); g.instanceCount = 1; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); let mine = null;

@@ -39,7 +39,7 @@ function squashed(renderer, camera, draw) {
   try { draw(); } finally { e[2] = a; e[6] = b; e[10] = c; e[14] = d; }
 }
 // Whether that can be done: not with a sky that is painted as a backdrop, over whatever is there already.
-const canLead = (r, scene) => !globalThis.__OLDGUN && !r.reversedDepthBuffer && !scene.backgroundNode && (!scene.background || scene.background.isColor === true);
+const canLead = (r, scene) => !r.reversedDepthBuffer && !scene.backgroundNode && (!scene.background || scene.background.isColor === true);
 // How many things of one kind ('opaque', 'transparent') the last picture of a scene was made of; 1 if there is no telling.
 const drawnOf = (r, scene, camera, kind) => { const l = r._renderLists && r._renderLists.get(scene, camera, r.lighting); return l && l[kind] ? l[kind].length : 1; };
 // Draws fpScene, world() and what of fpScene is seen through, into the target that is set (never straight to the screen: what
@@ -216,11 +216,11 @@ const occlusion = (depthTex, I) => Fn(() => {
         for (const s of steps) {
           const move = along.mul(s).toVar(), v = vd.mul(s).toVar(), e = Rd.mul(s).mul(2).toVar(), ss = s.mul(s).add(1e-12).toVar();
           for (const side of ['x', 'y']) {
-            // outside the picture and on the pixel itself nothing is seen
+            // outside the picture, on the pixel itself and behind the gun (g0: a depth of 0) nothing is seen
             const one = side === 'x', o = ivec2(one ? from.add(move) : from.sub(move)).toVar(), g = g1.mul(textureLoad(depthTex.value, o).x).add(g0).toVar(), r = float(1).sub(g).toVar();
             const h = RR.mul(g), len2 = g.mul(one ? h.add(e) : h.sub(e)).add(ss).toVar(), root = inverseSqrt(len2.mul(r).mul(r)).toVar(), ratio = len2.mul(root).toVar();
             const l = RL.mul(g), cosine = (one ? l.add(v) : l.sub(v)).mul(root).mul(r).negate(), fade = clamp(float(1).sub(ratio.mul(ratio).mul(near2)), 0, 1);
-            const seen = o.notEqual(p).any().and(uvec2(o).lessThan(uvec2(size)).all()).and(abs(g).lessThan(r.mul(thick)));
+            const seen = o.notEqual(p).any().and(uvec2(o).lessThan(uvec2(size)).all()).and(abs(g).lessThan(r.mul(thick))).and(g.greaterThan(g0));
             high[side].addAssign(max(cosine.sub(high[side]), 0).mul(select(seen, fade, float(0))));
           }
         }
@@ -377,7 +377,7 @@ function buildChain(ctx, tierName) {
   const scenePass = oncePerRender(new ViewmodelPassNode(scene, fpScene, camera, { samples: 0 }, !!tier.ao, I.gunMargin), ctx);
   const sceneTex = scenePass.getTextureNode('output');
 
-  // High: GTAO on the world (its depth is whole: the viewmodel has its own target), blurred 3x3 with depth weights.
+  // High: GTAO on the world (its depth is whole but for what the gun hides: the viewmodel has its own target), blurred 3x3 with depth weights.
   let aoRaw = null, aoBlur = null;
   if (tier.ao) {
     aoRaw = between(occlusion(scenePass.getTextureNode('depth'), I), ctx, { resolutionScale: tier.aoScale, format: RGFormat, type: HalfFloatType });
