@@ -15,6 +15,9 @@
 //     = 4, one more in the seams; the relief comes from the colour's own height there. Standing water reads the noise
 //     once more for the clouds it mirrors, but its bed has no second ground: 7. Only along the very edge of a water, a
 //     hand's breadth, do both meet: 9. The sun's shadow is extra;
+//   - what does nothing at a spot is passed over there: ruts off the tracks, patches and cracks off the asphalt, ripples
+//     off the water. A fetch inside a branch must be told how wide a pixel is, which slows some chips to a quarter; where
+//     four neighbouring pixels agree on the ground it is asked for the plain way instead (`shares()` in floor.js);
 //   - blades stand in patches of 4 m, dealt out round the eye in rings of falling detail, one instanced draw a ring. The
 //     vertex shader reads the masks and decides what a blade is, so grass, sedge and wheat share the triangles.
 //     The list of patches in view is dealt again only when the eye has moved or turned a little (some microseconds).
@@ -122,7 +125,8 @@
       const at = varying(positionGeometry.xz, 'vGround'), lat = varying(vec2(across(U.roadZ, positionGeometry.x, positionGeometry.z, U.along.y), across(U.roadX, positionGeometry.z, positionGeometry.x, U.along.x)), 'vAcross');
       const gN = property('vec3', 'gNormal'), gR = property('float', 'gRough'), gE = property('vec3', 'gShine'), gS = property('float', 'gSpecular');
       m.setupSpecular = () => { TSL.specularColor.assign(vec3(.04).mul(gS)); TSL.specularColorBlended.assign(vec3(.04).mul(gS)); TSL.specularF90.assign(gS); };   // (a meadow is a tangle, it has no sheen)
-      const fetch2 = (arr, st, layer, gx, gy) => { const t = texture(arr, st).depth(layer).grad(gx, gy); cloth.samplers.push(t); return t; };
+      const { ranks, digits, even, reads } = P.groundwork.shares(TSL), arrs = () => low ? [cloth.color] : [cloth.color, cloth.detail];      // (asked for as the shader is made: by then it may wear another size)
+      const read = (q, layer, alike) => reads(alike, quick => arrs().map(arr => { const t0 = texture(arr, q.st).depth(layer), t = quick ? t0 : t0.grad(q.gx, q.gy); cloth.samplers.push(t); return t; }));
       m.colorNode = Fn(() => {
         const p = at.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), w = p.add(U.big).div(WINDOW), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
         const hold = one.sub(smoothstep(U.reach.sub(70), U.reach, dist)).toVar();
@@ -138,7 +142,8 @@
         const near = one.sub(smoothstep(60, 120, dist)).toVar();
         const wander = n.b.sub(.5).mul(.5);
         const rutOf = (l, road) => { const u = abs(l.add(wander)).sub(.95).toVar(); return vec2(one.sub(smoothstep(.1, .42, abs(u))), clamp(u.div(.3), -1, 1).mul(one.sub(smoothstep(.25, .55, abs(u)))).mul(sign(l))).mul(road.w); };
-        const rz = rutOf(lat.x, U.roadZ), rx = rutOf(lat.y, U.roadX), rut = max(rz.x, rx.x).mul(smoothstep(.3, .7, a.w)).toVar();
+        const rz = vec2(0).toVar(), rx = vec2(0).toVar(), rut = float(0).toVar(), worn0 = smoothstep(.3, .7, a.w).toVar();
+        If(worn0.greaterThan(0), () => { rz.assign(rutOf(lat.x, U.roadZ)); rx.assign(rutOf(lat.y, U.roadX)); rut.assign(max(rz.x, rx.x).mul(worn0)); });
 
         // Shares, the upper ground first; each covers what lies under it.
         const asphalt = smoothstep(.38, .58, a.z.add(e.mul(.44))).toVar();
@@ -151,78 +156,77 @@
         const peat = max(smoothstep(.5, .75, wet.add(e.mul(.35))), smoothstep(-.14, -.03, water)).toVar();
         const grain = wheatShare(dry, tall).toVar();
         const bare = one.sub(smoothstep(.25, .62, b.z.add(e.mul(.5)))), dust = smoothstep(.62, .82, dry.add(e.mul(.2))).toVar(), litter = bare.mul(one.sub(dust)).mul(.92).toVar();   // (nothing grows: fallen leaves, or bare dust where it is dry)
-        const top = vec4(0).toVar(), sec = vec4(0).toVar(), third = float(0).toVar(), left = float(1).toVar();
-        const enter = (id, share) => {
-          const i = LAYERS.findIndex(l => l.id === id), l = LAYERS[i], s = left.mul(share).toVar(); left.assign(left.sub(s));
-          const c = vec4(s, i, (l.road ? -1 : 1) / l.tile, l.turned ? 1 / l.turned : 0).toVar(), first = s.greaterThan(top.x).toVar();
-          third.assign(max(third, min(s, sec.x)));
-          sec.assign(select(first, top, select(s.greaterThan(sec.x), c, sec))); top.assign(select(first, c, top));
-        };
+        const rank = ranks(), enter = (id, share) => rank.enter(LAYERS.findIndex(l => l.id === id), share);
         enter('asphalt', asphalt); enter('ash', ash); enter('track', track.mul(one.sub(rut.mul(.75)))); enter('mud', max(earth, rut).mul(max(damp, rut.mul(.8))));
         enter('soil', max(earth, bare.mul(dust).mul(.9))); enter('peat', peat); enter('stubble', grain); enter('litter', litter); enter('meadow', one);
+        const [top, sec, third] = rank.get();
 
         // Two samplings of the same ground, one turned and larger, lie in broad blotches: no repeat shows. The second fetch
         // serves whichever is the stronger: the same ground turned, or the next ground. Less the third's share both ways,
         // so that where second and third change places neither has any weight and nothing jumps.
         const blot = smoothstep(.41, .59, low ? n.a : n.a.mul(.5).add(N.b.mul(.5))).toVar(), turned = blot.greaterThan(.5).toVar(), strong = max(blot, one.sub(blot)).toVar();
-        const same = top.x.mul(one.sub(strong)).toVar(), next = sec.x.mul(strong).toVar(), self = same.greaterThan(next).toVar();
-        const rest = max(min(same, next), third.mul(strong)).toVar(), s1 = top.x.mul(strong).sub(rest), s2 = max(same, next).sub(rest);
-        const part = s2.div(s1.add(s2).add(1e-5)).toVar(), other = select(self, top, sec).toVar(), oturned = select(self, turned.not(), turned).toVar();
+        const same = top.share.mul(one.sub(strong)).toVar(), next = sec.share.mul(strong).toVar(), self = same.greaterThan(next).toVar();
+        const rest = max(min(same, next), third.share.mul(strong)).toVar(), s1 = top.share.mul(strong).sub(rest), s2 = max(same, next).sub(rest);
+        const part = s2.div(s1.add(s2).add(1e-5)).toVar(), other = select(self, top.id, sec.id).toVar(), oturned = select(self, turned.not(), turned).toVar();
         const small = p.add(U.small);
-        const sample = (s, t) => {                       // -> the uv, its gradients
-          const road = s.z.lessThan(0), grainy = s.w.lessThan(.01), k = select(t.and(grainy.not()), s.w, abs(s.z)).toVar();
+        const FIRST_ROAD = LAYERS.findIndex(l => l.road), sample = (i, t) => {                       // -> the uv, its gradients
+          const larger = digits(i, LAYERS.map(l => l.turned ? 12.8 / l.turned : 0)).toVar(), road = i.greaterThanEqual(int(FIRST_ROAD)).toVar(), grainy = larger.lessThan(.5).toVar(), k = select(t.and(grainy.not()), larger.mul(1 / 12.8), digits(i, LAYERS.map(l => SMALL / l.tile)).mul(1 / SMALL)).toVar();
           const lay = v => { const q = select(road, select(ew, v.yx, v), v); return select(t, select(grainy, vec2(q.x.negate(), q.y), turn(q)), q); };
           const base = select(road, select(ew, vec2(side, small.x), vec2(side, small.y)), small);
           const st = select(t, select(grainy, vec2(base.x.negate(), base.y), turn(base)), base).mul(k).add(select(t, vec2(.5, .31), vec2(0)));
           return { st, gx: lay(dx).mul(k), gy: lay(dy).mul(k), road, grainy };
         };
-        const relief = (d, s, t, q) => {                 // the map's slope, turned back to the land's axes
+        const relief = (d, t, q) => {                 // the map's slope, turned back to the land's axes
           const v = d.xy.mul(2).sub(1), f = select(t, select(q.grainy, vec2(v.x.negate(), v.y), back(v)), v);
           return select(q.road, select(ew, f.yx, f), f);
         };
-        const q1 = sample(top, turned), L1 = int(top.y.add(.5));
-        const c = fetch2(cloth.color, q1.st, L1, q1.gx, q1.gy).toVar(), d = (low ? vec4(.5, .5, .9, 1) : fetch2(cloth.detail, q1.st, L1, q1.gx, q1.gy)).toVar();
-        const slope = (low ? vec2(0) : relief(d, top, turned, q1)).toVar(), k = float(0).toVar();
-        If(part.greaterThan(.02).and(water.lessThan(.025)), () => {      // (under a closed film of water nobody sees the bed)
-          const q2 = sample(other, oturned), L2 = int(other.y.add(.5)), c2 = fetch2(cloth.color, q2.st, L2, q2.gx, q2.gy).toVar();
+        // (what tells two layings apart: the ground, how it lies, and which road it follows)
+        const wear = (i, t) => float(i).mul(4).add(float(t).mul(2)).add(float(ew)), q1 = sample(top.id, turned), r1 = read(q1, top.id, even(wear(top.id, turned))), c = r1[0].toVar(), d = (low ? vec4(.5, .5, .9, 1) : r1[1]).toVar();
+        const slope = (low ? vec2(0) : relief(d, turned, q1)).toVar(), k = float(0).toVar();
+        const both = part.greaterThan(.02).and(water.lessThan(.025)).toVar(), alike = even(select(both, wear(other, oturned).add(1), 0));
+        If(both, () => {      // (under a closed film of water nobody sees the bed)
+          const q2 = sample(other, oturned), [c2, d2] = read(q2, other, alike);
           // the higher texel of the two stands: stones out of mud, straws over soil, a crumbled edge instead of a soft one
           k.assign(smoothstep(.42, .58, part.add(c2.a.sub(c.a).mul(min(part.mul(1.7), .75)))));
           c.assign(mix(c, c2, k));
-          if (!low) { const d2 = fetch2(cloth.detail, q2.st, L2, q2.gx, q2.gy).toVar(); slope.assign(mix(slope, relief(d2, other, oturned, q2), k)); d.assign(mix(d, d2, k)); }
+          if (!low) { slope.assign(mix(slope, relief(d2, oturned, q2), k)); d.assign(mix(d, d2, k)); }
         });
         if (low) {                                       // relief from the height itself, by how it changes from pixel to pixel (least on asphalt: its grit would glitter)
           const hx = dFdx(c.a), hy = dFdy(c.a), det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x)), g = vec2(hx.mul(dy.y).sub(hy.mul(dx.y)), hy.mul(dx.x).sub(hx.mul(dy.x))).div(select(abs(det).lessThan(1e-9), float(1e-9), det));
-          slope.assign(clamp(g.mul(select(top.y.greaterThan(7.5), float(-.003), float(-.009))), -.35, .35).mul(one.sub(smoothstep(4, 13, dist))));
+          slope.assign(clamp(g.mul(select(top.id.equal(int(8)), float(-.003), float(-.009))), -.35, .35).mul(one.sub(smoothstep(4, 13, dist))));
         }
-        const is = i => mix(step(abs(top.y.sub(i)), .5), step(abs(other.y.sub(i)), .5), k);
+        const own = (n, i) => float(n.equal(int(i))), is = i => mix(own(top.id, i), own(other, i), k);
         const grass = is(0).toVar(), straw = is(1).toVar(), tar = is(8).toVar(), burnt = is(6).toVar(), mudy = is(4).add(is(5)).add(is(7).mul(.5)).add(is(3).mul(.6)).toVar();
         const col = c.rgb.toVar(), rough = d.z.toVar(), g = grey(c.rgb).div(GREY).toVar();
 
         // Meadow and stubble take the colour of what grows on them; the scan keeps its light and shade.
-        const green = growth(dry, wet, n, N).toVar(), gold = rot(n, N).toVar();
-        col.assign(mix(col, green.mul(g).mul(.8), grass.mul(.75))); col.assign(mix(col, gold.mul(g).mul(.62), straw.mul(.75)));
+        const green = vec3(0).toVar(), gold = vec3(0).toVar(), grown = max(grass, straw).toVar();
+        If(grown.greaterThan(0), () => { green.assign(growth(dry, wet, n, N)); gold.assign(rot(n, N)); col.assign(mix(col, green.mul(g).mul(.8), grass.mul(.75))); col.assign(mix(col, gold.mul(g).mul(.62), straw.mul(.75))); });
         // Under the blades the ground lies in their shade (less of it on low, where few stand); beyond them it stands for them: their colour, their shimmer.
         const cover = b.z.mul(one.sub(a.x.mul(.8))).mul(one.sub(a.y)).mul(one.sub(asphalt)).toVar(), off = smoothstep(U.range.mul(.5), U.range.mul(.95), dist).toVar();
-        const wave = gust(p).toVar();
-        const field = mix(green, gold, grain).mul(mix(one, n.b.mul(.5).add(.72), .8)).mul(N.b.mul(.3).add(.85)).mul(wave.mul(.16).add(.95)).mul(pow(max(dot(toEye.div(max(dist, .05)), normalize(U.sun.xz.add(1e-5))), 0), 3).mul(.5).add(1)).toVar();
         const steep = U.eye.y.div(sqrt(dist.mul(dist).add(U.eye.y.mul(U.eye.y)))).toVar();      // (looked down on, a field shows its dark feet)
-        field.mulAssign(one.sub(mix(smoothstep(.02, .4, steep).mul(.45), smoothstep(.01, .26, steep).mul(.42), grain).mul(one.sub(smoothstep(20, 60, U.eye.y).mul(.5)))));   // (a crop soonest: one looks between its rows)
-        const canopy = cover.mul(off).mul(max(grass, straw)).toVar();
+        const canopy = cover.mul(off).mul(grown).toVar();
         col.mulAssign(one.sub(cover.mul(one.sub(off)).mul(mix(float(low ? .26 : .5), float(low ? .4 : .62), grain)).mul(one.sub(smoothstep(4, 24, dist).mul(mix(float(.45), float(.75), grain)))).mul(one.sub(rut))));
-        col.assign(mix(col, field.mul(mix(one, g, .35)), canopy.mul(.9)));
+        If(canopy.greaterThan(0), () => {
+          const field = mix(green, gold, grain).mul(mix(one, n.b.mul(.5).add(.72), .8)).mul(N.b.mul(.3).add(.85)).mul(gust(p).mul(.16).add(.95)).mul(pow(max(dot(toEye.div(max(dist, .05)), normalize(U.sun.xz.add(1e-5))), 0), 3).mul(.5).add(1)).toVar();
+          field.mulAssign(one.sub(mix(smoothstep(.02, .4, steep).mul(.45), smoothstep(.01, .26, steep).mul(.42), grain).mul(one.sub(smoothstep(20, 60, U.eye.y).mul(.5)))));   // (a crop soonest: one looks between its rows)
+          col.assign(mix(col, field.mul(mix(one, g, .35)), canopy.mul(.9)));
+        });
 
         // Asphalt: polished where wheels ran, tarred over in patches, cracked along the noise's own contours.
-        const lane = abs(abs(side).sub(half.mul(.46))), worn = one.sub(smoothstep(.5, 1.5, abs(lane.sub(.85)))).mul(near);
         const line = (v, at, wide) => low ? float(0) : one.sub(smoothstep(0, 1, abs(v.sub(at)).div(length(n.xy.sub(.5)).mul(.16).add(.012)).div(wide)));
-        let patch = float(0), scar = float(0);
-        if (!low) {                                      // squares cut out and filled again, their seams running with tar
-          const down = select(ew, p.x.add(U.big.x), p.y.add(U.big.y)).add(WINDOW).toVar(), mend = floor(vec2(down.div(8), side.div(half.max(1)).add(1).mul(1.5))).toVar(), dice = fract(sin(vec4(1.7, 3.1, 5.3, 7.9).mul(TSL.mod(mend.x, WINDOW / 8).add(3)).add(vec4(9.1, 4.7, 2.3, 6.1).mul(mend.y.add(1)))).mul(917.3)).toVar();
-          const inX = abs(down.sub(mend.x.add(.5).mul(8)).add(dice.x.sub(.5).mul(3))).sub(dice.y.mul(1.6).add(.9)), inY = abs(side.sub(mend.y.add(.5).div(1.5).sub(1).mul(half))).sub(dice.z.mul(.7).add(.6)), cut = max(inX, inY).add(e.mul(.12)).toVar(), there = step(.76, dice.w);
-          patch = one.sub(smoothstep(-.02, .03, cut)).mul(there); scar = max(one.sub(smoothstep(.02, .07, abs(cut))).mul(there), line(n.b, .5, .05)).mul(near);
-        }
-        col.mulAssign(one.add(worn.mul(.22).sub(patch.mul(.24)).sub(scar.mul(.6)).mul(tar))); rough.subAssign(worn.mul(.12).add(patch.mul(.1)).mul(tar));
+        If(tar.greaterThan(0), () => {
+          const lane = abs(abs(side).sub(half.mul(.46))), worn = one.sub(smoothstep(.5, 1.5, abs(lane.sub(.85)))).mul(near);
+          let patch = float(0), scar = float(0);
+          if (!low) {                                    // squares cut out and filled again, their seams running with tar
+            const down = select(ew, p.x.add(U.big.x), p.y.add(U.big.y)).add(WINDOW).toVar(), mend = floor(vec2(down.div(8), side.div(half.max(1)).add(1).mul(1.5))).toVar(), dice = fract(sin(vec4(1.7, 3.1, 5.3, 7.9).mul(TSL.mod(mend.x, WINDOW / 8).add(3)).add(vec4(9.1, 4.7, 2.3, 6.1).mul(mend.y.add(1)))).mul(917.3)).toVar();
+            const inX = abs(down.sub(mend.x.add(.5).mul(8)).add(dice.x.sub(.5).mul(3))).sub(dice.y.mul(1.6).add(.9)), inY = abs(side.sub(mend.y.add(.5).div(1.5).sub(1).mul(half))).sub(dice.z.mul(.7).add(.6)), cut = max(inX, inY).add(e.mul(.12)).toVar(), there = step(.76, dice.w);
+            patch = one.sub(smoothstep(-.02, .03, cut)).mul(there); scar = max(one.sub(smoothstep(.02, .07, abs(cut))).mul(there), line(n.b, .5, .05)).mul(near);
+          }
+          col.mulAssign(one.add(worn.mul(.22).sub(patch.mul(.24)).sub(scar.mul(.6)).mul(tar))); rough.subAssign(worn.mul(.12).add(patch.mul(.1)).mul(tar));
+        });
         // Ash: a crust with fine cracks, paler where the wind has blown it bare.
-        col.mulAssign(one.add(n.a.sub(.4).mul(1.1).sub(max(line(n.b, .42, .03), line(n.b, .6, .03)).mul(.55).mul(near)).mul(burnt)));
+        If(burnt.greaterThan(0), () => { col.mulAssign(one.add(n.a.sub(.4).mul(1.1).sub(max(line(n.b, .42, .03), line(n.b, .6, .03)).mul(.55).mul(near)).mul(burnt))); });
         // Broad stains over everything, so that no field is one colour.
         col.mulAssign(N.a.mul(.36).add(n.a.mul(.2)).add(.72));
         // Dry earth bleaches to dust and lime.
@@ -234,14 +238,15 @@
         // The lie of the land, in light alone: the scan's relief, hummocks, broad swells, the walls of the ruts.
         const tilt = slope.mul(mix(one, float(.5), canopy)).toVar();
         tilt.addAssign(n.xy.sub(.5).mul(LIE).mul(one.sub(tar.mul(.8)))); if (!low) tilt.addAssign(N.xy.sub(.5).mul(SWELL).mul(one.sub(tar.mul(.7))));
-        const wall = smoothstep(.3, .7, a.w).mul(near).mul(.3); tilt.x.subAssign(rz.y.mul(wall)); tilt.y.subAssign(rx.y.mul(wall));
+        const wall = worn0.mul(near).mul(.3); tilt.x.subAssign(rz.y.mul(wall)); tilt.y.subAssign(rx.y.mul(wall));
         // Grass is no plane: its blades stand up into a low sun (see the blades' own normals below).
-        tilt.addAssign(U.sun.xz.mul(cover.mul(max(grass, straw)).mul(mix(float(low ? .4 : .2), float(STAND), off))));
+        tilt.addAssign(U.sun.xz.mul(cover.mul(grown).mul(mix(float(low ? .4 : .2), float(STAND), off))));
 
         // Black water in the hollows, still as glass, a few slow ripples near the eye. It mirrors the sky by itself: the
         // game has no reflections to lend.
         const film = smoothstep(0, .025, water).toVar(), shore = smoothstep(-.12, 0, water).mul(one.sub(film));
-        const calm = one.sub(smoothstep(8, 30, dist)), wa = small, rip = vec2(sin(wa.x.mul(7.07).add(wa.y.mul(3.93)).add(time.mul(1.1))).add(sin(wa.y.mul(9.42).sub(wa.x.mul(5.5)).sub(time.mul(1.4)))), sin(wa.y.mul(8.64).add(wa.x.mul(2.36)).add(time.mul(.9))).add(sin(wa.x.mul(10.2).sub(wa.y.mul(4.71)).add(time.mul(1.3))))).mul(calm).mul(wave.mul(.012).add(.002));
+        const calm = one.sub(smoothstep(8, 30, dist)), wa = small, rip = vec2(0).toVar();
+        If(film.greaterThan(0), () => { rip.assign(vec2(sin(wa.x.mul(7.07).add(wa.y.mul(3.93)).add(time.mul(1.1))).add(sin(wa.y.mul(9.42).sub(wa.x.mul(5.5)).sub(time.mul(1.4)))), sin(wa.y.mul(8.64).add(wa.x.mul(2.36)).add(time.mul(.9))).add(sin(wa.x.mul(10.2).sub(wa.y.mul(4.71)).add(time.mul(1.3))))).mul(calm).mul(gust(p).mul(.012).add(.002))); });
         col.mulAssign(one.sub(shore.mul(.35))); rough.assign(mix(rough, float(.35), shore.mul(.6)));
         tilt.assign(mix(tilt, rip, film)); col.assign(mix(col, vec3(.010, .010, .008), film)); rough.assign(mix(rough, float(.07), film));
         gE.assign(vec3(0));
@@ -254,13 +259,20 @@
           const above = mix(U.horizon.mul(.5), U.zenith.mul(.8), one.sub(exp(mirror.y.mul(-6)))).mul(smoothstep(.25, .8, cloud).mul(.95).add(.45));
           gE.assign(above.mul(mix(float(.5), one, smoothstep(0, .05, up))).add(U.glow.mul(pow(sunny, 9).mul(.1))).mul(fres).mul(film));   // (the far bank's shade along the very edge)
         });
-        gS.assign(mix(max(mix(float(.55), float(.12), max(grass, straw)), soak.mul(mudy)), 1, film)); gN.assign(normalize(vec3(tilt.x, 1, tilt.y))); gR.assign(clamp(rough, .05, 1));
+        gS.assign(mix(max(mix(float(.55), float(.12), grown), soak.mul(mudy)), 1, film)); gN.assign(normalize(vec3(tilt.x, 1, tilt.y))); gR.assign(clamp(rough, .05, 1));
         return col;
       })();
       m.normalNode = toView(gN); m.roughnessNode = gR; m.emissiveNode = gE;
-      return m;
+      return plain.spread ? plain.spread(m, { normal: gN, gloss: gS, glow: gE }) : m;
     }
     /* ---------- the blades ---------- */
+    // The rings in finer steps: the further off, the fewer blades a patch must hold (the same rule by which the shader lets them
+    // stand), so that none is worked out only to be nothing. Steps of a quarter: a quarter fewer corners, for nine draws more.
+    const steps = t => t.rings.flatMap(([from, kinds], i) => {
+      const to = i + 1 < t.rings.length ? t.rings[i + 1][0] : t.range, list = [from]; for (let d = Math.max(from, t.near) * 1.25; d < to * .93; d *= 1.25) list.push(d);
+      const rim = d => { const k = clamp01((d - t.range * .7) / (t.range * .285)); return 1 - k * k * (3 - 2 * k) * .6; };      // (they thin out once more toward the last one)
+      return list.map((d, j) => ({ from: d, kinds, share: Math.min(1, Math.pow(t.near / Math.max(d, .1), t.fall)) * rim(d), first: j === 0 }));
+    }), clamp01 = v => Math.max(0, Math.min(1, v));
     // One patch of blades, the same for every place (turned, mirrored and shifted by the place's own numbers). They are
     // listed so that any first part of the list covers the patch evenly: a coarser ring simply holds fewer of them.
     // aC: clump x, z, its number, the blade's rank. aB: way out of the clump, how far, facing, its number. aT: height
@@ -271,9 +283,13 @@
       1: { v: [[0, 0, .8, .85], [0, 1, .8, .85], [1, .5, 1, .05]], f: [0, 2, 1] },     // (in a crop: an ear, its stem lost among the others)
       0: { v: [[0, 0, 0, .5], [0, 1, 0, .5], [1, .5, .88, .05]], f: [0, 2, 1] }       // (in a crop: a dead leaf from the root up)
     };
-    function patchGeometry(count, kinds, cap) {
+    // from: the ring before, of the same shapes, whose first blades these are.
+    function patchGeometry(count, kinds, cap, from = null) {
       const clumps = CLUMPS * PATCH * PATCH, H = (i, s) => P.hash(i, s, 91, 5), form = i => FORM[kinds[(i + Math.floor(i / clumps)) % kinds.length]], u = x => Math.max(0, Math.min(65535, Math.round(x * 65535)));
       let nv = 0, nf = 0; for (let i = 0; i < count; i++) { const f = form(i); nv += f.v.length; nf += f.f.length; }
+      const g = new THREE.InstancedBufferGeometry(), at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
+      g.setAttribute('iA', at); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); g.setDrawRange(0, nf);
+      if (from) { for (const k of ['position', 'aT', 'aC', 'aB']) g.setAttribute(k, from.attributes[k]); g.setIndex(from.index); return { g, at }; }
       const C = new Uint16Array(nv * 4), B = new Uint16Array(nv * 4), T = new Uint8Array(nv * 4), index = new (nv > 65535 ? Uint32Array : Uint16Array)(nf), total = tier.full * PATCH * PATCH, q = new Array(8);
       for (let i = 0, at = 0, k = 0; i < count; i++) {
         const c = i % clumps, { v, f } = form(i);
@@ -282,12 +298,10 @@
         for (const j of f) index[k++] = at + j;
         for (const p of v) { const o = at++ * 4; for (let j = 0; j < 4; j++) { C[o + j] = q[j]; B[o + j] = q[4 + j]; T[o + j] = Math.round(p[j] * 255); } }
       }
-      const g = new THREE.InstancedBufferGeometry(), at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
       const shape = new THREE.BufferAttribute(T, 4, true);
       g.setAttribute('position', shape); g.setAttribute('aT', shape);       // (three.js asks for a position; ours is worked out)
-      g.setAttribute('aC', new THREE.BufferAttribute(C, 4, true)); g.setAttribute('aB', new THREE.BufferAttribute(B, 4, true)); g.setAttribute('iA', at);
-      g.setIndex(new THREE.BufferAttribute(index, 1)); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-      return { g, at };
+      g.setAttribute('aC', new THREE.BufferAttribute(C, 4, true)); g.setAttribute('aB', new THREE.BufferAttribute(B, 4, true));
+      g.setIndex(new THREE.BufferAttribute(index, 1)); return { g, at };
     }
     function bladeMaterial() {
       const m = plain.precise(new THREE.MeshLambertNodeMaterial({ side: THREE.DoubleSide })); m.name = 'plain-blades'; m.setupEnvironment = () => null;
@@ -297,65 +311,72 @@
         // its clump's place: the patch shifted round on itself, turned and mirrored by the patch's own numbers
         const u0 = fract(aC.xy.add(inst.zw)), u1 = select(fract(inst.z.mul(37.7)).greaterThan(.5), u0, u0.yx), u2 = vec2(select(fract(inst.w.mul(53.3)).greaterThan(.5), u1.x, one.sub(u1.x)), u1.y);
         const c = inst.xy.add(u2.mul(PATCH)).toVar(), r = fract(aC.z.add(inst.z.mul(13.1))).toVar(), r2 = fract(aB.w.add(inst.w.mul(7.7))).toVar();
-        const w = c.add(U.big).div(WINDOW), a = texture(plain.masks.a, w).level(0).toVar(), b = texture(plain.masks.b, w).level(0).toVar();
-        const n = texture(NOISE, lieAt(c)).level(0).toVar(), N = texture(NOISE, swellAt(c)).level(0).toVar();
-        const away = c.sub(U.eye.xz).toVar(), dist = length(vec3(away.x, U.eye.y.sub(1).max(0), away.y)).toVar();
-        const e = n.a.sub(.5).mul(.5).toVar(), water = pool(b.y, n, N).toVar(), wheat = step(fract(r.mul(7.3)).mul(.8).add(.1), wheatShare(b.x, b.w)).mul(step(water, -.05)).toVar();
-        // Tall grass and sedge gather in tussocks, one in every eighty centimetres: t4 are a tussock's own four numbers.
-        const cell = floor(c.add(U.small).div(TUFT)).toVar(), id = TSL.mod(cell, SMALL / TUFT), t4 = fract(sin(vec4(12.9898, 78.233, 37.719, 93.989).mul(id.x).add(vec4(39.346, 11.135, 83.155, 52.235).mul(id.y.add(1)))).mul(43758.5453)).toVar();
-        const sedge = step(t4.x.mul(.8).add(.1), smoothstep(.36, .6, b.y)).mul(one.sub(wheat)).toVar(), tuft = max(step(t4.y, b.w.mul(1.05).sub(.14).add(e)).mul(one.sub(wheat)), sedge).toVar();
-        const heart = cell.add(.5).add(t4.zw.sub(.5).mul(.7)).mul(TUFT).sub(U.small), rim = c.sub(heart).div(TUFT);
-        c.assign(mix(c, heart.add(rim.mul(TUFT * .42)), tuft));
-        // here and there the black stem of a dead dock or thistle, shaped as a stalk is
-        const weed = step(fract(r2.mul(31.7)), .02).mul(one.sub(wheat)).mul(step(.3, b.w.add(e))).toVar(), stalk = max(wheat, weed).toVar();
+        const away = c.sub(U.eye.xz).toVar(), dist = length(vec3(away.x, U.eye.y.sub(1).max(0), away.y)).toVar(), at = vec3(c.x, 0, c.y).toVar();
+        // They thin out with distance, by their rank. What has no place here is nothing (all its corners lie in one point), and
+        // nothing more is asked about it: half of all corners. The first look needs no picture, the second only the masks.
+        const dens = pow(min(one, U.thin.x.div(max(dist, .1))), U.thin.y).toVar(), edge = one.sub(smoothstep(U.range.mul(.7), U.range.mul(.985), dist)).toVar(), room = dens.mul(edge.mul(.6).add(.4)).toVar();
+        If(aC.w.lessThan(room), () => {
+          const w = c.add(U.big).div(WINDOW), a = texture(plain.masks.a, w).level(0).toVar(), b = texture(plain.masks.b, w).level(0).toVar();
+          const n = texture(NOISE, lieAt(c)).level(0).toVar(), N = texture(NOISE, swellAt(c)).level(0).toVar();
+          const e = n.a.sub(.5).mul(.5).toVar(), water = pool(b.y, n, N).toVar(), wheat = step(fract(r.mul(7.3)).mul(.8).add(.1), wheatShare(b.x, b.w)).mul(step(water, -.05)).toVar();
+          // Tall grass and sedge gather in tussocks, one in every eighty centimetres: t4 are a tussock's own four numbers.
+          const cell = floor(c.add(U.small).div(TUFT)).toVar(), id = TSL.mod(cell, SMALL / TUFT), t4 = fract(sin(vec4(12.9898, 78.233, 37.719, 93.989).mul(id.x).add(vec4(39.346, 11.135, 83.155, 52.235).mul(id.y.add(1)))).mul(43758.5453)).toVar();
+          const sedge = step(t4.x.mul(.8).add(.1), smoothstep(.36, .6, b.y)).mul(one.sub(wheat)).toVar(), tuft = max(step(t4.y, b.w.mul(1.05).sub(.14).add(e)).mul(one.sub(wheat)), sedge).toVar();
+          const heart = cell.add(.5).add(t4.zw.sub(.5).mul(.7)).mul(TUFT).sub(U.small), rim = c.sub(heart).div(TUFT);
+          c.assign(mix(c, heart.add(rim.mul(TUFT * .42)), tuft));
+          // here and there the black stem of a dead dock or thistle, shaped as a stalk is
+          const weed = step(fract(r2.mul(31.7)), .02).mul(one.sub(wheat)).mul(step(.3, b.w.add(e))).toVar(), stalk = max(wheat, weed).toVar();
 
-        // Does it stand at all? The land's grass, less what is earth, burnt, road or under water; thinner the further off.
-        // (Into the water only whole tussocks go, one in five, and not far.)
-        const wade = smoothstep(-.03, .05, water).mul(mix(one, smoothstep(.12, .3, water), sedge.mul(step(t4.w, .22))));
-        const grows = clamp(b.z.add(e.mul(b.z.oneMinus())), 0, 1).mul(one.sub(smoothstep(.25, .8, a.x.add(e)).mul(.88))).mul(one.sub(smoothstep(.15, .5, a.y.add(e)))).mul(one.sub(smoothstep(.3, .6, a.z.add(e.mul(.5))))).mul(one.sub(wade));
-        const dens = pow(min(one, U.thin.x.div(max(dist, .1))), U.thin.y).toVar(), edge = one.sub(smoothstep(U.range.mul(.7), U.range.mul(.985), dist)).toVar();
-        const lives = grows.mul(dens).mul(edge.mul(.6).add(.4)).toVar(), s = clamp(one.sub(aC.w.div(max(lives, 1e-4))).mul(5), 0, 1).mul(step(.02, grows)).mul(edge).toVar();
+          // Does it stand at all? The land's grass, less what is earth, burnt, road or under water; thinner the further off.
+          // (Into the water only whole tussocks go, one in five, and not far.)
+          const wade = smoothstep(-.03, .05, water).mul(mix(one, smoothstep(.12, .3, water), sedge.mul(step(t4.w, .22))));
+          const grows = clamp(b.z.add(e.mul(b.z.oneMinus())), 0, 1).mul(one.sub(smoothstep(.25, .8, a.x.add(e)).mul(.88))).mul(one.sub(smoothstep(.15, .5, a.y.add(e)))).mul(one.sub(smoothstep(.3, .6, a.z.add(e.mul(.5))))).mul(one.sub(wade));
+          const lives = grows.mul(room).toVar(), s = clamp(one.sub(aC.w.div(max(lives, 1e-4))).mul(5), 0, 1).mul(step(.02, grows)).mul(edge).toVar();
 
-        // What it is: short dead grass, a tussock (highest in its middle), or a stalk of wheat.
-        const crest = one.sub(dot(rim, rim).mul(1.1)).max(.35), tallness = mix(r2.mul(.16).add(.1), mix(t4.z.mul(.42).add(.36), t4.z.mul(.4).add(.5), sedge).mul(r2.mul(.4).add(.7)).mul(crest), tuft);
-        const flat = smoothstep(.6, .72, N.a.add(n.a.sub(.5).mul(.25))).mul(wheat).toVar();       // where the crop has gone down
-        const high = mix(mix(tallness, r.mul(.5).add(.45), weed), r2.mul(.26).add(.84), wheat).mul(s).toVar();
-        const bend = mix(mix(mix(float(.5), float(.85), aB.z), aB.z.mul(.5).add(.18), tuft), aB.z.mul(.16).add(.04).add(flat.mul(.9)), stalk).toVar();
-        const spread = mix(mix(float(.17), float(.09), tuft), float(.05), wheat);
+          If(s.greaterThanEqual(.001), () => {
+            // What it is: short dead grass, a tussock (highest in its middle), or a stalk of wheat.
+            const crest = one.sub(dot(rim, rim).mul(1.1)).max(.35), tallness = mix(r2.mul(.16).add(.1), mix(t4.z.mul(.42).add(.36), t4.z.mul(.4).add(.5), sedge).mul(r2.mul(.4).add(.7)).mul(crest), tuft);
+            const flat = smoothstep(.6, .72, N.a.add(n.a.sub(.5).mul(.25))).mul(wheat).toVar();       // where the crop has gone down
+            const high = mix(mix(tallness, r.mul(.5).add(.45), weed), r2.mul(.26).add(.84), wheat).mul(s).toVar();
+            const bend = mix(mix(mix(float(.5), float(.85), aB.z), aB.z.mul(.5).add(.18), tuft), aB.z.mul(.16).add(.04).add(flat.mul(.9)), stalk).toVar();
+            const spread = mix(mix(float(.17), float(.09), tuft), float(.05), wheat);
 
-        // Where it stands: out from its clump, or in the drill's rows (a quarter of a metre apart, along z).
-        const way = aB.x.mul(6.2832), out = vec2(cos(way), sin(way)).toVar(); out.assign(mix(out.mul(aB.y), rim.mul(2.1).add(out.mul(.25)), tuft));   // (which way is out: of the clump, of the tussock)
-        const face = way.add(aB.z.sub(.5).mul(2.4)).add(wheat.mul(r2).mul(6)), f = normalize(mix(mix(vec2(cos(face), sin(face)), out.mul(1.6).add(vec2(cos(way), sin(way)).mul(.5)), tuft), vec2(.75, .66), flat.mul(.9))).toVar();
-        const foot = c.add(vec2(cos(way), sin(way)).mul(aB.y).mul(spread)).toVar(), across = foot.x.add(U.small.x), row = floor(across.mul(4).add(.5)).div(4).sub(across);
-        foot.x.addAssign(row.add(aB.y.sub(.5).mul(.05)).mul(wheat));
+            // Where it stands: out from its clump, or in the drill's rows (a quarter of a metre apart, along z).
+            const way = aB.x.mul(6.2832), out = vec2(cos(way), sin(way)).toVar(); out.assign(mix(out.mul(aB.y), rim.mul(2.1).add(out.mul(.25)), tuft));   // (which way is out: of the clump, of the tussock)
+            const face = way.add(aB.z.sub(.5).mul(2.4)).add(wheat.mul(r2).mul(6)), f = normalize(mix(mix(vec2(cos(face), sin(face)), out.mul(1.6).add(vec2(cos(way), sin(way)).mul(.5)), tuft), vec2(.75, .66), flat.mul(.9))).toVar();
+            const foot = c.add(vec2(cos(way), sin(way)).mul(aB.y).mul(spread)).toVar(), across = foot.x.add(U.small.x), row = floor(across.mul(4).add(.5)).div(4).sub(across);
+            foot.x.addAssign(row.add(aB.y.sub(.5).mul(.05)).mul(wheat));
 
-        // Wind: the gusts roll over the field and lean it, each blade shivers on its own.
-        const blow = gust(c).toVar(), shiver = sin(time.mul(2.3).add(r.mul(40)).add(r2.mul(9))).mul(blow.mul(.7).add(.25));
-        const wind = vec2(.82, .57).mul(blow.mul(.42).add(.05).add(shiver.mul(.1))).mul(mix(one, float(.42), stalk)).mul(mix(float(.7), one, tuft));
-        const lean = f.mul(bend).add(wind).toVar();
-        for (const q of U.press) { const d = c.sub(q.xy), l = length(d), k = one.sub(smoothstep(q.z.mul(.35), q.z, l)).mul(q.w); lean.addAssign(d.div(max(l, .05)).mul(k).mul(1.5)); high.mulAssign(one.sub(k.mul(.35))); }
+            // Wind: the gusts roll over the field and lean it, each blade shivers on its own.
+            const blow = gust(c).toVar(), shiver = sin(time.mul(2.3).add(r.mul(40)).add(r2.mul(9))).mul(blow.mul(.7).add(.25));
+            const wind = vec2(.82, .57).mul(blow.mul(.42).add(.05).add(shiver.mul(.1))).mul(mix(one, float(.42), stalk)).mul(mix(float(.7), one, tuft));
+            const lean = f.mul(bend).add(wind).toVar();
+            for (const q of U.press) { const d = c.sub(q.xy), l = length(d), k = one.sub(smoothstep(q.z.mul(.35), q.z, l)).mul(q.w); lean.addAssign(d.div(max(l, .05)).mul(k).mul(1.5)); high.mulAssign(one.sub(k.mul(.35))); }
 
-        const t = mix(aT.x, aT.z, stalk).toVar(), l2 = dot(lean, lean).toVar(), ear = max(t.sub(.74), 0).mul(3.85).mul(wheat);
-        const curve = mix(t.mul(t).mul(.75).add(t.mul(.25)), t, stalk.mul(.7));
-        const go = lean.div(sqrt(l2.mul(.55).add(1))).mul(curve).mul(high).toVar(), y = t.sub(t.mul(t).mul(min(l2.mul(.42), .62))).mul(high).div(sqrt(l2.mul(.3).add(1))).toVar();
-        go.addAssign(f.mul(ear).mul(high).mul(.13)); y.subAssign(ear.mul(ear).mul(high).mul(.13));
-        // Its width: never under a pixel (it would only glitter), turned toward the eye the further off it is.
-        const wide = mix(mix(float(.0055), float(.006), tuft), float(.0088), stalk).mul(r2.mul(.6).add(.7)).mul(U.thin.z), broad = max(wide.mul(pow(dens, -.5)), dist.mul(U.px).mul(.62)).mul(mix(one.sub(aT.x.mul(aT.x)).add(.02), aT.w, stalk));
-        const flank = vec2(f.y.negate(), f.x), view = vec2(away.y.negate(), away.x).div(max(length(away), .05)), facing = normalize(mix(flank, view.mul(select(dot(flank, view).lessThan(0), float(-1), one)), smoothstep(1, 14, dist).mul(.6).add(.3)));
-        const q = foot.add(go).add(facing.mul(aT.y.sub(.5).mul(2)).mul(broad).mul(step(.001, s)));
+            const t = mix(aT.x, aT.z, stalk).toVar(), l2 = dot(lean, lean).toVar(), ear = max(t.sub(.74), 0).mul(3.85).mul(wheat);
+            const curve = mix(t.mul(t).mul(.75).add(t.mul(.25)), t, stalk.mul(.7));
+            const go = lean.div(sqrt(l2.mul(.55).add(1))).mul(curve).mul(high).toVar(), y = t.sub(t.mul(t).mul(min(l2.mul(.42), .62))).mul(high).div(sqrt(l2.mul(.3).add(1))).toVar();
+            go.addAssign(f.mul(ear).mul(high).mul(.13)); y.subAssign(ear.mul(ear).mul(high).mul(.13));
+            // Its width: never under a pixel (it would only glitter), turned toward the eye the further off it is.
+            const wide = mix(mix(float(.0055), float(.006), tuft), float(.0088), stalk).mul(r2.mul(.6).add(.7)).mul(U.thin.z), broad = max(wide.mul(pow(dens, -.5)), dist.mul(U.px).mul(.62)).mul(mix(one.sub(aT.x.mul(aT.x)).add(.02), aT.w, stalk));
+            const flank = vec2(f.y.negate(), f.x), view = vec2(away.y.negate(), away.x).div(max(length(away), .05)), facing = normalize(mix(flank, view.mul(select(dot(flank, view).lessThan(0), float(-1), one)), smoothstep(1, 14, dist).mul(.6).add(.3)));
+            const q = foot.add(go).add(facing.mul(aT.y.sub(.5).mul(2)).mul(broad));
 
-        // Its light. A field is lit as one lumpy surface with the clumps' round backs in it; blades stand up into a low
-        // sun, so their normals lean to it, and with the sun behind them they glow. Dark at the root.
-        const seen = away.div(max(length(away), .05)), through = pow(max(dot(seen, normalize(U.sun.xz.add(1e-5))), 0), 3);
-        const nh = out.mul(mix(float(.24), float(.42), tuft)).add(f.mul(.12)).add(n.xy.sub(.5).mul(LIE)).add(N.xy.sub(.5).mul(SWELL)).add(U.sun.xz.mul(STAND)), nw = vec3(nh.x, 1, nh.y);
-        vN.assign(toView(nw));
-        const h = t, base = mix(mix(growth(b.x, b.y, n, N), vec3(.05, .036, .022), weed), rot(n, N), wheat), own = mix(base, base.mul(vec3(1.35, 1.2, .95)), r2.mul(r2)).mul(mix(r, t4.y, tuft).mul(.35).add(.8));
-        const shade = mix(mix(float(.42), float(.22), max(wheat, tuft.mul(.8))), float(1.12), h.mul(mix(float(1.5), one, wheat)).min(1));
-        vC.assign(own.mul(shade).mul(N.a.mul(.3).add(.85)).mul(blow.mul(.14).mul(h).add(1)).mul(through.mul(h).mul(.9).add(1)));
-        return vec3(q.x, y, q.y);
+            // Its light. A field is lit as one lumpy surface with the clumps' round backs in it; blades stand up into a low
+            // sun, so their normals lean to it, and with the sun behind them they glow. Dark at the root.
+            const seen = away.div(max(length(away), .05)), through = pow(max(dot(seen, normalize(U.sun.xz.add(1e-5))), 0), 3);
+            const nh = out.mul(mix(float(.24), float(.42), tuft)).add(f.mul(.12)).add(n.xy.sub(.5).mul(LIE)).add(N.xy.sub(.5).mul(SWELL)).add(U.sun.xz.mul(STAND)), nw = vec3(nh.x, 1, nh.y);
+            vN.assign(nw);
+            const h = t, base = mix(mix(growth(b.x, b.y, n, N), vec3(.05, .036, .022), weed), rot(n, N), wheat), own = mix(base, base.mul(vec3(1.35, 1.2, .95)), r2.mul(r2)).mul(mix(r, t4.y, tuft).mul(.35).add(.8));
+            const shade = mix(mix(float(.42), float(.22), max(wheat, tuft.mul(.8))), float(1.12), h.mul(mix(float(1.5), one, wheat)).min(1));
+            vC.assign(own.mul(shade).mul(N.a.mul(.3).add(.85)).mul(blow.mul(.14).mul(h).add(1)).mul(through.mul(h).mul(.9).add(1)));
+            at.assign(vec3(q.x, y, q.y));
+          });
+        });
+        return at;
       })();
-      m.normalNode = normalize(vN); m.colorNode = vC;
-      return m;
+      m.normalNode = normalize(toView(vN)); m.colorNode = vC;
+      return plain.blades ? plain.blades(m, vC, vN) : m;
     }
     const mats = { ground: [null, null], blade: null };
     const terrain = new THREE.Mesh(P.groundwork.disc(THREE), new THREE.MeshStandardNodeMaterial()); terrain.name = 'plain-ground'; terrain.renderOrder = 2;
@@ -364,11 +385,12 @@
     function blades(q) {
       if (sets.has(q)) return sets.get(q);
       const was = tier; tier = TIERS[q];
-      const total = tier.full * PATCH * PATCH, list = tier.rings.map(([from, kinds], i) => {
-        const share = Math.min(1, Math.pow(tier.near / Math.max(from, .1), tier.fall)), count = Math.ceil(total * share), to = i + 1 < tier.rings.length ? tier.rings[i + 1][0] : tier.range;
-        const cap = Math.ceil(Math.PI * (to + PATCH) ** 2 / (PATCH * PATCH)) + 8, { g, at } = patchGeometry(count, kinds, cap);
+      const total = tier.full * PATCH * PATCH, all = steps(tier); let shape = null;
+      const list = all.map(({ from, kinds, share, first }, i) => {
+        const count = Math.ceil(total * share), to = i + 1 < all.length ? all[i + 1].from : tier.range;
+        const cap = Math.ceil(Math.PI * (to + PATCH) ** 2 / (PATCH * PATCH)) + 8, { g, at } = patchGeometry(count, kinds, cap, first ? null : shape); if (first) shape = g;
         const m = new THREE.Mesh(g, mats.blade); m.name = 'plain-blades-' + i; m.renderOrder = 1; m.receiveShadow = true; m.frustumCulled = false; m.matrixAutoUpdate = false; m.visible = false; group.add(m);
-        return { mesh: m, geometry: g, at, data: at.array, cap, from, n: 0, faces: g.index.count / 3 };
+        return { mesh: m, geometry: g, at, data: at.array, cap, from, n: 0, faces: g.drawRange.count / 3 };
       });
       tier = was; sets.set(q, list); return list;
     }

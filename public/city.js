@@ -1347,7 +1347,7 @@
 
     return {
       load, build, free, ahead: () => P.ahead(quality(), KIND_IDS.filter(k => KINDS[k].model && HC).map(k => HC.file(KINDS[k].model, quality() === 'low' ? 'low' : 'high'))), update, trace, hit, laser, bodyBlocks, frameHead, frame, apply, report, applyHits, adopt, clearEnemies, prewarm,
-      stopSound() { sound?.stop?.(); }, show: () => setShown(true), hide: () => setShown(false), keepSky() { if (shown) useLight(true); }, guest(on) { guestBuild = !!on; },
+      stopSound() { sound?.stop?.(); }, show: () => setShown(true), hide: () => setShown(false), keepSky() { if (shown) { useLight(true); shadeX = 1e9; } }, guest(on) { guestBuild = !!on; },
       // An open world, as the game knows one (docs/REALMS.md).
       open: P, drives: true, get world() { return world; }, get nav() { return nav; }, sight: 34, mapNear: 95, mapWide: 520, mapMarks, camera, get cinematic() { return riding(); }, skip() { if (riding() && authoritative) st.goneT = RIDE; },
       get darkness() { return .92; }, weather: DRY, get life() { return scenery.life || null; }, get sky() { return scenery.sky || null; }, get plain() { return plain; }, get ground() { return scenery.ground || null; }, get sound() { return sound; },

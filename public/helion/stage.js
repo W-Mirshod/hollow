@@ -144,6 +144,7 @@
     let before = null, shade = null, shadeX = 1e9, shadeZ = 1e9, shadeLists = -1, shadeN = 0;
     const put = (light, k) => { if (env.setLight) env.setLight(light, k / (light.userData.scale || 1)); else light.intensity = k; };
     function keepSky() {
+      shadeX = 1e9;                                    // (the game has put its own moon where the sun stood: the light takes its place again)
       if (!before) { before = { map: scene.environment, exposure: env.renderer.toneMappingExposure, far: env.camera.far, sky: env.sky ? env.sky.visible : false }; env.camera.far = FAR; env.camera.updateProjectionMatrix(); }
       scene.environment = null; if (env.sky) env.sky.visible = false; env.lights.sun.visible = true;
     }
@@ -155,7 +156,7 @@
       const { sun } = env.lights, spec = on && land() ? SHADOW[quality()] : null; sun.castShadow = !!spec; shadeX = 1e9;
       if (spec) { shade = shade || land().sunShadow(sun, { distance: 210, far: 430 }); shade.set(...spec); sun.shadow.bias = -.0004; sun.shadow.normalBias = spec[0] > 1024 ? .05 : .08; }
       else { sun.target.position.set(0, 0, 0); sun.target.updateMatrixWorld(); }
-      sun.shadow.autoUpdate = !spec; sun.shadow.needsUpdate = !!spec;
+      sun.shadow.autoUpdate = !spec; sun.shadow.needsUpdate = !!spec; sun.shadow.filterNode = spec && plain && plain.thrift ? plain.thrift() : null;
     }
     // The shadows are drawn anew when the survivor has moved on, when the list of things was made anew, and while something near moves.
     function light(eye, k) {

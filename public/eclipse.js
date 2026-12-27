@@ -260,8 +260,8 @@
     function useShadow(on) {
       const light = env.lights.sun, spec = on && sunShade ? SHADOW[env.quality()] : null;
       light.castShadow = !!spec; shadeX = shadeZ = 1e9;
-      if (spec) { sunShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; }
-      else { light.shadow.autoUpdate = true; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
+      if (spec) { sunShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; light.shadow.filterNode = plain?.thrift?.() || null; }
+      else { light.shadow.autoUpdate = true; light.shadow.filterNode = null; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
     }
     function castShadows(me) {
       const light = env.lights.sun;
@@ -1567,7 +1567,7 @@
       resolve: (p, r) => world && world.resolve(p, r),
       blocks: (x, y, z) => !!world && world.blocks(x, y, z),
       // The game sets the sky and moonlight for every floor it enters; this takes them back.
-      keepSky() { if (shown) useLight(true); },
+      keepSky() { if (shown) { useLight(true); shadeX = 1e9; } },     // (and the game has put its own moon where the sun stood: the light takes its place again)
       // slack: how much further a partner may seem to be (their position reaches the host a little late).
       canTake(p, slack = 0) { return phase === 'day' && Math.hypot(p.x - CENTRE.x, p.z - CENTRE.z) < 4.4 + slack; },
       // Through the gate: past its doors, between its walls.

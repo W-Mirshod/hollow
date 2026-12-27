@@ -6,12 +6,18 @@ import { If, length } from 'three/tsl';
    The game keeps every light it may need (muzzle, blast, flare, headlight, fires) in the scene all the time, because adding
    one rebuilds every lit material. But the engine works each of them out in full for every pixel, black or not: a dozen
    dark lamps cost more than the sun. Here each lamp without a shadow stands behind a branch: a pixel out of its reach, or
-   a lamp that is off, skips it. The pictures are the same. */
-const full = LightsNode.prototype.setupDirectLight;
+   a lamp that is off, skips it. The pictures are the same: the sums that all lamps add to must begin before the first
+   branch. Begun within one, they would begin anew in the next, and only the last lamp would be seen. */
+const full = LightsNode.prototype.setupDirectLight, begun = new WeakMap();
+function begin(builder) {
+  const { reflectedLight: sums, lightingModel: model } = builder.context; let known = begun.get(builder); if (!known) begun.set(builder, known = new Set());
+  for (const sum of [sums?.directDiffuse, sums?.directSpecular, model?.clearcoatSpecularDirect, model?.sheenSpecularDirect]) if (sum && !known.has(sum)) { known.add(sum); sum.addAssign(0); }
+}
 LightsNode.prototype.setupDirectLight = function (builder, lightNode, lightData) {
   const light = lightNode.light, reach = lightNode.cutoffDistanceNode;
   // A shadow is a texture read, which must not stand in a branch.
   if (!light || !(light.isPointLight || light.isSpotLight) || light.castShadow || light.map || light.colorNode || !reach) return full.call(this, builder, lightNode, lightData);
+  begin(builder);
   const color = lightNode.colorNode, on = color.x.add(color.y).add(color.z).greaterThan(0);
   If(on.and(reach.lessThanEqual(0).or(length(lightNode.getLightVector(builder)).lessThan(reach))), () => { full.call(this, builder, lightNode, lightData); });
 };
