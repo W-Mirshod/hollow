@@ -200,9 +200,9 @@
       const bare = low && !!plain.tier && !!plain.tier.bare;      // (as little as will do: see bare() in stream.js)
       const place = varying(positionGeometry.xz, 'vGround'), gN = property('vec3', 'gNormal'), gR = property('float', 'gRough'), gE = property('vec3', 'gShine'), gM = property('float', 'gMetal');
       // (frugal on low: once, at the detail two reads along the slant would have shown, and not those two; .6 is as sharp and as calm in motion)
-      const once = low && frugal, own = t => { cloth.samplers.push(t); return t; }, arrs = low ? [cloth.color] : [cloth.color, cloth.detail];
-      const read = (q, layer, alike) => once ? arrs.map(arr => own(texture(arr, q.st)).depth(layer).level(log2(max(dot(q.gx, q.gx), dot(q.gy, q.gy)).max(1e-12)).mul(.5).add(Math.log2(SMALLER) - .6)))
-        : reads(alike, quick => arrs.map(arr => { const t = texture(arr, q.st).depth(layer); return own(quick ? t : t.grad(q.gx, q.gy)); }));
+      const once = low && frugal, own = t => { cloth.samplers.push(t); return t; }, arrs = () => low ? [cloth.color] : [cloth.color, cloth.detail];      // (asked for as the shader is made: by then it may wear another size)
+      const read = (q, layer, alike) => once ? arrs().map(arr => own(texture(arr, q.st)).depth(layer).level(log2(max(dot(q.gx, q.gx), dot(q.gy, q.gy)).max(1e-12)).mul(.5).add(Math.log2(SMALLER) - .6)))
+        : reads(alike, quick => arrs().map(arr => { const t = texture(arr, q.st).depth(layer); return own(quick ? t : t.grad(q.gx, q.gy)); }));
       m.colorNode = Fn(() => {
         const p = place.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), w = p.add(U.big).div(WINDOW), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
         const a = texture(plain.masks.a, w).level(0).toVar(), b = texture(plain.masks.b, w).level(0).toVar(), mask = name => { const i = P.CHANNELS[name]; if (i === undefined) throw new Error(P.id + ': the ground has no mask named ' + name); return (i < 4 ? a : b)['xyzw'[i & 3]]; };

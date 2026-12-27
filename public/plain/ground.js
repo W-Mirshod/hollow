@@ -125,8 +125,8 @@
       const at = varying(positionGeometry.xz, 'vGround'), lat = varying(vec2(across(U.roadZ, positionGeometry.x, positionGeometry.z, U.along.y), across(U.roadX, positionGeometry.z, positionGeometry.x, U.along.x)), 'vAcross');
       const gN = property('vec3', 'gNormal'), gR = property('float', 'gRough'), gE = property('vec3', 'gShine'), gS = property('float', 'gSpecular');
       m.setupSpecular = () => { TSL.specularColor.assign(vec3(.04).mul(gS)); TSL.specularColorBlended.assign(vec3(.04).mul(gS)); TSL.specularF90.assign(gS); };   // (a meadow is a tangle, it has no sheen)
-      const { ranks, digits, even, reads } = P.groundwork.shares(TSL), arrs = low ? [cloth.color] : [cloth.color, cloth.detail];
-      const read = (q, layer, alike) => reads(alike, quick => arrs.map(arr => { const t0 = texture(arr, q.st).depth(layer), t = quick ? t0 : t0.grad(q.gx, q.gy); cloth.samplers.push(t); return t; }));
+      const { ranks, digits, even, reads } = P.groundwork.shares(TSL), arrs = () => low ? [cloth.color] : [cloth.color, cloth.detail];      // (asked for as the shader is made: by then it may wear another size)
+      const read = (q, layer, alike) => reads(alike, quick => arrs().map(arr => { const t0 = texture(arr, q.st).depth(layer), t = quick ? t0 : t0.grad(q.gx, q.gy); cloth.samplers.push(t); return t; }));
       m.colorNode = Fn(() => {
         const p = at.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), w = p.add(U.big).div(WINDOW), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
         const hold = one.sub(smoothstep(U.reach.sub(70), U.reach, dist)).toVar();
