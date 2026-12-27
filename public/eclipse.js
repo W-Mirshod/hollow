@@ -281,6 +281,18 @@
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
     }
 
+    // The light round the black sun: nothing where the disc stands, then a hard bright rim and streamers.
+    function coronaTexture() {
+      const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+      for (const [at, color] of [[0, 'rgba(255,190,90,0)'], [.36, 'rgba(255,190,90,0)'], [.4, 'rgba(255,248,226,1)'], [.45, 'rgba(255,220,140,.6)'], [.62, 'rgba(255,178,76,.2)'], [1, 'rgba(255,150,60,0)']]) g.addColorStop(at, color);
+      x.fillStyle = g; x.fillRect(0, 0, 256, 256); x.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 46; i++) {
+        const a = i / 46 * Math.PI * 2 + Math.sin(i * 7.3) * .05, long = 62 + 58 * Math.pow(Math.abs(Math.sin(i * 12.9)), 2), wide = .018 + .02 * Math.abs(Math.sin(i * 4.7)), ray = x.createRadialGradient(128, 128, 50, 128, 128, long);
+        ray.addColorStop(0, 'rgba(255,226,160,.42)'); ray.addColorStop(1, 'rgba(255,170,80,0)'); x.fillStyle = ray; x.beginPath(); x.moveTo(128 + Math.cos(a - wide) * 50, 128 + Math.sin(a - wide) * 50); x.lineTo(128 + Math.cos(a) * long, 128 + Math.sin(a) * long); x.lineTo(128 + Math.cos(a + wide) * 50, 128 + Math.sin(a + wide) * 50); x.fill();
+      }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    }
+
     // Three lamps for everything the show lights: the kit by day and the ring's near side by night, its far side, and
     // the nearest pyre. (Always there: one more or less would build every lit surface anew.)
     const fireLights = [0xffd98a, 0xff6a1c, 0xff6a1c].map(c => { const l = env.physical(new THREE.PointLight(c, 0, 30), 6, 1); group.add(l); return l; });
@@ -293,7 +305,10 @@
     const kit = new THREE.Group(); kit.position.y = KIT_Y; altar.add(kit);
     const steel = new THREE.MeshStandardMaterial({ color: lin(0x6d747a), metalness: .4, roughness: .42, emissive: lin(0x3a2c0c) });
     const cloth = new THREE.MeshStandardMaterial({ color: lin(0x3d4230), roughness: .9, emissive: lin(0x1c1606) });
-    {
+    // With the score store (env.store) nothing on a map is worth taking: the black sun itself hangs over the dish, and a hand laid
+    // on it begins the night.
+    const blackSun = env.store ? coronaTexture() : null;
+    if (blackSun) { const disc = new THREE.Mesh(new THREE.SphereGeometry(.42, 40, 24), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false })); disc.position.y = .25; kit.add(disc); } else {
       const helmet = new THREE.Group(); helmet.position.y = .55;
       helmet.add(new THREE.Mesh(new THREE.SphereGeometry(.27, 20, 12, 0, Math.PI * 2, 0, Math.PI * .56), steel));
       const rim = new THREE.Mesh(new THREE.TorusGeometry(.272, .022, 8, 28), steel); rim.rotation.x = Math.PI / 2; rim.position.y = -.05; helmet.add(rim);
@@ -306,8 +321,8 @@
         const pad = new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), steel); pad.position.set(side * .38, .2, 0); pad.rotation.z = -side * .6; kit.add(pad);
       }
     }
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture('rgba(255,214,120,0.95)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .35 }));
-    glow.scale.set(2.5, 2.5, 1); glow.position.y = KIT_Y + .25; altar.add(glow);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: blackSun || softTexture('rgba(255,214,120,0.95)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .35 }));
+    glow.scale.setScalar(blackSun ? 2.15 : 2.5); glow.position.y = KIT_Y + .25; altar.add(glow);
     const beamMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
     const beamLevel = uniform(1);
     beamMat.colorNode = vec3(1, .8, .4);
@@ -1166,7 +1181,7 @@
 
       if (phase === 'ritual') {
         clock += dt;
-        beat('fire', 1, () => { env.flash(); env.shake(.7); env.banner('ARMOUR ON', { tone: 'objective', kicker: 'Health restored · +100 shield', duration: 2.8 }); });
+        beat('fire', 1, () => { env.flash(); env.shake(.7); env.banner(...(env.store ? ['THE SUN GOES OUT', { tone: 'danger', kicker: 'Every kill pays', duration: 2.8 }] : ['ARMOUR ON', { tone: 'objective', kicker: 'Health restored · +100 shield', duration: 2.8 }])); });
         beat('toll', 3.2, () => { bell(0, .16); bell(2.4, .13); });
         beat('dark', 7.6, () => { boom(0, .7); env.shake(.5); bell(.6, .16); env.voice('warden', 'howl', me.x, 2, me.z - 6, 1, 'colossus'); });
         beat('banner', 8.3, () => env.banner('THE ECLIPSE', { tone: 'danger', kicker: 'The dead are rising', duration: 3.6 }));
@@ -1194,7 +1209,7 @@
         const was = dawn;
         dawn += dt;
         if (authoritative && loaded && dawn >= HORDE.from) raiseHorde(ctx.targets);
-        if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: HD.said + ' rise behind you · take a car', duration: 4 }); }
+        if (was < HORDE.from && dawn >= HORDE.from) { boom(0, .6); env.shake(.7); env.banner('THEY ARE NOT DONE', { tone: 'danger', kicker: HD.said + ' rise behind you', duration: 4 }); env.msg(env.store ? 'A truck from the store outruns them.' : 'A car outruns them.', 5); }
         if (was < HD.charge && dawn >= HD.charge) { bell(0, .18); env.shake(1); env.voice('shrieker', 'scream', hordeAt.x, 2, hordeAt.z, 1, 'colossus'); env.banner('RUN', { tone: 'danger', kicker: 'North, to the gate', duration: 3 }); }
         if (authoritative && dawn >= HD.charge) { if (settled) wander(dt, ctx.targets); else chase(dt, ctx.targets); }
         if (dawn > 4 && !gateOpen) { gateOpen = world.gateOpen = true; whoosh(180, 3, .25, 0, 2, 70); env.msg('RUN', 3); }
@@ -1253,7 +1268,7 @@
         label.visible = off < 8; label.rotation.y = Math.atan2(me.x - CENTRE.x, me.z - CENTRE.z);
         kit.rotation.y += dt * .8; kit.position.y = KIT_Y + Math.sin(clockAll * 1.9) * .08;
         // A thread of light to walk toward from afar, hardly there once one stands before the altar.
-        glow.material.opacity = .2 + .22 * ramp(3, 18, off) + .08 * Math.sin(clockAll * 3.1);
+        glow.material.opacity = blackSun ? .82 + .12 * Math.sin(clockAll * 2.1) : .2 + .22 * ramp(3, 18, off) + .08 * Math.sin(clockAll * 3.1); if (blackSun) { glow.position.y = kit.position.y + .25; glow.material.rotation = clockAll * .03; }
         beamLevel.value = .1 + 1.1 * ramp(8, 120, off);
       }
 

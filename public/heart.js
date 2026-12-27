@@ -317,7 +317,7 @@
     // and at how many still standing the ritual holds its next wave back (two more for each survivor);
     // last, how much longer it is in the race until the next, where at the end of the run the Mother calls so many herself. Partners come to the Heart fresher, having shared the way: for each of them (more) every wave,
     // there and in the race, has one more.
-    const WAY = [[5, 1, 5, 1], [5, 1, 5, 1], [4, 1.3, 2, .9], [3, 1.5, 1, 1.5]];
+    const WAY = [[5, 1, 5, 1], [5, 1, 5, 1], [4, 1.3, 2, .9], [5, 1, 3, 1]];
     const more = () => tier.place ? players - 1 : 0;
     function direct(dt) {
       for (let i = queue.length - 1; i >= 0; i--) if ((queue[i].t -= dt) <= 0) { const e = riser(...queue.splice(i, 1)[0].who); if (e) e.sent = tier.group > 1 && st.stage !== 'towers'; }

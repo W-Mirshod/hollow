@@ -331,7 +331,7 @@
     function showBanner(message, settings) {
       if (disposed || !live) return false;
       const text = words(message, 48);
-      if (!text) return false;
+      if (!text) { if (banner && banner.active) retire(banner); return false; }   // ('': whatever stands there goes)
       const s = settings && typeof settings === 'object' ? settings : {};
       const tone = Object.prototype.hasOwnProperty.call(KICKERS, s.tone) ? s.tone : 'info';
       const life = clamp(num(s.duration, TIMING.banner[tone]), .6, 8);

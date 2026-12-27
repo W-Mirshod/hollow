@@ -1,0 +1,98 @@
+<!DOCTYPE html><!-- The photo studio of scripts/hud/things.mjs: everything of the score store that is not a gun, on nothing. The cars and
+     helicopters are the game's own models, the laser charge is the one it always drew; the small things are made here. -->
+<script src="/public/visuals.js"></script><script src="/public/laser.js"></script><script src="/public/ordnance.js"></script>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+const W = 1200, H = 900, TAU = Math.PI * 2, KIND = HollowOrdnance.GRENADES;
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0, 0); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15; renderer.setPixelRatio(1); renderer.setSize(W, H);
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const env = HollowVisuals.viewEnvironment(THREE);
+const mat = (color, roughness = .5, metalness = .35, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env, envMapIntensity: 2.4, ...more });
+const steel = mat(0x7d8184, .36, .85), dark = mat(0x33363a, .5, .6), brass = mat(0xc89a4a, .32, .85), bone = mat(0xd8d2c2, .7, .05);
+const mesh = (g, geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); return o; };
+const can = (r, h, n = 40) => new THREE.CylinderGeometry(r, r, h, n), ring = (r, t) => new THREE.TorusGeometry(r, t, 12, 48);
+const turned = (points, n = 48) => new THREE.LatheGeometry(points.map(p => new THREE.Vector2(...p)), n);
+// The fuse head all of them have: a neck, the lever that springs off, the ring.
+function fuse(g, y, reach, r = .05) {
+  mesh(g, can(.021, .03), steel, 0, y + .012); mesh(g, can(.028, .014, 6), dark, 0, y); mesh(g, new RoundedBoxGeometry(.034, .018, .026, 3, .004), steel, .006, y + .034);
+  const path = new THREE.CatmullRomCurve3([[.014, y + .04, 0], [r * .8, y + .036, 0], [r + .012, y + .008, 0], [r + .012, y - reach, 0]].map(p => new THREE.Vector3(...p)));
+  const lever = mesh(g, new THREE.TubeGeometry(path, 40, .0068, 8), steel); lever.scale.z = 2.1;
+  mesh(g, ring(.021, .0026), steel, -.034, y + .022, .012, .3, .5, 0); mesh(g, can(.0026, .04, 10), steel, -.008, y + .034, .0, 0, 0, Math.PI / 2);
+}
+const banded = (g, kind, band) => {
+  const skin = mat(KIND[kind].color, .52, .2); mesh(g, turned([[0, -.075], [.036, -.075], [.041, -.069], [.041, .062], [.037, .07], [.02, .076], [0, .076]]), skin);
+  for (const y of [-.058, .052]) mesh(g, can(.0425, .008), dark, 0, y); mesh(g, can(.0416, .026), mat(band, .6, .05), 0, .012); return skin;
+};
+const make = {
+  smoke(g) { banded(g, 'smoke', 0xdde3e0); for (let i = 0; i < 6; i++) mesh(g, new THREE.SphereGeometry(.0052, 12, 8), dark, Math.cos(i / 6 * TAU) * .03, .0715, Math.sin(i / 6 * TAU) * .03); fuse(g, .08, .1, .041); },
+  fire(g) { banded(g, 'fire', 0xf0b23a); fuse(g, .08, .1, .041); },
+  flash(g) {
+    const tube = mat(0xa7adb0, .3, .8); mesh(g, can(.03, .13), tube); for (const y of [-.068, .068]) mesh(g, can(.041, .02, 6), steel, 0, y);
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 7; i++) { const a = (i + r % 2 * .5) / 7 * TAU; mesh(g, new THREE.CylinderGeometry(.0085, .0085, .006, 20), mat(0x0c0d0e, .9, 0), Math.sin(a) * .0288, (r - 1) * .037, Math.cos(a) * .0288, Math.PI / 2, 0, -a); }
+    fuse(g, .082, .11, .041);
+  },
+  frag(g) {
+    // An iron egg, cut into squares.
+    const geo = new THREE.SphereGeometry(.052, 96, 72), P = geo.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const a = Math.atan2(v.z, v.x) / TAU * 10, b = v.y / .052 * 2.6, groove = t => Math.min(1, Math.abs((t % 1 + 1.5) % 1 - .5) * 9), k = Math.abs(v.y) < .047 ? Math.min(groove(a), groove(b + .5)) : 1; v.multiplyScalar(.9 + .1 * k); P.setXYZ(i, v.x, v.y * 1.24, v.z); }
+    geo.computeVertexNormals(); mesh(g, geo, mat(KIND.frag.color, .5, .3)); fuse(g, .068, .085, .05);
+  },
+  sticky(g) {
+    // The old sticky bomb: a ball in a coat of glue, on a stick.
+    const geo = new THREE.SphereGeometry(.05, 64, 48), P = geo.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const n = Math.sin(v.x * 190 + 2 * Math.sin(v.y * 120)) * Math.sin(v.z * 170 + v.y * 60); v.multiplyScalar(1 + n * .035); P.setXYZ(i, v.x, v.y, v.z); }
+    geo.computeVertexNormals(); mesh(g, geo, mat(0xa8842c, .16, 0, { envMapIntensity: 4 }), 0, .04); mesh(g, turned([[0, -.1], [.013, -.1], [.016, -.094], [.0135, -.06], [.0135, -.02], [.022, -.012], [.022, 0], [0, 0]]), mat(0x5b3a22, .6, 0));
+    mesh(g, can(.0168, .008), steel, 0, -.052); mesh(g, ring(.016, .0022), steel, .021, -.066, 0, 0, .3, 0);
+  },
+  holy(g) {
+    // A saint's bone and a light that does not go out, behind glass.
+    const gold = mat(0xd9b25c, .26, .9), lit = new THREE.MeshBasicMaterial({ color: 0xfff1c4, toneMapped: false });
+    mesh(g, turned([[0, -.085], [.05, -.085], [.05, -.077], [.03, -.07], [.018, -.056], [.036, -.046], [.042, -.04], [0, -.04]]), gold); mesh(g, turned([[0, .06], [.042, .05], [.038, .062], [.02, .076], [.008, .084], [0, .084]]), gold);
+    for (let i = 0; i < 6; i++) { const a = (i + .5) / 6 * TAU; mesh(g, can(.0036, .092, 12), gold, Math.cos(a) * .038, .005, Math.sin(a) * .038); }
+    mesh(g, can(.034, .09), new THREE.MeshStandardMaterial({ color: 0xffd98a, transparent: true, opacity: .42, roughness: .08, emissive: 0xffb648, emissiveIntensity: .75, envMap: env }), 0, .005); mesh(g, new THREE.SphereGeometry(.018, 32, 24), lit, 0, .005).scale.set(.7, 1.5, .7);
+    mesh(g, new THREE.BoxGeometry(.006, .046, .006), gold, 0, .104); mesh(g, new THREE.BoxGeometry(.028, .006, .006), gold, 0, .11);
+  },
+  decoy(g) {
+    // An alarm clock that has not stopped.
+    const red = mat(0x9c2f24, .34, .35), z = .024; mesh(g, turned([[0, -.026], [.056, -.026], [.062, -.018], [.062, .018], [.057, .026], [.052, .026]]), red, 0, 0, 0, Math.PI / 2); mesh(g, can(.053, .004), mat(0xf0ead8, .7, 0), 0, 0, z, Math.PI / 2); mesh(g, ring(.055, .0045), steel, 0, 0, z + .001);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; mesh(g, new THREE.BoxGeometry(i % 3 ? .0025 : .0045, i % 3 ? .006 : .01, .002), dark, Math.sin(a) * .043, Math.cos(a) * .043, z + .003, 0, 0, -a); }
+    for (const [a, l, w] of [[-1.05, .026, .006], [.95, .038, .0045]]) mesh(g, new THREE.BoxGeometry(w, l, .002), dark, Math.sin(a) * l / 2, Math.cos(a) * l / 2, z + .005, 0, 0, -a); mesh(g, new THREE.SphereGeometry(.005, 16, 12), dark, 0, 0, z + .005);
+    for (const s of [-1, 1]) { mesh(g, new THREE.SphereGeometry(.03, 40, 20, 0, TAU, 0, Math.PI / 2), brass, s * .036, .064, 0, 0, 0, -s * .5); mesh(g, can(.004, .02, 12), steel, s * .032, .058, 0, 0, 0, -s * .5); mesh(g, can(.006, .034, 14), steel, s * .04, -.062, 0, 0, 0, s * .5); }
+    mesh(g, can(.003, .05, 10), steel, 0, .078); mesh(g, new THREE.SphereGeometry(.008, 16, 12), steel, 0, .1); mesh(g, new THREE.TorusGeometry(.03, .0032, 10, 40, Math.PI), steel, 0, .096);
+  },
+  laser(g) { const fx = HollowLaser.createLaser ? HollowLaser.createLaser({ THREE, scene: new THREE.Scene() }) : HollowLaser.create({ THREE, scene: new THREE.Scene() }), it = fx.pickup(); it.traverse(o => { if (o.isMesh) { if (o.material.blending === THREE.AdditiveBlending) o.visible = false; else { o.material.envMap = env; o.material.envMapIntensity = 2.6; if (o.material.color.getHex() === 0x23272b) o.material.color.setHex(0x596067); } } }); g.add(it); },
+  armor(g) {
+    // A steel helmet, and a vest with its plate in front.
+    const cloth = mat(0x59624a, .85, 0), strap = mat(0x3c4333, .9, 0), shell = mat(0x6a7164, .45, .35), B = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 6, r);
+    const vest = new THREE.Group(); vest.position.set(.2, 0, 0); g.add(vest);
+    mesh(vest, B(.3, .33, .07, .03), cloth, 0, -.02, .09); mesh(vest, B(.3, .33, .06, .028), strap, 0, -.02, -.09); for (const s of [-1, 1]) { mesh(vest, B(.075, .05, .24, .02), cloth, s * .095, .155, 0, 0, 0, -s * .12); mesh(vest, B(.05, .16, .2, .02), strap, s * .155, -.09, 0); }
+    mesh(vest, B(.23, .15, .03, .014), mat(0x737b6d, .4, .5), 0, .05, .125); for (let i = 0; i < 3; i++) { mesh(vest, B(.078, .12, .04, .012), strap, (i - 1) * .088, -.105, .135); mesh(vest, B(.08, .036, .046, .01), cloth, (i - 1) * .088, -.06, .137); }
+    const hat = new THREE.Group(); hat.position.set(-.215, -.135, .06); hat.scale.setScalar(1.2); g.add(hat);
+    const dome = mesh(hat, new THREE.SphereGeometry(.14, 64, 40, 0, TAU, 0, Math.PI * .55), shell); dome.scale.set(.92, 1, 1.12); const brim = mesh(hat, ring(.139, .0085), strap, 0, -.02, 0, Math.PI / 2); brim.scale.set(.92, 1.12, 1);
+    for (const s of [-1, 1]) { mesh(hat, B(.018, .05, .11, .008), dark, s * .13, .03, 0); } mesh(hat, B(.05, .05, .02, .008), dark, 0, .075, .135, -.55);
+  },
+  async ride(g, kind) {
+    const gltf = await loader.loadAsync('/public/models/vehicles/' + kind + '.glb'), far = gltf.scene.getObjectByName('far'); if (far) far.removeFromParent();
+    gltf.scene.traverse(o => { if (!o.isMesh) return; const m = o.material; m.envMap = env; if (m.transparent) { m.envMapIntensity = 2; return; } m.metalnessMap = m.roughnessMap = null; m.metalness = Math.min(.25, m.metalness); m.roughness = .6; m.envMapIntensity = 1.7; if (!m.map && m.color.getHex() === 0 && kind === 'pickup') m.color.setRGB(.07, .1, .082); });
+    g.add(gltf.scene);
+  }
+};
+// How each is held to the lens: turned (radians), leant, and from how high it is seen.
+const HOLD = { smoke: [.5, -.3, .22], fire: [.5, -.3, .22], flash: [.5, -.3, .22], frag: [.45, -.24, .2], sticky: [.3, -.62, .12], holy: [.2, -.12, .14], decoy: [-.38, -.06, .16], laser: [.35, -.2, .42], armor: [-.32, 0, .2], pickup: [-.95, 0, .2], scout: [-1.05, 0, .16], gunship: [-1.05, 0, .16] };
+// -> { url: a PNG, sheet.py cuts it out }
+window.shoot = async id => {
+  const [yaw, lean, high] = HOLD[id], g = new THREE.Group(), it = new THREE.Group(), scene = new THREE.Scene(); if (make[id]) await make[id](it); else await make.ride(it, id);
+  it.rotation.z = lean; g.add(it); g.rotation.y = yaw; scene.add(g); scene.updateMatrixWorld(true);
+  for (const [color, power, x, y, z] of [[0xfff1da, 3.6, 2, 3, 3], [0xbfd2e0, 2.4, -3, 2, .6], [0xffd9a6, 1.5, .5, -1.5, 2], [0xffffff, 2.2, .5, 3, -3]]) { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); scene.add(l); }
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x554f48, 1.4));
+  const box = new THREE.Box3(), v = new THREE.Vector3(); it.traverse(o => { if (!o.isMesh || !o.visible) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) box.expandByPoint(v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld)); });
+  const ball = box.getBoundingSphere(new THREE.Sphere()), fov = 18, cam = new THREE.PerspectiveCamera(fov, W / H, .01, 400), far = ball.radius * 1.04 / Math.sin(fov / 2 * Math.PI / 180);
+  cam.position.copy(ball.center).add(new THREE.Vector3(0, Math.sin(high), Math.cos(high)).multiplyScalar(far)); cam.lookAt(ball.center); renderer.render(scene, cam); return { url: renderer.domElement.toDataURL('image/png') };
+};
+window.ready = true;
+</script>

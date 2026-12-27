@@ -24,7 +24,8 @@
     laser: '<circle cx="12" cy="12" r="2.6"/><path d="M12 1.5v5.5m0 10v5.5M1.5 12H7m10 0h5.5M4.6 4.6l3.6 3.6m7.6 7.6 3.6 3.6m0-14.8-3.6 3.6m-7.6 7.6-3.6 3.6"/>',
     melee: '<path d="M4 20 15 9m-3-3 6-3 3 3-3 6m-6-6 6 6M3 17l4 4"/>',
     grenade: '<circle cx="11" cy="14" r="6.5"/><path d="M9 7.5V5h5v2.5M14 5l4-2.5M17 6.5l3 1"/>',
-    seat: '<path d="M7 3v10h9l2 8M7 13l-2 8M7 9h6"/><circle cx="17" cy="5" r="2"/>'
+    seat: '<path d="M7 3v10h9l2 8M7 13l-2 8M7 9h6"/><circle cx="17" cy="5" r="2"/>',
+    store: '<path d="M4.5 8h15l-1.3 13H5.8L4.5 8Zm4 3V6.5a3.5 3.5 0 0 1 7 0V11"/>'
   };
   const HOLD_ACTIONS = new Set(['fire', 'aim', 'sprint', 'crouch']);
   // Dragging a finger that holds one of these also turns the view.
@@ -91,7 +92,7 @@
       ['aim', 'Aim', 'Hold to aim'], ['pause', 'Pause', 'Pause and settings'],
       ['decoy', 'Decoy', 'Throw a noise decoy'], ['map', 'Map', 'Expand map'], ['laser', 'Laser', 'Fire a laser burst'],
       ['melee', 'Bash', 'Gun-butt bash'], ['grenade', 'Frag 2', 'Throw a grenade. Hold to change kind'],
-      ['seat', 'Seat', 'Move to the next free seat']
+      ['seat', 'Seat', 'Move to the next free seat'], ['store', 'Store', 'Open the store']
     ];
     for (const [action, label, accessible] of specs) {
       const button = document.createElement('button');
@@ -105,7 +106,7 @@
       overlay.appendChild(button);
       buttons[action] = button;
     }
-    buttons.seat.hidden = true;
+    buttons.seat.hidden = buttons.store.hidden = true;
     buttons.sprint.hidden = settings.autoSprint;   // the stick sprints
     document.body.appendChild(overlay);
 
@@ -406,7 +407,7 @@
     listen(overlay, 'touchstart', function (event) { if (active) event.preventDefault(); }, { passive: false });
     // No page scroll, pull-to-refresh, pinch or double-tap zoom while the game is under the fingers.
     listen(document, 'touchmove', function (event) {
-      if (active && touch && event.cancelable && !(event.target.closest && event.target.closest('.screen, #voice'))) event.preventDefault();
+      if (active && touch && event.cancelable && !(event.target.closest && event.target.closest('.screen, #voice, #store'))) event.preventDefault();
     }, { passive: false });
     for (const name of ['gesturestart', 'gesturechange', 'gestureend']) listen(document, name, function (event) { if (active && touch) event.preventDefault(); }, { passive: false });
     listen(document, 'dblclick', function (event) { if (active && touch) event.preventDefault(); }, { passive: false });
@@ -453,6 +454,8 @@
           if (buttons.seat.hidden !== hide) buttons.seat.hidden = hide;
           if (data.seat && buttons.seat.dataset.shown !== data.seat) { buttons.seat.dataset.shown = data.seat; buttons.seat.querySelector('span').textContent = data.seat; buttons.seat.setAttribute('aria-label', data.seat + '. Move to the next free seat'); }
         }
+        // store: whether the score store is open; null: there is none on this level.
+        if ('store' in data) { offer('store', data.store !== null); if (toggled.get('store') !== !!data.store) reflectToggle('store', !!data.store); }
         if ('melee' in data && buttons.melee.hidden !== !data.melee) buttons.melee.hidden = !data.melee;
         // grenade: { label: the kind in hand and how many, count: all carried } (null: no grenades in this build).
         if ('grenade' in data) {

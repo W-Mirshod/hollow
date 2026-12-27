@@ -55,3 +55,56 @@
 /* While it is open the things it would lie on step aside: the map, the score (it stands on top now) and the crosshair. Health,
    the gun in hand and what the level says stay where they are. */
 body.shopping .map-frame, body.shopping .hfx-score, body.shopping #cross, body.shopping .field-telemetry { visibility: hidden; }
+
+/* ---------- the way in ---------- */
+/* On a computer its key stands by the score, in place of the little rule. */
+body.has-store:not(.touch-mode) .hfx-score::before { content: "B"; width: auto; height: auto; padding: 3px 6px; border-radius: 2px; background: rgba(236, 231, 219, .18); font: 600 12px/1 "Barlow Condensed", "Arial Narrow", sans-serif; color: #ece7db; text-shadow: none; }
+/* A finger taps the score itself, in the corner beside Pause. */
+body.touch-mode .touch-button.touch-store { right: calc(var(--safe-right) + 48px); top: var(--safe-top); width: 88px; height: 44px; flex-direction: row; justify-content: flex-start; padding: 0 0 0 11px; border-radius: 9px; }
+body.touch-mode .touch-button.touch-store::before { inset: 4px 0; border-radius: 9px; }
+body.touch-mode .touch-store > span { display: none; }
+body.touch-mode.has-store .hfx-layer { --hfx-score-top: calc(var(--safe-top) + 14px); --hfx-score-right: calc(var(--safe-right) + 57px); }
+body.touch-mode.has-store .hfx-score-cap, body.touch-mode.has-store .hfx-score::before { display: none; }
+body.touch-mode.has-store .hfx-score-value { font-size: 15px; }
+
+/* ---------- under a finger ---------- */
+/* No keys, no pointer, no list of what pays; the hands leave the sticks while they shop, so those step aside. */
+body.touch-mode #store kbd, body.touch-mode .store-pays { display: none; }
+body.shopping #touchControls { visibility: hidden; }
+body.touch-mode .store-shut { display: grid; place-items: center; top: var(--safe-top); right: var(--safe-right); min-width: 60px; height: 40px; padding: 0 12px; border-radius: 9px; background: rgba(7, 10, 9, .6); box-shadow: inset 0 0 0 1px rgba(236, 231, 219, .25); }
+@media (max-height: 520px) and (orientation: landscape) {
+  /* A phone on its side: all six columns, below the health bar, still open down the middle. */
+  body.touch-mode #store { --gap: 4px; --tile-w: min(150px, calc((100vw - var(--safe-left) - var(--safe-right) - 9vw - 16px) / 6)); --tile-h: calc((100vh - var(--safe-top) - 58px - 20px - 24px - 8px) / 6); font-size: 13px; }
+  body.touch-mode .store-side { top: calc(var(--safe-top) + 56px); }
+  body.touch-mode .store-column h3 { height: 16px; font-size: 13px; }
+  body.touch-mode .store-name { left: 6px; top: 3px; right: 4px; }
+  body.touch-mode .store-price { right: 6px; bottom: 3px; font-size: 15px; }
+  body.touch-mode .store-note { right: 6px; bottom: 18px; font-size: 11px; }
+  body.touch-mode .store-pic { height: 58%; }
+  body.touch-mode .store-say { top: 6px; width: calc(100vw - 420px); font-size: 14px; gap: 0 8px; }
+  body.touch-mode .store-purse b { font-size: 24px; }
+  body.touch-mode .store-purse small { font-size: 13px; }
+}
+@media (orientation: portrait) {
+  /* Held upright: one kind under the other, three things to a row, and it scrolls where it must. */
+  body.touch-mode #store { --gap: 5px; --tile-h: 46px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; font-size: 14px; }
+  body.touch-mode .store-side, body.touch-mode .store-side.store-right { position: static; display: block; margin: 0 var(--safe-right) 0 var(--safe-left); }
+  body.touch-mode .store-side:first-of-type { padding-top: calc(var(--safe-top) + 104px); }
+  body.touch-mode .store-side.store-right { padding-bottom: 24px; }
+  body.touch-mode .store-column { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: auto; margin-bottom: 4px; }
+  body.touch-mode .store-column h3 { grid-column: 1 / -1; height: 17px; }
+  body.touch-mode .store-name { left: 6px; top: 3px; right: 4px; }
+  body.touch-mode .store-price { right: 6px; bottom: 3px; font-size: 16px; }
+  body.touch-mode .store-note { right: 6px; bottom: 19px; font-size: 11px; }
+  body.touch-mode .store-pic { height: 60%; }
+  body.touch-mode.shopping #ammo { visibility: hidden; }
+  body.touch-mode .store-tile { touch-action: pan-y; }
+  body.touch-mode .store-say { position: absolute; top: calc(var(--safe-top) + 50px); width: calc(100vw - 36px); font-size: 15px; }
+  body.touch-mode .store-purse b { font-size: 26px; }
+}
+
+/* A boss is on its way and everybody is whole again: the health bar says so. */
+.vital-health.healed .bar i, .vital-health.healed .bar > * { animation: store-healed 1.1s ease-out 2; }
+.vital-health.healed #healthText { color: #b8f0a8; }
+@keyframes store-healed { 0% { filter: brightness(2.2) saturate(1.4); } 100% { filter: none; } }
+@media (prefers-reduced-motion: reduce) { .vital-health.healed .bar i, .vital-health.healed .bar > * { animation: none; } }

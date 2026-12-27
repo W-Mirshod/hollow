@@ -151,6 +151,7 @@ skipHidden(scene);for(const name of ['vehicles','ordnance','arsenal'])skipHidden
 // The score store (store.js): creatures pay for their deaths, B opens it over the running game, and nothing useful lies about
 // on any map. ?store=0 keeps the old rules: guns, ammunition, medicine and cars lying about, and no store.
 const STORE=window.HollowStore&&new URLSearchParams(location.search).get('store')!=='0'?window.HollowStore:null;
+let shop=null;document.body.classList.toggle('has-store',!!STORE);
 if(STORE)window.HollowPlain?.bare?.();
 // How often each boss has fallen on this level, when health last came back because one was on its way, and whether somebody
 // who was down at that moment is still to get theirs (bossComes, bossFalls).
@@ -873,7 +874,7 @@ function openHooks(own){
   return Object.assign({
     get renderer(){return renderer;},   // (another one after a lost device)
     THREE,TSL:window.TSL,scene,camera,sky,lights:{hemi,sun:moon},lin,untone,physical,setLight,label:worldLabel,
-    quality:()=>qualityLevel,tier,
+    quality:()=>qualityLevel,tier,store:!!STORE,
     audio:()=>AC?{ac:AC,out:worldBus,noise:noiseBuf}:null,
     voice:(kind,cue,x,y,z,volume,species)=>sVoice(kind,cue,x,y,z,volume,species),
     local:()=>({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw}),
@@ -2920,7 +2921,7 @@ const controls=window.HollowControls?HollowControls.create({canvas,onAction:inpu
   onGuns:(phase,x,t,side)=>gunPicker?.hand(phase,x,t,side),haptics:preferences.vibration,fullscreen:preferences.fullscreen}):null;
 // On a phone, the tap that starts or resumes play also asks for the full screen (and, on Android, landscape).
 function lock(){if(controls?controls.touch:IS_TOUCH){controls?.immersive();return;}try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}
-function showScreen(id){renderRequested=true;['name','menu','pause','dead','win','coop','coopEnd','descend'].forEach(s=>$(s).hidden=s!==id);$('hud').hidden=!(id===null&&state==='play');
+function showScreen(id){renderRequested=true;if(id!==null&&shopOpen())shopToggle(false);['name','menu','pause','dead','win','coop','coopEnd','descend'].forEach(s=>$(s).hidden=s!==id);$('hud').hidden=!(id===null&&state==='play');
   // A button that closed its own screen keeps focus until the browser's next focus fix-up (a whole frame on slow GPUs),
   // and the key handler ignores buttons: release it now so the next key reaches the game.
   const f=document.activeElement;if(f&&f!==document.body&&f.closest('[hidden]')&&f.blur)f.blur();}
@@ -4501,22 +4502,23 @@ function bossFalls(type){
 const gunAt=id=>weaponDefs.findIndex(w=>w.id===id);
 const storeHas={purse:0,ride:'',owned:id=>!!owned[gunAt(id)],spare:id=>{const i=gunAt(id);return i===weaponIndex?reserve:weapons[i].reserve;},
   count:id=>id==='decoy'?decoys:id==='laser'?lasers:id==='armor'?P.armor:grenades[id]||0};
-let shop=null,shopT=0,shopKnown=false,shopHinted=false;
+let shopT=0,shopKnown=false,shopHintAt=-99;
 try{shopKnown=localStorage.getItem('hollow.store.known')==='1';}catch(e){}
-const shopOpen=()=>!!shop&&shop.open;
+function shopOpen(){return !!shop&&shop.open;}
 // Made while a level is made ready behind its curtain, so that the first press of B has nothing to build.
 function shopMake(){
   if(shop||!STORE)return;
   shop=STORE.create({root:$('store'),guns:weaponDefs.map(w=>w.id),onBuy:storeBuy,onClose:()=>shopToggle(false)});shopSync();
 }
-function shopSync(){storeHas.purse=purse();shop.sync(storeHas,storeLevel());}
+const shopHas=()=>{storeHas.purse=purse();storeHas.plate=tier().armor;return storeHas;};
+function shopSync(){shop.sync(shopHas(),storeLevel());}
 function shopToggle(on=!shopOpen()){
   if(!STORE||on===shopOpen())return;
   if(on){
     if(state!=='play'||cinematic()||downRec&&downRec.down||carryPeer&&!carryVeh)return;
     shopMake();if(mapExpanded)inputAction('map',true);
     aiming=false;mouseDown=false;fireQueued=false;useHeld=false;shopT=0;rideLook(true);shopSync();
-    if(!shopKnown){shopKnown=true;try{localStorage.setItem('hollow.store.known','1');}catch(e){}}
+    if(!shopKnown){shopKnown=true;try{localStorage.setItem('hollow.store.known','1');}catch(e){}if(simulationTime-shopHintAt<5)hud.banner('');}
   }
   shop.toggle(on,document.pointerLockElement===canvas);document.body.classList.toggle('shopping',on);sMetal(0,on?420:300,.05);
 }
@@ -4525,7 +4527,7 @@ function shopStep(dt){
   if(!STORE)return;
   if(!shopOpen()){
     // Once, when the first gun can be paid for and nobody here has opened the store yet: which key it is.
-    if(!shopKnown&&!shopHinted&&state==='play'&&!cinematic()&&purse()>=STORE.CHEAPEST){shopHinted=true;
+    if(!shopKnown&&shopHintAt<0&&state==='play'&&!cinematic()&&purse()>=STORE.CHEAPEST){shopHintAt=simulationTime;
       hud.banner((controls?controls.touch:IS_TOUCH)?'TAP YOUR SCORE':'PRESS B',{tone:'objective',kicker:'Your points buy guns',duration:5});}
     return;
   }
@@ -4535,8 +4537,8 @@ function shopStep(dt){
 function storeBuy(id){
   if(!STORE||state!=='play'||downRec&&downRec.down)return null;
   const it=STORE.ITEMS[id];if(!it)return null;
-  storeHas.purse=purse();if(it.sort==='ride')storeHas.ride=rideWhy(id,true);
-  const o=STORE.offer(id,storeHas),sold=STORE.sells(o)&&(it.sort!=='ride'||orderRide(id));
+  if(it.sort==='ride')storeHas.ride=rideWhy(id,true);
+  const o=STORE.offer(id,shopHas()),sold=STORE.sells(o)&&(it.sort!=='ride'||orderRide(id));
   if(sold){
     spent+=o.price;
     if(it.sort==='gun'){const i=gunAt(id);
@@ -5538,7 +5540,7 @@ function updateHUD(){
     put($('horrorCaption'),'text',String(active?captionText:''));
     put($('escapeStatus'),'text',String(active&&exitPowered&&!exitOpen&&!bossHolds()?Math.ceil(exitRelease)+'s':''));
     document.body.classList.toggle('reading-record',active&&captionT>0&&captionText[0]!=='[');
-  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,melee:!!AR,grenade:ORD?{label:`${ORD.GRENADES[grenadeKind].short} ${grenades[grenadeKind]||0}`,count:grenadeCount()}:null,seat:ride?`Seat ${ride.seat+1}/${VEH.seatCount(ride.kind)}`:null,gun:w.name});
+  if(controls)controls.update({active,state,torchOn,canInteract:!!interaction,decoys,lasers,mapExpanded,store:STORE?shopOpen():null,melee:!!AR,grenade:ORD?{label:`${ORD.GRENADES[grenadeKind].short} ${grenades[grenadeKind]||0}`,count:grenadeCount()}:null,seat:ride?`Seat ${ride.seat+1}/${VEH.seatCount(ride.kind)}`:null,gun:w.name});
   if(!active)return;
   aboveGroundHUD();
   if(isEclipse())eclipseHUD();

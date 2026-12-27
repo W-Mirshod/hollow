@@ -22,9 +22,9 @@
     // The Eclipse
     zombie: 60, crawler: 70, skull: 70, ghoul: 100, burnt: 120, wraith: 120, stonewing: 140, fiend: 150, maw: 200, colossus: 1500,
     // the night town
-    hound: 90, grinner: 100, lurker: 120, mimic: 150, brute: 2000,
+    hound: 100, grinner: 140, lurker: 160, mimic: 200, brute: 2000,
     // Blood Eclipse
-    shade: 130, eclipsed: 3000,
+    shade: 60, eclipsed: 3000,
     // the Hollow Heart
     drowned: 110, ashen: 140, ringer: 160, mother: 5000,
     // the wards, and the one that follows
@@ -59,20 +59,20 @@
   const ITEMS = Object.freeze({
     flare: gun('Flare pistol', 300, 8, 100, 'Sets one alight and draws the rest to it'),
     magnum: gun('Revolver', 500, 36, 200, 'Six heavy rounds. Slow and sure'),
-    nailgun: gun('Nail gun', 600, 180, 200, 'Quiet and quick, for close work'),
-    smg: gun('Submachine gun', 900, 192, 250, 'Light and very fast. Fits a driver\'s hand'),
-    coach: gun('Coach gun', 800, 24, 250, 'Two barrels at once, from very near'),
-    shotgun: gun('Pump shotgun', 1000, 30, 250, 'Clears whatever stands before you'),
-    auto: gun('Auto shotgun', 3000, 48, 450, 'Twelve shells as fast as you hold it'),
-    crossbow: gun('Crossbow', 700, 20, 200, 'Without a sound. Take your bolts back'),
-    rifle: gun('Carbine', 1400, 150, 300, 'Good at any distance'),
-    marksman: gun('Marksman rifle', 1600, 25, 300, 'One round each, from far away'),
-    barrett: gun('Anti-materiel rifle', 3500, 20, 500, 'Goes through three of them in a row'),
-    flamer: gun('Flamethrower', 2600, 270, 400, 'Nine metres of burning fuel'),
-    lmg: gun('Light machine gun', 2800, 300, 450, 'A hundred rounds before it needs you'),
-    launcher: gun('Grenade launcher', 3600, 18, 600, 'Six shells that burst where they land'),
-    rpg: gun('Rocket launcher', 4200, 6, 700, 'One rocket. Stand well back'),
-    minigun: gun('Minigun', 5000, 450, 700, 'Six barrels. Heavy to carry'),
+    nailgun: gun('Nail gun', 700, 180, 200, 'Quiet and quick, for close work'),
+    smg: gun('Submachine gun', 1000, 192, 250, 'Light and very fast. Fits a driver\'s hand'),
+    coach: gun('Coach gun', 900, 24, 250, 'Two barrels at once, from very near'),
+    shotgun: gun('Pump shotgun', 1200, 30, 250, 'Clears whatever stands before you'),
+    auto: gun('Auto shotgun', 4500, 48, 450, 'Twelve shells as fast as you hold it'),
+    crossbow: gun('Crossbow', 800, 20, 200, 'Without a sound. Take your bolts back'),
+    rifle: gun('Carbine', 1500, 150, 300, 'Good at any distance'),
+    marksman: gun('Marksman rifle', 1800, 25, 300, 'One round each, from far away'),
+    barrett: gun('Anti-materiel rifle', 4000, 20, 500, 'Goes through three of them in a row'),
+    flamer: gun('Flamethrower', 3500, 270, 400, 'Nine metres of burning fuel'),
+    lmg: gun('Light machine gun', 4000, 300, 450, 'A hundred rounds before it needs you'),
+    launcher: gun('Grenade launcher', 5000, 18, 600, 'Six shells that burst where they land'),
+    rpg: gun('Rocket launcher', 5500, 6, 700, 'One rocket. Stand well back'),
+    minigun: gun('Minigun', 8000, 450, 700, 'Six barrels. Heavy to carry'),
     smoke: thing('grenade', 'Smoke', 100, 3, 'They lose you inside it'),
     flash: thing('grenade', 'Flashbang', 150, 3, 'Whatever sees it stands blind'),
     frag: thing('grenade', 'Frag grenade', 200, 4, 'Two seconds, then six metres of it'),
@@ -80,9 +80,9 @@
     sticky: thing('grenade', 'Sticky bomb', 300, 3, 'Holds on to what it hits'),
     holy: thing('grenade', 'Saint\'s light', 500, 2, 'They cannot stand in it'),
     decoy: thing('decoy', 'Decoy', 100, 5, 'Makes a noise somewhere else'),
-    laser: thing('laser', 'Laser burst', 600, 5, 'Everything within eight metres, once'),
+    laser: thing('laser', 'Laser burst', 750, 5, 'Everything within eight metres, once'),
     armor: thing('armor', 'Armour', 1000, 100, 'Takes the next hundred for you'),
-    pickup: thing('ride', 'Pickup truck', 1200, 0, 'Four seats, set down beside you'),
+    pickup: thing('ride', 'Pickup truck', 1500, 0, 'Four seats, set down beside you'),
     scout: thing('ride', 'Scout helicopter', 3500, 0, 'Four seats and a door gun'),
     gunship: thing('ride', 'Gunship', 7000, 0, 'Nose gun and eight rockets')
   });
@@ -99,11 +99,12 @@
   const FULL = 2;      // boxes of spare rounds from which a gun takes no more
 
   // have: { purse, owned(id), spare(id) (rounds besides the magazine), count(id) (grenades, charges, decoys, armour),
-  // ride: '' or why no car can be set down here }. Writes into `out` and returns it:
+  // plate: what armour costs on this level (difficulty.js `armor`), ride: '' or why no car can be set down here }. Writes into
+  // `out` and returns it:
   //   does   buy | rounds | full | no        price        need   points still missing (0: it can be had)
   function offer(id, have, out = {}) {
     const it = ITEMS[id]; out.id = id; out.does = 'buy'; out.price = 0; out.need = 0; out.why = ''; if (!it) { out.does = 'no'; return out; }
-    out.price = it.price;
+    out.price = id === 'armor' && have.plate || it.price;
     if (it.sort === 'gun' && have.owned(id)) { out.price = it.ammo; out.does = have.spare(id) >= it.rounds * FULL ? 'full' : 'rounds'; }
     else if (it.sort === 'ride') { if (have.ride) { out.does = 'no'; out.why = have.ride; } }
     else if (it.most && have.count(id) >= it.most) out.does = 'full';
