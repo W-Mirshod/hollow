@@ -15,6 +15,9 @@
 //     = 4, one more in the seams; the relief comes from the colour's own height there. Standing water reads the noise
 //     once more for the clouds it mirrors, but its bed has no second ground: 7. Only along the very edge of a water, a
 //     hand's breadth, do both meet: 9. The sun's shadow is extra;
+//   - what does nothing at a spot is passed over there: ruts off the tracks, patches and cracks off the asphalt, ripples
+//     off the water. A fetch inside a branch must be told how wide a pixel is, which slows some chips to a quarter; where
+//     four neighbouring pixels agree on the ground it is asked for the plain way instead (`shares()` in floor.js);
 //   - blades stand in patches of 4 m, dealt out round the eye in rings of falling detail, one instanced draw a ring. The
 //     vertex shader reads the masks and decides what a blade is, so grass, sedge and wheat share the triangles.
 //     The list of patches in view is dealt again only when the eye has moved or turned a little (some microseconds).

@@ -106,6 +106,7 @@ Each is `P.<name>(env)` with `env = { THREE, TSL, renderer, scene, camera, land,
 - `sky.js` also returns `recipe(night) -> { hemi: { sky, ground, intensity }, sun: { color, intensity, dir }, fog: { color, density }, exposure }` (linear colours as `[r, g, b]`). The game owns the lights and applies it.
 - **Precision:** the renderer works model-view matrices out in 64 bits (`renderer.highPrecision`). Keep meshes centred near the eye and place vertices relative to them. Never feed large world coordinates to `sin`, `fract` or texture coordinates in a shader: wrap them on the CPU to a period first.
 - A very large triangle right under the eye loses its interpolation: ground meshes need small faces near the eye that widen with distance.
+- **Light:** all worlds light their surfaces with the short light of `stream.js` (`plain.brisk()` for shapes, `plain.spread()` for grounds, `plain.blades()` for grass), which works out only what these worlds have: one sky light, one light probe, the sun or moon with its shadow, and the few lamps of a gun flash. It checks the scene first (`known()`); with any other kind of light in it, everything falls back to three.js's own light, which looks the same and costs a third more. So add no other kind without teaching it there.
 - Everything on the CPU per frame must stay under 0.3 ms each. Nothing is allocated per frame.
 - All shaders are built once at load: never change defines, add lights or swap materials while playing.
 
