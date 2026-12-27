@@ -53,7 +53,10 @@ test('a run starts with an endless pistol and nothing lying about; every kill pa
   await points(page,3000);const had=await page.evaluate(()=>{const T=HollowTest;for(const id of ['smg','armor','frag'])if(!T.store('buy',id).sold)throw new Error('not sold: '+id);T.health(20);return T.store().purse;});
   await page.evaluate(()=>{const g=HollowEclipse.GATE;HollowTest.eclipse().settle();HollowTest.pose({x:g.x,z:g.z-8});});
   await page.waitForFunction(()=>HollowGame.snapshot().floorCode==='L2',null,{timeout:150000});await playing(page);
-  const next=await now(page);expect(next).toMatchObject({floor:'L2',gun:'smg',armor:100,health:100,purse:had,frags:1});
+  const there={floor:'L2',gun:'smg',armor:100,health:100,purse:had,frags:1};expect(await now(page)).toMatchObject(there);
+  // They are still there after a reload and Continue.
+  await page.reload();await page.waitForFunction(()=>!!window.HollowTest);await expect(page.locator('#continueBtn')).toHaveText('Continue L2');await page.locator('#continueBtn').click();await playing(page);
+  expect(await now(page)).toMatchObject(there);
 });
 
 test('B opens the store over the running game: the pointer and two digits buy, the survivor can walk, B and Pause close it',async({page})=>{

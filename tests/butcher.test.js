@@ -24,7 +24,7 @@ test('his numbers: the table\'s, every blow seen coming, never the end of a heal
   let last = null;
   for (const T of D.TIERS) for (const players of [1, 2, 4]) {
     const b = C.butcherOf(T, players), [one, two, end] = b.blows; assert.equal(b.hp, D.boss(T, K, players).hp); if (players === 1) assert.equal(b.hp, T.boss.hp);
-    assert.ok(Math.abs(b.damage * T.hurt - T.boss.blow) < 1e-9); assert.ok(b.damage * T.hurt < 100); assert.ok(one >= .6, `${T.name}: ${one} s to see it coming`); assert.ok(two - one > T.breath, `${T.name}: the second chop would not count`); assert.ok(b.cooldown > end && end > two);
+    assert.ok(Math.abs(b.damage * D.hurt(T, players) - T.boss.blow) < 1e-9); assert.ok(b.damage * D.hurt(T, players) < 100); assert.ok(one >= .6, `${T.name}: ${one} s to see it coming`); assert.ok(two - one > T.breath, `${T.name}: the second chop would not count`); assert.ok(b.cooldown > end && end > two);
     if (players > 1) continue; if (last) { assert.ok(b.hp > last.hp && b.damage * T.hurt > last.blow && b.down < last.down && b.cooldown < last.cooldown); } last = { ...b, blow: b.damage * T.hurt };
   }
   assert.equal(C.butcherOf(D.at(2)).down, K.down);

@@ -21,7 +21,7 @@ test('the Congregation has the health and the blow of the level’s place, and m
   for (const [place, tier] of TIERS) for (const players of [1, 3]) {
     const it = await third(tier, { players }); it.until(() => it.boss(), 20); const e = it.boss();
     assert.equal(e.maxHp, Math.round(tier.boss.hp * (1 + .4 * (players - 1))), 'place ' + place);
-    assert.ok(Math.abs(e.stats.damage * tier.hurt - tier.boss.blow) < 1e-9 && tier.boss.blow < 100, 'one blow never kills a healthy survivor');
+    assert.ok(Math.abs(e.stats.damage * D.hurt(tier, players) - tier.boss.blow) < 1e-9 && tier.boss.blow < 100, 'one blow never kills a healthy survivor');
   }
 });
 

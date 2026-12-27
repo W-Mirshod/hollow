@@ -183,7 +183,7 @@ const comes = (L, what) => L.events.filter(v => v.type === 'boss' && v.what === 
 test('the Eclipsed: health and blow by the place in the run, and one blow never kills whoever is whole', () => {
   for (const tier of EVERY) for (const n of [1, 3]) {
     const L = duel(tier, { more: Array.from({ length: n - 1 }, (_, i) => survivor(300 + i, 200, { id: 'p' + i, local: false })) }), more = 1 + .4 * (n - 1);
-    assert.equal(L.e.hp, Math.round((tier.boss ? tier.boss.hp : 70) * more), named(tier)); assert.equal(L.e.max, L.e.hp); const lost = L.e.stats.damage * tier.hurt; assert.ok(Math.abs(lost - (tier.boss ? tier.boss.blow : 52)) < 1e-9); assert.ok(lost < 100);
+    assert.equal(L.e.hp, Math.round((tier.boss ? tier.boss.hp : 70) * more), named(tier)); assert.equal(L.e.max, L.e.hp); const lost = L.e.stats.damage * D.hurt(tier, n); assert.ok(Math.abs(lost - (tier.boss ? tier.boss.blow : 52)) < 1e-9); assert.ok(lost < 100);
   }
   assert.equal(K.hp, 70); assert.equal(K.damage, 52);
 });
