@@ -260,8 +260,8 @@
     function useShadow(on) {
       const light = env.lights.sun, spec = on && sunShade ? SHADOW[env.quality()] : null;
       light.castShadow = !!spec; shadeX = shadeZ = 1e9;
-      if (spec) { sunShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; }
-      else { light.shadow.autoUpdate = true; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
+      if (spec) { sunShade.set(...spec); light.shadow.bias = -.0004; light.shadow.normalBias = spec[0] > 1024 ? .05 : .08; light.shadow.autoUpdate = false; light.shadow.needsUpdate = true; light.shadow.filterNode = plain?.thrift?.() || null; }
+      else { light.shadow.autoUpdate = true; light.shadow.filterNode = null; light.target.position.set(0, 0, 0); light.target.updateMatrixWorld(); }
     }
     function castShadows(me) {
       const light = env.lights.sun;

@@ -244,7 +244,7 @@
         return col;
       })();
       m.normalNode = cameraViewMatrix.mul(vec4(gN, 0)).xyz; m.roughnessNode = gR; m.emissiveNode = gE;
-      return m;
+      return plain.spread ? plain.spread(m, { normal: gN, gloss: gS, glow: gE }) : m;
     }
     // Faces of a hand's breadth under the eye, widening with distance to 2.6 km (one huge face right under the eye loses its precision).
     function mesh() {

@@ -45,9 +45,9 @@
   // lean, flashes: see sober(). bare: see bare(); shapes without relief too. shadows: whether anything casts one. fine: texels a metre of the lamps' light. A realm may
   // have its own (def.tiers).
   const TIERS = Object.freeze({
-    high: Object.freeze({ range: 1, lod: [9, 26], near: 64, view: 440, slip: 1.5, most: 7e5, tile: 1024, atlas: 512, lamps: 160, room: 8192, speck: 2.5, shadows: true, fine: 2 }),
-    medium: Object.freeze({ range: .82, lod: [6.5, 19], near: 50, view: 380, slip: 2.5, most: 4.2e5, tile: 1024, atlas: 512, lamps: 120, room: 6144, speck: 3, shadows: true, fine: 2 }),
-    low: Object.freeze({ range: .62, lod: [0, 11], near: 22, view: 300, slip: 4, most: 1.4e5, tile: 512, atlas: 256, lamps: 60, room: 3072, speck: 4, shadows: false, fine: 1 })
+    high: Object.freeze({ range: 1, lod: [9, 26], near: 64, view: 440, slip: 1.5, most: 7e5, tile: 1024, atlas: 512, lamps: 160, room: 8192, speck: 2.5, shadows: true, fine: 2, lean: true }),
+    medium: Object.freeze({ range: .82, lod: [6.5, 19], near: 50, view: 380, slip: 2.5, most: 4.2e5, tile: 1024, atlas: 512, lamps: 120, room: 6144, speck: 3, shadows: true, fine: 2, lean: true }),
+    low: Object.freeze({ range: .62, lod: [0, 11], near: 22, view: 300, slip: 4, most: 1.4e5, tile: 512, atlas: 256, lamps: 60, room: 3072, speck: 4, shadows: false, fine: 1, lean: true })
   });
   const ONES = 9e4;                                  // corners (three a triangle) kept for what is there once only
   const BUDGET = 1.5;                                // milliseconds a frame for taking in blocks and painting their ground
@@ -421,53 +421,57 @@
     // turned away from it, the beat of lamps that burn steadily. A world with a light it does not know (a lantern with a
     // shadow) gets sober()'s. on: what stands() handed over. relief: the normal's x and y, 0..1 (a node), or null. metal: how much of one it
     // is, or null. glow: what it gives off by itself, and beats: how much of that beats with the lamps. thin: whether it stands through the fog.
-    const lensU = uniform(new THREE.Vector3()).onObjectUpdate(({ camera, object }, u) => { const a = camera.matrixWorld.elements, b = object.matrixWorld.elements; u.value.set(a[12] - b[12], a[13] - b[13], a[14] - b[14]); });    // the camera, from the local origin
-    function brisk(m, { on, relief = null, metal = null, glow, beats = null, thin = false }) {
-      const { cameraPosition, cameraViewMatrix, diffuseColor, inverseSqrt, max, min, abs, dFdx, dFdy, If } = TSL, one = float(1), R = on.from, setupVariants = m.setupVariants, setupLighting = m.setupLighting, setupFog = m.setupFog, air = {};
-      const passes = l => (l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map && !l.colorNode;
-      const known = builder => { let sun = 0; const c = builder.context; return !builder.environmentNode && !c.ambientOcclusion && !c.getGI && builder.lightsNode.getBuiltinLights().every(l => passes(l) || l.isLampField || l.isHemisphereLight || l.isDirectionalLight && !sun++ && (!l.castShadow || l.shadow.filterNode)); };
-      m.setupVariants = builder => { if (known(builder)) m.clearAir = air; else { m.clearAir = true; setupVariants.call(m, builder); } };
-      // where the sun's shadow falls: from the way from the eye straight to the place in its picture
-      const spot = new THREE.Matrix4(), step = new THREE.Matrix4(); let shaded = null;
-      const spotOf = shadow => shaded || (shaded = uniform(spot).setGroup(TSL.renderGroup).onRenderUpdate(({ camera }) => {
+    // A ground knows its own normal (in the world, a node): then `normal` is that, and relief is not asked. gloss: how much of a sheen it has, 0..1, or null for all of it.
+    const passes = l => (l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map && !l.colorNode;
+    const known = builder => { let sun = 0; const c = builder.context; return !builder.environmentNode && !c.ambientOcclusion && !c.getGI && builder.lightsNode.getBuiltinLights().every(l => passes(l) || l.isLampField || l.isHemisphereLight || l.isDirectionalLight && !sun++ && (!l.castShadow || l.shadow.filterNode)); };
+    // Where the sun's shadow falls: from the way from the eye, R, straight to the place in the shadow's picture.
+    const spots = new WeakMap(), step = new THREE.Matrix4(), shades = (builder, sun) => sun.castShadow && builder.object.receiveShadow && renderer.shadowMap.enabled;
+    const spotOf = shadow => {
+      let u = spots.get(shadow); if (u) return u; const spot = new THREE.Matrix4();
+      spots.set(shadow, u = uniform(spot).setGroup(TSL.renderGroup).onRenderUpdate(({ camera }) => {
         const e = camera.matrixWorld.elements, s = spot.multiplyMatrices(shadow.matrix, step.makeTranslation(e[12], e[13], e[14])).elements, b = renderer.reversedDepthBuffer ? -shadow.bias : shadow.bias;
         for (let i = 0; i < 16; i += 4) { s[i + 1] = s[i + 3] - s[i + 1]; s[i + 2] += b * s[i + 3]; } return spot;
-      }));
+      })); return u;
+    };
+    const inShade = (shadow, R, N) => spotOf(shadow).mul(vec4(R.add(N.mul(TSL.reference('normalBias', 'float', shadow).setGroup(TSL.renderGroup))), 1)).xyz;
+    // How much of the sun arrives (a node). The engine's own node stays, since it is what has the picture taken; only the way there is ours.
+    function shadeOn(builder, m, sun, place) {
+      const c = builder.context, was = c.materialLightings; c.materialLightings = []; const node = builder.lightsNode.getLightNodes(builder).find(n => n.light === sun); c.materialLightings = was;
+      node.setupShadow(builder); const { shadow } = sun, by = node.shadowNode, placed = by.setupShadowPosition, one = float(1);
+      if (!by.brisk) { by.brisk = true; by.setupShadowPosition = function (b) { if (!b.material.receivedShadowNode) placed.call(this, b); }; }
+      m.receivedShadowNode = () => {
+        const at = place().toVar(), open = shadow.filterNode({ depthTexture: shadow.map.depthTexture, shadowCoord: at, shadow }), inside = at.x.greaterThanEqual(0).and(at.x.lessThanEqual(1)).and(at.y.greaterThanEqual(0)).and(at.y.lessThanEqual(1)).and(at.z.lessThanEqual(1));
+        return mix(one, inside.select(open, one), TSL.reference('intensity', 'float', shadow).setGroup(TSL.renderGroup));
+      };
+      return by;
+    }
+    const lensU = uniform(new THREE.Vector3()).onObjectUpdate(({ camera, object }, u) => { const a = camera.matrixWorld.elements, b = object.matrixWorld.elements; u.value.set(a[12] - b[12], a[13] - b[13], a[14] - b[14]); });    // the camera, from the local origin
+    function brisk(m, { on, relief = null, normal = null, gloss = null, metal = null, glow, beats = null, thin = false }) {
+      const { cameraPosition, cameraViewMatrix, diffuseColor, inverseSqrt, max, min, abs, dFdx, dFdy, If } = TSL, one = float(1), R = on.from, setupVariants = m.setupVariants, setupLighting = m.setupLighting, setupFog = m.setupFog, air = {};
+      m.setupVariants = builder => { if (known(builder)) m.clearAir = air; else { m.clearAir = true; setupVariants.call(m, builder); } };
       m.setupLighting = builder => {
         if (!known(builder)) return setupLighting.call(m, builder);
         const all = builder.lightsNode.getBuiltinLights(), L = lightsAbove(all), lamp = all.find(l => l.isLampField), sun = all.find(l => l.isDirectionalLight), base = diffuseColor.rgb;
-        const far = R.length().toVar(), V = R.div(far).negate().toVar(), P = R.add(cameraPosition).toVar(), N0 = on.way.normalize().toVar();
+        const far = R.length().toVar(), V = R.div(far).negate().toVar(), P = R.add(cameraPosition).toVar(), N0 = (normal || on.way.normalize()).toVar();
         Object.assign(air, { y: P.y, z: cameraViewMatrix.mul(vec4(R, 0)).z, far });
-        const bend = max(abs(dFdx(N0)), abs(dFdy(N0))).toVar(), rough = min(float(m.roughnessNode).add(max(bend.x, max(bend.y, bend.z))), 1), a = rough.mul(rough).toVar(), a2 = a.mul(a).toVar();
+        const bend = normal ? null : max(abs(dFdx(N0)), abs(dFdy(N0))).toVar(), rough = bend ? min(float(m.roughnessNode).add(max(bend.x, max(bend.y, bend.z))), 1) : float(m.roughnessNode).max(.0525), a = rough.mul(rough).toVar(), a2 = a.mul(a).toVar();
         let N = N0;
         if (relief) {
           const px = dFdx(R), py = dFdy(R), ux = dFdx(uv()).toVar(), uy = dFdy(uv()).toVar(), c1 = py.cross(N0).toVar(), c2 = N0.cross(px).toVar(), T = c1.mul(ux.x).add(c2.mul(uy.x)).toVar(), B = c1.mul(ux.y).add(c2.mul(uy.y)).toVar(), d = relief.mul(2).sub(1).toVar();
           N = T.mul(d.x).add(B.mul(d.y)).mul(inverseSqrt(max(max(T.dot(T), B.dot(B)), 1e-30))).add(N0.mul(TSL.sqrt(max(.02, one.sub(d.dot(d)))))).normalize().toVar();
         }
-        const side = N.dot(V).toVar(), nv = side.clamp().toVar(), lit = vec3(0).toVar(), shine = vec3(0).toVar(), F0 = metal ? mix(vec3(.04), base, metal).toVar() : vec3(.04);
+        const side = N.dot(V).toVar(), nv = side.clamp().toVar(), lit = vec3(0).toVar(), shine = vec3(0).toVar(), dull = gloss ? vec3(.04).mul(gloss) : vec3(.04), F0 = metal ? mix(dull, base, metal).toVar() : dull, edge = gloss ? vec3(gloss) : vec3(1);
         // light that comes along the way D (GGX with Schlick's edge, as in sober(); the way half between D and V is never made:
         // how far N and V are from it follows from what is known)
         const from = (D, light, turned = N.dot(D).toVar()) => {
           const nl = turned.clamp().toVar(), c = V.dot(D).add(1).toVar(), half = inverseSqrt(max(c.mul(2), 1e-6)).toVar(), nh = turned.add(side).mul(half).clamp().toVar(), k = one.sub(c.mul(half).min(1)).toVar(), k2 = k.mul(k).toVar(), f = k2.mul(k2).mul(k).toVar(), d = nh.mul(nh).mul(a2.sub(1)).add(1).toVar(), I = light.mul(nl).toVar();
-          lit.addAssign(I.mul(one.sub(f))); shine.addAssign(I.mul(a2.mul(.5 / Math.PI).div(d.mul(d).mul(max(1e-4, mix(nl.mul(nv).mul(2), nl.add(nv), a))))).mul(mix(F0, vec3(1), f)));
+          lit.addAssign(I.mul(one.sub(gloss ? f.mul(gloss) : f))); shine.addAssign(I.mul(a2.mul(.5 / Math.PI).div(d.mul(d).mul(max(1e-4, mix(nl.mul(nv).mul(2), nl.add(nv), a))))).mul(mix(F0, edge, f)));
         };
         if (sun) {
           const turned = N.dot(L.way).toVar();
           If(turned.greaterThan(0), () => {
-            let light = L.sun;
-            if (sun.castShadow && builder.object.receiveShadow && renderer.shadowMap.enabled) {
-              const c = builder.context, was = c.materialLightings; c.materialLightings = []; const node = builder.lightsNode.getLightNodes(builder).find(n => n.light === sun); c.materialLightings = was;
-              node.setupShadow(builder); const { shadow } = sun, by = node.shadowNode, placed = by.setupShadowPosition;
-              // (its node stays, since it is what has the picture taken; only the way there is ours)
-              if (!by.brisk) { by.brisk = true; by.setupShadowPosition = function (b) { if (!b.material.receivedShadowNode) placed.call(this, b); }; }
-              m.receivedShadowNode = () => {
-                const at = spotOf(shadow).mul(vec4(R.add(N.mul(TSL.reference('normalBias', 'float', shadow).setGroup(TSL.renderGroup))), 1)).xyz.toVar();
-                const open = shadow.filterNode({ depthTexture: shadow.map.depthTexture, shadowCoord: at, shadow }), inside = at.x.greaterThanEqual(0).and(at.x.lessThanEqual(1)).and(at.y.greaterThanEqual(0)).and(at.y.lessThanEqual(1)).and(at.z.lessThanEqual(1));
-                return mix(one, inside.select(open, one), TSL.reference('intensity', 'float', shadow).setGroup(TSL.renderGroup));
-              };
-              light = light.mul(by);
-            }
-            from(L.way, light, turned);
+            const by = shades(builder, sun) ? shadeOn(builder, m, sun, () => inShade(sun.shadow, R, N)) : null;
+            from(L.way, by ? L.sun.mul(by) : L.sun, turned);
           });
         }
         const sky = mix(L.ground, L.sky, N.y.mul(.5).add(.5)), k = one.sub(nv).toVar(), kept = one.sub(k.mul(k).mul(k).mul(one.sub(a.mul(.6))).mul(.5)).mul(1.01); let open = one, round = null, beat = one;
@@ -489,6 +493,38 @@
       };
       if (thin) m.setupFog = (builder, out) => { if (m.clearAir !== air) return setupFog.call(m, builder, out); output.assign(out); return thinFog(output, air.far); };
       m.customProgramCacheKey = () => m.name + '-brisk-' + m.id; return m;
+    }
+    // The same for a ground: a sheet at its object's own place, whose material knows its normal (in the world), how rough it is and
+    // what it gives off. Below, for what is all dull and even across each of its small faces, as blades of grass are.
+    const spread = (m, o) => !tier.lean || !THREE.LightingModel ? m : brisk(sober(m), { on: { from: varying(positionGeometry.sub(lensU), 'vFrom') }, ...o });
+    // Blades of grass, a pixel or two wide each and all dull: one way of facing for a whole blade, so its light is settled at its
+    // corners (exactly: it is as even across the blade as its colour) and only the sun's shadow is asked for by the pixel.
+    // tint, way: its colour and where it looks (in the world, of any length), which m.positionNode leaves behind it.
+    function blades(m, tint, way) {
+      if (!tier.lean || !THREE.LightingModel) return m; const { property, max } = TSL, one = float(1), dim = property('vec3', 'bladeDim'), sunny = property('vec3', 'bladeSun'), spot = property('vec3', 'bladeSpot');
+      const place = m.positionNode, setup = m.setup, setupLighting = m.setupLighting; let mine = false; m.clearAir = m.airAtCorners = true;
+      m.setup = function (builder) {
+        mine = known(builder); if (!mine) { m.positionNode = place; return setup.call(this, builder); }
+        const all = builder.lightsNode.getBuiltinLights(), L = lightsAbove(all), sun = all.find(l => l.isDirectionalLight), n = tier.flashes || 2, key = 'w' + n; if (!passing) passing = new Map(); let set = passing.get(key); if (!set) passing.set(key, set = flashesOf(n, 'eye')); for (const l of all) if (passes(l)) set.lights.add(l);
+        m.positionNode = Fn(() => {
+          const at = vec3(place).toVar();
+          TSL.If(way.dot(way).greaterThan(0), () => {      // (0: it does not stand at all)
+            const N = way.normalize().toVar(), R = at.sub(lensU).toVar(), light = mix(L.ground, L.sky, N.y.mul(.5).add(.5)).toVar();
+            for (const s of set.slots) TSL.Loop({ start: int(0), end: s.on, type: 'int', condition: '<' }, () => {      // (one turn or none)
+              const to = s.at.xyz.sub(R).toVar(), d2 = to.dot(to).toVar(), D = to.mul(TSL.inverseSqrt(max(d2, 1e-6))).toVar(), near = d2.mul(s.at.w).mul(s.at.w), left = one.sub(near.mul(near)).clamp();
+              light.addAssign(s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, D.dot(s.way.xyz))).mul(N.dot(D).clamp()).div(max(.01, d2.pow(s.color.w.mul(.5))))));
+            });
+            dim.assign(tint.mul(light).mul(PI1)); sunny.assign(tint.mul(L.sun).mul(N.dot(L.way).clamp().mul(PI1))); if (sun) spot.assign(inShade(sun.shadow, R, N));
+          });
+          return at;
+        })();
+        return setup.call(this, builder);
+      };
+      m.setupLighting = builder => {
+        if (!mine) return setupLighting.call(m, builder); const sun = builder.lightsNode.getBuiltinLights().find(l => l.isDirectionalLight), lit = varying(sunny, 'vBladeSun');
+        return varying(dim, 'vBladeDim').add(sun && shades(builder, sun) ? lit.mul(shadeOn(builder, m, sun, () => varying(spot, 'vBladeSpot'))) : lit);
+      };
+      m.customProgramCacheKey = () => m.name + '-blades-' + m.id; return m;
     }
     // Towers and the border stand through the fog: it thickens far more slowly for them.
     const THIN = uniform(.34);
@@ -575,7 +611,7 @@
       if (tier.bare) return short(arr, macro);
       const m = precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 }));
       m.name = NAME + '-' + (macro ? 'macro' : flat ? 'far' : 'near');
-      const on = tier.lean && !tier.bare && (flat || macro || tier.shadows) && THREE.LightingModel ? stands(macro) : null;     // (high and medium of a world that keeps its light short: brisk())
+      const on = tier.lean && !tier.bare && THREE.LightingModel ? stands(macro) : null;     // (high and medium of a world that keeps its light short: brisk())
       m.positionNode = on ? on.node : placed(macro);
       const layer = varying(attribute('_layer', 'vec4').x.mul(255), 'vLayer').setInterpolation('flat'), seed = varying(fract(numbers()[1].w), 'vSeed').setInterpolation('flat');
       const kind = metals || lives ? varying(alone ? TSL.step(.5, attribute('_layer', 'vec4').zw) : attribute('_layer', 'vec4').zw, 'vKind').setInterpolation('flat') : null;   // (x: its glow is `live`; y: how much of a metal it is)
@@ -1216,7 +1252,7 @@
     return {
       group, load, use, update, setQuality, night, stats, eye: eyeU, origin, thin: THIN, wrap, prepare, fill, warm, move, memory, free,
       masks: { a: maskA, b: maskB, size: WINDOW }, light: fine ? { a: lightA, b: lightB, size: WINDOW } : null, lamps: field,
-      materials: () => mats, batches, get loaded() { return loaded; }, get active() { return active; }, get quality() { return quality; }, get tier() { return tier; }, precise, sober, bare, thrift,
+      materials: () => mats, batches, get loaded() { return loaded; }, get active() { return active; }, get quality() { return quality; }, get tier() { return tier; }, precise, sober, bare, spread, blades, thrift,
       // the sun's shadow box, as { right, left, top, bottom } half sides: what it holds is what casts
       get sun() { return sun; }
     };

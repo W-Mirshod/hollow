@@ -247,7 +247,7 @@
         return col;
       })();
       m.normalNode = cameraViewMatrix.mul(vec4(gN, 0)).xyz; m.roughnessNode = gR; m.emissiveNode = gE; if (S.some(l => l.metal)) m.metalnessNode = gM;
-      return bare ? plain.bare(m, gN, gR) : plain.sober ? plain.sober(m) : m;
+      return bare ? plain.bare(m, gN, gR) : plain.spread ? plain.spread(m, { normal: gN, metal: m.metalnessNode ? gM : null, glow: gE }) : m;
     }
     const mats = {}, wear = q => { const k = q === 'low' ? 'low' : 'full'; mesh.material = mats[k] || (mats[k] = material(k === 'low')); quality = q; };
     const mesh = new THREE.Mesh(disc(THREE), null); mesh.name = group.name; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.visible = false; mesh.renderOrder = 2; group.add(mesh);
