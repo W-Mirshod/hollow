@@ -485,8 +485,8 @@
         const sky = skyOn(L, N), k = one.sub(nv).toVar(), kept = one.sub(k.mul(k).mul(k).mul(one.sub(a.mul(.6))).mul(.5)).mul(1.01); let open = one, round = null, beat = one;
         const beating = share => { if (live && beat === one) { beat = float(1).toVar(); If(share.greaterThan(0), () => { beat.assign(live(P)); }); } return beat; };
         if (lamp) {
-          const f = lamp.at(P, N, w => beating(beats ? w.add(beats) : w)), light = f.light.toVar(); open = f.open; round = light.mul(.25);     // (some of it comes from all round: light.js)
-          from(f.l.mul(inverseSqrt(f.l.dot(f.l))), light);
+          const f = lamp.at(P, N, w => beating(beats ? w.add(beats) : w)), light = f.light.toVar(), way = f.l.mul(inverseSqrt(f.l.dot(f.l))); open = f.open;
+          if (lamp.cheap) round = light.mul(max(0, N.dot(way).mul(.7).add(.3))); else { round = light.mul(.25); from(way, light); }     // (some of it comes from all round: light.js)
         }
         lit.addAssign(sky.mul(kept).mul(open));
         // the few flashes that burn, in one loop: none, no turn (which one is a sum and not a choice: even a choice never made costs a tenth of all this)

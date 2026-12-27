@@ -141,7 +141,7 @@
       }
     }
     if (LampLight.registerNode) LampLight.registerNode(LampNode); else env.renderer.library.addLight(LampNode, LampLight);
-    const light = new LampLight(); light.name = 'lamps'; light.at = at; return light;
+    const light = new LampLight(); light.name = 'lamps'; light.at = at; light.cheap = cheap; return light;
   }
   Plain.tool(P => ({ bake, lampField, lightAt, lampColor: colorOf, lampReach: reachOf }), true);
   return Plain;
