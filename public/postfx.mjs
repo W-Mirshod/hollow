@@ -241,8 +241,8 @@ const crisp = (tex, sharpness) => Fn(() => {
 // The film look as a table: tone curve, lift/gamma/gain, black crush, split tone, S-curve, saturation and moods, worked out for
 // TABLE³ colours whenever one of their numbers has moved enough to see, and looked up in the picture. The colours stand on a curve much like the
 // eye's (a square root for the darks, ever wider steps for what glares, up to TABLE_TOP), so that between two of them the look
-// is as good as straight. The blue slices lie side by side: one picture that WebGL2 can draw into and filter as well.
-const TABLE = 48, TABLE_KNEE = 0.6, TABLE_TOP = 32, TABLE_FIT = Math.sqrt((TABLE_TOP + TABLE_KNEE) / TABLE_TOP);
+// is as good as straight. They are kept up to TABLE_FULL times white: a kill's warm flash goes past it before the vignette takes it back. The blue slices lie side by side: one picture that WebGL2 can draw into and filter as well.
+const TABLE = 48, TABLE_KNEE = 0.6, TABLE_TOP = 32, TABLE_FIT = Math.sqrt((TABLE_TOP + TABLE_KNEE) / TABLE_TOP), TABLE_FULL = 1.3;
 function lookTable(colour, numbers, isWebGPU) {
   const target = new RenderTarget(TABLE * TABLE, TABLE, { depthBuffer: false, type: UnsignedByteType }), material = new NodeMaterial(), quad = new QuadMesh(material);
   target.texture.name = 'look'; target.texture.generateMipmaps = false; target.texture.minFilter = target.texture.magFilter = LinearFilter;
@@ -250,7 +250,7 @@ function lookTable(colour, numbers, isWebGPU) {
   material.fragmentNode = Fn(() => {
     const p = floor(screenCoordinate.xy).toVar(), slice = floor(p.x.div(TABLE)), at = vec3(p.x.sub(slice.mul(TABLE)), p.y, slice).div((TABLE - 1) * TABLE_FIT).toVar();
     const t = at.mul(at).toVar();
-    return vec4(colour(t.mul(TABLE_KNEE).div(vec3(1).sub(t))), 1);
+    return vec4(colour(t.mul(TABLE_KNEE).div(vec3(1).sub(t))).div(TABLE_FULL), 1);
   })();
   const tex = texture(target.texture), drawn = new Float64Array(numbers.length * 3).fill(NaN);
   // whether one of the numbers has left what the table was last drawn with (by half a step of its ten bits); takes them down
@@ -268,7 +268,7 @@ function lookTable(colour, numbers, isWebGPU) {
     of(c) {
       const at = min(c.mul(inverseSqrt(c.mul(c.add(TABLE_KNEE)).add(1e-12))).mul(TABLE_FIT), 1).mul(TABLE - 1).toVar(), slice = min(floor(at.z), TABLE - 2).toVar();
       const x = slice.mul(TABLE).add(at.x).add(0.5).div(TABLE * TABLE).toVar(), y = at.y.add(0.5).div(TABLE);
-      return mix(tex.sample(vec2(x, y)).level(0).rgb, tex.sample(vec2(x.add(1 / TABLE), y)).level(0).rgb, at.z.sub(slice));
+      return mix(tex.sample(vec2(x, y)).level(0).rgb, tex.sample(vec2(x.add(1 / TABLE), y)).level(0).rgb, at.z.sub(slice)).mul(TABLE_FULL);
     },
     draw(renderer) {
       if (!moved()) return;
