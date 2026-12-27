@@ -27,3 +27,9 @@ The Eclipse's own surfaces: `plain/CREDITS.md`. Blood Eclipse's: `helion/CREDITS
 
 Pictures of the game's own first-person gun models, rendered by `scripts/hud/guns.mjs`. The models are CC BY 4.0;
 their makers are named in `public/models/eclipse/CREDITS.html`.
+
+## Score store (`hud/things.webp`)
+
+Pictures of what the store sells besides guns, rendered by `scripts/hud/things.mjs`. The truck and the helicopters are the
+game's own models (CC BY 4.0, their makers are named in `public/models/eclipse/CREDITS.html`); the grenades, the decoy, the
+laser charge and the armour were made for this game.
