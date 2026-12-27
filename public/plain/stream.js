@@ -332,13 +332,21 @@
     // rough it is, if the sun is to glint on it.
     let skies = null;
     function lightsAbove(all) {
-      if (skies) return skies; const of = (v, f) => uniform(v).setGroup(TSL.renderGroup).onRenderUpdate(() => { f(v); return v; }), C = () => new THREE.Color(0), sun = all.find(l => l.isDirectionalLight), hemi = all.find(l => l.isHemisphereLight);
+      if (skies) return skies; const of = (v, f) => uniform(v).setGroup(TSL.renderGroup).onRenderUpdate(() => { f(v); return v; }), C = () => new THREE.Color(0), sun = all.find(l => l.isDirectionalLight), hemi = all.find(l => l.isHemisphereLight), probe = all.find(l => l.isLightProbe);
       return skies = {
+        // (a probe's nine colours, times the numbers the engine would give each for every pixel anew: LEANS)
+        leans: probe ? Array.from({ length: 9 }, (_, i) => of(new THREE.Vector3(), v => { const c = probe.sh.coefficients, k = probe.visible ? probe.intensity : 0; v.copy(c[i]).multiplyScalar(LEANS[i] * k); if (!i) v.addScaledVector(c[6], -.247708 * k); })) : null,
         sun: of(C(), c => { if (sun && sun.visible) c.copy(sun.color).multiplyScalar(sun.intensity); else c.setScalar(0); }), way: of(new THREE.Vector3(0, 1, 0), v => { if (sun) v.setFromMatrixPosition(sun.matrixWorld).sub(sunAt.setFromMatrixPosition(sun.target.matrixWorld)).normalize(); }),
         sky: of(C(), c => { if (hemi && hemi.visible) c.copy(hemi.color).multiplyScalar(hemi.intensity); else c.setScalar(0); }), ground: of(C(), c => { if (hemi && hemi.visible) c.copy(hemi.groundColor).multiplyScalar(hemi.intensity); else c.setScalar(0); })
       };
     }
     const sunAt = new THREE.Vector3(), PI1 = 1 / Math.PI;
+    const LEANS = [.886227, 1.023328, 1.023328, 1.023328, .858086, .858086, .743125, .858086, .429043];
+    // What comes from the sky and from below onto what faces N (in the world, of length one), and with it what a probe says of the light in between.
+    const skyOn = (L, N) => {
+      const sky = mix(L.ground, L.sky, N.y.mul(.5).add(.5)), [a, y, z, x, xy, yz, zz, xz, xx] = L.leans || []; if (!a) return sky;
+      return sky.add(a).add(x.mul(N.x)).add(y.mul(N.y)).add(z.mul(N.z)).add(xy.mul(N.x.mul(N.y))).add(yz.mul(N.y.mul(N.z))).add(zz.mul(N.z.mul(N.z))).add(xz.mul(N.x.mul(N.z))).add(xx.mul(N.x.mul(N.x).sub(N.y.mul(N.y))));
+    };
     // The strongest flash of the moment, for lights as short as bare().
     function flashOn(all, p) {
       const flash = vec3(0).toVar(); if (!passing) passing = new Map(); let set = passing.get('world'); if (!set) passing.set('world', set = flashesOf(1, true)); for (const l of all) if ((l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map) set.lights.add(l);
@@ -423,7 +431,7 @@
     // is, or null. glow: what it gives off by itself, and beats: how much of that beats with the lamps. thin: whether it stands through the fog.
     // A ground knows its own normal (in the world, a node): then `normal` is that, and relief is not asked. gloss: how much of a sheen it has, 0..1, or null for all of it.
     const passes = l => (l.isPointLight || l.isSpotLight) && !l.castShadow && !l.map && !l.colorNode;
-    const known = builder => { let sun = 0; const c = builder.context; return !builder.environmentNode && !c.ambientOcclusion && !c.getGI && builder.lightsNode.getBuiltinLights().every(l => passes(l) || l.isLampField || l.isHemisphereLight || l.isDirectionalLight && !sun++ && (!l.castShadow || l.shadow.filterNode)); };
+    const known = builder => { let sun = 0, probe = 0; const c = builder.context; return !builder.environmentNode && !c.ambientOcclusion && !c.getGI && builder.lightsNode.getBuiltinLights().every(l => passes(l) || l.isLampField || l.isHemisphereLight || l.isLightProbe && !probe++ || l.isDirectionalLight && !sun++ && (!l.castShadow || l.shadow.filterNode)); };
     // Where the sun's shadow falls: from the way from the eye, R, straight to the place in the shadow's picture.
     const spots = new WeakMap(), step = new THREE.Matrix4(), shades = (builder, sun) => sun.castShadow && builder.object.receiveShadow && renderer.shadowMap.enabled;
     const spotOf = shadow => {
@@ -474,7 +482,7 @@
             from(L.way, by ? L.sun.mul(by) : L.sun, turned);
           });
         }
-        const sky = mix(L.ground, L.sky, N.y.mul(.5).add(.5)), k = one.sub(nv).toVar(), kept = one.sub(k.mul(k).mul(k).mul(one.sub(a.mul(.6))).mul(.5)).mul(1.01); let open = one, round = null, beat = one;
+        const sky = skyOn(L, N), k = one.sub(nv).toVar(), kept = one.sub(k.mul(k).mul(k).mul(one.sub(a.mul(.6))).mul(.5)).mul(1.01); let open = one, round = null, beat = one;
         const beating = share => { if (live && beat === one) { beat = float(1).toVar(); If(share.greaterThan(0), () => { beat.assign(live(P)); }); } return beat; };
         if (lamp) {
           const f = lamp.at(P, N, w => beating(beats ? w.add(beats) : w)), light = f.light.toVar(); open = f.open; round = light.mul(.25);     // (some of it comes from all round: light.js)
@@ -509,7 +517,7 @@
         m.positionNode = Fn(() => {
           const at = vec3(place).toVar();
           TSL.If(way.dot(way).greaterThan(0), () => {      // (0: it does not stand at all)
-            const N = way.normalize().toVar(), R = at.sub(lensU).toVar(), light = mix(L.ground, L.sky, N.y.mul(.5).add(.5)).toVar();
+            const N = way.normalize().toVar(), R = at.sub(lensU).toVar(), light = skyOn(L, N).toVar();
             for (const s of set.slots) TSL.Loop({ start: int(0), end: s.on, type: 'int', condition: '<' }, () => {      // (one turn or none)
               const to = s.at.xyz.sub(R).toVar(), d2 = to.dot(to).toVar(), D = to.mul(TSL.inverseSqrt(max(d2, 1e-6))).toVar(), near = d2.mul(s.at.w).mul(s.at.w), left = one.sub(near.mul(near)).clamp();
               light.addAssign(s.color.rgb.mul(left.mul(left).mul(smoothstep(s.way.w, s.edge, D.dot(s.way.xyz))).mul(N.dot(D).clamp()).div(max(.01, d2.pow(s.color.w.mul(.5))))));

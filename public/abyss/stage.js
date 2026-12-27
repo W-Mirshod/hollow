@@ -145,6 +145,7 @@
     // room is off down here; so is its sky.
     let before = null, shade = null, shadeX = 1e9, shadeZ = 1e9, shadeLists = -1;
     function keepSky() {
+      shadeX = 1e9;                                    // (the game has put its own moon where this light stood: it takes its place again)
       if (!before) { before = { map: scene.environment, exposure: env.renderer.toneMappingExposure, far: env.camera.far, sky: env.sky.visible }; env.camera.far = FAR; env.camera.updateProjectionMatrix(); }
       scene.environment = null; env.sky.visible = false; env.lights.sun.visible = true;
     }

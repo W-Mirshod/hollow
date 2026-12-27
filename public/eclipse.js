@@ -1552,7 +1552,7 @@
       resolve: (p, r) => world && world.resolve(p, r),
       blocks: (x, y, z) => !!world && world.blocks(x, y, z),
       // The game sets the sky and moonlight for every floor it enters; this takes them back.
-      keepSky() { if (shown) useLight(true); },
+      keepSky() { if (shown) { useLight(true); shadeX = 1e9; } },     // (and the game has put its own moon where the sun stood: the light takes its place again)
       // slack: how much further a partner may seem to be (their position reaches the host a little late).
       canTake(p, slack = 0) { return phase === 'day' && Math.hypot(p.x - CENTRE.x, p.z - CENTRE.z) < 4.4 + slack; },
       // Through the gate: past its doors, between its walls.

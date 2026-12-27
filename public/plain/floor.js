@@ -134,6 +134,41 @@
     return self;
   }
 
+  // What the grounds' shaders share.
+  //   ranks()         who has the most to say at a spot: enter(i, share) lays one ground under those entered before it. Share and
+  //                   number lie in one figure, and the greatest three are kept by max and min alone: no choice is made for any pixel.
+  //   digits(i, v)    v[i], for a whole number i (a node): the row lies in one or two whole numbers, a few bits each, and is shifted into place.
+  //   even(key)       whether a pixel and its neighbours all have the same key (a node): then the graphics card finds by itself how
+  //                   finely to read a picture, which it does four times as fast as when it is told by the pixel (.grad()).
+  //   reads(even, l)  the pictures l reads, a list: l(true) as the card finds best, l(false) told by the pixel.
+  function shares(TSL) {
+    const { If, float, vec4, int, floor, min, max, abs, select, dFdx, dFdy } = TSL, FINE = 1 << 18;
+    const ranks = () => {
+      const three = [0, 0, 0].map(() => float(0).toVar()), left = float(1).toVar(), [a, b, c] = three;
+      return {
+        enter(i, share) {
+          const s = left.mul(share).toVar(), key = floor(s.mul(FINE)).mul(16).add(i).toVar(), low = min(a, key).toVar(); left.subAssign(s);
+          c.assign(max(c, min(b, low))); a.assign(max(a, key)); b.assign(max(b, low));
+        },
+        get() { return three.map(v => { const s = floor(v.div(16)).toVar(); return { share: s.div(FINE).toVar(), id: int(v.sub(s.mul(16)).add(.5)).toVar() }; }); }
+      };
+    };
+    const digits = (i, v) => {
+      if (v.every(x => x === v[0])) return float(v[0]);
+      const by = [1, 2, 4, 10, 20, 100, 200, 1000].find(q => v.every(x => Math.abs(x * q - Math.round(x * q)) < 1e-6)), low = Math.min(...v), whole = v.map(x => Math.round((x - low) * by)), bits = Math.max(...whole).toString(2).length, room = Math.floor(31 / bits);
+      if (!by || v.length > room * 2) return v.slice(0, -1).reduceRight((rest, x, k) => x === v[v.length - 1] ? rest : select(i.equal(int(k)), float(x), rest), float(v[v.length - 1]));
+      const table = part => int(part.reduce((sum, x, k) => sum + x * 2 ** (k * bits), 0)), two = v.length > room, past = two ? i.greaterThanEqual(int(room)).toVar() : null;
+      const from = two ? select(past, table(whole.slice(room)), table(whole.slice(0, room))) : table(whole), at = (two ? select(past, i.sub(int(room)), i) : i).mul(int(bits));
+      return float(from.shiftRight(at).bitAnd(int((1 << bits) - 1))).mul(1 / by).add(low);
+    };
+    const even = key => { const k = float(key).toVar(); return abs(dFdx(k)).add(abs(dFdy(k))).lessThan(.5).toVar(); };
+    const reads = (even, list) => {
+      const quick = list(true), told = list(false), out = quick.map(() => vec4(0).toVar());
+      If(even, () => quick.forEach((t, i) => out[i].assign(t))).Else(() => told.forEach((t, i) => out[i].assign(t))); return out;
+    };
+    return { ranks, digits, even, reads };
+  }
+
   // Faces of a hand's breadth under the eye, widening with distance to 2.6 km.
   function disc(THREE) {
     const A = 48, R = 46, far = 2600, pos = new Float32Array((R * A + 1) * 3), nor = new Float32Array(pos.length), index = [];
@@ -158,15 +193,16 @@
     const U = { big: uniform(new THREE.Vector2()), small: uniform(new THREE.Vector2()), eye: uniform(new THREE.Vector3()), zenith: uniform(new THREE.Color(.2, .22, .25)), horizon: uniform(new THREE.Color(.1, .1, .1)), level: uniform(water ? water.level : 0) };
     const NOISE = lie(THREE), cloth = wardrobe(THREE, S, P.id + '-ground', def.aniso), one = float(1), LIE = def.lie ?? .3, SWELL = def.swell ?? .26, STAIN = def.stain ?? .36;
     const turn = v => vec2(v.x.mul(.6).sub(v.y.mul(.8)), v.x.mul(.8).add(v.y.mul(.6))), back = v => vec2(v.x.mul(.6).add(v.y.mul(.8)), v.y.mul(.6).sub(v.x.mul(.8)));
-    // One number a layer, looked up by its place in the row.
-    const row = (i, f) => { let v = float(f(S[S.length - 1])); for (let k = S.length - 2; k >= 0; k--) if (f(S[k]) !== f(S[S.length - 1])) v = select(i.lessThan(k + .5).and(i.greaterThan(k - .5)), float(f(S[k])), v); return v; };
+    const { ranks, digits, even, reads } = shares(TSL), row = (i, f) => digits(i, S.map(f));      // (one number a layer, looked up by its place in the row)
 
     function material(low) {
       const m = plain.precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 })); m.name = P.id + '-ground' + (low ? '-low' : '');
       const bare = low && !!plain.tier && !!plain.tier.bare;      // (as little as will do: see bare() in stream.js)
       const place = varying(positionGeometry.xz, 'vGround'), gN = property('vec3', 'gNormal'), gR = property('float', 'gRough'), gE = property('vec3', 'gShine'), gM = property('float', 'gMetal');
       // (frugal on low: once, at the detail two reads along the slant would have shown, and not those two; .6 is as sharp and as calm in motion)
-      const once = low && frugal, read = (arr, st, layer, gx, gy) => { const t0 = texture(arr, st).depth(layer), t = once ? t0.level(log2(max(dot(gx, gx), dot(gy, gy)).max(1e-12)).mul(.5).add(Math.log2(SMALLER) - .6)) : t0.grad(gx, gy); cloth.samplers.push(t); return t; };
+      const once = low && frugal, own = t => { cloth.samplers.push(t); return t; }, arrs = low ? [cloth.color] : [cloth.color, cloth.detail];
+      const read = (q, layer, alike) => once ? arrs.map(arr => own(texture(arr, q.st)).depth(layer).level(log2(max(dot(q.gx, q.gx), dot(q.gy, q.gy)).max(1e-12)).mul(.5).add(Math.log2(SMALLER) - .6)))
+        : reads(alike, quick => arrs.map(arr => { const t = texture(arr, q.st).depth(layer); return own(quick ? t : t.grad(q.gx, q.gy)); }));
       m.colorNode = Fn(() => {
         const p = place.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), w = p.add(U.big).div(WINDOW), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
         const a = texture(plain.masks.a, w).level(0).toVar(), b = texture(plain.masks.b, w).level(0).toVar(), mask = name => { const i = P.CHANNELS[name]; if (i === undefined) throw new Error(P.id + ': the ground has no mask named ' + name); return (i < 4 ? a : b)['xyzw'[i & 3]]; };
@@ -176,7 +212,7 @@
         const fray = n.a.sub(.5).mul(.9).add(n.b.sub(.5).mul(.7)).toVar();       // what breaks every border: blotches of a metre or two and the lie of the ground
 
         // Who has the most to say here, and who comes second; each layer covers those under it.
-        const top = vec4(0).toVar(), sec = vec4(0).toVar(), third = float(0).toVar(), left = float(1).toVar();
+        const rank = ranks();
         S.forEach((l, i) => {
           let share = one;
           if (typeof l.mask === 'function') share = l.mask({ TSL, mask, rag: fray, n, N, at: p.add(U.big), dist });
@@ -184,10 +220,9 @@
             const v = mask(l.mask), mid = (l.at[0] + l.at[1]) / 2;
             share = l.sharp ? smoothstep(-1, 1, v.sub(mid).div(abs(dFdx(v)).add(abs(dFdy(v))).add(.012))) : smoothstep(l.at[0], l.at[1], v.add(fray.mul(l.rag).mul(smoothstep(0, .12, v))));
           }
-          const s = left.mul(share).toVar(); left.assign(left.sub(s));
-          const c = vec4(s, i, 1 / l.tile, l.turned ? 1 / l.turned : 0).toVar(), first = s.greaterThan(top.x).toVar();
-          third.assign(max(third, min(s, sec.x))); sec.assign(select(first, top, select(s.greaterThan(sec.x), c, sec))); top.assign(select(first, c, top));
+          rank.enter(i, share);
         });
+        const [top, sec, third] = rank.get();
         // Standing water: the hollows of the lie fill first.
         const wet = water ? mask(water.mask).toVar() : float(0), pool = water ? wet.mul(1.7).sub(1.2).add(U.level).sub(n.b.sub(.5).add(N.b.sub(.5).mul(.45)).mul(water.hollows)).toVar() : float(-1);
 
@@ -195,30 +230,31 @@
         // serves whichever is the stronger: the same ground turned, or the next ground. Less the third's share both ways,
         // so that where second and third change places neither has any weight and nothing jumps.
         const blot = smoothstep(.41, .59, low ? n.a : n.a.mul(.5).add(N.b.mul(.5))).toVar(), turned = blot.greaterThan(.5).toVar(), strong = max(blot, one.sub(blot)).toVar();
-        const same = top.x.mul(one.sub(strong)).toVar(), next = sec.x.mul(strong).toVar(), itself = same.greaterThan(next).toVar();
-        const rest = max(min(same, next), third.mul(strong)).toVar(), s1 = top.x.mul(strong).sub(rest), s2 = max(same, next).sub(rest);
-        const part = s2.div(s1.add(s2).add(1e-5)).toVar(), other = select(itself, top, sec).toVar(), oturned = select(itself, turned.not(), turned).toVar(), small = p.add(U.small);
-        const sample = (s, t) => {
-          const rows = s.w.lessThan(.01), k = select(t.and(rows.not()), s.w, s.z).toVar(), lay = v => select(t, select(rows, vec2(v.x.negate(), v.y), turn(v)), v);
+        const same = top.share.mul(one.sub(strong)).toVar(), next = sec.share.mul(strong).toVar(), itself = same.greaterThan(next).toVar();
+        const rest = max(min(same, next), third.share.mul(strong)).toVar(), s1 = top.share.mul(strong).sub(rest), s2 = max(same, next).sub(rest);
+        const part = s2.div(s1.add(s2).add(1e-5)).toVar(), other = select(itself, top.id, sec.id).toVar(), oturned = select(itself, turned.not(), turned).toVar(), small = p.add(U.small);
+        const sample = (i, t) => {
+          const larger = row(i, l => l.turned ? SMALL / 5 / l.turned : 0).toVar(), rows = larger.lessThan(.5).toVar(), k = select(t.and(rows.not()), larger.mul(5 / SMALL), row(i, l => SMALL / l.tile).mul(1 / SMALL)).toVar(), lay = v => select(t, select(rows, vec2(v.x.negate(), v.y), turn(v)), v);
           return { st: lay(small).mul(k).add(select(t, vec2(.5, .31), vec2(0))), gx: lay(dx).mul(k), gy: lay(dy).mul(k), rows };
         };
         const relief = (d, t, q) => { const v = d.xy.mul(2).sub(1); return select(t, select(q.rows, vec2(v.x.negate(), v.y), back(v)), v); };
         // (frugal: which of the two this pixel shows is settled before anything is read, by a grain where they meet)
-        const pick = frugal ? smoothstep(.42, .58, part).greaterThan(TSL.interleavedGradientNoise(TSL.screenCoordinate.xy)).toVar() : null, seen = frugal ? select(pick, other, top).toVar() : top, tseen = frugal ? select(pick, oturned, turned).toVar() : turned;
-        const q1 = sample(seen, tseen), L1 = int(seen.y.add(.5)), c = read(cloth.color, q1.st, L1, q1.gx, q1.gy).toVar(), d = (low ? vec4(.5, .5, .75, 1) : read(cloth.detail, q1.st, L1, q1.gx, q1.gy)).toVar();
+        const pick = frugal ? smoothstep(.42, .58, part).greaterThan(TSL.interleavedGradientNoise(TSL.screenCoordinate.xy)).toVar() : null, seen = frugal ? select(pick, other, top.id).toVar() : top.id, tseen = frugal ? select(pick, oturned, turned).toVar() : turned;
+        const wear = (i, t) => float(i).mul(2).add(float(t)), q1 = sample(seen, tseen), r1 = read(q1, seen, once ? null : even(wear(seen, tseen))), c = r1[0].toVar(), d = (low ? vec4(.5, .5, .75, 1) : r1[1]).toVar();
         const slope = (low ? vec2(0) : relief(d, tseen, q1)).toVar(), k = float(0).toVar();
-        if (!frugal) If(part.greaterThan(.02).and(pool.lessThan(.025)), () => {       // (under a closed film of water nobody sees the bed)
-          const q2 = sample(other, oturned), L2 = int(other.y.add(.5)), c2 = read(cloth.color, q2.st, L2, q2.gx, q2.gy).toVar();
+        const both = frugal ? null : part.greaterThan(.02).and(pool.lessThan(.025)).toVar(), alike = frugal ? null : even(select(both, wear(other, oturned).add(1), 0));
+        if (!frugal) If(both, () => {       // (under a closed film of water nobody sees the bed)
+          const q2 = sample(other, oturned), [c2, d2] = read(q2, other, alike);
           // the higher texel of the two stands: stones out of mud, a crumbled edge instead of a soft one
           k.assign(smoothstep(.42, .58, part.add(c2.a.sub(c.a).mul(min(part.mul(1.7), .75)))));
           c.assign(mix(c, c2, k));
-          if (!low) { const d2 = read(cloth.detail, q2.st, L2, q2.gx, q2.gy).toVar(); slope.assign(mix(slope, relief(d2, oturned, q2), k)); d.assign(mix(d, d2, k)); }
+          if (!low) { slope.assign(mix(slope, relief(d2, oturned, q2), k)); d.assign(mix(d, d2, k)); }
         });
         if (low) {                                       // relief from the height itself, by how it changes from pixel to pixel
           const hx = dFdx(c.a), hy = dFdy(c.a), det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x)), g = vec2(hx.mul(dy.y).sub(hy.mul(dx.y)), hy.mul(dx.x).sub(hx.mul(dy.x))).div(select(abs(det).lessThan(1e-9), float(1e-9), det));
           slope.assign(clamp(g.mul(-.006), -.35, .35).mul(one.sub(smoothstep(4, 13, dist))));
         }
-        const is = i => frugal ? step(abs(seen.y.sub(i)), .5) : mix(step(abs(top.y.sub(i)), .5), step(abs(other.y.sub(i)), .5), k), each = f => frugal ? row(seen.y, f) : mix(row(top.y, f), row(other.y, f), k);
+        const own = (n, i) => float(n.equal(int(i))), is = i => frugal ? own(seen, i) : mix(own(top.id, i), own(other, i), k), each = f => frugal ? row(seen, f) : S.every(l => f(l) === f(S[0])) ? float(f(S[0])) : mix(row(top.id, f), row(other, f), k);
         const col = c.rgb.toVar(), rough = d.z.toVar(), metal = each(l => l.metal).toVar(), uneven = each(l => l.lie).toVar();
         col.mulAssign(N.a.sub(.5).add(n.a.sub(.5).mul(.55)).mul(STAIN).add(1));                          // broad stains, so that no field is one colour
         // Damp darkens and smooths, before the water stands.
@@ -232,7 +268,7 @@
           // Still as glass, a few slow ripples near the eye. It mirrors the sky by itself: the game has no reflections to
           // lend; the lamps' own light glitters on it like the sun's.
           const up = U.eye.y.div(sqrt(dist.mul(dist).add(U.eye.y.mul(U.eye.y)))).max(.001).toVar(), shore = smoothstep(-.12, 0, pool).mul(one.sub(film));
-          const rip = bare ? vec2(0) : vec2(sin(small.x.mul(7.07).add(small.y.mul(3.93)).add(time.mul(1.1))).add(sin(small.y.mul(9.42).sub(small.x.mul(5.5)).sub(time.mul(1.4)))), sin(small.y.mul(8.64).add(small.x.mul(2.36)).add(time.mul(.9))).add(sin(small.x.mul(10.2).sub(small.y.mul(4.71)).add(time.mul(1.3))))).mul(one.sub(smoothstep(8, 30, dist))).mul(.006 * water.ripple).toVar();
+          const rip = vec2(0).toVar(); if (!bare) If(film.greaterThan(0), () => { rip.assign(vec2(sin(small.x.mul(7.07).add(small.y.mul(3.93)).add(time.mul(1.1))).add(sin(small.y.mul(9.42).sub(small.x.mul(5.5)).sub(time.mul(1.4)))), sin(small.y.mul(8.64).add(small.x.mul(2.36)).add(time.mul(.9))).add(sin(small.x.mul(10.2).sub(small.y.mul(4.71)).add(time.mul(1.3))))).mul(one.sub(smoothstep(8, 30, dist))).mul(.006 * water.ripple)); });
           col.mulAssign(one.sub(shore.mul(.35))); rough.assign(mix(rough, float(.35), shore.mul(.6)));
           tilt.assign(mix(tilt, rip, film)); col.assign(mix(col, vec3(...water.color), film)); rough.assign(mix(rough, float(.07), film)); metal.mulAssign(one.sub(film));
           const wetness = max(film, soak.mul(.35)).toVar();       // (a soaked ground has a sheen of the sky as well)
@@ -266,6 +302,6 @@
     function free() { ready = false; if (group.parent) group.parent.remove(group); mesh.geometry.dispose(); for (const k in mats) mats[k].dispose(); cloth.free(); NOISE.dispose(); }
     return { group, mesh, load, use() {}, update, setQuality, free, mirror: { zenith: U.zenith, horizon: U.horizon }, level: U.level, stats: { draws: 1, triangles: mesh.geometry.index.count / 3 } };
   }
-  Plain.tool(P => ({ floor: (env, def) => floor(P, env, def), groundwork: { lie, wardrobe, disc } }));
+  Plain.tool(P => ({ floor: (env, def) => floor(P, env, def), groundwork: { lie, wardrobe, disc, shares } }));
   return Plain;
 });

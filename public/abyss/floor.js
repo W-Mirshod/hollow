@@ -151,7 +151,8 @@
       const at = varying(positionGeometry.xz, 'vFloor');
       const gN = property('vec3', 'fNormal'), gR = property('float', 'fRough'), gE = property('vec3', 'fShine'), gS = property('float', 'fSpecular');
       m.setupSpecular = () => { TSL.specularColor.assign(vec3(.04).mul(gS)); TSL.specularColorBlended.assign(vec3(.04).mul(gS)); TSL.specularF90.assign(gS); };
-      const read = (arr, q, layer) => { const t = texture(arr, q.st).depth(layer).grad(q.gx, q.gy); samplers.push(t); return t; };
+      const { even, reads } = P.groundwork.shares(TSL), own = t => { samplers.push(t); return t; };
+      const read = (q, layer, alike, arrs = [arrColor, arrDetail]) => reads(alike, quick => arrs.map(arr => { const t = texture(arr, q.st).depth(layer); return own(quick ? t : t.grad(q.gx, q.gy)); }));
       m.colorNode = Fn(() => {
         const p = at.toVar(), toEye = p.sub(U.eye.xz), dist = length(toEye).toVar(), dx = dFdx(p).toVar(), dy = dFdy(p).toVar();
         const hold = one.sub(smoothstep(U.reach.sub(70), U.reach, dist)).toVar(), near = one.sub(smoothstep(24, 60, dist)).toVar();
@@ -194,12 +195,15 @@
           return { st: way(small).mul(scale).add(vec2(push.mul(paving).add(k.mul(.5)), k.mul(.31))), gx: way(dx).mul(scale), gy: way(dy).mul(scale), C, S, F };
         };
         const slopeOf = (d, q) => { const v = d.xy.mul(2).sub(1).toVar(); return vec2(v.x.mul(q.C).mul(q.F).add(v.y.mul(q.S)), v.y.mul(q.C).sub(v.x.mul(q.S))); };   // the relief's slope, turned back to the land's axes
-        const q1 = lay(own1, turned), L1 = int(t1), c = read(arrColor, q1, L1).toVar(), d = read(arrDetail, q1, L1).toVar(), slope = slopeOf(d, q1).toVar(), k = float(0).toVar();
-        If(part.greaterThan(.06).and(water.lessThan(.02)), () => {                     // (under a closed film nobody sees the bed)
-          const q2 = lay(ownO, oturned), L2 = int(other.add(.5)), c2 = read(arrColor, q2, L2).toVar();
+        // (what tells two layings apart: the surface, how it lies, and paving by its course as well)
+        const wear = (t, own, turned) => t.mul(4).add(turned.mul(2)).add(step(own.w, .01).mul(row.add(1)).mul(64));
+        const q1 = lay(own1, turned), [c, d] = read(q1, int(t1), even(wear(t1, own1, turned))), slope = slopeOf(d, q1).toVar(), k = float(0).toVar();
+        const both = part.greaterThan(.06).and(water.lessThan(.02)).toVar(), alike = even(TSL.select(both, wear(other, ownO, oturned).add(1), 0));
+        If(both, () => {                     // (under a closed film nobody sees the bed)
+          const q2 = lay(ownO, oturned), [c2, d2] = read(q2, int(other.add(.5)), alike, low ? [arrColor] : undefined);
           // the higher texel of the two stands: slabs out of clay, bones on ash, wax in the joints, a broken edge instead of a soft one
           const seam = mix(.34, .13, near); k.assign(smoothstep(float(.5).sub(seam), seam.add(.5), part.add(c2.a.sub(c.a).mul(min(part.mul(1.9), .85))))); c.assign(mix(c, c2, k));
-          if (low) slope.mulAssign(one.sub(k)); else { const d2 = read(arrDetail, q2, L2).toVar(); slope.assign(mix(slope, slopeOf(d2, q2), k)); d.assign(mix(d, d2, k)); }
+          if (low) slope.mulAssign(one.sub(k)); else { slope.assign(mix(slope, slopeOf(d2, q2), k)); d.assign(mix(d, d2, k)); }
         });
         const is = i => mix(step(abs(t1.sub(i)), .5), step(abs(other.sub(i)), .5), k), waxen = is(NTH.wax).toVar();
         const own = mix(own1.xy, ownO.xy, k).toVar(), soaks = own.x, col = c.rgb.toVar(), rough = d.z.toVar();
