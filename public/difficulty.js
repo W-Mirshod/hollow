@@ -18,7 +18,7 @@
   const TAU = Math.PI * 2;
   // What game.js does by itself with a tier:
   //   hurt     a creature's blow, times this            breath   seconds after a blow in which no other lands
-  //   mates    and by so much more for each partner: everybody earns for the store, and whoever falls is helped up
+  //   mates    and by so much more with a partner (hurt()): everybody earns for the store, and whoever falls is helped up
   //   speed    creatures' speed, times this (it comes to a level inside ctx.pace, with the Blood Moon's: do not add it again)
   //   grace    quiet seconds on arrival
   //   packs    part of the medicine tins that lie about  heal     health one gives     back  seconds until it is there again (0: never)
@@ -44,7 +44,7 @@
       most: 8, tempo: .75, health: .9, boss: make({ hp: 60, blow: 28 }), rests: 1.3, senses: .8, react: 1.3, sides: 1, group: 1, calm: 16, tricks: 0 }),
     make({ place: 2, name: 'Advanced', hurt: 1, mates: .3, breath: 1.05, speed: 1, grace: 10, packs: .65, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1, purse: 4500, armor: 1500,
       most: 10, tempo: 1, health: 1, boss: make({ hp: 90, blow: 42 }), rests: 1, senses: 1, react: 1, sides: 2, group: 2, calm: 10, tricks: 1 }),
-    make({ place: 3, name: 'Hard', hurt: 1.25, mates: .5, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7, purse: 4000, armor: 2500,
+    make({ place: 3, name: 'Hard', hurt: 1.25, mates: .5, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7, purse: 5000, armor: 2500,
       most: 13, tempo: 1.25, health: 1.05, boss: make({ hp: 140, blow: 58 }), rests: .8, senses: 1.15, react: .85, sides: 3, group: 3, calm: 6, tricks: 2 }),
     make({ place: 4, name: 'Nearly impossible', hurt: 1.6, mates: 0, breath: .85, speed: 1.1, grace: 6, packs: .35, heal: 35, back: 0, ammo: .6, rounds: .8, refill: 0, lasers: .5, purse: 9500, armor: 4000,
       most: 16, tempo: 1.55, health: 1.1, boss: make({ hp: 250, blow: 80 }), rests: .6, senses: 1.3, react: .7, sides: 4, group: 5, calm: 3, tricks: 3 })
@@ -55,7 +55,8 @@
   // sends the next one sooner (tempo) instead.
   function crowd(tier, own, low = false, players = 1) { if (!tier.most) return own; const n = Math.min(22, tier.most + 2 * (Math.max(1, players) - 1)); return low ? Math.min(own, n) : n; }
 
-  function hurt(tier, players = 1) { return tier.hurt * (1 + (tier.mates || 0) * (Math.max(1, players) - 1)); }
+  // (the second survivor counts whole, the third a third of that, the fourth a sixth: no common creature strikes harder than the boss)
+  function hurt(tier, players = 1) { return tier.hurt * (1 + (tier.mates || 0) * 2 * (1 - 1 / Math.max(1, players))); }
 
   // The boss grows with the level, not with the map it happens to stand on. own: { hp, damage } for one survivor; more of them
   // make it tougher as before (each adds `each`). damage is what the creature deals before game.js adds the tier's `hurt`.

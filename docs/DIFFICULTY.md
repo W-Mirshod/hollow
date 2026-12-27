@@ -16,9 +16,9 @@ The table is `public/difficulty.js`. Order now: 1 The Eclipse, 2 the night town,
 | how they come | one at a time, from one side | in pairs, front and back | groups of three, three sides | groups of up to five, all round |
 | rest after a big fight | 16 s | 10 s | 6 s | 3 s |
 | a hit takes, against today | 0.7 | 1 | 1.25 | 1.6 |
-| and so much more for each partner | - | 30 % | 50 % | - |
+| and so much more with one, two, three partners | - | 30, 40, 45 % | 50, 67, 75 % | - |
 | armour in the store costs | 1,000 | 1,500 | 2,500 | 4,000 |
-| points for whoever starts a run there | none | 4,500 | 4,000 | 9,500 |
+| points for whoever starts a run there | none | 4,500 | 5,000 | 9,500 |
 | the boss: health, and one blow (of 100) | 60, 28 | 90, 42 | 140, 58 | 250, 80 |
 | what the boss does | comes alone and slowly, gives you time | comes back for you, with a pair at its side | calls a group at half health, gets up sooner | calls groups again and again, hunts you to the way out |
 
@@ -61,13 +61,13 @@ the town is not winnable at place 4 and the Heart was only tuned for places 2 to
 
 Guns, rounds, armour, cars and helicopters come from the store (`public/store.js`) and are paid with what the dead of a level are worth, so a level is as
 hard as what one can buy by then. The table keeps the level's part of it: `purse` (points for a run that starts there), `armor` (its price there) and
-`mates` (blows land harder for each partner, because everybody earns and whoever falls is helped up). How often the middling survivor gets through, in %:
+`mates` (blows land harder with partners, because everybody earns and whoever falls is helped up). How often the middling survivor gets through, in %:
 
 | level | alone | two | four | a phone's caps | started there |
 | --- | --- | --- | --- | --- | --- |
-| 1 The Eclipse | 95 | 92 | @E4 | 94 | 95 |
+| 1 The Eclipse | 95 | 92 | 88 | 94 | 95 |
 | 2 The night town | 61 to 68 | 80 | 70 | 88 | 60 |
-| 3 Blood Eclipse | 48 to 65 | 67 | 75 | 50 | @B |
+| 3 Blood Eclipse | 48 to 65 | 67 | 100 | 50 | 46 |
 | 4 The Hollow Heart | 16 to 33 | 8 | 10 | 15 | 25 |
 
 A won level pays about 5,600, 3,100, 7,600 and 9,300 points. Ten to forty runs a number, so any of them can be ten points off.
