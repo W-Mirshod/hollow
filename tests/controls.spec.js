@@ -257,7 +257,7 @@ test.describe('touch controls',()=>{
     expect((await page.evaluate(()=>inputLog.actions)).filter(a=>a[0]==='melee')).toEqual([['melee',true],['melee',false]]);
     await page.evaluate(()=>{testControls.haptic('fire');testControls.haptic('fire');testControls.haptic('hurt');
       testControls.setOptions({haptics:false});testControls.haptic('kill');});
-    expect(await page.evaluate(()=>buzz)).toEqual([HollowControls.HAPTICS.fire,HollowControls.HAPTICS.hurt]);
+    expect(await page.evaluate(()=>buzz)).toEqual(await page.evaluate(()=>[HollowControls.HAPTICS.fire,HollowControls.HAPTICS.hurt]));
     const blocked=await page.evaluate(()=>['touchmove','gesturestart','dblclick'].map(type=>{const e=new Event(type,{bubbles:true,cancelable:true});document.body.dispatchEvent(e);return e.defaultPrevented;}));
     expect(blocked).toEqual([true,true,true]);
     expect(await page.evaluate(()=>document.documentElement.classList.contains('touch-playing'))).toBe(true);

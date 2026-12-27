@@ -43,7 +43,7 @@ The Follower's rule does not change on any level: ten shots in the head, nothing
 The wins are the goal, the arrivals only a guide. Two survivors together: within 15 points of one. A phone's caps (`--low`): the same bands.
 The survivor's own numbers (`SKILL`) are one for all maps: no map changes them.
 
-### First version, 2026-12-25
+### First version, 2026-12-25 (guns, rounds and medicine lying about)
 
 How often the middling survivor gets through, alone, in % (the whole table before: `measure.mjs --plain`):
 
@@ -57,10 +57,28 @@ How often the middling survivor gets through, alone, in % (the whole table befor
 Known and open: four survivors have it easier than one on The Hollow Heart (about 55 %) and a phone's caps make place 2 easier on Blood Eclipse;
 the town is not winnable at place 4 and the Heart was only tuned for places 2 to 4. That matters when a map moves.
 
+### With the score store, 2026-12-27
+
+Guns, rounds, armour, cars and helicopters come from the store (`public/store.js`) and are paid with what the dead of a level are worth, so a level is as
+hard as what one can buy by then. The table keeps the level's part of it: `purse` (points for a run that starts there), `armor` (its price there) and
+`mates` (blows land harder for each partner, because everybody earns and whoever falls is helped up). How often the middling survivor gets through, in %:
+
+| level | alone | two | four | a phone's caps | started there |
+| --- | --- | --- | --- | --- | --- |
+| 1 The Eclipse | 95 | 92 | @E4 | 94 | 95 |
+| 2 The night town | 61 to 68 | 80 | 70 | 88 | 60 |
+| 3 Blood Eclipse | 48 to 65 | 67 | 75 | 50 | @B |
+| 4 The Hollow Heart | 16 to 33 | 8 | 10 | 15 | 25 |
+
+A won level pays about 5,600, 3,100, 7,600 and 9,300 points. Ten to forty runs a number, so any of them can be ten points off.
+The survivor comes with what it carried out of the level before. `measure.mjs --run --kits kits.json` plays whole runs and writes that down,
+`--kits kits.json` with a level's name plays that level with it. `--what-if '{"armor":1500,"shade":80,"3":{"mates":0.5}}'` tries other prices, bounties or
+numbers of a tier without touching a file, `--old` plays without the store.
+
 ## What the game already does (game.js, the lead's)
 
-A blow's strength and the pause after it, creatures' speed (inside `ctx.pace`: do not add it again), quiet on arrival, medicine,
-ammunition boxes and rounds, laser charges, The Eclipse's refill. A level module does nothing for these.
+A blow's strength and the pause after it, creatures' speed (inside `ctx.pace`: do not add it again), quiet on arrival, the store. With `?store=0` also medicine,
+ammunition boxes and rounds, laser charges, The Eclipse's refill. A level module does nothing for these but say when its boss comes and falls (`env.onBoss`).
 
 ## What a level module does
 

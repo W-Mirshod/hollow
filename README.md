@@ -139,7 +139,7 @@ Nothing useful lies about on any map: no guns, ammunition, medicine, laser charg
 - **For sale:** the sixteen other guns, each with a full magazine and spare rounds, and more rounds for a gun you own; six kinds of grenade; decoys; laser bursts; armour, dearer on each level; a pickup truck, a scout helicopter and a gunship, which are set down out of the sky on open ground close by and crush what stands under them.
 - **The score on the board never falls.** The number by the health bar is what you have left to spend. What you buy goes along from level to level; cars stay where they are.
 - **Health is not for sale.** It comes back when a boss is on its way: everybody is whole again, and whoever is down gets up whole. Each level is also begun with full health.
-- In co-op everybody has their own points and buys for themselves; a car that one of them buys stands there for all.
+- In co-op everybody has their own points and buys for themselves; a car that one of them buys stands there for all. More hands earn more, so on levels 2 and 3 every blow lands harder for each partner (`mates` in `public/difficulty.js`).
 - A run started on a later level begins with about the points a survivor would have brought there (`purse` in `public/difficulty.js`). `?store=0` plays the old rules: guns, ammunition, medicine and cars lying about, and no store. QA: `HollowTest.store('open' | 'close' | 'buy' | 'points' | 'boss', …)`.
 
 You can fire at any time, standing, walking or sprinting; the shot goes as soon as the trigger is pressed (reloading still takes its time).
