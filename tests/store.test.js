@@ -6,7 +6,7 @@ const S = require('../public/store.js'), D = require('../public/difficulty.js'),
 const LEVELS = { eclipse: require('../public/eclipse.js'), city: require('../public/city.js'), ossuary: require('../public/bloodeclipse.js'), heart: require('../public/heart.js') };
 const kindsOf = level => LEVELS[level].KIND_IDS || Object.keys(LEVELS[level].KINDS || { shade: LEVELS[level].SHADE, eclipsed: LEVELS[level].ECLIPSED });
 const RUN = ['eclipse', 'city', 'ossuary', 'heart'], guns = Object.values(S.ITEMS).filter(i => i.sort === 'gun');
-const have = (o = {}) => ({ purse: 0, owned: () => false, spare: () => 0, count: () => 0, ride: '', ...o });
+const have = (o = {}) => ({ purse: 0, owned: () => false, spare: () => 0, count: () => 0, ride: () => '', ...o });
 
 test('every creature of every level pays, by name, the easiest least and the boss most', () => {
   for (const level of RUN) {
@@ -51,7 +51,7 @@ test('what a press does: a gun, then its rounds, until it takes no more; never o
   o = S.offer('smg', have({ purse: 5000, owned: id => id === 'smg', spare: () => 10 })); assert.equal(o.does, 'rounds'); assert.equal(o.price, S.ITEMS.smg.ammo); assert.ok(S.sells(o));
   o = S.offer('smg', have({ purse: 5000, owned: () => true, spare: () => S.ITEMS.smg.rounds * S.FULL })); assert.equal(o.does, 'full'); assert.ok(!S.sells(o));
   o = S.offer('frag', have({ purse: 5000, count: () => S.ITEMS.frag.most })); assert.equal(o.does, 'full');
-  o = S.offer('pickup', have({ purse: 5000, ride: 'No room here' })); assert.equal(o.does, 'no'); assert.equal(o.why, 'No room here'); assert.ok(!S.sells(o)); assert.equal(S.offer('nothing', have()).does, 'no');
+  o = S.offer('pickup', have({ purse: 5000, ride: id => id === 'pickup' ? 'No room here' : '' })); assert.equal(o.does, 'no'); assert.equal(o.why, 'No room here'); assert.ok(!S.sells(o)); assert.equal(S.offer('scout', have({ purse: 5000, ride: id => id === 'pickup' ? 'No room here' : '' })).does, 'buy'); assert.equal(S.offer('nothing', have()).does, 'no');
 });
 
 test('armour costs what the level asks, more on each', () => {

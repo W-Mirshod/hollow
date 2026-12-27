@@ -99,14 +99,14 @@
   const FULL = 2;      // boxes of spare rounds from which a gun takes no more
 
   // have: { purse, owned(id), spare(id) (rounds besides the magazine), count(id) (grenades, charges, decoys, armour),
-  // plate: what armour costs on this level (difficulty.js `armor`), ride: '' or why no car can be set down here }. Writes into
-  // `out` and returns it:
+  // plate: what armour costs on this level (difficulty.js `armor`), ride(id): '' or why that one cannot be set down here }.
+  // Writes into `out` and returns it:
   //   does   buy | rounds | full | no        price        need   points still missing (0: it can be had)
   function offer(id, have, out = {}) {
     const it = ITEMS[id]; out.id = id; out.does = 'buy'; out.price = 0; out.need = 0; out.why = ''; if (!it) { out.does = 'no'; return out; }
     out.price = id === 'armor' && have.plate || it.price;
     if (it.sort === 'gun' && have.owned(id)) { out.price = it.ammo; out.does = have.spare(id) >= it.rounds * FULL ? 'full' : 'rounds'; }
-    else if (it.sort === 'ride') { if (have.ride) { out.does = 'no'; out.why = have.ride; } }
+    else if (it.sort === 'ride') { out.why = have.ride(id); if (out.why) out.does = 'no'; }
     else if (it.most && have.count(id) >= it.most) out.does = 'full';
     if (out.does === 'buy' || out.does === 'rounds') out.need = Math.max(0, out.price - have.purse);
     return out;

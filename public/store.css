@@ -33,6 +33,9 @@
 .is-picked .store-tile { box-shadow: inset 0 0 0 1px rgba(236, 231, 219, .5); }
 .is-picking .store-column:not(.is-picked) { opacity: .55; }
 
+/* Low windows: what stands in a tile moves together. */
+@media (max-height: 720px) { .store-name { top: 3px; font-size: 14px; } .store-price { bottom: 3px; font-size: 17px; } .store-note { bottom: 19px; font-size: 11px; } .store-pic { height: 60%; } }
+
 /* Across the top, in the gap: what there is to spend, and what the thing under the pointer does. */
 .store-say {
   position: absolute; top: clamp(10px, 2.4vh, 28px); left: 50%; transform: translateX(-50%); display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 2px 9px; margin: 0;
@@ -43,6 +46,8 @@
 .store-purse { flex-basis: 100%; display: inline-flex; align-items: baseline; justify-content: center; gap: 8px; }
 .store-purse b { font-size: 34px; font-variant-numeric: tabular-nums; line-height: 1; color: #f3c98b; }
 .store-purse small { font-size: 15px; color: #d5dad0; }
+/* In a narrow window what the level says at the top left comes close: two short lines instead of one long one. */
+@media (max-width: 1200px) { body:not(.touch-mode) .store-say > span:not(.store-purse) { flex-basis: 100%; } body:not(.touch-mode) .store-say { row-gap: 1px; font-size: 15px; } }
 
 /* Along the bottom, in the gap: who walks this map and what each pays. */
 .store-pays { position: absolute; bottom: clamp(12px, 3vh, 30px); left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 14px; width: min(42vw, 640px); margin: 0; padding: 0; list-style: none; font-weight: 500; color: #d5dad0; text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, .8); }
@@ -55,6 +60,9 @@
 /* While it is open the things it would lie on step aside: the map, the score (it stands on top now) and the crosshair. Health,
    the gun in hand and what the level says stay where they are. */
 body.shopping .map-frame, body.shopping .hfx-score, body.shopping #cross, body.shopping .field-telemetry { visibility: hidden; }
+
+/* Under these rules a survivor starts with neither grenades nor laser charges: a count of none is not worth a place. */
+body.has-store .laser-count.empty { visibility: hidden; }
 
 /* ---------- the way in ---------- */
 /* On a computer its key stands by the score, in place of the little rule. */

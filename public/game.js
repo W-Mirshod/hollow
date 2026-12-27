@@ -4500,9 +4500,9 @@ function bossFalls(type){
   streak.add(pays);hud.kill({points:pays,label:'BOSS DOWN',kind:STORE.nameOf(type),count:1,flash:.9});showScore();
 }
 const gunAt=id=>weaponDefs.findIndex(w=>w.id===id);
-const storeHas={purse:0,ride:'',owned:id=>!!owned[gunAt(id)],spare:id=>{const i=gunAt(id);return i===weaponIndex?reserve:weapons[i].reserve;},
+const storeHas={purse:0,plate:0,ride:id=>rideWhy(id),owned:id=>!!owned[gunAt(id)],spare:id=>{const i=gunAt(id);return i===weaponIndex?reserve:weapons[i].reserve;},
   count:id=>id==='decoy'?decoys:id==='laser'?lasers:id==='armor'?P.armor:grenades[id]||0};
-let shopT=0,shopKnown=false,shopHintAt=-99;
+let shopT=0,shopLooks=true,shopKnown=false,shopHintAt=-99;
 try{shopKnown=localStorage.getItem('hollow.store.known')==='1';}catch(e){}
 function shopOpen(){return !!shop&&shop.open;}
 // Made while a level is made ready behind its curtain, so that the first press of B has nothing to build.
@@ -4517,7 +4517,7 @@ function shopToggle(on=!shopOpen()){
   if(on){
     if(state!=='play'||cinematic()||downRec&&downRec.down||carryPeer&&!carryVeh)return;
     shopMake();if(mapExpanded)inputAction('map',true);
-    aiming=false;mouseDown=false;fireQueued=false;useHeld=false;shopT=0;rideLook(true);shopSync();
+    aiming=false;mouseDown=false;fireQueued=false;useHeld=false;shopT=.12;rideForget();rideLook();shopSync();
     if(!shopKnown){shopKnown=true;try{localStorage.setItem('hollow.store.known','1');}catch(e){}if(simulationTime-shopHintAt<5)hud.banner('');}
   }
   shop.toggle(on,document.pointerLockElement===canvas);document.body.classList.toggle('shopping',on);sMetal(0,on?420:300,.05);
@@ -4532,12 +4532,12 @@ function shopStep(dt){
     return;
   }
   if(state!=='play'||cinematic()||downRec&&downRec.down){shopToggle(false);return;}
-  shopT-=dt;if(shopT>0)return;shopT=.12;rideLook();shopSync();
+  shopT-=dt;if(shopLooks)shopLooks=!rideLook();if(shopT>0)return;shopT=.12;shopLooks=true;shopSync();
 }
 function storeBuy(id){
   if(!STORE||state!=='play'||downRec&&downRec.down)return null;
   const it=STORE.ITEMS[id];if(!it)return null;
-  if(it.sort==='ride')storeHas.ride=rideWhy(id,true);
+  if(it.sort==='ride')rideWhy(id,true);
   const o=STORE.offer(id,shopHas()),sold=STORE.sells(o)&&(it.sort!=='ride'||orderRide(id));
   if(sold){
     spent+=o.price;
@@ -4555,38 +4555,46 @@ function storeBuy(id){
   return {...o,sold};
 }
 /* Cars and helicopters are set down close by, out of the sky, on open ground in sight. What it falls on it crushes. */
-const RIDES_MOST=6,rideSpots={pickup:null,scout:null,gunship:null};
-let rideTurn=0;
-// Where one can be set down: ahead if there is room, else to the sides, else behind.
-function spotFor(kind){
-  const K=VEH.KINDS[kind],world=openLevel()?.world,heli=K.type==='heli',p={x:0,z:0},half=K.length/2,wide=K.width/2+.35;
-  const free=(x,z,r)=>{p.x=x;p.z=z;RIDE_WORLD.resolve(p,r);return Math.abs(p.x-x)+Math.abs(p.z-z)<1e-4;};
-  const others=[...vehicles.list()];
-  for(const d of heli?[12,16,21,27]:[7.5,10,13.5,18,24])for(const a of [0,.4,-.4,.8,-.8,1.3,-1.3,1.9,-1.9,2.5,-2.5,3.14]){
-    const way=P.yaw+a,x=P.pos.x-Math.sin(way)*d,z=P.pos.z-Math.cos(way)*d;
-    if(Math.abs(lift(x,z))>.15||!free(x,z,heli?K.rotor*.8:wide)||world?.under?.(x,z))continue;
-    if(others.some(v=>Math.hypot(v.x-x,v.z-z)<half+VEH.KINDS[v.kind].length/2+.6)||NET.inGame&&[...REMOTES.values()].some(R=>R.seen&&Math.hypot(R.pos.x-x,R.pos.z-z)<half+1.5))continue;
-    if(heli&&[4,7,10].some(y=>RIDE_WORLD.blocks(x,y,z)||RIDE_WORLD.blocks(x+K.rotor*.7,y,z)||RIDE_WORLD.blocks(x-K.rotor*.7,y,z)||RIDE_WORLD.blocks(x,y,z+K.rotor*.7)||RIDE_WORLD.blocks(x,y,z-K.rotor*.7)))continue;
-    if(!los(P.pos.x,P.pos.z,x,z))continue;
-    // Its whole length has to lie clear, and it needs a way off: ahead of it, or behind.
-    for(const turn of [P.yaw,P.yaw+Math.PI/2,P.yaw+Math.PI/4,P.yaw-Math.PI/4]){
-      const fx=-Math.sin(turn),fz=-Math.cos(turn),run=heli?0:4.5;let ok=true;
-      for(let s=-half+wide;ok&&s<=half-wide+.01;s+=wide)ok=free(x+fx*s,z+fz*s,wide);
-      if(ok&&(heli||free(x+fx*(half+run),z+fz*(half+run),wide)))return {x,z,yaw:turn};
-      if(ok&&free(x-fx*(half+run),z-fz*(half+run),wide))return {x,z,yaw:turn+Math.PI};
-    }
+const RIDES_MOST=6,RIDE_FAR={car:[7.5,10,13.5,18,24],heli:[12,16,21,27]},RIDE_WAYS=[0,.4,-.4,.8,-.8,1.3,-1.3,1.9,-1.9,2.5,-2.5,3.14];
+// Where each could be set down now: a place, null when there is none, undefined when nobody has looked yet.
+const rideSpots={pickup:undefined,scout:undefined,gunship:undefined},_spot={x:0,z:0};
+let rideTurn=0,rideTry=0;
+function rideFree(x,z,r){_spot.x=x;_spot.z=z;RIDE_WORLD.resolve(_spot,r);return Math.abs(_spot.x-x)+Math.abs(_spot.z-z)<1e-4;}
+function rideSky(x,z,r){for(const y of [4,7,10])if(RIDE_WORLD.blocks(x,y,z)||RIDE_WORLD.blocks(x+r,y,z)||RIDE_WORLD.blocks(x-r,y,z)||RIDE_WORLD.blocks(x,y,z+r)||RIDE_WORLD.blocks(x,y,z-r))return false;return true;}
+// The n-th place looked at: ahead first, then to the sides and behind, near before far. undefined: there are no more.
+function rideTryAt(kind,n){
+  const K=VEH.KINDS[kind],heli=K.type==='heli',far=RIDE_FAR[K.type],d=far[Math.floor(n/RIDE_WAYS.length)];if(d===undefined)return undefined;
+  const way=P.yaw+RIDE_WAYS[n%RIDE_WAYS.length],x=P.pos.x-Math.sin(way)*d,z=P.pos.z-Math.cos(way)*d,half=K.length/2,wide=K.width/2+.35;
+  if(Math.abs(lift(x,z))>.15||!rideFree(x,z,heli?K.rotor*.8:wide)||openLevel()?.world?.under?.(x,z))return null;
+  for(const v of vehicles.list())if(Math.hypot(v.x-x,v.z-z)<half+VEH.KINDS[v.kind].length/2+.6)return null;
+  if(NET.inGame)for(const R of REMOTES.values())if(R.seen&&Math.hypot(R.pos.x-x,R.pos.z-z)<half+1.5)return null;
+  if(heli&&!rideSky(x,z,K.rotor*.7)||!los(P.pos.x,P.pos.z,x,z))return null;
+  // Its whole length has to lie clear, and it needs a way off: ahead of it, or behind.
+  for(let t=0;t<4;t++){
+    const turn=P.yaw+(t===1?Math.PI/2:t===2?Math.PI/4:t===3?-Math.PI/4:0),fx=-Math.sin(turn),fz=-Math.cos(turn),run=heli?0:4.5;let ok=true;
+    for(let s=-half+wide;ok&&s<=half-wide+.01;s+=wide)ok=rideFree(x+fx*s,z+fz*s,wide);
+    if(ok&&(heli||rideFree(x+fx*(half+run),z+fz*(half+run),wide)))return {x,z,yaw:turn};
+    if(ok&&rideFree(x-fx*(half+run),z-fz*(half+run),wide))return {x,z,yaw:turn+Math.PI};
   }
   return null;
 }
-// One kind is looked for at a time (all of them as the store opens): it is a few hundred small tests.
-function rideLook(all=false){
-  if(!drives()||ride)return;
-  for(const kind of all?VEH.ORDER:[VEH.ORDER[rideTurn=(rideTurn+1)%VEH.ORDER.length]])rideSpots[kind]=spotFor(kind);
+function spotFor(kind){for(let n=0,at;(at=rideTryAt(kind,n))!==undefined;n++)if(at)return at;return null;}
+// While the store is open the three are looked over again and again, a millisecond of it each frame (in the caves of the Hollow
+// Heart a whole search takes twenty). True once a round is done.
+function rideLook(){
+  if(!drives()||ride)return true;const end=performance.now()+1;
+  do{
+    const kind=VEH.ORDER[rideTurn],at=rideTryAt(kind,rideTry++);
+    if(at||at===undefined){rideSpots[kind]=at||null;rideTry=0;rideTurn=(rideTurn+1)%VEH.ORDER.length;if(!rideTurn)return true;}
+  }while(performance.now()<end);
+  return false;
 }
+function rideForget(){rideTurn=rideTry=0;for(const kind in rideSpots)rideSpots[kind]=undefined;}
 const rideIds=()=>100+(NET.inGame&&NET.myPeer?parseInt(fnv(String(NET.myPeer)),36)%990:0)*20;   // twenty numbers of one's own; a message carries none over 20000
 function rideWhy(kind,look=false){
   if(!drives())return 'Not on this map';if(ride)return 'Get out first';if(bought.length>=RIDES_MOST)return 'No more on this map';
-  if(look)rideSpots[kind]=spotFor(kind);return rideSpots[kind]?'':VEH.KINDS[kind].type==='heli'?'Needs open sky':'No room here';
+  if(look&&(!shopOpen()||rideSpots[kind]!==null))rideSpots[kind]=spotFor(kind);
+  return rideSpots[kind]===null?VEH.KINDS[kind].type==='heli'?'Needs open sky':'No room here':'';   // (not looked yet: yes, until it is known)
 }
 function orderRide(kind){
   const at=rideSpots[kind];if(!at)return false;let id=rideIds();while(vehicles.get(id))id++;
@@ -7985,7 +7993,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     store:(cmd,arg,kind)=>{if(!STORE)return null;let sold;
       if(cmd==='open'||cmd==='close')shopToggle(cmd==='open');else if(cmd==='buy')sold=storeBuy(arg);else if(cmd==='points'){streak.add(arg);showScore();}
       else if(cmd==='boss'){if(arg==='comes')bossComes();else bossFalls(kind);}
-      storeHas.purse=purse();const offers={};for(const id in STORE.ITEMS){if(STORE.ITEMS[id].sort==='ride')storeHas.ride=rideWhy(id);offers[id]={...STORE.offer(id,storeHas)};}
+      shopHas();const offers={};for(const id in STORE.ITEMS)offers[id]={...STORE.offer(id,storeHas)};
       return {open:shopOpen(),made:!!shop,hot:shop&&shop.hot,column:shop?shop.column:-1,purse:purse(),spent,score:runScore().points,offers,sold,bought:bought.map(b=>({...b})),spots:{...rideSpots},health:P.health,armor:P.armor};},
     // Feed the auto-quality governor `count` frames of `ms` each, starting a fresh window with no settle time.
     autoQualityFrames:(ms,count)=>{const n=finiteNumber(count,0,0,2000),dt=finiteNumber(ms,16,1,1000)/1000;autoMs=autoFrames=autoSettle=0;for(let i=0;i<n;i++)autoQuality(dt);return {quality:qualityLevel,renderScale,wardDetail:wardDetail.value,autoBest};},
