@@ -63,14 +63,20 @@ Guns, rounds, armour, cars and helicopters come from the store (`public/store.js
 hard as what one can buy by then. The table keeps the level's part of it: `purse` (points for a run that starts there), `armor` (its price there) and
 `mates` (blows land harder with partners, because everybody earns and whoever falls is helped up). How often the middling survivor gets through, in %:
 
-| level | alone | two | four | a phone's caps | started there |
-| --- | --- | --- | --- | --- | --- |
-| 1 The Eclipse | 95 | 92 | 88 | 94 | 95 |
-| 2 The night town | 61 to 68 | 80 | 70 | 88 | 60 |
-| 3 Blood Eclipse | 48 to 65 | 67 | 100 | 50 | 46 |
-| 4 The Hollow Heart | 16 to 33 | 8 | 10 | 15 | 25 |
+| level | alone | two | four | a phone's caps | started there | a very good player (`--skill expert`) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 The Eclipse | 95 | 92 | 88 | 94 | 95 | 98 |
+| 2 The night town | 61 to 68 | 80 | 70 | 88 | 60 | 69 |
+| 3 Blood Eclipse | 48 to 65 | 67 | 100 | 50 | 46 | 100 |
+| 4 The Hollow Heart | 16 to 33 | 8 | 10 | 15 | 25 | 75 |
 
 A won level pays about 5,600, 3,100, 7,600 and 9,300 points. Ten to forty runs a number, so any of them can be ten points off.
+
+Known and open: four survivors, and a very good one alone, never lose Blood Eclipse, and the very good one wins the Heart more often than without the
+store (about 44 %). Tried on the Heart, 12 to 36 runs each: monsters with 30 % more health, harder blows, a faster stream, more of them standing at once, a
+Mother with 420 health or shorter pauses. None took the very good one below 65 %, and more of them at once left the middling one 6 %. Armour for 5,000 or
+7,000 does the same (8 and 6 % against 69 and 64 %). Seven of the very good one's nine losses (36 runs) were to the Mother, so she is where to look next.
+
 The survivor comes with what it carried out of the level before. `measure.mjs --run --kits kits.json` plays whole runs and writes that down,
 `--kits kits.json` with a level's name plays that level with it. `--what-if '{"armor":1500,"shade":80,"3":{"mates":0.5}}'` tries other prices, bounties or
 numbers of a tier without touching a file, `--old` plays without the store.

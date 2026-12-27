@@ -92,6 +92,7 @@ body.touch-mode .store-shut { display: grid; place-items: center; top: var(--saf
   body.touch-mode .store-say { top: 6px; width: calc(100vw - 420px); font-size: 14px; gap: 0 8px; }
   body.touch-mode .store-purse b { font-size: 24px; }
   body.touch-mode .store-purse small { font-size: 13px; }
+  body.touch-mode.shopping #weaponName { visibility: hidden; }   /* (the dearest gun lies on it, and its own tile says the name) */
 }
 @media (orientation: portrait) {
   /* Held upright: one kind under the other, three things to a row, and it scrolls where it must. */
@@ -103,7 +104,7 @@ body.touch-mode .store-shut { display: grid; place-items: center; top: var(--saf
   body.touch-mode .store-column h3 { grid-column: 1 / -1; height: 17px; }
   body.touch-mode .store-name { left: 6px; top: 3px; right: 4px; }
   body.touch-mode .store-price { right: 6px; bottom: 3px; font-size: 16px; }
-  body.touch-mode .store-note { right: 6px; bottom: 19px; font-size: 11px; }
+  body.touch-mode .store-note { right: 6px; bottom: 16px; font-size: 11px; }
   body.touch-mode .store-pic { height: 60%; }
   body.touch-mode.shopping #ammo { visibility: hidden; }
   body.touch-mode .store-tile { touch-action: pan-y; }
