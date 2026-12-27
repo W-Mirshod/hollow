@@ -17,7 +17,7 @@ async function ready(page,name='Campaign QA'){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1&b1=1&eclipse=0');
+  await page.goto('/?qa=1&store=0&b1=1&eclipse=0');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
 }
 const snapshot=page=>page.evaluate(()=>HollowGame.snapshot());
@@ -441,7 +441,7 @@ test('B1 is off the route: Play starts the run on L1 · The Eclipse, with no way
     localStorage.setItem('hollow.playerName','Route QA');
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,effects:true,sensitivity:1,volume:0}));
   });
-  await page.goto('/?qa=1');
+  await page.goto('/?qa=1&store=0');
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
   const levels=await page.locator('#startFloor option').allTextContents(),codes=await page.locator('#startFloor option').evaluateAll(o=>o.map(x=>x.dataset.code));
   expect(levels[0]).toBe('Level 1');

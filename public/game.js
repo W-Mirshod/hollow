@@ -491,6 +491,8 @@ const LEVELS=HollowLevels.create(FLOOR_LIST.length,ROUTE);
 const DIFF=window.HollowDifficulty,TIER_QA=Number(new URLSearchParams(location.search).get('tier'))||0;
 const tierOf=i=>TIER_QA?DIFF.at(TIER_QA):LEVELS.place(i)>=0?DIFF.at(LEVELS.place(i)+1):DIFF.PLAIN;
 const tier=()=>tierOf(floor);
+// How hard blows land now: by the level's place in the run, and harder for each partner (difficulty.js).
+const blowNow=()=>DIFF.hurt(tier(),NET.inGame?1+partners().length:1);
 // A checkpoint worth keeping: any floor below B1, or B1 itself once the run has gone deeper and come back.
 const resumable=c=>!!c&&(c.floor>0||c.arrive==='back');
 const isEclipse=()=>!!FLOOR().eclipse;
@@ -965,7 +967,7 @@ function takeDamage(damage){
 }
 function eclipseHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0||cinematic())return;
-  damage*=tier().hurt;
+  damage*=blowNow();
   // Inside a car or a helicopter the blows land on the hull first.
   if(hullBlow(damage))return;
   takeDamage(damage);damageT=tier().breath;
@@ -1150,7 +1152,7 @@ function buildOssuary(){
 // the hull first.
 function ossuaryHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
-  damage*=tier().hurt;
+  damage*=blowNow();
   if(hullBlow(damage))return;
   takeDamage(damage);damageT=tier().breath;
   if(P.health>0)hurtHit(m);
@@ -1229,7 +1231,7 @@ function buildHeart(){
 // A creature's blow: as in the Ossuary, face to face when it is the last one.
 function heartHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0)return;
-  damage*=tier().hurt;
+  damage*=blowNow();
   if(hullBlow(damage))return;
   takeDamage(damage);damageT=tier().breath;
   if(P.health>0)hurtHit(m);
@@ -1245,7 +1247,7 @@ const HEART_DEATHS={fire:'The vents of the Belfry of Ash burned you where you st
 function heartHarm(damage,cause,x,z){
   if(!localInDanger()||state!=='play')return;
   const fatal=cause==='buried';
-  damage*=tier().hurt;
+  damage*=blowNow();
   if(!fatal){if(damageT>0||grace>0||hullBlow(damage))return;takeDamage(damage);damageT=.8;camFX.addTrauma(.5);sThud(P.pos.x,1,P.pos.z,.2,70);
     const dx=x-P.pos.x,dz=z-P.pos.z,dist=Math.max(.01,Math.hypot(dx,dz));camFX.punch((dx*Math.cos(P.yaw)-dz*Math.sin(P.yaw))/dist,.4);
     if(P.health>0){playerAudio?.hurt(damage);return;}}
@@ -1335,7 +1337,7 @@ function buildCity(){
 }
 function cityHurt(m,damage){
   if(!localInDanger()||damageT>0||grace>0||!damage||cityLid||cinematic())return;
-  damage*=tier().hurt;
+  damage*=blowNow();
   // In a car the blows land on the body of it first.
   if(hullBlow(damage))return;
   takeDamage(damage);damageT=tier().breath;
@@ -5744,7 +5746,7 @@ function nemesisStrikes(strikeN,visible){
   nemesisHurt(nem.stats.damage);
 }
 function nemesisHurt(damage){
-  damage*=tier().hurt;if(hullBlow(damage))return;
+  damage*=blowNow();if(hullBlow(damage))return;
   takeDamage(damage);damageT=tier().breath;nem.anim.attack();
   if(P.health>0)hurtHit(nem);
   else{camFX.addTrauma(.45);}
@@ -7980,8 +7982,8 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     // "Who is alive?": the town world (status(), cheat('fuses'|'call'|'evac'|'roll'|'calm'), qaSpawn, layout()).
     city:()=>cityWorld,
     cityIndex:()=>CITY_INDEX,
-    // How hard this level is (difficulty.js).
-    tier:()=>({...tier()}),
+    // How hard this level is (difficulty.js); blow: what every blow is multiplied by now, partners counted.
+    tier:()=>({...tier(),blow:blowNow()}),
     // Level 3's (Blood Eclipse's) floor index (-1 when it is switched off) and the campaign's route through the floors.
     route:()=>({route:ROUTE.slice(),ossuary:OSSUARY_INDEX,town:TOWN_INDEX,next:nextFloor(floor),prev:prevFloor(floor)}),
     // Things carried between levels: carry('eclipse-shard') gives one; carried() lists them.

@@ -14,7 +14,7 @@ async function ready(page,name){
     localStorage.setItem('hollow.playerName',name);
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));
   },name);
-  await page.goto('/?qa=1&bloodmoon=off&follower=0');await page.waitForFunction(()=>!!window.HollowTest);
+  await page.goto('/?qa=1&store=0&bloodmoon=off&follower=0');await page.waitForFunction(()=>!!window.HollowTest);
 }
 const playing=page=>page.waitForFunction(()=>HollowGame.snapshot().state==='play'&&HollowTest.vehicles().length>0,null,{timeout:90000});
 const key=(page,code,down)=>page.evaluate(([code,down])=>window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code})),[code,down]);

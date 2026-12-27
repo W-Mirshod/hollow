@@ -50,7 +50,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (value('tier', tier.place) !== tier.place) continue;
     const all = [], random = Math.random; for (let seed = 1; seed <= runs; seed++) { let s = seed * 48271; Math.random = () => (s = s * 48271 % 2147483647) / 2147483647; try { all.push(await run({ tier, seed, players, low: flag('low'), skill: flag('expert') ? SKILLS.expert : undefined })); } finally { Math.random = random; } }
     const mean = (f, l = all) => l.length ? l.reduce((n, r) => n + f(r), 0) / l.length : null, r1 = (v, d = 0) => v === null ? null : +v.toFixed(d);
-    rows.push({ tier: tier.place, health: C.butcherOf(tier, players).hp, blow: Math.round(C.butcherOf(tier, players).damage * tier.hurt), 'won %': r1(100 * mean(r => r.won ? 1 : 0)), seconds: r1(mean(r => r.seconds)), 'he comes at s': r1(mean(r => r.first, all.filter(r => r.first))), 'falls': r1(mean(r => r.falls), 1),
+    rows.push({ tier: tier.place, health: C.butcherOf(tier, players).hp, blow: Math.round(C.butcherOf(tier, players).damage * D.hurt(tier, players)), 'won %': r1(100 * mean(r => r.won ? 1 : 0)), seconds: r1(mean(r => r.seconds)), 'he comes at s': r1(mean(r => r.first, all.filter(r => r.first))), 'falls': r1(mean(r => r.falls), 1),
       'first after s': r1(mean(r => r.took, all.filter(r => r.took))), calls: r1(mean(r => r.called), 1), came: r1(mean(r => r.came), 1), 'most at once': r1(mean(r => r.crowd), 1), 'damage taken': r1(mean(r => r.bots.reduce((n, b) => n + b.count.damage, 0))), 'of it his': r1(mean(r => r.own)), 'lost at the mast': all.filter(r => !r.won && r.stage === 'call').length });
   }
   if (flag('json')) console.log(JSON.stringify(rows)); else console.table(rows);

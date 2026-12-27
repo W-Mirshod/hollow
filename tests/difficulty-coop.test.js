@@ -15,7 +15,7 @@ test('more survivors meet more, on every level, and a later level always more th
     // Never more for each of them than for one alone: whoever plays with friends is not punished for it.
     assert.ok(many / n <= D.crowd(t, 8, false, 1)); assert.ok(boss.hp / n <= t.boss.hp);
     // One blow of the boss is the same for everybody, however many they are.
-    assert.ok(Math.abs(boss.damage * t.hurt - t.boss.blow) < 1e-9);
+    assert.ok(Math.abs(boss.damage * D.hurt(t, n) - t.boss.blow) < 1e-9);
   }
 });
 

@@ -12,7 +12,7 @@ async function shot(page,name){if(!SHOTS)return;fs.mkdirSync(SHOTS,{recursive:tr
 async function ready(page,name){
   page.hollowErrors=[];pages.push(page);page.on('pageerror',error=>page.hollowErrors.push(error.message));
   await page.addInitScript(name=>{localStorage.setItem('hollow.playerName',name);localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));},name);
-  await page.goto('/?qa=1&bloodmoon=off');await page.waitForFunction(()=>!!window.HollowTest);
+  await page.goto('/?qa=1&store=0&bloodmoon=off');await page.waitForFunction(()=>!!window.HollowTest);
 }
 // A room of n, each in a browser of their own (a page behind another in the same browser gets no animation frames).
 async function room(browser,n){
@@ -84,7 +84,7 @@ async function strike(host,guest,at){
     return e?e.stats.damage:0;},at);
   expect(deals,'nothing came up').toBeGreaterThan(0);
   await expect.poll(()=>guest.evaluate(()=>window.__blow),{timeout:180000}).toBeGreaterThan(0);
-  const took=await guest.evaluate(()=>{clearInterval(window.__watch);HollowTest.guard();HollowTest.health(100);return window.__blow;}),hurt=(await level(guest)).tier.hurt;
+  const took=await guest.evaluate(()=>{clearInterval(window.__watch);HollowTest.guard();HollowTest.health(100);return window.__blow;}),hurt=(await level(guest)).tier.blow;
   return {deals,took,hurt};
 }
 
@@ -101,7 +101,7 @@ test('two survivors through every level: one tier for both, the same boxes, a bo
       // The same tin for both: each finds their own.
       const tin=await takeTin(guest,null,mine.tier.heal);expect(tin,'no tin near').toBeTruthy();expect(await takeTin(host,tin,mine.tier.heal)).toEqual(tin);
       const blow=await strike(host,guest,start);await shot(guest,`level-${i+1}-guest`);// (the Follower may be quicker)
-      expect([blow.deals,34].map(d=>+(d*mine.tier.hurt).toFixed(1))).toContain(+blow.took.toFixed(1));
+      expect([blow.deals,34].map(d=>+(d*blow.hurt).toFixed(1))).toContain(+blow.took.toFixed(1));
       console.log(`level ${i+1}: ${mine.boxes.length} boxes, ${mine.charges.length} charges, a tin gives ${mine.tier.heal}, a blow of ${blow.deals} took ${blow.took.toFixed(1)}`);
     }
   }finally{await close();}

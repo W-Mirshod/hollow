@@ -11,7 +11,7 @@ async function start(page,query=''){
     localStorage.setItem('hollow.playerName','Models QA');
     localStorage.setItem('hollow.settings',JSON.stringify({quality:'low',motion:false,sensitivity:1,volume:0}));
   });
-  await page.goto('/?qa=1'+query);
+  await page.goto('/?qa=1&store=0'+query);
   await page.waitForFunction(()=>!!window.HollowGame&&typeof window.HollowTest?.advance==='function');
   await page.locator('#startDarkBtn').click();
   await expect.poll(()=>page.evaluate(()=>HollowGame.snapshot().state)).toBe('play');

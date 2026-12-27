@@ -3,6 +3,7 @@
  *   at(place)              the tier of the level played place-th (1 to 4; beyond either end, the nearest)
  *   crowd(tier, own, low, players)   how many may be about at once; own: the map's own number, which a weak machine never exceeds
  *   boss(tier, own, players)         { hp, damage } of the level's boss; own: the map's own
+ *   hurt(tier, players)    what every blow is multiplied by
  *   share(list, part)      an even part of a list laid out in order, always with its first
  *   pack(ix, iz, seed, o)  the tin of medicine in one square of the grid, or null
  *   sides(tier, n, a, r)   from which way each of a group of n comes, the first from `a` (radians)
@@ -17,6 +18,7 @@
   const TAU = Math.PI * 2;
   // What game.js does by itself with a tier:
   //   hurt     a creature's blow, times this            breath   seconds after a blow in which no other lands
+  //   mates    and by so much more for each partner: everybody earns for the store, and whoever falls is helped up
   //   speed    creatures' speed, times this (it comes to a level inside ctx.pace, with the Blood Moon's: do not add it again)
   //   grace    quiet seconds on arrival
   //   packs    part of the medicine tins that lie about  heal     health one gives     back  seconds until it is there again (0: never)
@@ -35,16 +37,16 @@
   //   calm     seconds of rest after a peak (tide)                 tricks   which of the level's tricks are awake (0 to 3)
   const make = o => Object.freeze(o);
   // The game as it was before levels had a difficulty: what a level module falls back on when it is told nothing.
-  const PLAIN = make({ place: 0, name: '', hurt: 1, breath: 1.05, speed: 1, grace: 10, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1, refill: 40, lasers: 1, purse: 2500, armor: 1500,
+  const PLAIN = make({ place: 0, name: '', hurt: 1, mates: 0, breath: 1.05, speed: 1, grace: 10, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1, refill: 40, lasers: 1, purse: 2500, armor: 1500,
     most: 0, tempo: 1, health: 1, boss: null, rests: 1, senses: 1, react: 1, sides: 1, group: 1, calm: 0, tricks: 0 });
   const TIERS = Object.freeze([
-    make({ place: 1, name: 'Easy', hurt: .7, breath: 1.35, speed: .92, grace: 14, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1.25, refill: 30, lasers: 1, purse: 0, armor: 1000,
+    make({ place: 1, name: 'Easy', hurt: .7, mates: 0, breath: 1.35, speed: .92, grace: 14, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1.25, refill: 30, lasers: 1, purse: 0, armor: 1000,
       most: 8, tempo: .75, health: .9, boss: make({ hp: 60, blow: 28 }), rests: 1.3, senses: .8, react: 1.3, sides: 1, group: 1, calm: 16, tricks: 0 }),
-    make({ place: 2, name: 'Advanced', hurt: 1, breath: 1.05, speed: 1, grace: 10, packs: .65, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1, purse: 4500, armor: 1500,
+    make({ place: 2, name: 'Advanced', hurt: 1, mates: .3, breath: 1.05, speed: 1, grace: 10, packs: .65, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1, purse: 4500, armor: 1500,
       most: 10, tempo: 1, health: 1, boss: make({ hp: 90, blow: 42 }), rests: 1, senses: 1, react: 1, sides: 2, group: 2, calm: 10, tricks: 1 }),
-    make({ place: 3, name: 'Hard', hurt: 1.25, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7, purse: 4000, armor: 2500,
+    make({ place: 3, name: 'Hard', hurt: 1.25, mates: .5, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7, purse: 4000, armor: 2500,
       most: 13, tempo: 1.25, health: 1.05, boss: make({ hp: 140, blow: 58 }), rests: .8, senses: 1.15, react: .85, sides: 3, group: 3, calm: 6, tricks: 2 }),
-    make({ place: 4, name: 'Nearly impossible', hurt: 1.6, breath: .85, speed: 1.1, grace: 6, packs: .35, heal: 35, back: 0, ammo: .6, rounds: .8, refill: 0, lasers: .5, purse: 9500, armor: 4000,
+    make({ place: 4, name: 'Nearly impossible', hurt: 1.6, mates: 0, breath: .85, speed: 1.1, grace: 6, packs: .35, heal: 35, back: 0, ammo: .6, rounds: .8, refill: 0, lasers: .5, purse: 9500, armor: 4000,
       most: 16, tempo: 1.55, health: 1.1, boss: make({ hp: 250, blow: 80 }), rests: .6, senses: 1.3, react: .7, sides: 4, group: 5, calm: 3, tricks: 3 })
   ]);
   function at(place) { const n = Math.round(Number(place)); return TIERS[Math.max(1, Math.min(TIERS.length, Number.isFinite(n) ? n : 1)) - 1]; }
@@ -53,10 +55,12 @@
   // sends the next one sooner (tempo) instead.
   function crowd(tier, own, low = false, players = 1) { if (!tier.most) return own; const n = Math.min(22, tier.most + 2 * (Math.max(1, players) - 1)); return low ? Math.min(own, n) : n; }
 
+  function hurt(tier, players = 1) { return tier.hurt * (1 + (tier.mates || 0) * (Math.max(1, players) - 1)); }
+
   // The boss grows with the level, not with the map it happens to stand on. own: { hp, damage } for one survivor; more of them
   // make it tougher as before (each adds `each`). damage is what the creature deals before game.js adds the tier's `hurt`.
   function boss(tier, own, players = 1, each = .4) {
-    const more = 1 + each * (Math.max(1, players) - 1), b = tier.boss; return b ? { hp: Math.round(b.hp * more), damage: b.blow / tier.hurt } : { hp: Math.round(own.hp * more), damage: own.damage };
+    const more = 1 + each * (Math.max(1, players) - 1), b = tier.boss; return b ? { hp: Math.round(b.hp * more), damage: b.blow / hurt(tier, players) } : { hp: Math.round(own.hp * more), damage: own.damage };
   }
 
   // Every machine keeps the same ones, and they stay spread over the whole way. One marked [x, z, true] is never left out.
@@ -97,5 +101,5 @@
     };
   }
 
-  return Object.freeze({ PLAIN, TIERS, GRID, at, crowd, boss, share, pack, sides, tide });
+  return Object.freeze({ PLAIN, TIERS, GRID, at, crowd, hurt, boss, share, pack, sides, tide });
 });

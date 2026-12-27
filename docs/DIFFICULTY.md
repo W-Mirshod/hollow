@@ -15,11 +15,15 @@ The table is `public/difficulty.js`. Order now: 1 The Eclipse, 2 the night town,
 | on a phone (never more than today) | 8 | 6 | 8 | 6, but the next come sooner |
 | how they come | one at a time, from one side | in pairs, front and back | groups of three, three sides | groups of up to five, all round |
 | rest after a big fight | 16 s | 10 s | 6 s | 3 s |
-| a hit takes, against today | 0.7 | 1 | 1.15 | 1.3 |
-| medicine lying about, against today | all, +45 each | 65 %, +40 | half, +40 | 35 %, +35, never comes back |
-| ammunition boxes, and rounds in each | all, 125 % | 85 %, 100 % | 75 %, 90 % | 60 %, 80 % |
+| a hit takes, against today | 0.7 | 1 | 1.25 | 1.6 |
+| and so much more for each partner | - | 30 % | 50 % | - |
+| armour in the store costs | 1,000 | 1,500 | 2,500 | 4,000 |
+| points for whoever starts a run there | none | 4,500 | 4,000 | 9,500 |
 | the boss: health, and one blow (of 100) | 60, 28 | 90, 42 | 140, 58 | 250, 80 |
 | what the boss does | comes alone and slowly, gives you time | comes back for you, with a pair at its side | calls a group at half health, gets up sooner | calls groups again and again, hunts you to the way out |
+
+Health is not for sale and nothing that heals lies about: everybody is whole again as a level begins and as its boss comes, and at no other time.
+Rounds come from the store too; the pistol never runs out. (The older rules, `?store=0`, still lay out medicine and ammunition by `packs`, `heal`, `ammo` and `rounds`.)
 
 "Out at once" is for the big fights of a level (a ritual, the lens, the mast, a wave of the night). On the way between them a map keeps to about half of it.
 The horde that ends The Eclipse is a set piece and stands outside "out at once": 100 today, 60 as level 1.

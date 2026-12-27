@@ -25,7 +25,9 @@ test('a phone never draws more than it did; more survivors meet more', () => {
   for (const t of D.TIERS) { assert.ok(D.crowd(t, 6, true) <= 6); assert.equal(D.crowd(t, 6, false), t.most); assert.ok(D.crowd(t, 6, false, 3) > t.most); assert.ok(D.crowd(t, 6, false, 40) <= 22); }
   assert.equal(D.crowd(D.PLAIN, 14, false, 2), 14);
   const own = { hp: 100, damage: 45 }; assert.deepEqual(D.boss(D.PLAIN, own), own); assert.equal(D.boss(D.PLAIN, own, 2).hp, 140);
-  for (const t of D.TIERS) { const b = D.boss(t, own, 3); assert.equal(b.hp, Math.round(t.boss.hp * 1.8)); assert.ok(Math.abs(b.damage * t.hurt - t.boss.blow) < 1e-9); }
+  for (const t of D.TIERS) { const b = D.boss(t, own, 3); assert.equal(b.hp, Math.round(t.boss.hp * 1.8)); assert.ok(Math.abs(b.damage * D.hurt(t, 3) - t.boss.blow) < 1e-9); }
+  // Blows land harder for each partner where a level asks for it, never softer, and one alone never feels it.
+  for (const t of [D.PLAIN, ...D.TIERS]) { assert.equal(D.hurt(t), t.hurt); assert.equal(D.hurt(t, 1), t.hurt); assert.ok(D.hurt(t, 3) >= D.hurt(t, 2) && D.hurt(t, 2) >= t.hurt); } assert.equal(D.hurt(D.PLAIN, 4), 1);
 });
 
 test('what is left out leaves the rest spread over the way, the same everywhere', () => {

@@ -43,9 +43,9 @@ const MIDDLING = Object.freeze({
 const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, wary: 9, burst: 3, yields: .85, head: .5, shop: 1.2, aware: .95 });
 export const SKILLS = Object.freeze({ middling: MIDDLING, expert: EXPERT }), SKILL = MIDDLING;
 
-export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [], arms = 1, kit = null } = {}) {
+export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [], arms = 1, kit = null, many = 1 } = {}) {
   let s = (seed * 2654435761 + 97 * id.length + 7919 * (id.charCodeAt(1) || 0)) >>> 0; const rnd = () => { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((s ^ s >>> 13) >>> 0) / 4294967296; };
-  const taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0, stuck: 0, kills: 0, plates: 0, earned: 0, paid: 0, worth: 0 }, late = [];
+  const hurt = D.hurt ? D.hurt(tier, many) : tier.hurt, taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0, stuck: 0, kills: 0, plates: 0, earned: 0, paid: 0, worth: 0 }, late = [];
   // kit: what it carries from the level before (p.kit), in place of the points somebody is given who starts here.
   const streak = STORE && streaks(), guns = new Map(kit?.guns), plan = PLANS[(seed + (id.charCodeAt(1) || 0)) % PLANS.length], best = () => { let g = null; for (const [k, r] of guns) if (r > 0 && (!g || GUNS.get(k).power > g.power)) g = GUNS.get(k); return g; };
   const gone = e => !!e.dead || e.state === 'dead' || e.state === 'down' || e.hp <= 0;
@@ -75,14 +75,14 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
     // A creature's arm landed on it (the map says when): the damage the creature deals before the tier's.
     blow(damage, by = '') {
       if (p.breath > 0 || p.t < tier.grace || p.dead || p.out || !p.down && rnd() < skill.dodge) return false;
-      const d = damage * tier.hurt; p.breath = tier.breath; count.blows++; count.damage += d; p.lifting = Math.max(0, (p.lifting || 0) - DOWNED.RULES.reviveKnock);
+      const d = damage * hurt; p.breath = tier.breath; count.blows++; count.damage += d; p.lifting = Math.max(0, (p.lifting || 0) - DOWNED.RULES.reviveKnock);
       if (p.down) { DOWNED.hit(p.rec, d); return true; }
       const off = Math.min(p.armor, d); p.armor -= off; p.health = Math.max(0, p.health - (d - off)); late.push([p.t, d]); count.burst = Math.max(count.burst, late.reduce((n, l) => n + l[1], 0)); if (p.health <= 0) p.by = by; return true;
     },
     // Fire, a falling stone (sure: nothing helps): a danger of the place, which waits for its own pause.
     harm(damage, by, sure = false) {
       if (sure) { p.health = 0; p.by = by; p.rec.downs = 9; return true; } if (p.breath > 0 || p.t < tier.grace || !p.stands || rnd() < skill.aware) return false;
-      const d = damage * tier.hurt; p.breath = .8; count.damage += d; p.health = Math.max(0, p.health - d); if (p.health <= 0) p.by = by; return true;
+      const d = damage * hurt; p.breath = .8; count.damage += d; p.health = Math.max(0, p.health - d); if (p.health <= 0) p.by = by; return true;
     },
     // Shoots at something it sees, twice a second. Returns the damage done (0: missed or not yet).
     shoot(yaw, at = null) {
@@ -161,7 +161,7 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
 export function party({ tier, seed, players = 1, skill = SKILL, some, armor = 0, arms = 1, at, supplies = {}, kit = null }) {
   if (STORE) supplies = {}; const chiefs = new Map();
   const lay = (list, part) => D.share(list || [], part).map(v => ({ x: v[0], z: v[1], taken: false })), boxes = lay(supplies.ammo, tier.ammo), lasers = lay(supplies.lasers, tier.lasers);
-  const bots = Array.from({ length: players }, (_, i) => player({ tier, seed, skill, some, armor, arms, kit, id: i ? 'p' + i : 'me', boxes, lasers, tins: supplies.tins || [], ...at(i) }));
+  const bots = Array.from({ length: players }, (_, i) => player({ tier, seed, skill, some, armor, arms, kit, many: players, id: i ? 'p' + i : 'me', boxes, lasers, tins: supplies.tins || [], ...at(i) }));
   const book = { met: 0, most: 0, waves: 0, near: Infinity, fightT: 0, fightMet: 0, boss: 0, bossT: 0, low: 100 }; let full = false, t = 0;
   return {
     bots, boxes, lasers, book, get t() { return t; },
