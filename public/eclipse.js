@@ -638,7 +638,7 @@
         if (level.tricks) env.banner('IT CALLS THE GRAVES', { tone: 'danger', kicker: 'They come to it', duration: 2.6 });
       } else if (e.state === 'under') { boom(0, .4); whoosh(110, 2, .3 * near, 0, 1, 45); mound(e.pos.x, e.pos.z, 3.4); if (life) life.burst(e.pos.x, e.pos.z, 3); }
     }
-    function heraldBoss() { boom(0, .6); bell(.4, .12); env.shake(1); env.banner('THE CONGREGATION', { tone: 'danger', kicker: 'Bring it down', duration: 4 }); }
+    function heraldBoss() { boom(0, .6); bell(.4, .12); env.shake(1); env.banner('THE CONGREGATION', { tone: 'danger', kicker: 'Bring it down', duration: 4 }); env.onBoss?.('comes', 'colossus'); }
 
     // Presentation of one creature, the same for host and guest: pose, rise, topple, fall.
     function animate(e, dt) {
@@ -1070,7 +1070,7 @@
       const t = targets && targets[0]; hordeAt = t && Math.hypot(t.x - CENTRE.x, t.z - CENTRE.z) > 170 ? { x: t.x, z: t.z } : CENTRE;
       for (const e of enemies.values()) die(e, true);
       stopSound(); boom(0, .5); bell(.8, .14); bell(3.2, .1);
-      env.banner(...FALLEN);
+      env.banner(...FALLEN); env.onBoss?.('falls', 'colossus');
     }
 
     /* ---------- stocking ---------- */
@@ -1450,7 +1450,7 @@
         const was = phase; phase = next;
         if (was === 'day') { taken = true; begin(); }
         if (next === 'night') { ritual = null; announced = 0; }
-        if (next === 'dawn') { dawn = 0; stopSound(); env.banner(...FALLEN); bell(.5, .14); }
+        if (next === 'dawn') { dawn = 0; stopSound(); env.banner(...FALLEN); bell(.5, .14); if (was === 'night') env.onBoss?.('falls', 'colossus'); }
       }
       const num = v => Number.isFinite(v) ? v : 0;
       if (phase === 'ritual' && Math.abs(clock - num(data[1]) / 10) > .6) clock = num(data[1]) / 10;

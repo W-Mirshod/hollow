@@ -900,7 +900,7 @@
       }
       else if (t === 'breaker') { announce('HALF THE TOWN HAS POWER', 'The tunnels are open. Everything is awake', 'danger', 3.6); breakers(true); env.shake(.3); later(6.6, siren); later(9, () => groan(.6)); if (host) { hear(S.breaker.x, S.breaker.z, NOISE.mast); later(7, () => wave(2, i => i ? 'lurker' : 'grinner', 22, 40)); } }
       else if (t === 'call') { announce('THE MAST IS CALLING', `Hold on. The helicopter needs ${holdFor(st)} seconds to find you`, 'danger', 4); for (let i = 0; i < FUSES; i++) later(i * .3, () => clank(S.mast.use.x, S.mast.use.z, 'set')); later(1.4, radio); later(5, () => groan(1)); if (host) { hear(S.mast.x, S.mast.z, NOISE.mast); waveT = 6; } }
-      else if (t === 'butcher') { announce('THE BUTCHER', ev.siren ? 'The siren calls him too' : 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1, 'brute'); }
+      else if (t === 'butcher') { announce('THE BUTCHER', ev.siren ? 'The siren calls him too' : 'He walks down the middle of the High Street', 'danger', 3.2); if (butcher) env.voice('warden', 'howl', butcher.pos.x, 2.5, butcher.pos.z, 1, 'brute'); env.onBoss?.('comes', 'brute'); }
       else if (t === 'evac') { announce('THE LAMPS ARE OUT', `It cannot see the pad. Light the ${FLARES} flares`, 'objective', 4); breakers(); later(1.8, () => cry('strain', S.mast.x, S.mast.z, { y: 30 })); }
       else if (t === 'flare') { const f = S.flares[ev.id]; hiss(f.x, f.z); announce(`FLARE ${ev.n} / ${FLARES}`, ev.n < FLARES ? 'Everything can see it' : 'It sees you. It is coming down', ev.n < FLARES ? 'warn' : 'objective', 2.6); if (host) hear(f.x, f.z, NOISE.door * 3); }
       else if (t === 'landed') announce('IT IS ON THE PAD', 'Get aboard. Now', 'objective', 3);
@@ -1059,7 +1059,7 @@
     }
     // On every machine, when what he does changes.
     function regard(e, mine) {
-      const first = !e.shown; e.shown = e.state; if (first && !authoritative && T.place && e.state !== 'dead') present({ type: 'butcher', siren: st.stage === 'search' }, false);
+      const first = !e.shown; e.shown = e.state; if (first && !authoritative && e.state !== 'dead') { if (T.place) present({ type: 'butcher', siren: st.stage === 'search' }, false); else env.onBoss?.('comes', 'brute'); }
       if (!authoritative && e.state === 'down') e.falls++; if (e.state !== 'call') return; if (!authoritative) { e.met = true; e.callT = his().again; }
       env.voice('warden', 'howl', e.pos.x, 2.5, e.pos.z, 1, 'brute'); const d = mine ? gap(mine, e.pos) : 99; if (d < 60) { env.shake(.3 * (1 - d / 60)); if (!e.heard) { e.heard = true; announce('HE CALLS THE OTHERS', 'They come round the other side', 'danger', 2.6); } }
     }
@@ -1179,7 +1179,7 @@
     function wound(e, damage) {
       const K = KINDS[e.type]; if (e.type === 'mimic') { reveal(e); return false; } e.hp -= damage; let near = null; for (const t of lastTargets) if (!near || gap(t, e.pos) < gap(near, e.pos)) near = t;
       if (near && e.state !== 'attack' && e.state !== 'rise' && e.state !== 'call') { e.goal.x = near.x; e.goal.z = near.z; e.goal.on = true; e.state = 'hunt'; e.lost = 0; e.march = false; if (e.creep && e.creep.siege) letGo(e); e.creep = e.post = null; } if (e.hp > 0) return false;
-      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = e.post = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1, e.type); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: ++e.falls < lives() ? 'Not for long' : 'He stays down', duration: 2.2 }); return true;
+      e.hp = 0; e.t = 0; e.dead = true; e.trail = e.creep = e.post = null; e.deadT = 0; e.state = K.boss ? 'down' : 'dead'; env.voice(K.kind, 'death', e.pos.x, K.head, e.pos.z, 1, e.type); if (K.boss) env.banner('THE BUTCHER FALLS', { tone: 'objective', kicker: ++e.falls < lives() ? 'Not for long' : 'He stays down', duration: 2.2 }); if (K.boss) env.onBoss?.('falls', 'brute'); return true;
     }
     function laser(x, z, range) {
       const out = [], at = { x, z }; for (const e of bodies) if (e.state !== 'dead' && e.state !== 'down' && e.type !== 'mimic' && gap(at, e.pos) < range && nav.sees(at, e.pos) && wound(e, e.boss ? 14 : 99)) out.push(e); hear(x, z, NOISE.laser); return out;
@@ -1229,7 +1229,7 @@
         if (!Array.isArray(v) || v.length < 8 || !v.slice(0, 8).every(Number.isFinite)) continue; const type = KIND_IDS[v[1]]; if (!type) continue; let e = bodies.find(o => o.id === v[0]);
         if (!e) { e = spawn(type, v[2] / 10, v[3] / 10, v[0], STATES[v[5]] || 'roam', typeof v[8] === 'string' ? v[8] : ''); e.seenAttack = v[6]; if (e.boss) butcher = e; }
         reckonFrame(e, v[2] / 10, v[3] / 10, ts); e.tx = v[2] / 10; e.tz = v[3] / 10; e.tyaw = v[4] / 100; e.told = frameN; const s = STATES[v[5]] || 'roam';
-        if (s !== e.state) { if ((s === 'dead' || s === 'down') && vis - e.hitAt < 1.6 && env.onKill && e.type !== 'mimic') env.onKill(e, false); e.state = s; e.t = 0; e.dead = s === 'dead' || s === 'down'; if (s === 'dead') e.deadT = 0; }
+        if (s !== e.state) { if ((s === 'dead' || s === 'down') && vis - e.hitAt < 1.6 && env.onKill && e.type !== 'mimic') env.onKill(e, false); e.state = s; e.t = 0; e.dead = s === 'dead' || s === 'down'; if (s === 'dead') e.deadT = 0; if (e.boss && s === 'down') env.onBoss?.('falls', 'brute'); }
         e.attackN = v[6]; e.hp = v[7] / 10;
       }
       for (let i = bodies.length - 1; i >= 0; i--) { const e = bodies[i]; if (e.told === frameN) continue; if (e.type === 'mimic' && e.state !== 'dead' && gap(e.pos, env.local()) < 40) present({ type: 'reveal', x: e.pos.x, z: e.pos.z, name: e.name }, false); removeBody(e); bodies.splice(i, 1); }

@@ -148,8 +148,16 @@ function skipHidden(root){
   };
 }
 skipHidden(scene);for(const name of ['vehicles','ordnance','arsenal'])skipHidden(scene.children.find(c=>c.name===name));
+// The score store (store.js): creatures pay for their deaths, B opens it over the running game, and nothing useful lies about
+// on any map. ?store=0 keeps the old rules: guns, ammunition, medicine and cars lying about, and no store.
+const STORE=window.HollowStore&&new URLSearchParams(location.search).get('store')!=='0'?window.HollowStore:null;
+if(STORE)window.HollowPlain?.bare?.();
+// How often each boss has fallen on this level, when health last came back because one was on its way, and whether somebody
+// who was down at that moment is still to get theirs (bossComes, bossFalls).
+const bossFallen=new Map();let bossHealAt=-99,bossWhole=false;
+let bought=[];   // the cars and helicopters this survivor bought on this level: [{id, kind (its place in VEH.ORDER), x, z, yaw}]
 const GKINDS=ORD?ORD.ORDER:['frag','fire','flash','sticky','smoke','holy'];
-const freshGrenades=()=>({frag:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
+const freshGrenades=()=>({frag:STORE?0:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
 const SEAT_DROP=.42;   // how far a seated teammate's body sinks below the seat mark (a crouched body reads as sitting)
 let grenades=freshGrenades(),grenadeKind='frag',grenadeCD=0,grenadeHeld=-1,jumpHeld=false,ride=null,stowedGun=-1,rideNet=0,spinT=0,gunshipT=0,gunshipHeat=0,rocketT=0,flameNet=0,engine=null;
 const foeBurn=[],runHits=new WeakMap(),thrown=[];
@@ -841,6 +849,7 @@ function buildMaze(){
   const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
   const picks=[];
   for(const c of shuf(ends).concat(shuf(any))){if(picks.every(o=>Math.abs(o[0]-c[0])+Math.abs(o[1]-c[1])>5))picks.push(c);if(picks.length===FLOOR().ammo)break;}
+  if(STORE)picks.length=0;
   for(const [cx,cz] of picks){const [wx,wz]=center(cx,cz);const g=new THREE.Group();
     const b=new THREE.Mesh(boxGeo,boxMat);b.position.y=0.15;b.castShadow=true;b.receiveShadow=true;g.add(b);
     const lid=new THREE.Mesh(lidGeo,boxLabelMat);lid.position.set(0,0.152,0.1601);g.add(lid);
@@ -875,7 +884,8 @@ function openHooks(own){
     debris:(x,y,z)=>{if(atm)atm.debris(x,y,z,{dir:_atmNd.set(0,1,0),color:0x3a2a1c,sparks:0});},
     blood:(x,y,z,dir,amount)=>{if(atm)atm.blood(x,y,z,{dir:dir||from.set(0,1,0),amount});},
     lightBodies:c=>{if(SURV)SURV.light(c);if(vehicles)vehicles.light(c);},   // the level's light on partners and cars
-    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));}
+    onKill:(e,head)=>{dopaKill(e,head,Math.hypot(e.pos.x-P.pos.x,e.pos.z-P.pos.z));},
+    onBoss:(what,type)=>{if(what==='comes')bossComes();else bossFalls(type);}
   },own);
 }
 function buildEclipse(){
@@ -883,7 +893,7 @@ function buildEclipse(){
   clearOpen();
   unseeded(()=>world.build(worldSeed));
   // This floor's guns stand on their cases in a ring round the light, to be taken while it is still day.
-  RULES.altarWeapons(FLOOR()).forEach((kind,i,list)=>{
+  if(!STORE)RULES.altarWeapons(FLOOR()).forEach((kind,i,list)=>{
     const index=weaponDefs.findIndex(w=>w.id===kind),a=(i+.5)/list.length*Math.PI*2,ring=Math.max(5.8,list.length*.62);
     if(index>=0)roomLoot.push(makeWeaponLoot(index,C.x+Math.sin(a)*ring,C.z+Math.cos(a)*ring,{id:'eclipse'}));
   });
@@ -906,8 +916,10 @@ function clearOpen(outdoor=true){
 }
 // What lies about it when a run arrives, as the level laid it out: vehicles [{id,kind,x,z,yaw}], pumps [{x,z}] (signs: those
 // with a sign over them), armory [{gun,x,z}], crates [{kinds,x,z}] of grenades, ammo and lasers [[x,z]] (set clear of
-// anything solid). Call it once the world is built, from the same seed in the same order on every machine.
+// anything solid). Call it once the world is built, from the same seed in the same order on every machine. With the score
+// store open nothing lies about but the fuel pumps.
 function stockOpen({vehicles:cars=[],pumps=[],signs=pumps,armory=[],crates=[],ammo=[],lasers:charges=[]}){
+  if(STORE)cars=armory=crates=ammo=charges=[];
   const at=(x,z,r)=>{const p={x,z};resolve(p,r);return p;};
   ammo=DIFF.share(ammo,tier().ammo);charges=DIFF.share(charges,tier().lasers);
   if(vehicles)vehicles.spawn(cars);
@@ -929,7 +941,9 @@ function stockOpen({vehicles:cars=[],pumps=[],signs=pumps,armory=[],crates=[],am
 // takes every blow first. Once broken it is gone for the run; nothing refills it.
 function takeEclipseKit(){
   const alive=state!=='dead'&&state!=='spect'&&state!=='coopEnd';if(!alive)return;
-  P.health=100;damageT=0;grace=Math.max(grace,HollowEclipse.RITUAL+2);torchOn=TORCH;aiming=false;mouseDown=false;fireQueued=false;
+  damageT=0;grace=Math.max(grace,HollowEclipse.RITUAL+2);torchOn=TORCH;aiming=false;mouseDown=false;fireQueued=false;
+  if(STORE)return;
+  P.health=100;
   if(!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;}
   weapons[weaponIndex]={mag,reserve};
   weaponDefs.forEach((w,i)=>{if(owned[i]){weapons[i].mag=w.capacity;weapons[i].reserve=Math.max(weapons[i].reserve,w.capacity*3);}});
@@ -944,7 +958,7 @@ function takeDamage(damage){
   P.armor=armor;P.health=Math.max(0,P.health-through);controls?.haptic('hurt');dramaHurt();
   if(broke){
     sMetal(0,170,.34);sMetal(.07,96,.28);camFX.addTrauma(.6);
-    hud.banner('ARMOUR BROKEN',{tone:'danger',kicker:'It will not come back',duration:2.8});
+    hud.banner('ARMOUR BROKEN',{tone:'danger',kicker:STORE?'The store has more':'It will not come back',duration:2.8});
     const el=$('armorBreak');if(el){el.classList.remove('go');void el.offsetWidth;el.classList.add('go');}
   }
 }
@@ -965,7 +979,7 @@ function eclipseStep(dt){
   const world=eclipseLevel(),mine=localInDanger();
   // One survivor's E arms everyone. Whoever could not take it at that moment (down, spectating, a missed message) gets
   // the helmet as soon as they are standing; a broken one (armorUsed) still does not come back.
-  if(mine&&world.phase!=='day'&&!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;torchOn=TORCH;showMsg('+100',2);}
+  if(mine&&!STORE&&world.phase!=='day'&&!P.armorUsed){P.armor=HollowEclipse.ARMOR;P.armorUsed=true;torchOn=TORCH;showMsg('+100',2);}
   const targets=[];
   // Inside a smoke cloud the dead lose the survivor.
   if(mine&&!P.hidden&&!(ordnance&&ordnance.smokeAt(P.pos.x,P.pos.z)))targets.push({x:P.pos.x,y:P.pos.y,z:P.pos.z,yaw:P.yaw});
@@ -987,7 +1001,7 @@ function takeKit(){
 // Sideways limits of a survivor's position on this floor (what a partner's snapshot may say).
 const spanX=()=>{const o=openLevel();return o?[o.open.MIN.x,o.open.MAX.x]:[-110,W*S+60];},spanZ=()=>{const o=openLevel();return o?[o.open.MIN.z,o.open.MAX.z]:[-70,W*S+70];};
 // A vehicle turning its wheels near enough for its shadow to be seen moving.
-function rolling(){for(const v of vehicles.list())if((Math.abs(v.speed)>.05||v.y>.05)&&Math.hypot(v.x-P.pos.x,v.z-P.pos.z)<70)return true;return false;}
+function rolling(){for(const v of vehicles.list())if((Math.abs(v.speed)>.05||v.y>.05||v.fall>0||v.landed>0)&&Math.hypot(v.x-P.pos.x,v.z-P.pos.z)<70)return true;return false;}
 // Caches lie about every open world, on the plain one for every four or five blocks (128 m squares) with a glint over
 // each (plain/life.js): ammunition, medicine or a laser charge. Walk over one. Each survivor finds their own; once taken
 // they stay taken. What the level laid out by hand is drawn only from near.
@@ -996,7 +1010,7 @@ const cachesTaken=new Set();let cacheT=0,shownLoot=false;
 // made ready behind its curtain one of each stands in the picture, wherever it lies.
 function showLoot(){
   const seen=new Set(),was=[];
-  for(const [kind,g] of [...ammoBoxes.slice(0,1).map(b=>['box',b.g]),...laserPickups.slice(0,1).map(l=>['charge',l.g]),...roomLoot.map(l=>[l.type+(l.weapon??l.kind??l.id),l.g])]){
+  for(const [kind,g] of [...ammoBoxes.slice(0,1).map(b=>['box',b.g]),...laserPickups.slice(0,1).map(l=>['charge',l.g]),...roomLoot.map(l=>[l.type+(l.weapon??l.kind??l.id),l.g]),...(vehicles?vehicles.spares().map(v=>['ride'+v.kind,v.g]):[])]){
     if(!g||seen.has(kind))continue;seen.add(kind);g.traverse(o=>{was.push([o,o.visible,o.frustumCulled]);o.visible=true;o.frustumCulled=false;});}
   shownLoot=true;return ()=>{shownLoot=false;for(const [o,visible,culled] of was){o.visible=visible;o.frustumCulled=culled;}cacheT=0;};
 }
@@ -1006,7 +1020,7 @@ function looseSupplies(dt){
   // Small things on the ground are not drawn from afar.
   const near=(g,o)=>{const on=!o.taken&&(o.x-camera.position.x)**2+(o.z-camera.position.z)**2<4900;if(g.visible!==on)g.visible=on;};
   for(const b of ammoBoxes)near(b.g,b);for(const l of roomLoot)near(l.g,l);for(const l of laserPickups)near(l.g,l);
-  if(state!=='play'||P.pos.y>1.2||ride&&Math.abs(vehicles.get(ride.id)?.speed||0)>6)return;
+  if(STORE||state!=='play'||P.pos.y>1.2||ride&&Math.abs(vehicles.get(ride.id)?.speed||0)>6)return;
   for(const c of world.world.spots('loot',P.pos.x,P.pos.z,4)){
     if((c.x-P.pos.x)**2+(c.z-P.pos.z)**2>(ride?9:2.9))continue;const key=c.x.toFixed(1)+','+c.z.toFixed(1);if(cachesTaken.has(key))continue;
     if(c.kind==='cells'&&lasers>=LZ.max){if(laserFullT<=0){laserFullT=4;showMsg(`×${LZ.max}`,1.5);}continue;}
@@ -1423,7 +1437,7 @@ function clearRooms(){
   if(window.HollowVisuals)oldDecorations.forEach(o=>HollowVisuals.disposeGroup(o));
   dynamicWorld.traverse(o=>{if(o.userData.own){if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}}});
   if(vehicles)vehicles.clear();if(ride){ride=null;stopEngine();}
-  dynamicWorld.clear();roomDoors=[];roomProps=[];roomLoot=[];roomLights.length=0;fuses=0;exitPowered=false;exitRelease=0;exitOpen=false;alarmT=0;decoys=3;decoyEvents=[];hideTime=0;
+  dynamicWorld.clear();roomDoors=[];roomProps=[];roomLoot=[];roomLights.length=0;fuses=0;exitPowered=false;exitRelease=0;exitOpen=false;alarmT=0;decoys=STORE?0:3;decoyEvents=[];hideTime=0;bossFallen.clear();bossHealAt=-99;bossWhole=false;bought=[];
     horror=HollowHorror.create(worldSeed);caseNotes=[];readNotes=new Set();captionText='';captionT=0;simulationTime=0;wakeBannerT=wakeStingT=-99;
 }
 function buildRooms(){
@@ -1469,11 +1483,11 @@ function buildRooms(){
       handle.position.set(S-.5,1.1,.16);hinge.add(handle);
       const insideHandle=new THREE.Mesh(handle.geometry,handle.material);insideHandle.position.set(S-.5,1.1,-.16);hinge.add(insideHandle);
       roomDoors.push({id:r.id,room:r,hinge,open:true,locked:false,health:100,angle:-Math.PI/2,box:{x:dx,z:dz,w:S,d:.25,h:H},revision:0});hinge.rotation.y=-Math.PI/2;
-      const loot=makeLoot('medical',cx-1,cz-1.2,r);roomLoot.push(loot);
+      if(!STORE)roomLoot.push(makeLoot('medical',cx-1,cz-1.2,r));
     }
     if(r.fuse)roomLoot.push(makeLoot('fuse',cx,cz,r));
-    if(r.type==='infirmary')roomLoot.push(makeLoot('medical',cx,cz,r));
-    if(r.type==='armory'||r.type==='lounge')roomLoot.push(makeLoot('supplies',cx,cz,r));
+    if(!STORE&&r.type==='infirmary')roomLoot.push(makeLoot('medical',cx,cz,r));
+    if(!STORE&&(r.type==='armory'||r.type==='lounge'))roomLoot.push(makeLoot('supplies',cx,cz,r));
     group.updateMatrix();group.matrixAutoUpdate=false;
   }
   // A nearby refuge is deliberately introduced with signage rather than a surprise mechanic.
@@ -1513,7 +1527,7 @@ function clearSpotNear(x,z,r,reach,avoid=[]){
 // floor lays out supplies and dressings around the edges of its arena.
 function settleGrounds(){
   for(const b of ammoBoxes){if(movementClear(b.x,b.z,b.x,b.z,.45))continue;const p=clearSpotNear(b.x,b.z,.45,1.5);if(p){b.x=p.x;b.z=p.z;b.g.position.x=p.x;b.g.position.z=p.z;}}
-  const f=FLOOR().boss;if(!f)return;
+  const f=FLOOR().boss;if(!f||STORE)return;
   const [x0,z0,x1,z1]=f.arena,mx=(x0+x1)>>1,mz=(z0+z1)>>1;
   for(const [cx,cz,type,id] of [[mx,z0,'supplies','n'],[x0,mz,'medical','w'],[mx,z1,'supplies','s'],[x1,mz-2,'medical','e']]){
     const p=clearSpotNear((cx+.5)*S,(cz+.5)*S,.5,2.5,roomLoot);
@@ -1631,6 +1645,7 @@ function makeWeaponLoot(index,x,z,room){
 }
 // Each floor's guns lie in their rooms, on a clear spot reachable from the door and away from the other pickups.
 function placeWeapons(){
+  if(STORE)return;
   for(const [kind,id] of Object.entries(RULES.floorWeapons(FLOOR()))){
     const index=weaponDefs.findIndex(w=>w.id===kind),r=specialRooms.find(v=>v.id===id);if(index<0||!r)continue;
     const cx=(r.x+r.w/2)*S,cz=(r.z+r.d/2)*S,[ex,ez]=center(r.door.x,r.door.z),cand=[];let spot=null;
@@ -1801,7 +1816,7 @@ function throwDecoy(){
 function placeLaserPickups(){
   for(const l of laserPickups){laserGroup.remove(l.g);const label=l.g.userData.label;label.geometry.dispose();label.material.map.dispose();label.material.dispose();}
   laserPickups=[];
-  const f=FLOOR(),count=f.lasers||0;if(!count||!mazeNavigator)return;
+  const f=FLOOR(),count=STORE?0:f.lasers||0;if(!count||!mazeNavigator)return;
   const dist=distField(Math.floor((PED.x-.85)/S),Math.floor(PED.z/S)),graves=f.boss?[f.boss.grave,...f.boss.summons]:[];
   const skip=(cx,cz)=>{const [x,z]=center(cx,cz);
     return cx<=6&&cz<=4||cx>=W-3&&Math.abs(cz-(W-2))<=2||specialRooms.some(r=>RULES.insideRoom(r,x,z))||graves.some(([gx,gz])=>Math.abs(gx-cx)+Math.abs(gz-cz)<=1)||
@@ -2063,7 +2078,8 @@ function updatePuffs(dt,sdt=dt){for(const sp of puffs){if(!sp.visible)continue;s
   if(arsenal){arsenal.setQuality(qualityLevel);arsenal.setEffects(preferences.effects);flareEvents(arsenal.update(sdt,camera.position));}
   if(ordnance){ordnance.setQuality(qualityLevel);ordnance.setEffects(preferences.effects);applyOrdnance(ordnance.update(sdt,ORDNANCE_CTX));}
   updateFoeBurn(sdt);
-  if(vehicles){vehicles.setQuality(qualityLevel);if(thrown.length)throwBodies(sdt);if(drives())vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:openLevel().darkness>.3,aimPitch:P.pitch,eye:camera.position});}
+  if(vehicles){vehicles.setQuality(qualityLevel);if(thrown.length)throwBodies(sdt);if(drives())vehicles.update(sdt,{driven:ride&&ride.seat===0?ride.id:null,world:RIDE_WORLD,night:openLevel().darkness>.3,aimPitch:P.pitch,eye:camera.position,land:rideLands});}
+  shopStep(dt);
   if(ride)updateEngine(vehicles&&vehicles.get(ride.id));
   updateBurning(sdt);
   hurtFX.update(dt);
@@ -2432,25 +2448,31 @@ const infiniteAmmo=()=>weaponDefs[weaponIndex].id==='pistol';
 // Things carried from one level to the next (the kit's items): short ids such as 'eclipse-shard'. No level hands one
 // out at the moment; the kit keeps the slot so saves and co-op carry whatever a level gives.
 let carried=[];
+// Points this survivor has had from the run besides its score: what the store took, or (below zero) what a run that starts on a
+// later level is given to begin with. The score itself never falls; the store takes what is left of it (purse).
+let spent=0;
+const cleanSpent=v=>Math.floor(finiteNumber(v,0,-1e6,1e6)),purse=()=>runScore().points-spent;
+function showScore(){if(STORE)hud.score(Math.max(0,purse()));else if(scoreBase.points>0||streak.snapshot().points>0)hud.score(runScore().points);}
 const cleanItems=v=>Array.isArray(v)?[...new Set(v.filter(i=>typeof i==='string'&&/^[a-z0-9-]{1,32}$/.test(i)))].slice(0,8):[];
 const carries=id=>carried.includes(id);
 function carry(id){if(typeof id!=='string'||carries(id)||!/^[a-z0-9-]{1,32}$/.test(id))return false;carried=cleanItems([...carried,id]);return true;}
 window.HollowCarry=Object.freeze({has:carries,add:carry,list:()=>carried.slice()});
 function freshKit(){
   const has=weaponDefs.map(w=>RULES.STARTING_WEAPONS.includes(w.id));
-  return {health:100,armor:0,armorUsed:false,owned:has,weapons:weaponDefs.map((w,i)=>has[i]?{mag:w.capacity,reserve:w.reserve}:{mag:0,reserve:0}),weapon:Math.max(0,has.indexOf(true)),decoys:3,lasers:LZ.start,battery:1,items:[],grenades:freshGrenades()};
+  return {health:100,armor:0,armorUsed:false,owned:has,weapons:weaponDefs.map((w,i)=>has[i]?{mag:w.capacity,reserve:w.reserve}:{mag:0,reserve:0}),weapon:Math.max(0,has.indexOf(true)),decoys:STORE?0:3,lasers:STORE?0:LZ.start,battery:1,items:[],grenades:freshGrenades(),spent:0};
 }
 function currentKit(){
   weapons[weaponIndex]={mag,reserve};
-  return {health:Math.max(1,P.health),armor:P.armor,armorUsed:P.armorUsed,owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:stowedGun>=0?stowedGun:weaponIndex,decoys,lasers,battery,items:carried.slice(),grenades:{...grenades}};
+  return {health:Math.max(1,P.health),armor:P.armor,armorUsed:P.armorUsed,owned:owned.slice(),weapons:weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:stowedGun>=0?stowedGun:weaponIndex,decoys,lasers,battery,items:carried.slice(),grenades:{...grenades},spent};
 }
 function resetSurvivor(kit){
-  kit=kit||freshKit();downReset();healthTaken.clear();
+  // The score so far is in scoreBase: this level's own starts from nothing.
+  kit=kit||freshKit();streak.reset();downReset();healthTaken.clear();
   stopAudio();
   P.health=kit.health;P.armor=finiteNumber(kit.armor,0,0,100);P.armorUsed=!!kit.armorUsed;P.crouching=false;P.eye=EYE;P.hidden=false;P.noise=0;P.groundY=0;P.jumpBuffer=0;P.coyote=0;slideT=0;LOCO.reset();P.sprint=0;P.strafe=0;if(atm)atm.clear();if(gunFx)gunFx.clear();burstN=0;recoilOwed=0;spreadBloom=0;fxKill=fxFlash=0;damageT=0;stingerCD=0;aiming=false;semiFired=false;crouchHeld=false;sprintHeld=false;touchMove.x=touchMove.y=0;
   for(const k in keys)keys[k]=false;
   weaponModels.forEach(g=>g.visible=false);owned=kit.owned.slice();weapons=kit.weapons.map(w=>({mag:w.mag,reserve:w.reserve}));weaponIndex=owned[kit.weapon]?kit.weapon:Math.max(0,owned.indexOf(true));
-  gun=weaponModels[weaponIndex];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;decoys=kit.decoys;battery=kit.battery;carried=cleanItems(kit.items);
+  gun=weaponModels[weaponIndex];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;decoys=kit.decoys;battery=kit.battery;carried=cleanItems(kit.items);spent=cleanSpent(kit.spent);
   lasers=Math.floor(finiteNumber(kit.lasers,LZ.start,0,LZ.max));laserBlasts=[];laserCD=laserFlashT=0;laserFX.clear();
   if(arsenal)arsenal.clear();burning.length=0;meleeT=meleeCD=0;
   if(ordnance)ordnance.clear();foeBurn.length=0;grenades=cleanGrenades(kit.grenades);grenadeCD=0;grenadeHeld=-1;jumpHeld=false;spinT=0;gunshipT=gunshipHeat=0;
@@ -2473,7 +2495,7 @@ function takeWeapon(index,ammo){
 // H: throw the gun in hand down in front of you, with its rounds, to pick up again with E. The sidearm stays.
 let dropCount=0;
 function dropWeapon(){
-  if(state!=='play'||ride||downRec&&downRec.down)return;
+  if(STORE||state!=='play'||ride||downRec&&downRec.down)return;
   const index=weaponIndex,w=weaponDefs[index];
   if(!w||RULES.STARTING_WEAPONS.includes(w.id)||!owned[index])return;
   const fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw),p={x:P.pos.x+fx*1.1,z:P.pos.z+fz*1.1};resolve(p,.35);
@@ -2493,9 +2515,11 @@ function newGame(){
   prebuiltSeed=0;startFloor(freshKit());
   if(droneGain)droneGain.gain.value=0.07;
 }
-// A run started on a later floor (the level picker): the starting kit plus every gun the floors before it hold.
+// A run started on a later floor (the level picker): the starting kit plus every gun the floors before it hold, or with the
+// score store the points somebody who came down through them would have left (difficulty.js `purse`).
 function startKit(index){
   const kit=freshKit();
+  if(STORE){kit.spent=-tierOf(index).purse;return kit;}
   const before=ROUTE.includes(index)?ROUTE.slice(0,ROUTE.indexOf(index)):ROUTE.filter(i=>i<index);
   for(const i of before)for(const id of Object.keys(FLOOR_LIST[i].weapons||{})){
     const w=weaponDefs.findIndex(d=>d.id===id);
@@ -2542,7 +2566,7 @@ function startFloor(kit,arrive='start'){
   restoreLevel(known,back);
   checkpoint={floor,kit:copyKit(kit),elapsed,score:{...scoreBase},arrive,levels:LEVELS.save()};
   if(resumable(checkpoint))saveCampaign();
-  if(scoreBase.points>0)hud.score(scoreBase.points);
+  showScore();
   nemesisEnter(arrive);dramaIntro(arrive);
 }
 // Builds floor `index` with a new layout and carries `kit` onto it (descending, a retry, Continue, QA).
@@ -2631,7 +2655,7 @@ function goBack(){
   sThud(P.pos.x,1,P.pos.z,.7,50);
   transition(prev.code,prev.name,`${backText(prev)} Everything you carry comes with you.`,()=>enterFloor(to,kit,0,'back'),'Going back');
 }
-function copyKit(k){return {health:k.health,armor:k.armor||0,armorUsed:!!k.armorUsed,owned:k.owned.slice(),weapons:k.weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:k.weapon,decoys:k.decoys,lasers:k.lasers,battery:k.battery,items:cleanItems(k.items),grenades:cleanGrenades(k.grenades)};}
+function copyKit(k){return {health:k.health,armor:k.armor||0,armorUsed:!!k.armorUsed,owned:k.owned.slice(),weapons:k.weapons.map(w=>({mag:w.mag,reserve:w.reserve})),weapon:k.weapon,decoys:k.decoys,lasers:k.lasers,battery:k.battery,items:cleanItems(k.items),grenades:cleanGrenades(k.grenades),spent:cleanSpent(k.spent)};}
 // The score of the whole run: floors already cleared plus this floor's streak.
 function runScore(){const own=streak.snapshot();return {kills:scoreBase.kills+own.kills,points:scoreBase.points+own.points};}
 // Between floors: a black title card. It paints before the build holds the main thread, then stays up long enough to
@@ -2670,6 +2694,7 @@ function descend(){
   if(state!=='play'||NET.inGame||to<0)return;
   LEVELS.remember(floor,snapshotLevel());
   scoreBase=runScore();const kit=currentKit(),next=FLOOR_LIST[to],from=FLOOR().exit;
+  if(STORE)kit.health=100;   // (no medicine lies about to mend it with)
   sThud(P.pos.x,1,P.pos.z,.7,50);
   transition(next.code,next.name,`${wayText(next)} Everything you carry comes with you.`,()=>enterFloor(to,kit));
 }
@@ -2699,7 +2724,7 @@ function checkpointFrom(s){
   const k=s.kit,has=weaponDefs.map((w,i)=>!!(Array.isArray(k.owned)&&k.owned[i])||RULES.STARTING_WEAPONS.includes(w.id));
   const kit={health:finiteNumber(k.health,100,1,100),armor:finiteNumber(k.armor,0,0,100),armorUsed:!!k.armorUsed,owned:has,
     weapons:weaponDefs.map((w,i)=>{const v=Array.isArray(k.weapons)&&k.weapons[i]||{};return {mag:Math.floor(finiteNumber(v.mag,0,0,w.capacity)),reserve:Math.floor(finiteNumber(v.reserve,0,0,999))};}),
-    weapon:Math.floor(finiteNumber(k.weapon,1,0,weaponDefs.length-1)),decoys:Math.floor(finiteNumber(k.decoys,3,0,5)),lasers:Math.floor(finiteNumber(k.lasers,LZ.start,0,LZ.max)),battery:finiteNumber(k.battery,1,0,1),items:cleanItems(k.items),grenades:cleanGrenades(k.grenades)};
+    weapon:Math.floor(finiteNumber(k.weapon,1,0,weaponDefs.length-1)),decoys:Math.floor(finiteNumber(k.decoys,3,0,5)),lasers:Math.floor(finiteNumber(k.lasers,LZ.start,0,LZ.max)),battery:finiteNumber(k.battery,1,0,1),items:cleanItems(k.items),grenades:cleanGrenades(k.grenades),spent:cleanSpent(k.spent)};
   const score=s.score&&typeof s.score==='object'?s.score:{};
   return {floor:fl,arrive,levels:levels.save(),kit,elapsed:finiteNumber(s.elapsed,0,0,7200),score:{points:Math.floor(finiteNumber(score.points,0,0,1e6)),kills:Math.floor(finiteNumber(score.kills,0,0,999))}};
 }
@@ -2826,11 +2851,12 @@ addEventListener('keydown',e=>{
   if(state==='play'&&['AltLeft','AltRight','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   keys[e.code]=true;
   if(fresh){
-    const actions={KeyF:'torch',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:'melee',KeyM:'map',KeyX:'grenade',KeyZ:'gkind',KeyH:'drop',Space:'jump',Escape:'pause'};
+    const actions={KeyF:STORE&&!TORCH?'melee':'torch',KeyN:'melee',KeyR:'reload',KeyE:'interact',KeyQ:'weapon',KeyV:'decoy',KeyG:'laser',KeyB:STORE?'store':'melee',KeyM:'map',KeyX:'grenade',KeyZ:'gkind',KeyH:'drop',Space:'jump',Escape:'pause'};
     if(actions[e.code])inputAction(actions[e.code],true);
     const slotKey=/^Digit[1-9]$/.test(e.code)?Number(e.code.slice(-1)):e.code==='Digit0'?10:e.code==='Minus'?11:e.code==='Equal'?12:0;
-    // In a vehicle, 1 to 4 pick the seat; on foot they pick the gun.
-    if(state==='play'&&ride&&slotKey>=1&&slotKey<=4)switchSeat(slotKey-1);
+    // In the store two numbers buy: the column, then the thing in it. In a vehicle, 1 to 4 pick the seat; on foot they pick the gun.
+    if(shopOpen()&&slotKey>=1&&slotKey<=9){if(!e.ctrlKey&&!e.metaKey)e.preventDefault();shop.digit(slotKey);}
+    else if(state==='play'&&ride&&slotKey>=1&&slotKey<=4)switchSeat(slotKey-1);
     else if(state==='play'&&slotKey){
       // Alt is crouch, and Alt with a number changes the browser's tab: in play the key is the game's.
       if(!e.ctrlKey&&!e.metaKey)e.preventDefault();
@@ -2848,7 +2874,7 @@ addEventListener('keyup',e=>{keysDown.delete(e.code);if(e.code==='AltLeft'||e.co
 function look(dx,dy){if(state!=='play')return;const touch=controls?controls.touch:IS_TOUCH;const sensitivity=(touch?3.4/Math.max(320,innerWidth)*touchFriction():.0022)*preferences.sensitivity*(aiming?(GFX?GFX.aimSensitivity(camera.fov,.62):.62):1);P.yaw-=dx*sensitivity;P.pitch=Math.max(-1.35,Math.min(1.35,P.pitch-dy*sensitivity));}
 addEventListener('mousemove',e=>{
   if(state!=='play'||document.pointerLockElement!==canvas)return;
-  look(e.movementX,e.movementY);
+  if(shopOpen())shop.move(e.movementX,e.movementY);else look(e.movementX,e.movementY);
 });
 addEventListener('mousedown',e=>{if(state==='play'&&document.pointerLockElement===canvas){if(e.button===0)inputAction('fire',true);if(e.button===2)inputAction('aim',true);}});
 addEventListener('mouseup',e=>{if(e.button===0)inputAction('fire',false);if(e.button===2)inputAction('aim',false);});
@@ -2866,6 +2892,8 @@ function inputAction(action,pressed){
   if(action==='interact')useHeld=!!pressed&&state==='play'&&!(downRec&&downRec.down);
   if(state!=='play'&&pressed)return;
   if(pressed&&handsBusy(action))return;
+  // While the store is open the mouse is its own: a click buys, the other button closes it.
+  if(shopOpen()&&(action==='fire'||action==='aim')){if(pressed){if(action==='fire')shop.press();else shopToggle(false);}return;}
   if(action==='fire'){mouseDown=pressed;if(pressed){semiFired=false;fireQueued=true;}}
   if(action==='aim')aiming=pressed;
   if(action==='sprint')sprintHeld=pressed;
@@ -2885,6 +2913,7 @@ function inputAction(action,pressed){
   if(action==='melee')meleeBash();
   if(action==='drop')dropWeapon();
   if(action==='seat')switchSeat();
+  if(action==='store')shopToggle();
   if(action==='map'){mapExpanded=!mapExpanded;$('map').classList.toggle('expanded',mapExpanded);mapT=0;}
 }
 const controls=window.HollowControls?HollowControls.create({canvas,onAction:inputAction,onLook:look,onMove:(x,y)=>{touchMove.x=x;touchMove.y=y;},
@@ -4067,7 +4096,7 @@ function blastDamage(ev){
 function onZone(ev){
   const inside=Math.hypot(P.pos.x-ev.x,P.pos.z-ev.z)<ev.radius&&P.pos.y<2;
   if(ev.kind==='fire'&&inside&&localInDanger()&&!ride&&grace<=0){const hurt=Math.min(Math.max(0,P.health+P.armor-1),ev.damage*4);if(hurt>0){takeDamage(hurt);playerAudio?.hurt(hurt);}}
-  if(ev.kind==='holy'&&inside&&localInDanger())P.health=Math.min(100,P.health+1.5);
+  if(ev.kind==='holy'&&inside&&!STORE&&localInDanger())P.health=Math.min(100,P.health+1.5);
   if(!ev.mine||!(ev.damage>0))return;
   const world=levelWorld(),guest=NET.inGame&&NET.role==='guest';
   if(world&&world.enemies)for(const e of [...world.enemies()]){
@@ -4449,6 +4478,144 @@ function hitMonster(m,dmg,from,headshot,strength,info){
     const left=monsters.filter((o,i)=>i<monCount&&!o.dead).length;
   }
 }
+/* ---------- the score store (store.js) ---------- */
+// Every creature pays by what it is (dopaKill) and a boss pays everybody who is there once it falls. B, or a tap on the score on a
+// phone, opens the store over the running game; its screen is store.js, what a purchase does is here.
+const storeLevel=()=>isEclipse()?'eclipse':isCity()?'city':isOssuary()?'ossuary':isHeart()?'heart':'ward';
+const creatureName=m=>STORE.nameOf(m===nem?'follower':m.type||m.kind,storeLevel());
+// A boss is on its way (its level says so, on every machine): the one time health is given. Everybody is whole again, and whoever
+// is down gets up whole.
+function bossComes(){
+  if(!STORE||Math.abs(simulationTime-bossHealAt)<20)return;bossHealAt=simulationTime;
+  if(!localInDanger())return;
+  if(downRec)DWN.heal(downRec);
+  if(downRec&&downRec.down)bossWhole=true;else P.health=100;
+  sPickup('medical');showMsg('Health restored',3);
+}
+// A boss has fallen: it pays in full once, and a fifth each time it had got up again.
+function bossFalls(type){
+  if(!STORE)return;
+  const n=bossFallen.get(type)||0,pays=STORE.bounty(type,n>0);bossFallen.set(type,n+1);
+  streak.add(pays);hud.kill({points:pays,label:'BOSS DOWN',kind:STORE.nameOf(type),count:1,flash:.9});showScore();
+}
+const gunAt=id=>weaponDefs.findIndex(w=>w.id===id);
+const storeHas={purse:0,ride:'',owned:id=>!!owned[gunAt(id)],spare:id=>{const i=gunAt(id);return i===weaponIndex?reserve:weapons[i].reserve;},
+  count:id=>id==='decoy'?decoys:id==='laser'?lasers:id==='armor'?P.armor:grenades[id]||0};
+let shop=null,shopT=0,shopKnown=false,shopHinted=false;
+try{shopKnown=localStorage.getItem('hollow.store.known')==='1';}catch(e){}
+const shopOpen=()=>!!shop&&shop.open;
+// Made while a level is made ready behind its curtain, so that the first press of B has nothing to build.
+function shopMake(){
+  if(shop||!STORE)return;
+  shop=STORE.create({root:$('store'),guns:weaponDefs.map(w=>w.id),onBuy:storeBuy,onClose:()=>shopToggle(false)});shopSync();
+}
+function shopSync(){storeHas.purse=purse();shop.sync(storeHas,storeLevel());}
+function shopToggle(on=!shopOpen()){
+  if(!STORE||on===shopOpen())return;
+  if(on){
+    if(state!=='play'||cinematic()||downRec&&downRec.down||carryPeer&&!carryVeh)return;
+    shopMake();if(mapExpanded)inputAction('map',true);
+    aiming=false;mouseDown=false;fireQueued=false;useHeld=false;shopT=0;rideLook(true);shopSync();
+    if(!shopKnown){shopKnown=true;try{localStorage.setItem('hollow.store.known','1');}catch(e){}}
+  }
+  shop.toggle(on,document.pointerLockElement===canvas);document.body.classList.toggle('shopping',on);sMetal(0,on?420:300,.05);
+}
+// While it is open: what may be had is looked over a few times a second, and it closes by itself when the game takes over.
+function shopStep(dt){
+  if(!STORE)return;
+  if(!shopOpen()){
+    // Once, when the first gun can be paid for and nobody here has opened the store yet: which key it is.
+    if(!shopKnown&&!shopHinted&&state==='play'&&!cinematic()&&purse()>=STORE.CHEAPEST){shopHinted=true;
+      hud.banner((controls?controls.touch:IS_TOUCH)?'TAP YOUR SCORE':'PRESS B',{tone:'objective',kicker:'Your points buy guns',duration:5});}
+    return;
+  }
+  if(state!=='play'||cinematic()||downRec&&downRec.down){shopToggle(false);return;}
+  shopT-=dt;if(shopT>0)return;shopT=.12;rideLook();shopSync();
+}
+function storeBuy(id){
+  if(!STORE||state!=='play'||downRec&&downRec.down)return null;
+  const it=STORE.ITEMS[id];if(!it)return null;
+  storeHas.purse=purse();if(it.sort==='ride')storeHas.ride=rideWhy(id,true);
+  const o=STORE.offer(id,storeHas),sold=STORE.sells(o)&&(it.sort!=='ride'||orderRide(id));
+  if(sold){
+    spent+=o.price;
+    if(it.sort==='gun'){const i=gunAt(id);
+      if(o.does==='buy')takeWeapon(i,{mag:weaponDefs[i].capacity,reserve:it.rounds});else{if(i===weaponIndex)reserve+=it.rounds;else weapons[i].reserve+=it.rounds;sPickup();}}
+    else{
+      if(it.sort==='grenade'){grenades[id]=(grenades[id]||0)+1;if(!(grenades[grenadeKind]>0)||grenadeCount()===1)grenadeKind=id;}
+      else if(it.sort==='decoy')decoys++;else if(it.sort==='laser')lasers=Math.min(LZ.max,lasers+1);
+      else if(it.sort==='armor'){P.armor=100;P.armorUsed=true;}
+      if(it.sort!=='ride')sPickup(it.sort==='laser'?'laser':undefined);
+    }
+    showScore();updateHUD();
+  }else sDry();
+  if(shop){shop.answer(id,sold,preferences.motion!==false);if(shop.open)shopSync();}
+  return {...o,sold};
+}
+/* Cars and helicopters are set down close by, out of the sky, on open ground in sight. What it falls on it crushes. */
+const RIDES_MOST=6,rideSpots={pickup:null,scout:null,gunship:null};
+let rideTurn=0;
+// Where one can be set down: ahead if there is room, else to the sides, else behind.
+function spotFor(kind){
+  const K=VEH.KINDS[kind],world=openLevel()?.world,heli=K.type==='heli',p={x:0,z:0},half=K.length/2,wide=K.width/2+.35;
+  const free=(x,z,r)=>{p.x=x;p.z=z;RIDE_WORLD.resolve(p,r);return Math.abs(p.x-x)+Math.abs(p.z-z)<1e-4;};
+  const others=[...vehicles.list()];
+  for(const d of heli?[12,16,21,27]:[7.5,10,13.5,18,24])for(const a of [0,.4,-.4,.8,-.8,1.3,-1.3,1.9,-1.9,2.5,-2.5,3.14]){
+    const way=P.yaw+a,x=P.pos.x-Math.sin(way)*d,z=P.pos.z-Math.cos(way)*d;
+    if(Math.abs(lift(x,z))>.15||!free(x,z,heli?K.rotor*.8:wide)||world?.under?.(x,z))continue;
+    if(others.some(v=>Math.hypot(v.x-x,v.z-z)<half+VEH.KINDS[v.kind].length/2+.6)||NET.inGame&&[...REMOTES.values()].some(R=>R.seen&&Math.hypot(R.pos.x-x,R.pos.z-z)<half+1.5))continue;
+    if(heli&&[4,7,10].some(y=>RIDE_WORLD.blocks(x,y,z)||RIDE_WORLD.blocks(x+K.rotor*.7,y,z)||RIDE_WORLD.blocks(x-K.rotor*.7,y,z)||RIDE_WORLD.blocks(x,y,z+K.rotor*.7)||RIDE_WORLD.blocks(x,y,z-K.rotor*.7)))continue;
+    if(!los(P.pos.x,P.pos.z,x,z))continue;
+    // Its whole length has to lie clear, and it needs a way off: ahead of it, or behind.
+    for(const turn of [P.yaw,P.yaw+Math.PI/2,P.yaw+Math.PI/4,P.yaw-Math.PI/4]){
+      const fx=-Math.sin(turn),fz=-Math.cos(turn),run=heli?0:4.5;let ok=true;
+      for(let s=-half+wide;ok&&s<=half-wide+.01;s+=wide)ok=free(x+fx*s,z+fz*s,wide);
+      if(ok&&(heli||free(x+fx*(half+run),z+fz*(half+run),wide)))return {x,z,yaw:turn};
+      if(ok&&free(x-fx*(half+run),z-fz*(half+run),wide))return {x,z,yaw:turn+Math.PI};
+    }
+  }
+  return null;
+}
+// One kind is looked for at a time (all of them as the store opens): it is a few hundred small tests.
+function rideLook(all=false){
+  if(!drives()||ride)return;
+  for(const kind of all?VEH.ORDER:[VEH.ORDER[rideTurn=(rideTurn+1)%VEH.ORDER.length]])rideSpots[kind]=spotFor(kind);
+}
+const rideIds=()=>100+(NET.inGame&&NET.myPeer?parseInt(fnv(String(NET.myPeer)),36)%990:0)*20;   // twenty numbers of one's own; a message carries none over 20000
+function rideWhy(kind,look=false){
+  if(!drives())return 'Not on this map';if(ride)return 'Get out first';if(bought.length>=RIDES_MOST)return 'No more on this map';
+  if(look)rideSpots[kind]=spotFor(kind);return rideSpots[kind]?'':VEH.KINDS[kind].type==='heli'?'Needs open sky':'No room here';
+}
+function orderRide(kind){
+  const at=rideSpots[kind];if(!at)return false;let id=rideIds();while(vehicles.get(id))id++;
+  const v=vehicles.deliver({id,kind,...at});if(!v)return false;
+  bought.push({id,kind:VEH.ORDER.indexOf(kind),x:at.x,z:at.z,yaw:at.yaw});if(NET.inGame)sendNet(true);return true;
+}
+// Partners set the same one down on their machines from this list in what each survivor says of itself: [id, kind, x, z, yaw], where
+// it stands now. Whoever joins later finds it standing there.
+function boughtNow(){
+  const list=[];
+  for(const b of bought){const v=vehicles.get(b.id);if(!v||v.wreck)continue;if(v.driver==null&&!v.net){b.x=v.x;b.z=v.z;b.yaw=v.yaw;}list.push([b.id,b.kind,r2(b.x),r2(b.z),r2(b.yaw)]);}
+  return list.length?list:null;
+}
+function ridesFrom(r,list){
+  if(r.gn!==NET.gen||!NET.inGame||!drives())return;const late=r.boughtGen!==NET.gen;r.boughtGen=NET.gen;if(!Array.isArray(list))return;
+  for(const b of list.slice(0,RIDES_MOST)){
+    if(!Array.isArray(b)||b.length!==5||!b.every(Number.isFinite)||!(b[0]>=100&&b[0]<20000)||!VEH.ORDER[b[1]]||vehicles.get(b[0]))continue;
+    vehicles.deliver({id:b[0],kind:VEH.ORDER[b[1]],x:finiteNumber(b[2],0,...spanX()),z:finiteNumber(b[3],0,...spanZ()),yaw:b[4]},!late);
+  }
+}
+// The moment one lands (vehicles.js): a thud and dust for everybody near; whoever bought it answers for what stood under it.
+function rideLands(v){
+  const near=Math.hypot(v.x-P.pos.x,v.z-P.pos.z);sThud(v.x,.4,v.z,1,46);sMetal(.03,120,.22);camFX.addTrauma(Math.max(0,.6-near*.02));
+  if(atm)for(let i=0;i<4;i++){const a=i*1.57+.8;atm.debris(v.x+Math.sin(a)*1.6,.1,v.z+Math.cos(a)*1.6,{dir:_atmNd.set(0,1,0),color:0x4a4036,sparks:0});}
+  const world=levelWorld();if(!world||!bought.some(b=>b.id===v.id))return;
+  for(const e of [...world.enemies()]){
+    if(e.dead||!e.pos||(e.pos.y||0)>3||!vehicles.touches(v.id,e.pos.x,e.pos.z,e.K?.r||e.stats?.radius||.45))continue;
+    const knock=VEH.ram(VEH.KINDS[v.kind].top,{hp:e.K?.hp||e.maxHp||e.max||0,boss:!!(e.boss||e.K?.boss)});if(!knock)continue;
+    if(world.hit(e,knock.damage,_bDir.set(0,-1,0).clone()))dopaKill(e,false,near);
+  }
+}
 /* ---------- the Gravekeeper (S2's boss) ---------- */
 // It walks outside the 20-body pool, and so outside co-op (which never leaves B1): monsters[MAX_MON], added the first
 // time a boss floor starts. In its grave it counts as dead and unspawned, like an empty slot. act: grave, toll (the
@@ -4553,7 +4720,7 @@ function bossHit(m,dmg,headshot){
 function bossDown(m){
   m.act='dead';m.deadT=0;m.downT=0;m.spawned=true;m.path=[];
   exitRelease=Math.min(exitRelease,3.5);alarmT=3.2;
-  scoreBase.points+=2500;hud.score(runScore().points);
+  if(STORE)bossFalls('gravekeeper');else{scoreBase.points+=2500;hud.score(runScore().points);}
   hud.banner('THE GRAVEKEEPER FALLS',{tone:'objective',kicker:'The gate is unchaining',duration:3.5});
   bellSwing=Math.max(bellSwing,.8);bellNext=bellT;
   audioAfter(.9,()=>{sThud(m.pos.x,.3,m.pos.z,1,55);sRumble(m.pos.x,m.pos.z,1.6);if(localInDanger())camFX.addTrauma(.45);graveDirt(m.pos.x,m.pos.z,5);});
@@ -4933,6 +5100,7 @@ function healthPlaces(){
 }
 const healthReady=s=>{const until=healthTaken.get(s.id);return until===undefined||simulationTime>=until||until-simulationTime>healthBack();};
 function updateHealthPacks(){
+  if(STORE)return;
   if(isEclipse()&&eclipseWorld){const s=eclipseWorld.status(P.pos),wave=s.phase==='night'?s.wave:0;if(wave!==healthWave){healthWave=wave;if(tier().back)healthTaken.clear();}}
   healthPlaces();
   if(P.health<100)for(const s of healthSpots){
@@ -5276,6 +5444,8 @@ async function warmLevel(){
     // The cars and helicopters of an open world are dressed in their models before the pass, so it compiles those too.
     await Promise.all([typeof world.load==='function'?world.load():null,drives()&&vehicles.load?vehicles.load():null]);
     if(token!==levelWarmToken||world!==levelWorld())return;
+    // The store, and one of each car and helicopter it can set down: nothing is left to be made when somebody buys in a fight.
+    if(STORE){shopMake();if(drives())while(vehicles.stock());}
     const undo=typeof world.prewarm==='function'?world.prewarm():null,loot=openLevel()?showLoot():null;
     if(weather)weather.prewarm(true);
     const covered=curtainDown,effects=on=>{gore.prewarm(on);laserFX.prewarm(on);gunFx?.prewarm?.(on);if(on&&atm)atm.prewarm();};if(covered)effects(true);
@@ -5380,7 +5550,8 @@ function updateHUD(){
   put($('stamBar'),'width',(P.stamina*100).toFixed(1)+'%');put($('stamBar'),'background',P.exhausted?'var(--hp-bad)':'');
   // Contextual vitals: stamina while it is being spent or refilled, the torch once it runs low, the car's health while in one.
   vital($('stamRow'),P.stamina>.985&&!P.exhausted);vital($('batRow'),!TORCH||battery>.35);
-  vital($('healthRow'),P.health>=100&&P.armor<=0);
+  const healed=simulationTime-bossHealAt<3.5;vital($('healthRow'),P.health>=100&&P.armor<=0&&!healed);
+  if($('healthRow')._healed!==healed){$('healthRow')._healed=healed;$('healthRow').classList.toggle('healed',healed);}
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
   {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';put($('healthBar'),'width',P.health+'%');put($('healthBar'),'background',hp);put($('healthText'),'text',Math.ceil(P.health)+'%');put($('healthText'),'color',hp);const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}
   if(!ownWorld())put($('objectiveText'),'text',String(exitOpen?'RUN':bossHolds()||exitPowered?'':`${fuses} / 3`));
@@ -5917,7 +6088,7 @@ function downNow(cause){
 // Back up: lifted by a partner (by: their name) or steadied in a safe zone.
 function downUp(health,by){
   const v=downRec.vehicle&&vehicles?vehicles.get(downRec.vehicle):null;
-  DWN.getUp(downRec);P.health=Math.max(P.health,health);damageT=0;grace=Math.max(grace,2.5);P.vel.set(0,0,0);P.velY=0;
+  DWN.getUp(downRec);P.health=Math.max(P.health,bossWhole?100:health);bossWhole=false;damageT=0;grace=Math.max(grace,2.5);P.vel.set(0,0,0);P.velY=0;
   if(downWeapon>=0&&owned[downWeapon]&&downWeapon!==weaponIndex)selectWeapon(downWeapon,0,true);downWeapon=-1;
   if(v&&!v.wreck&&drives()){const K=VEH.KINDS[v.kind];ride={id:v.id,seat:Math.max(1,DWN.stretcherSeat(K.seats)),kind:v.kind};startEngine();}
   NET.rvSeen='';sPickup('medical');showMsg(`${Math.round(P.health)}%`,2);if(by)hud.banner('UP',{kicker:by,duration:1.6});
@@ -6298,6 +6469,7 @@ function readRemote(peer,pr){
   // rd: the vehicle and seat this partner holds, if any.
   r.rd=Array.isArray(pr.rd)&&Number.isInteger(pr.rd[0])&&Number.isInteger(pr.rd[1])&&pr.rd[1]>=0&&pr.rd[1]<8?[pr.rd[0],pr.rd[1]]:null;
   r.gn=Math.floor(finiteNumber(pr.gn,0,0,1e9));r.al=pr.al===0?0:1;r.out=pr.out===2?2:pr.out?1:0;r.ph=typeof pr.ph==='string'?pr.ph:'';
+  if(STORE&&vehicles)ridesFrom(r,pr.vb);
   const q=r.raw;
   // ts: the sender's clock when this state was written (ms). Pose frames (onFast) run ahead of it: the pose here is
   // read only if it is the newer one. A partner on an older build sends no ts, and its arrival time stands in.
@@ -6400,7 +6572,7 @@ function retryCarry(c){return {kit:copyKit(c.kit),score:{...c.score},elapsed:c.e
 // survivor got out, the whole group goes on to the next floor together. Each survivor carries their own kit and the
 // run's score; one who fell comes round on the next floor with at least half health.
 function coopCarry(){
-  if(!NET.carry){const kit=currentKit();if(!NET.myOut)kit.health=Math.max(kit.health,50);NET.carry={kit,score:runScore()};}
+  if(!NET.carry){const kit=currentKit();if(STORE)kit.health=100;else if(!NET.myOut)kit.health=Math.max(kit.health,50);NET.carry={kit,score:runScore()};}
   return NET.carry;
 }
 // dir: 1 on to the next level, -1 back to the one before (everyone who got out went back the way they came).
@@ -6455,7 +6627,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   // The Gravekeeper fight is solo only: in co-op S2's gate opens on its crypt keys and release alone.
   if(boss){boss.act='gone';boss.g.visible=false;boss.dead=true;boss.spawned=false;}
   showBackMark();restoreLevel(known,back);
-  if(scoreBase.points>0)hud.score(scoreBase.points);
+  showScore();
   if(droneGain)fadeTo(droneGain,0.07,1);
   nemesisEnter(NET.arrive);dramaIntro(NET.arrive);
   state='play';showScreen(null);lock();
@@ -6575,6 +6747,7 @@ function sendNet(force){
   const pk={gn:NET.gen,ph:live?'play':'lobby',al:NET.myAl===false?0:1,out:NET.myOut?(NET.myWay===-1?2:1):0,ff,tk:NET.tk.slice(0,32),lk:NET.lk.slice(0,16),lb:NET.lb};
   if(live)pk.vm=packVisited();
   pk.rd=live&&ride?[ride.id,ride.seat]:null;   // presence is a patch: null clears the seat once out
+  if(STORE)pk.vb=live&&bought.length?boughtNow():null;
   if(NET.g.direct)pk.dl=NET.g.direct();
   if(Object.keys(NET.rv).length)pk.rv=NET.rv;
   if(live&&NET.rvPeer){const R=REMOTES.get(NET.rvPeer);pk.rg=NET.rvPeer;pk.rp=Math.min(9,Math.floor(NET.rvT/reviveTime(R)*10));}else{pk.rg='';pk.rp=0;}
@@ -6923,8 +7096,11 @@ function dopaShotEnd(){
 }
 function dopaKill(m,headshot,distance){
   controls?.haptic('kill');
-  const r=streak.kill(simulationTime,{headshot:!!headshot,kind:m.kind,distance,effects:preferences.effects});
-  hud.kill({...r,kind:m.kind,headshot:!!headshot});hud.score(scoreBase.points+streak.snapshot().points);dopaHitstop(r.hitstop);
+  // With the store a creature pays what store.js says it is worth; a boss pays everybody, once it has fallen (bossFalls).
+  const type=m===nem?'follower':m.type||m.kind,worth=!STORE?undefined:STORE.BOSSES.includes(type)?0:STORE.bounty(type);
+  const r=streak.kill(simulationTime,{headshot:!!headshot,kind:STORE&&m.type?'':m.kind,distance,effects:preferences.effects,worth});
+  if(!STORE)hud.kill({...r,kind:m.kind,headshot:!!headshot});else if(worth)hud.kill({...r,kind:creatureName(m),headshot:!!headshot});
+  showScore();dopaHitstop(r.hitstop);
   if(m.kind==='warden')dopaTrauma(.3);
   dopa.kills++;dopa.lastKill={kind:m.kind,headshot:!!headshot,label:r.label,count:r.count,points:r.points,hitstop:r.hitstop,flash:r.flash};
   return r;
@@ -7802,6 +7978,13 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
     carry:id=>{carry(id);return carried.slice();},carried:()=>carried.slice(),
     // The host takes a co-op round straight to floor `index`; the guests follow it there.
     coopFloor:index=>{if(!NET.inGame||NET.role!=='host')return false;startCoopRound(1+Math.floor(Math.random()*2e9),NET.gen+1,index,{kit:currentKit(),score:{...scoreBase},elapsed});return floor;},
+    // The score store (store.js): store('open'), store('close'), store('buy', id), store('points', n) earns n, and
+    // store('boss', 'comes' | 'falls', kind) says so as a level does. Returns what it all stands at (null with ?store=0).
+    store:(cmd,arg,kind)=>{if(!STORE)return null;let sold;
+      if(cmd==='open'||cmd==='close')shopToggle(cmd==='open');else if(cmd==='buy')sold=storeBuy(arg);else if(cmd==='points'){streak.add(arg);showScore();}
+      else if(cmd==='boss'){if(arg==='comes')bossComes();else bossFalls(kind);}
+      storeHas.purse=purse();const offers={};for(const id in STORE.ITEMS){if(STORE.ITEMS[id].sort==='ride')storeHas.ride=rideWhy(id);offers[id]={...STORE.offer(id,storeHas)};}
+      return {open:shopOpen(),made:!!shop,hot:shop&&shop.hot,column:shop?shop.column:-1,purse:purse(),spent,score:runScore().points,offers,sold,bought:bought.map(b=>({...b})),spots:{...rideSpots},health:P.health,armor:P.armor};},
     // Feed the auto-quality governor `count` frames of `ms` each, starting a fresh window with no settle time.
     autoQualityFrames:(ms,count)=>{const n=finiteNumber(count,0,0,2000),dt=finiteNumber(ms,16,1,1000)/1000;autoMs=autoFrames=autoSettle=0;for(let i=0;i<n;i++)autoQuality(dt);return {quality:qualityLevel,renderScale,wardDetail:wardDetail.value,autoBest};},
     health:value=>{P.health=finiteNumber(value,100,0,100);damageT=0;},torch:value=>{torchOn=value;},

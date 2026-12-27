@@ -690,8 +690,8 @@
       rise(ev) { hear('shade-rise', ev.x, .4, ev.z); burst(ev.x, ev.z, 1, 'salt'); }, hiss(ev) { hear('shade-hiss', ev.x, 1.6, ev.z); }, omen(ev) { hear('shade-hiss', ev.x, 1.6, ev.z); if (!ev.n && !TELL.hissed && env.caption) { TELL.hissed = true; env.caption('[They hiss, all at once. The lamps are about to fail.]'); } }, ash(ev) { burst(ev.x, ev.z, .9, 'stone'); },
       boss(ev) {
         const { what, x, z } = ev;
-        if (what === 'come') { hear('boss-come', x, 3, z, 4.5); if (!ev.again) banner('THE ECLIPSED', 'It came down out of the black sun', 'danger', 3); } else if (what === 'lands') { shake(.6 * nearby(x, z, 70)); burst(x, z, 2.4, 'salt'); if (ev.shades) msg('While it stands, its shadow is on the lens'); }
-        else if (what === 'roar' || what === 'up' && ev.calls) hear('boss-roar', x, 3, z); else if (what === 'call') { hear('boss-roar', x, 3, z); shake(.35 * nearby(x, z, 60)); msg('It is calling the Shades'); } else if (what === 'down') { hear('boss-down', x, 2, z); banner('THE ECLIPSED FALLS', `It will rise again in ${ev.lies} seconds`, 'objective', 2.6); }
+        if (what === 'come') { hear('boss-come', x, 3, z, 4.5); if (!ev.again) { banner('THE ECLIPSED', 'It came down out of the black sun', 'danger', 3); env.onBoss?.('comes', 'eclipsed'); } } else if (what === 'lands') { shake(.6 * nearby(x, z, 70)); burst(x, z, 2.4, 'salt'); if (ev.shades) msg('While it stands, its shadow is on the lens'); }
+        else if (what === 'roar' || what === 'up' && ev.calls) hear('boss-roar', x, 3, z); else if (what === 'call') { hear('boss-roar', x, 3, z); shake(.35 * nearby(x, z, 60)); msg('It is calling the Shades'); } else if (what === 'down') { hear('boss-down', x, 2, z); banner('THE ECLIPSED FALLS', `It will rise again in ${ev.lies} seconds`, 'objective', 2.6); env.onBoss?.('falls', 'eclipsed'); }
       }
     };
     // quiet: a guest who joined late is told of everything at once; the picture is set to it without a word.

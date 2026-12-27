@@ -16,13 +16,13 @@ const ERRANDS = [
   st => ['chime:' + st.order[st.chimes.length], S.chimes[st.order[st.chimes.length]]]
 ];
 const worlds = new Map();
-export function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill }) {
+export function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill, kit }) {
   const clock = storyClock();
   try {
     worlds.clear(); const world = P.world(seed); worlds.set(seed, world);
     const main = () => it.st.stage !== 'towers', events = [];
     const it = H.play({ low: () => low, tier: () => tier, born: e => { if (us) us.born(e.pos.x, e.pos.z, e.boss, main()); }, moment: ev => events.push(ev.type) }); let us = null; it.build(seed, world); it.update(.001, { targets: [], players, tier });
-    us = party({ tier, seed, players, skill, some: .5, supplies: { ammo: H.SUPPLIES.ammo.slice(0, 17), lasers: H.SUPPLIES.lasers.slice(0, 5), tins: H.TINS }, at: i => ({ x: H.START.x + i * 1.5, z: H.START.z }) });
+    us = party({ tier, seed, players, skill, kit, some: .5, supplies: { ammo: H.SUPPLIES.ammo.slice(0, 17), lasers: H.SUPPLIES.lasers.slice(0, 5), tins: H.TINS }, at: i => ({ x: H.START.x + i * 1.5, z: H.START.z }) });
     const nav = it.nav, way = ways(world, (x, z) => world.clear(x, z, .36), AREA), plans = PLANS[players] || PLANS[4], seen = new Map(), foes = [], stones = [], buried = new Map(); let piece = 6;
     const o = { way, sees: (a, b) => it.sees(a.x, a.z, b.x, b.z), hit: (e, d) => it.hit(e, d), hold: null, race: false,
       blast(x, z, r) { for (const e of it.bodies.slice()) if (e.state !== 'dead' && e.state !== 'down' && dist(e.pos, { x, z }) < r) it.hit(e, e.boss ? 30 : 99); it.noise(x, z, 60); },
@@ -50,7 +50,7 @@ export function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill 
       for (let i = stones.length - 1; i >= 0; i--) if ((stones[i].t -= DT) <= 0) { const f = stones.splice(i, 1)[0]; for (const b of us.standing) if (dist(b, f) < f.r) b.harm(H.RUN.blow, 'rock'); }
       it.update(DT, { targets: us.targets, players, pace: tier.speed, tier });
       for (const e of it.bodies) { const was = seen.get(e) || 0; if (e.attackN === was) continue; seen.set(e, e.attackN); if (e.state !== 'dead' && e.state !== 'down') for (const b of us.targets) if (dist(b, e.pos) < H.KINDS[e.type].reach + .55) b.blow(e.stats.damage, e.type); }
-      const m = it.mother; if (m && m.state === 'down' && !us.book.boss) us.book.boss = us.book.bossT;
+      const m = it.mother; us.chief(m); if (m && m.state === 'down' && !us.book.boss) us.book.boss = us.book.bossT;
       if (process.env.DBG && Math.floor(us.t / 10) !== Math.floor((us.t + DT) / 10)) console.log(us.t | 0, us.bots.map(b => [b.x.toFixed(1), b.z.toFixed(1), b.health | 0, b.rounds | 0]).join(' '), it.st.stage, it.st.towers.join(), it.st.water, it.st.drain, up, foes.map(f => dist(f, us.bots[0]) | 0).join());
       us.step(DT, up, it.cap(), main(), m && !us.book.boss);
     }

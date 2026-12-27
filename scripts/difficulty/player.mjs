@@ -3,7 +3,20 @@
 // run out of and how they help each other up is here, so that one level's numbers can be held against another's.
 //   player({ tier, seed, ... })   one survivor         party({ ... })   all of them, and what the fight did to them
 import { D, hash as HASH, need } from './game.mjs';
-const DOWNED = need('./downed.js'), { PLAYER, LASER } = need('./systems.js'), TAU = Math.PI * 2;
+const DOWNED = need('./downed.js'), { PLAYER, LASER, WEAPONS } = need('./systems.js'), TAU = Math.PI * 2;
+// The score store (store.js): everybody begins with the sidearm, is paid for what falls, and buys. Without it (measure.mjs --old,
+// or a copy of the game from before it) guns, rounds and medicine lie about, and one arrives with some.
+// (HOLLOW_WHATIF, measure.mjs --what-if: other prices and bounties for a moment, { "armor": 1500, "shade": 80 })
+const WHATIF = JSON.parse(process.env.HOLLOW_WHATIF || '{}');
+export const STORE = (() => {
+  if (process.env.HOLLOW_OLD) return null; let S; try { S = need('./store.js'); } catch { return null; } const other = WHATIF;
+  const ITEMS = Object.fromEntries(Object.entries(S.ITEMS).map(([k, it]) => [k, k in other ? { ...it, price: other[k] } : it])); return { ...S, ITEMS, bounty: (k, again) => k in other ? Math.round(other[k] * (again ? S.AGAIN : 1)) : S.bounty(k, again) };
+})();
+const streaks = STORE && need('./chaos.js').createStreak;
+// What a gun does in a second of holding it on something that stands still, its reloads counted, and what one round is worth.
+const GUNS = new Map(WEAPONS.map(w => [w.id, { id: w.id, power: w.capacity * w.damage * w.pellets / (w.capacity * w.interval + w.reload), round: w.damage * w.pellets, mag: w.capacity, move: w.move || 1 }]));
+// What people buy, one after the other: the quick one, the one that clears a doorway, whatever can be had soonest, the one they know.
+const PLANS = [['smg', 'lmg', 'minigun'], ['shotgun', 'auto', 'minigun'], ['magnum', 'rifle', 'lmg'], ['rifle', 'auto', 'minigun']];
 const turn = (a, b) => Math.abs(((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI), gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const toward = (a, b) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
 
@@ -21,19 +34,42 @@ const MIDDLING = Object.freeze({
   runs: 4,             // how many must be near before it stops shooting and runs clear
   wary: 6,             // how near a boss may come before it runs clear of it, and shoots again from five metres further
   burst: 5,            // and before it spends a laser burst
+  yields: .6,          // with the store: the part of a gun's own power it gets out of it, in a fight
+  head: .25,           // part of its kills that are head shots
+  shop: 2.5,           // seconds a purchase takes it, in which it does not shoot
   aware: .75           // part of the dangers of the place itself (fire, falling stone) that it steps round
 });
 // Somebody who knows the game: aims at heads, hears them behind it, keeps its distance.
-const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, wary: 9, burst: 3, aware: .95 });
+const EXPERT = Object.freeze({ ...MIDDLING, hit: .85, dps: 4.9, sidearm: 2.7, load: 190, box: 43, dodge: .5, hurry: 70, aim: 26, ears: 13, turn: .3, room: 4.2, runs: 2, wary: 9, burst: 3, yields: .85, head: .5, shop: 1.2, aware: .95 });
 export const SKILLS = Object.freeze({ middling: MIDDLING, expert: EXPERT }), SKILL = MIDDLING;
 
-export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [], arms = 1 } = {}) {
+export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [], arms = 1, kit = null } = {}) {
   let s = (seed * 2654435761 + 97 * id.length + 7919 * (id.charCodeAt(1) || 0)) >>> 0; const rnd = () => { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((s ^ s >>> 13) >>> 0) / 4294967296; };
-  const taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0, stuck: 0 }, late = [];
+  const taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0, stuck: 0, kills: 0, earned: 0, paid: 0, worth: 0 }, late = [];
+  // kit: what it carries from the level before (p.kit), in place of the points somebody is given who starts here.
+  const streak = STORE && streaks(), guns = new Map(kit?.guns), plan = PLANS[(seed + (id.charCodeAt(1) || 0)) % PLANS.length], best = () => { let g = null; for (const [k, r] of guns) if (r > 0 && (!g || GUNS.get(k).power > g.power)) g = GUNS.get(k); return g; };
+  const gone = e => !!e.dead || e.state === 'dead' || e.state === 'down' || e.hp <= 0;
   const p = {
     id, local: id === 'me', x, z, y: 0, yaw: 0, moving: false, running: false, crouching: false, hidden: false, shots: 0,
-    health: 100, armor, rounds: skill.load * arms, lasers: LASER.start, stamina: 1, jam: 0, mark: null, t: 0, breath: 0, fire: 0, aimed: null, count, rec: DOWNED.create(), out: 0, dead: false, by: '', skill,
+    health: 100, armor: kit ? kit.armor : armor, rounds: STORE ? 0 : skill.load * arms, lasers: STORE ? kit?.lasers || 0 : LASER.start, stamina: 1, jam: 0, mark: null, t: 0, breath: 0, fire: 0, aimed: null, count, rec: DOWNED.create(), out: 0, dead: false, by: '', skill,
     get down() { return p.rec.down; }, get stands() { return !p.dead && !p.rec.down && !p.out; },
+    // Whether it stays where the fight is, or has to go and look for something first.
+    get settled() { return !!STORE || p.rounds > 20 && !p.wants(); },
+    get kit() { return { guns: [...guns], purse: p.purse, armor: p.armor, lasers: p.lasers }; },
+    get purse() { return (kit ? kit.purse : WHATIF.purse ?? tier.purse) + streak.snapshot().points - count.paid; },
+    // Whatever it was that it has just killed pays (game.js dopaKill); a boss pays everybody (party's chief).
+    earn(kind, away = 0) { count.kills++; if (STORE && !STORE.BOSSES.includes(kind)) count.earned += streak.kill(p.t, { headshot: rnd() < skill.head, worth: STORE.bounty(kind), distance: away }).points; },
+    paid(points) { streak.add(points); count.earned += points; },
+    pays(price) { if (p.purse < price) return false; count.paid += price; p.fire = Math.max(p.fire, skill.shop); return true; },
+    // One thing at a time, what is needed most first: rounds for the gun in hand, armour once it is hurt (nothing else mends it), the
+    // next gun of its plan, and when it has them all, armour and a laser charge.
+    shop() {
+      const it = STORE.ITEMS, g = best(), low = k => (guns.get(k) || 0) < it[k].rounds * GUNS.get(k).round * .35, next = plan.find(k => !guns.has(k)), top = [...guns.keys()].pop();
+      if (top && low(top) && p.pays(it[top].ammo)) { guns.set(top, (guns.get(top) || 0) + it[top].rounds * GUNS.get(top).round); count.boxes++; return; }
+      if (g && p.health + p.armor < 75 && p.armor < 30 && p.pays(it.armor.price)) { p.armor = 100; return; }
+      if (next && p.purse >= it[next].price + (g ? it[next].ammo : 0) && p.pays(it[next].price)) { guns.set(next, (it[next].rounds + GUNS.get(next).mag) * GUNS.get(next).round); count.worth += it[next].price; return; }
+      if (!next && p.armor < 30 && p.pays(it.armor.price)) { p.armor = 100; return; } if (!next && !p.lasers && p.pays(it.laser.price)) p.lasers++;
+    },
     // Once a frame, before anything else.
     step(dt) { p.t += dt; p.breath = Math.max(0, p.breath - dt); p.fire = Math.max(0, p.fire - dt); p.blast = Math.max(0, (p.blast || 0) - dt); while (late.length && late[0][0] < p.t - 3) late.shift(); },
     // A creature's arm landed on it (the map says when): the damage the creature deals before the tier's.
@@ -51,13 +87,13 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
     // Shoots at something it sees, twice a second. Returns the damage done (0: missed or not yet).
     shoot(yaw, at = null) {
       if (at !== p.aimed) { p.aimed = at; p.fire += skill.turn * turn(p.yaw, yaw) / Math.PI; } p.yaw = yaw;
-      if (p.fire > 0 || p.dead) return 0; p.fire = .5; p.shots++; count.shots++; const full = p.rounds > 0 && !p.down, d = (full ? skill.dps * arms : skill.sidearm) * .5 / skill.hit;
-      if (full) { p.rounds -= d; count.spent += d; } else count.dry++; return rnd() < skill.hit ? d : 0;
+      if (p.fire > 0 || p.dead) return 0; p.fire = .5; p.shots++; count.shots++; const g = STORE && !p.down ? best() : null, full = STORE ? !!g : p.rounds > 0 && !p.down, d = (g ? g.power * skill.yields : full ? skill.dps * arms : skill.sidearm) * .5 / skill.hit;
+      if (g) guns.set(g.id, guns.get(g.id) - d); else if (full) p.rounds -= d; if (full) count.spent += d; else count.dry++; return rnd() < skill.hit ? d : 0;
     },
     box() { p.rounds += skill.box * arms * tier.rounds; count.boxes++; },
     // The nearest tin it would go for now, or null; take it with tin(t) once within a metre.
     wants(reach = 24, below = skill.hurry) {
-      if (p.health >= below || p.dead) return null; let best = null, bd = reach; const gx = Math.floor(p.x / D.GRID), gz = Math.floor(p.z / D.GRID), look = t => { if ((taken.get(t.id) ?? -1) > p.t) return; const d = gap(t, p); if (d < bd) { bd = d; best = t; } };
+      if (STORE || p.health >= below || p.dead) return null; let best = null, bd = reach; const gx = Math.floor(p.x / D.GRID), gz = Math.floor(p.z / D.GRID), look = t => { if ((taken.get(t.id) ?? -1) > p.t) return; const d = gap(t, p); if (d < bd) { bd = d; best = t; } };
       for (let ix = gx - 2; ix <= gx + 2; ix++) for (let iz = gz - 2; iz <= gz + 2; iz++) { const t = D.pack(ix, iz, seed, { hash, some: typeof some === 'function' ? some((ix + .5) * D.GRID, (iz + .5) * D.GRID) : some, tier }); if (t) look(t); }
       for (let i = 0; i < tins.length; i++) look({ id: 'own' + i, x: tins[i].x, z: tins[i].z });
       return best;
@@ -82,7 +118,8 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
       }
       // (nothing else within its reach: then the boss, or it would never fall)
       if (chief && target && td > 5) { target = chief; td = gap(p, chief); }
-      p.clear = big; if (o.blast && p.lasers > 0 && !p.blast && close >= skill.burst) { p.lasers--; p.blast = LASER.cooldown; count.bursts++; o.blast(p.x, p.z, LASER.range); }
+      p.clear = big; if (o.blast && p.lasers > 0 && !p.blast && close >= skill.burst) { p.lasers--; p.blast = LASER.cooldown; count.bursts++; const up = foes.filter(f => !gone(f.e)); o.blast(p.x, p.z, LASER.range); for (const f of up) if (gone(f.e)) p.earn(f.e.type, gap(f, p)); }
+      if (STORE && (p.look = (p.look || 0) - dt) <= 0) { p.look = .5; if (nd > 7) p.shop(); }
       // What it needs before it goes on: medicine, then rounds.
       const near = p.wants(1.1, 100); if (near) p.tin(near);
       for (const b of boxes) if (!b.taken && gap(b, p) < 1.2) { b.taken = true; p.box(); }
@@ -97,7 +134,7 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
       if (pressed) {
         const a = Math.hypot(ax, az) || 1; dx = ax / a + (there ? 0 : dx * .5); dz = az / a + (there ? 0 : dz * .5);
         if (o.hold) { const hx = o.hold.x - p.x, hz = o.hold.z - p.z, h = Math.hypot(hx, hz); if (h > o.hold.r * .6) { const k = 1.6 * (h / o.hold.r); dx = dx * .6 + hx / h * k - hz / h * .7; dz = dz * .6 + hz / h * k + hx / h * .7; } }
-        speed = flees ? PLAYER.run : PLAYER.walk * .75; shoots = shoots && !flees;
+        speed = flees ? PLAYER.run : PLAYER.walk * .75 * (STORE && best()?.move || 1); shoots = shoots && !flees;
       } else if (!there) {
         const fights = target && !o.race && !(tin && nd > 5) && td < 14; speed = fights ? PLAYER.walk : PLAYER.run; if (!fights) shoots = false;
       }
@@ -107,11 +144,12 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
         // Caught on a corner it feels its way, and at last steps aside.
         if (!p.mark || Math.hypot(p.x - p.mark.x, p.z - p.mark.z) > 1.5) { p.mark = { x: p.x, z: p.z }; p.jam = 0; } else if ((p.jam += dt) > 1.5 && (count.stuck += dt, p.jam > 3)) { const a = rnd() * TAU; for (let i = 0; i < 8; i++) o.walk(p, { x: p.x + Math.sin(a), z: p.z + Math.cos(a) }, .15); if (p.jam > 5) p.jam = 1; }
         if (!shoots) p.yaw = toward({ x: x0, z: z0 }, { x: x0 + dx, z: z0 + dz }); }
-      if (shoots) { const dmg = p.shoot(toward(p, target), target.e); if (dmg) o.hit(target.e, dmg); }
+      if (shoots) strikes(target, p.shoot(toward(p, target), target.e), o);
     }
   };
+  function strikes(f, dmg, o) { if (!dmg) return; const up = !gone(f.e); o.hit(f.e, dmg); if (up && gone(f.e)) p.earn(f.e.type, gap(f, p)); }
   // On the ground it only has the sidearm.
-  function near2(foes, o) { let t = null, td = 14; for (const f of foes) { const d = gap(f, p); if (d < td && o.sees(p, f)) { td = d; t = f; } } if (t) { const dmg = p.shoot(toward(p, t), t.e); if (dmg) o.hit(t.e, dmg); } }
+  function near2(foes, o) { let t = null, td = 14; for (const f of foes) { const d = gap(f, p); if (d < td && o.sees(p, f)) { td = d; t = f; } } if (t) strikes(t, p.shoot(toward(p, t), t.e), o); }
   return p;
 }
 
@@ -120,9 +158,10 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
 //   at(i)              where the i-th one starts      supplies: { ammo, lasers, tins } as the level lays them out
 //   arms               how much better than an ordinary found gun the ones are that lie about there (The Eclipse's armoury)
 //   born(e), alive(n)  the map says so when a creature came, and once a frame how many are about; fight: true while the main fight is on
-export function party({ tier, seed, players = 1, skill = SKILL, some, armor = 0, arms = 1, at, supplies = {} }) {
+export function party({ tier, seed, players = 1, skill = SKILL, some, armor = 0, arms = 1, at, supplies = {}, kit = null }) {
+  if (STORE) supplies = {}; const chiefs = new Map();
   const lay = (list, part) => D.share(list || [], part).map(v => ({ x: v[0], z: v[1], taken: false })), boxes = lay(supplies.ammo, tier.ammo), lasers = lay(supplies.lasers, tier.lasers);
-  const bots = Array.from({ length: players }, (_, i) => player({ tier, seed, skill, some, armor, arms, id: i ? 'p' + i : 'me', boxes, lasers, tins: supplies.tins || [], ...at(i) }));
+  const bots = Array.from({ length: players }, (_, i) => player({ tier, seed, skill, some, armor, arms, kit, id: i ? 'p' + i : 'me', boxes, lasers, tins: supplies.tins || [], ...at(i) }));
   const book = { met: 0, most: 0, waves: 0, near: Infinity, fightT: 0, fightMet: 0, boss: 0, bossT: 0, low: 100 }; let full = false, t = 0;
   return {
     bots, boxes, lasers, book, get t() { return t; },
@@ -136,8 +175,15 @@ export function party({ tier, seed, players = 1, skill = SKILL, some, armor = 0,
       for (const b of bots) {
         b.step(dt); if (b.dead || b.out) continue; book.low = Math.min(book.low, b.health);
         if (!b.down && b.health <= 0) { if (DOWNED.canGoDown(b.rec, stand - 1)) { DOWNED.goDown(b.rec, b.by); b.count.downs++; } else b.dead = true; }
-        else if (b.down) { const up = b.lifted >= DOWNED.RULES.reviveTime; b.lifted = Math.max(0, (b.lifted || 0) - dt * .5); if (up) { b.rec.down = false; b.lifted = 0; b.health = DOWNED.RULES.reviveHealth; b.breath = 2; } else if (DOWNED.step(b.rec, dt, { alone: !stand }) === 'dead') b.dead = true; }
+        else if (b.down) { const up = b.lifted >= DOWNED.RULES.reviveTime; b.lifted = Math.max(0, (b.lifted || 0) - dt * .5); if (up) { b.rec.down = false; b.lifted = 0; b.health = b.whole ? 100 : DOWNED.RULES.reviveHealth; b.whole = false; b.breath = 2; } else if (DOWNED.step(b.rec, dt, { alone: !stand }) === 'dead') b.dead = true; }
       }
+    },
+    // The level's boss, once a frame as long as there is one: everybody is whole again as it comes, and paid as it falls (game.js
+    // bossComes, bossFalls).
+    chief(e) {
+      if (!STORE || !e) return; const down = !!e.dead || e.state === 'down' || e.state === 'dead'; let c = chiefs.get(e.type);
+      if (!c) { chiefs.set(e.type, c = { up: false, falls: 0 }); for (const b of bots) if (!b.dead && !b.out) { DOWNED.heal(b.rec); if (b.down) b.whole = true; else { b.count.healed += 100 - b.health; b.health = 100; } } }
+      if (down && c.up) { const pays = STORE.bounty(e.type, c.falls++ > 0); for (const b of bots) if (!b.out) b.paid(pays); } c.up = !down;
     },
     // Whom b should lift now, if anybody: the nearest one down that nobody nearer goes to. lift() while beside them.
     fallen(b, reach = 70) { let best = null, bd = reach; for (const q of bots) if (q !== b && q.down && !q.dead) { const d = gap(q, b); if (d < bd && !bots.some(r => r !== b && r.stands && gap(r, q) < d)) { bd = d; best = q; } } return best; },

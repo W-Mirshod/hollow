@@ -27,12 +27,12 @@ export function map(seed) {
   for (const a of [top, low]) for (const d of w.spots('doors', (a.x0 + a.x1) / 2, (a.z0 + a.z1) / 2, Math.hypot(a.x1 - a.x0, a.z1 - a.z0) / 2 + 60, [])) w.setSolid(d.id, false);
   const up = ways(w, open, top), down = ways(w, open, low); return last = { seed, w, way: (p, goal, reach, ahead) => (under(p.z) ? down : up)(p, goal, reach, ahead) };
 }
-export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill }) {
+export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, skill, kit }) {
   const c = await town(), clock = storyClock();
   try {
     now.low = low; now.tier = tier; now.at.x = C.START.x; now.at.z = C.START.z; const free = map(seed), { way } = free; c.build(seed);
     const S = c.layout(), world = c.world, seen = new Map(), known = new Set(), foes = [], spots = new Map(), errand = b => b.errand ||= { hatch: null, to: null, home: null, hear: 0 };
-    const us = party({ tier, seed, players, skill, some: .5, at: i => ({ x: C.START.x + i * .8, z: C.START.z - i * .5 }), supplies: { ammo: S.ammo.slice(0, 10), lasers: S.lasers.slice(0, 2) } }), cap = D.crowd(tier, (low ? 6 : 8) + Math.min(2, players - 1), low, players);
+    const us = party({ tier, seed, players, skill, kit, some: .5, at: i => ({ x: C.START.x + i * .8, z: C.START.z - i * .5 }), supplies: { ammo: S.ammo.slice(0, 10), lasers: S.lasers.slice(0, 2) } }), cap = D.crowd(tier, (low ? 6 : 8) + Math.min(2, players - 1), low, players);
     now.at = us.bots[0]; const main = () => c.state.stage === 'call' || c.state.stage === 'evac';
     // From where a thing can be taken: the open spot nearest to it that is in the same room.
     function by(id, thing, p) {
@@ -74,7 +74,7 @@ export async function run({ tier = D.PLAIN, seed = 1, players = 1, low = false, 
       c.nav.settle(); c.update(DT, { viewer: us.bots[0], local: null, authoritative: true, players, targets: us.targets, pace: tier.speed, tier });
       // Blows land as in create(): on whoever is in reach when the arm falls.
       for (const e of c.bodies()) { const was = seen.get(e) || 0; if (e.attackN === was) continue; seen.set(e, e.attackN); if (e.state !== 'attack' || e.type === 'mimic') continue; const K = C.KINDS[e.type]; for (const b of us.targets) if (under(b.z) === under(e.pos.z) && dist(b, e.pos) < K.reach + .55) b.blow(e.stats.damage / ((K.blows || [0, 0]).length - 1), e.type); }
-      const boss = c.bodies().find(e => e.boss); if (boss && boss.state === 'down' && !us.book.boss) us.book.boss = us.book.bossT;
+      const boss = c.bodies().find(e => e.boss); us.chief(boss); if (boss && boss.state === 'down' && !us.book.boss) us.book.boss = us.book.bossT;
       if (process.env.DBG && Math.floor(us.t / 10) !== Math.floor((us.t + DT) / 10)) console.log(us.t | 0, us.bots.map(b => [b.x.toFixed(1), b.z.toFixed(1), b.health | 0, b.rounds | 0, b.jam.toFixed(1)]).join(' '), st.stage, next(us.bots[0], 0)[0], st.roll.open | 0, up, foes.map(f => dist(f, us.bots[0]) | 0).join());
       us.step(DT, up, cap, main(), boss && !us.book.boss); if (st.stage === 'gone' && st.aboard.length) { won = true; for (const b of us.bots) if (st.aboard.includes(String(b.id))) b.out = us.t; }
     }

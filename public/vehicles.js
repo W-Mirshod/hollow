@@ -12,7 +12,9 @@
    HollowVehicles.create({ THREE, scene, quality }) returns
      spawn(list) list() get(id) nearest(p, range) drive(id, input, dt, world) apply(id, pose) pose(id) seat(id, i)
      (seat 0 drives; the rest carry teammates: pickSeat and nextSeat choose one, given the seats others hold)
-     damage(id, amount) touches(id, x, z, r) clear() snapshot() dispose().
+     damage(id, amount) touches(id, x, z, r) clear() snapshot() dispose(),
+     deliver(spec) (one more, out of the sky: update's land(v) is told when it is down), stock() (one of each kind ready
+     for it, out of sight) and spares().
    A vehicle's state: { id, kind, x, y, z, yaw, speed, vx, vy, vz, steer, rotor, hp, fuel, wreck, driver, pitch, roll }.
    yaw: the direction it faces, the camera's convention: forward is (-sin yaw, -cos yaw). */
 (function (root, factory) {
@@ -81,6 +83,8 @@
   const MAX_ALT = 75;
   const SIGHT = 380;   // m from the eye at which one is no longer drawn (update's eye)
   const GLASS = /glass|vitre|cabine/i;   // see-through: drawn from afar too
+  // A delivered one falls for DROP seconds, faster and faster (FALL: metres at a second), and rocks on its wheels as it lands.
+  const DROP = .85, FALL = 30, SHAKE = .6;
   const FAR = Object.freeze({ low: 28, medium: 40, high: 48 });   // m from which one standing still is one small shape, one draw instead of a dozen
 
   function make(spec) {
@@ -88,7 +92,7 @@
     if (!K) return null;
     return { id: spec.id, kind: spec.kind, x: finite(spec.x, 0), y: finite(spec.y, 0), z: finite(spec.z, 0), yaw: finite(spec.yaw, 0),
       speed: 0, vx: 0, vy: 0, vz: 0, steer: 0, rotor: 0, hp: K.hp, fuel: K.fuel, wreck: false, driver: null, pitch: 0, roll: 0,
-      wheel: 0, rotorAngle: 0, airborne: false, heat: 0, rockets: K.rockets ? K.rockets.count : 0 };
+      wheel: 0, rotorAngle: 0, airborne: false, heat: 0, rockets: K.rockets ? K.rockets.count : 0, fall: 0, landed: 0 };
   }
 
   // Two circles along the body: the front and the back, each the body's width across.
@@ -402,6 +406,7 @@
             gltf.scene.traverse(m => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; if (m.material && m.material.map) m.material.map.anisotropy = 4; age(m); } });
             models.set(kind, gltf.scene);
             for (const v of vehicles.values()) if (v.kind === kind) dress(v);
+            if (spares.has(kind)) dress(spares.get(kind));
           } catch (error) { console.warn('[The Hollow] vehicle model unavailable, keeping the stand-in:', kind, error); }
         }));
         return models.size > 0;
@@ -494,9 +499,10 @@
     }
     function place(v) {
       if (!v.g) return;
-      v.g.position.set(v.x, v.y, v.z);
+      v.g.position.set(v.x, v.y + FALL * v.fall * v.fall, v.z);
       v.g.rotation.set(0, v.yaw, 0);
-      v.body.rotation.set(v.pitch, 0, v.roll);
+      const k = v.landed / SHAKE, rock = k > 0 ? k * k * Math.sin((1 - k) * 15) : 0;
+      v.body.rotation.set(v.pitch - rock * .05, 0, v.roll + rock * .03); v.body.position.y = -Math.abs(rock) * .12;
     }
 
     function spawn(list) {
@@ -504,6 +510,20 @@
       load();
       for (const spec of list || PARKED) { const v = make(spec); if (v) { vehicles.set(v.id, v); build(v); } }
       return [...vehicles.values()];
+    }
+    // One of each kind stands ready out of sight, so that nothing has to be made while somebody waits for it in a fight.
+    const spares = new Map();
+    function stock() {
+      load();
+      for (const kind of ORDER) if (!spares.has(kind)) { const v = make({ id: 0, kind }); build(v); v.g.visible = false; spares.set(kind, v); return true; }
+      return false;
+    }
+    // Sets one more down at spec { id, kind, x, z, yaw }: out of the sky (fall), or as if it had stood there. Null: that id is taken.
+    function deliver(spec, fall = true) {
+      if (disposed || !KINDS[spec.kind] || vehicles.has(spec.id)) return null;
+      let v = spares.get(spec.kind); if (v) { spares.delete(spec.kind); Object.assign(v, make(spec)); v.g.visible = true; } else { load(); v = make(spec); }
+      if (fall) { v.fall = DROP; if (KINDS[v.kind].type === 'heli') v.rotor = 1; }
+      vehicles.set(v.id, v); if (v.g) place(v); else build(v); return v;
     }
     function clear() {
       for (const v of vehicles.values()) {
@@ -560,7 +580,9 @@
       let lit = null;
       for (const v of vehicles.values()) {
         const K = KINDS[v.kind];
-        if (v.net && v.id !== c.driven) {
+        if (v.fall > 0) { v.fall = Math.max(0, v.fall - h); if (!v.fall) { v.landed = SHAKE; if (c.land) c.land(v); } } else if (v.landed > 0) v.landed = Math.max(0, v.landed - h);
+        if (v.fall > 0) v.rotorAngle += v.rotor * 42 * h;
+        else if (v.net && v.id !== c.driven) {
           // A partner's vehicle glides to where they say it is.
           // Toward where it should be now: the last report carried on at its speed for up to a quarter second.
           const n = v.net, k = 1 - Math.exp(-h * 12), ahead = Math.min(.25, finite(v.netT, 0) + h);
@@ -618,7 +640,7 @@
     function nearest(p, range) {
       let best = null, bd = Infinity;
       for (const v of vehicles.values()) {
-        if (v.wreck) continue;
+        if (v.wreck || v.fall > 0) continue;
         const K = KINDS[v.kind], d = Math.hypot(v.x - p.x, v.z - p.z) - K.length / 2;
         if (Math.abs((p.y || 0) - v.y) > 3) continue;
         if (d < finite(range, ENTER) && d < bd) { bd = d; best = v; }
@@ -638,14 +660,14 @@
     }
     function dispose() {
       if (disposed) return;
-      clear(); disposed = true; if (root.parent) root.parent.remove(root);
+      clear(); spares.clear(); disposed = true; if (root.parent) root.parent.remove(root);
       for (const x of owned) if (x && typeof x.dispose === 'function') x.dispose();
       owned.length = 0;
       for (const m of models.values()) m.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const mm of [].concat(o.material)) { for (const k in mm) if (mm[k] && mm[k].isTexture) mm[k].dispose(); mm.dispose(); } });
       models.clear();
     }
     return Object.freeze({
-      spawn, clear, drive, apply, pose, update, nearest, damage, snapshot, dispose,
+      spawn, clear, stock, deliver, spares: () => [...spares.values()], drive, apply, pose, update, nearest, damage, snapshot, dispose,
       list: () => [...vehicles.values()], get: id => vehicles.get(id) || null,
       seat: (id, i) => { const v = vehicles.get(id); return v ? seatAt(v, i) : null; },
       touches: (id, x, z, r) => { const v = vehicles.get(id); return v ? touches(v, x, z, r) : 0; },
@@ -654,5 +676,5 @@
     });
   }
 
-  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, touches, ram, RAM, pointAt, pumpFor, refuel, fuelStops, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, MAX_ALT });
+  return Object.freeze({ create, make, stepCar, stepHeli, seatAt, seatCount, pickSeat, nextSeat, touches, ram, RAM, pointAt, pumpFor, refuel, fuelStops, KINDS, ORDER, PARKED, ARMORY, CRATES, PUMPS, PUMP, ENTER, DROP, MAX_ALT });
 });

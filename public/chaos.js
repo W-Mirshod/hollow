@@ -260,7 +260,8 @@
       last = t; kills++; if (count > best) best = count;
       const label = kind === 'warden' ? 'WARDEN DOWN' : count >= 5 ? 'RAMPAGE' : count === 4 ? 'MULTI KILL' :
         count === 3 ? 'TRIPLE KILL' : count === 2 ? 'DOUBLE KILL' : headshot ? 'HEADSHOT' : null;
-      const chain = Math.min(count - 1, 6), base = Object.prototype.hasOwnProperty.call(KILL_POINTS, kind) ? KILL_POINTS[kind] : 100;
+      // (worth: what the score store pays for this creature, store.js)
+      const chain = Math.min(count - 1, 6), base = Number.isFinite(info.worth) ? info.worth : Object.prototype.hasOwnProperty.call(KILL_POINTS, kind) ? KILL_POINTS[kind] : 100;
       const award = Math.round(base * (headshot ? 1.5 : 1) * (1 + .25 * chain) * (distance >= 20 ? 1.25 : distance >= 12 ? 1.1 : 1) / 5) * 5;
       points += award;
       const hitstop = Math.min(.12, .045 + (headshot ? .015 : 0) + (kind === 'warden' ? .045 : 0) + .01 * Math.min(chain, 4));
@@ -268,13 +269,15 @@
         Math.min(1, .35 + (headshot ? .15 : 0) + (kind === 'warden' ? .35 : 0) + .1 * Math.min(chain, 4));
       return { count, label, points: award, hitstop, flash };
     }
+    // Points that no shot of one's own earned: a boss that fell.
+    function add(award) { if (award > 0) points += Math.round(award); return points; }
     function snapshot(time) {
       const t = time == null ? NaN : Number(time);
       const expired = Number.isFinite(t) && (t < last || t - last > STREAK_WINDOW);
       return { count: expired ? 0 : count, best, points, kills };
     }
     reset();
-    return Object.freeze({ hit, kill, reset, snapshot });
+    return Object.freeze({ hit, kill, add, reset, snapshot });
   }
 
   const LIMITS = Object.freeze({ channels: CH, transitionsPerSecond: 3, switchWindow: SWITCH_WINDOW, off: OFF, nearRange: NEAR,

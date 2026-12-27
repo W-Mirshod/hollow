@@ -74,6 +74,8 @@
   const PAD = 16, CELL = 8, BINS = (BLOCK + PAD * 2) / CELL;
   const SOLID = 9;                                  // numbers a solid: x, z (from the block's corner), r (0: a box), hx, hz, cos, sin, underside, top
   let _box = new Uint8Array(4096); const _at = new Uint16Array(BINS * BINS + 1);
+  // bare(): from now on no block of any world holds a supply cache (the store sells what lay in them, store.js).
+  let caches = true; const NO_LOOT = Object.freeze([]);
   const PLAIN_CHANNELS = ['soil', 'burnt', 'asphalt', 'track', 'dry', 'wet', 'grass', 'tall'], PLAIN_GROUND = { dry: .5, wet: .1, grass: .9, tall: .3, soil: 0, burnt: 0 };
 
   // A mistake in one land must not stop the game, frame after frame: in a page it is said once and the block stays as far as
@@ -371,7 +373,7 @@
         for (let i = 0; i < BINS * BINS; i++) first[i + 1] += first[i];
         const list = new Uint16Array(first[BINS * BINS]), at = _at; at.set(first);
         for (let k = 0; k < n; k++) for (let j = box[k * 4 + 2]; j < box[k * 4 + 3]; j++) for (let i = box[k * 4]; i < box[k * 4 + 1]; i++) list[at[j * BINS + i]++] = k * SOLID;
-        b.bins = first; b.list = list;
+        b.bins = first; b.list = list; if (!caches) b.loot = NO_LOOT;
         b.turned = 0; for (const d of b.doors) if (moved.has(d.id)) hinge(b, d);
         return b;
       }
@@ -708,7 +710,7 @@
     }
   });
   Object.assign(plain, {
-    realm, realms: REALMS, tool, SIZE: 10240, CENTRE: Object.freeze({ x: 0, z: 0 }) /* the altar */, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
+    realm, realms: REALMS, tool, bare() { caches = false; }, SIZE: 10240, CENTRE: Object.freeze({ x: 0, z: 0 }) /* the altar */, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
     crownDepth: CROWN_RING.depth, crownNormal: CROWN_RING.normal, crownAt: CROWN_RING.at
   });
 

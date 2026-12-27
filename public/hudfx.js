@@ -270,7 +270,7 @@
       const kind = words(i.kind, 16).replace(/[^a-z ]/gi, '').toLowerCase(), count = clamp(Math.floor(num(i.count, 1)), 1, 99);
       let done = false;
       if (add > 0) done = points(add, kind, !!i.headshot);
-      if (name) done = medal(name, { count, points: add, flash: clamp(num(i.flash, .5), 0, 1), warden: kind === 'warden' || /warden/i.test(name) }) || done;
+      if (name) done = medal(name, { count, points: add, flash: clamp(num(i.flash, .5), 0, 1), warden: kind === 'warden' || /warden|boss/i.test(name) }) || done;
       return done;
     }
 
