@@ -83,3 +83,12 @@ test('a number of a material is brought up to date once a picture, one of a thin
   for (let k = 1; k < 3; k++) { f.renderId = k; f.frameId = 1; for (let i = 0; i < 3; i++) for (const x of [r, o, s]) f.updateNode(x); } assert.deepEqual([r.asked, o.asked, s.asked], [2, 9, 1]);
   const g = new T.NodeFrame(); g.renderId = 2; g.updateNode(r); assert.equal(r.asked, 3, 'another renderer has its own count');
 });
+
+test('lamps behind branches all add to the same sums: these begin before the first branch, and once', async () => {
+  const T = await load(), S = await import('three/tsl'), seen = [], sum = name => ({ addAssign(v) { assert.equal(v, 0); seen.push(name); } });
+  const builder = { context: { reflectedLight: { directDiffuse: sum('diffuse'), directSpecular: sum('specular') }, lightingModel: { sheenSpecularDirect: sum('sheen'), direct() { seen.push('lamp'); } } } };
+  const lamp = () => ({ light: { isPointLight: true }, cutoffDistanceNode: S.float(4), colorNode: S.vec3(1), getLightVector: () => S.vec3(0, 1, 0) }), before = S.getCurrentStack();
+  S.setCurrentStack(S.stack());
+  try { for (let i = 0; i < 3; i++) T.LightsNode.prototype.setupDirectLight.call({}, builder, lamp(), {}); } finally { S.setCurrentStack(before); }
+  assert.deepEqual(seen, ['diffuse', 'specular', 'sheen'], 'nothing is lit outside a branch');
+});
