@@ -18,7 +18,7 @@ level module.
 | --- | --- |
 | `world.js` | `HollowPlain.realm(def)` makes a world of its own: its corners, border, gates, roads, lands, ground masks. `P.world(seed)`: blocks, collision, sight, lamps and doors that the story changes. Also runs as the worker that makes blocks beside the game. |
 | `light.js` | Lamps that light the ground, walls, things and bodies they can see, and nothing behind a wall. Baked per block in the worker; one light in the shader however many lamps there are. |
-| `stream.js` | `P.stream(env)`: draws what is near (one draw for all shapes of a material), `prepare`, `fill`, `move` (doors), `free`. `P.ahead(quality)`: only fetches the files. |
+| `stream.js` | `P.stream(env)`: draws what is near (one draw for all shapes of a material; what is big and close says how far away it is before anything is painted, so that nothing behind it costs a pixel), `prepare`, `fill`, `move` (doors), `free`. `P.ahead(quality)`: only fetches the files. |
 | `floor.js` | `P.floor(env, def)`: layered ground from the masks, wet, with the lamps' shine in it. |
 | `horizon.js` | `P.horizon(env, opts)`: the far things as silhouettes. Pictures: `PLAIN_REALM=<id> node scripts/plain/sky.mjs outlines`. |
 | `nav.js` | `P.nav(world)`: how creatures walk round walls and through doors. |

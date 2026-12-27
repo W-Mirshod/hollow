@@ -40,7 +40,7 @@ Layering: the level's look comes first, then weather and the Blood Moon bend it 
 | Camera motion blur | none | none | 8 jittered taps, rotation only, with a 1/110 s shutter at any frame rate |
 | Aim focus (depth of field at the edges when aiming) | none | none | 8-tap golden-angle disc |
 
-Motion blur and aim focus only blur the world. The viewmodel is drawn into its own target on high, so the gun stays sharp. Both follow the game's Motion setting (and the OS reduced-motion setting), and motion blur is off outside play.
+Motion blur and aim focus only blur the world. The viewmodel is drawn into its own target on high, so the gun stays sharp. On every tier it is drawn before the world, and what it hides is never painted. Both follow the game's Motion setting (and the OS reduced-motion setting), and motion blur is off outside play.
 
 Shader warm-up: every look value is a uniform. Changing level, eclipse depth, Blood Moon or weather never compiles a shader. Only a change of quality tier rebuilds the pipeline, as before.
 
