@@ -263,6 +263,9 @@
     /* ---------- materials ---------- */
     const highp = TSL.highpModelViewMatrix;
     const precise = m => { if (highp) m.setupPositionView = () => highp.mul(positionLocal).xyz; return m; };
+    // What lays down its depth first (behindIt()) has to cover the very same pixels as what is painted then, or a crack shows
+    // the sky where one corner fell a hair beside the other: so nobody may round the two sums differently.
+    const alike = m => { m.contextNode = TSL.context({ invariant: true }); return m; };
     // (a world whose sky has a colour of its own in every direction gives it to them: P.haze(env), sky.js. The plain keeps
     // the one colour its look was made with, unless env.haze asks for more)
     const fogColor = P.haze && (env.haze ?? NAME !== 'plain') ? P.haze(env) : TSL.reference('color', 'color', scene.fog), fogDensity = TSL.reference('density', 'float', scene.fog);
@@ -374,13 +377,13 @@
     // handed over in four packets: where in its picture and how much sun; its tint, shade and own glow; the way it faces and,
     // in whole numbers, its layer (256 more: its glow is `live`); and where it is.
     function short(arr, macro) {
-      const m = precise(new THREE.MeshStandardNodeMaterial()), { positionWorld, varyingProperty, max } = TSL; m.name = NAME + '-' + (macro ? 'macro' : 'near');
+      const m = alike(precise(new THREE.MeshStandardNodeMaterial())), { positionWorld, varyingProperty, max } = TSL; m.name = NAME + '-' + (macro ? 'macro' : 'near');
       const vA = varyingProperty('vec3', 'vA'), vB = varyingProperty('vec4', 'vB'), vC = varyingProperty('vec4', 'vC'); let L = null;
       m.positionNode = Fn(() => {
         const [ia, ib] = numbers(), a = ia.toVar(), b = ib.toVar(), more = attribute('_layer', 'vec4').toVar(), tint = attribute('color', 'vec4'), seed = fract(b.w).toVar(), farU = floor(b.w).toVar();
         const grow = float(1).sub(smoothstep(farU.mul(.88), farU, length(a.xz.sub(eyeU.xz)))).toVar();
         const g = positionGeometry.toVar(), n = normalLocal.toVar();
-        if (!macro) TSL.If(more.y.greaterThan(0), () => {     // (stirring: see placed())
+        if (!macro) TSL.If(more.y.greaterThan(0), () => {     // (stirring: see stands())
           const w = sin(time.mul(1.7).add(seed.mul(40)).add(a.x.mul(.3))).add(sin(time.mul(.61).add(seed.mul(17))).mul(.8));
           g.x.addAssign(w.mul(more.y).mul(.09)); g.z.addAssign(sin(time.mul(1.1).add(seed.mul(23))).mul(more.y).mul(.07));
         });
@@ -513,32 +516,11 @@
     };
 
     // Places one thing: iA = x, y, z from the local origin, scale; iB = yaw, tilt x, tilt z, reach (whole) and seed (fraction).
-    function placed(macro) {
-      return Fn(() => {
-        const [ia, ib] = numbers(), a = ia.toVar(), b = ib.toVar(), flex = attribute('_layer', 'vec4').y, seed = fract(b.w), farU = floor(b.w);
-        const away = length(a.xz.sub(eyeU.xz));
-        // it comes up out of the ground over the last tenth of its range
-        const grow = float(1).sub(smoothstep(farU.mul(.88), farU, away)).toVar();
-        const c = cos(b.x), s = sin(b.x), cx = cos(b.y), sx = sin(b.y), cz = cos(b.z), sz = sin(b.z);
-        const turn = v => {                           // YXZ, as THREE.Euler: roll, then pitch, then yaw
-          const r = vec3(v.x.mul(cz).sub(v.y.mul(sz)), v.x.mul(sz).add(v.y.mul(cz)), v.z);
-          const p = vec3(r.x, r.y.mul(cx).sub(r.z.mul(sx)), r.y.mul(sx).add(r.z.mul(cx)));
-          return vec3(p.x.mul(c).add(p.z.mul(s)), p.y, p.z.mul(c).sub(p.x.mul(s)));
-        };
-        normalLocal.assign(turn(normalLocal));
-        const g = positionGeometry.toVar();
-        if (!macro) {                                 // cloth, reeds and hanging things stir (flex: the vertex's freedom, 0..1)
-          const w = sin(time.mul(1.7).add(seed.mul(40)).add(a.x.mul(.3))).add(sin(time.mul(.61).add(seed.mul(17))).mul(.8));
-          g.x.addAssign(w.mul(flex).mul(.09)); g.z.addAssign(sin(time.mul(1.1).add(seed.mul(23))).mul(flex).mul(.07));
-        }
-        const at = turn(g.mul(a.w)).mul(vec3(1, grow, 1));
-        return at.add(vec3(a.x, a.y.mul(grow), a.z));
-      })();
-    }
-    // The same place for the same numbers, with less work at each corner: they are read once, what neither stirs nor leans is
-    // not turned by those angles, and what is one for a whole thing (its shade) is settled here. It leaves for the pixels:
-    // from (the way from the eye), way (where the surface looks), both along the world's axes, tint (rgb: with the thing's own shade; a: its glow).
-    function stands(macro) {
+    // Its numbers are read once, what neither stirs nor leans is not turned by those angles, and what is one for a whole thing
+    // (its shade) is settled here. It leaves for the pixels that want them: from (the way from the eye), way (where the surface
+    // looks), both along the world's axes, tint (rgb: with the thing's own shade; a: its glow).
+    // bare: the place and nothing else.
+    function stands(macro, bare = false) {
       const { property, If } = TSL, from = property('vec3', 'standsFrom'), way = property('vec3', 'standsWay'), tint = property('vec4', 'standsTint'), layer = attribute('_layer', 'vec4');
       const node = Fn(() => {
         let a, b;
@@ -549,20 +531,22 @@
             a.assign(row(at)); b.assign(row(at.add(1)));
           });
         } else [a, b] = numbers().map(v => v.toVar());
-        const flex = layer.y, farU = floor(b.w).toVar(), seed = b.w.sub(farU).toVar(), grow = float(1).sub(smoothstep(farU.mul(.88), farU, length(a.xz.sub(eyeU.xz)))).toVar();
-        const g = positionGeometry.toVar(), n = vec3(normalLocal).toVar(), c = cos(b.x).toVar(), s = sin(b.x).toVar();
-        if (!macro) If(flex.greaterThan(0), () => {     // cloth, reeds and hanging things stir: see placed()
+        const flex = layer.y, farU = floor(b.w).toVar(), seed = b.w.sub(farU).toVar();
+        // it comes up out of the ground over the last tenth of its range
+        const grow = float(1).sub(smoothstep(farU.mul(.88), farU, length(a.xz.sub(eyeU.xz)))).toVar();
+        const g = positionGeometry.toVar(), n = bare ? null : vec3(normalLocal).toVar(), c = cos(b.x).toVar(), s = sin(b.x).toVar();
+        if (!macro) If(flex.greaterThan(0), () => {     // cloth, reeds and hanging things stir (flex: the vertex's freedom, 0..1)
           const w = sin(time.mul(1.7).add(seed.mul(40)).add(a.x.mul(.3))).add(sin(time.mul(.61).add(seed.mul(17))).mul(.8));
           g.x.addAssign(w.mul(flex).mul(.09)); g.z.addAssign(sin(time.mul(1.1).add(seed.mul(23))).mul(flex).mul(.07));
         });
         g.mulAssign(a.w);
         If(b.y.abs().add(b.z.abs()).greaterThan(0), () => {     // YXZ, as THREE.Euler: roll, then pitch, then (below) yaw
           const cx = cos(b.y).toVar(), sx = sin(b.y).toVar(), cz = cos(b.z).toVar(), sz = sin(b.z).toVar();
-          for (const v of [g, n]) { v.assign(vec3(v.x.mul(cz).sub(v.y.mul(sz)), v.x.mul(sz).add(v.y.mul(cz)), v.z)); v.assign(vec3(v.x, v.y.mul(cx).sub(v.z.mul(sx)), v.y.mul(sx).add(v.z.mul(cx)))); }
+          for (const v of bare ? [g] : [g, n]) { v.assign(vec3(v.x.mul(cz).sub(v.y.mul(sz)), v.x.mul(sz).add(v.y.mul(cz)), v.z)); v.assign(vec3(v.x, v.y.mul(cx).sub(v.z.mul(sx)), v.y.mul(sx).add(v.z.mul(cx)))); }
         });
-        const yaw = v => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
-        g.assign(yaw(g).mul(vec3(1, grow, 1))); n.assign(yaw(n)); normalLocal.assign(n); way.assign(n);
-        const foot = vec3(a.x, a.y.mul(grow), a.z).toVar(); from.assign(g.add(foot.sub(lensU)));
+        const yaw = v => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s))), foot = vec3(a.x, a.y.mul(grow), a.z).toVar();
+        g.assign(yaw(g).mul(vec3(1, grow, 1))); if (bare) return g.add(foot);
+        n.assign(yaw(n)); normalLocal.assign(n); way.assign(n); from.assign(g.add(foot.sub(lensU)));
         // no two alike: each its own shade, a little warmer or colder (colours are stored halved, so a tint may brighten)
         const shade = seed.mul(.34).add(.83).toVar(), warm = fract(seed.mul(7.31)).sub(.5).mul(.1).toVar();
         tint.assign(attribute('color', 'vec4').mul(vec4(vec3(shade.mul(float(1).add(warm)), shade, shade.mul(float(1).sub(warm))).mul(2), 1)));
@@ -570,13 +554,22 @@
       })();
       return { node, from: varying(from, 'vFrom'), way: varying(way, 'vWay'), tint: varying(tint, 'vTint') };
     }
+    // The same place once more, and nothing else: for layDown(), which only says how far away things are. In depth it lies a
+    // hair behind the shape itself (three parts in a thousand of the way there), so that the shape is never hidden by its own
+    // stand-in; where on the screen is the very same sum.
+    function behindIt() {
+      const m = alike(precise(new THREE.MeshBasicNodeMaterial({ fog: false }))); m.name = NAME + '-first'; m.colorWrite = false; m.fragmentNode = vec4(0);
+      m.positionNode = stands(false, true).node;
+      m.setupModelViewProjection = () => { const P = TSL.cameraProjectionMatrix, at = P.mul(TSL.positionView).toVar(); return vec4(at.xy, at.z.sub(P.element(3).z.mul(.003)), at.w); };
+      return m;
+    }
     // One material per texture set and detail; `flat` drops the normal map (far shapes).
     function solid(arr, { flat = false, macro = false } = {}) {
       if (tier.bare) return short(arr, macro);
-      const m = precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 }));
+      const m = alike(precise(new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 })));
       m.name = NAME + '-' + (macro ? 'macro' : flat ? 'far' : 'near');
       const on = tier.lean && !tier.bare && (flat || macro || tier.shadows) && THREE.LightingModel ? stands(macro) : null;     // (high and medium of a world that keeps its light short: brisk())
-      m.positionNode = on ? on.node : placed(macro);
+      m.positionNode = (on || stands(macro)).node;
       const layer = varying(attribute('_layer', 'vec4').x.mul(255), 'vLayer').setInterpolation('flat'), seed = varying(fract(numbers()[1].w), 'vSeed').setInterpolation('flat');
       const kind = metals || lives ? varying(alone ? TSL.step(.5, attribute('_layer', 'vec4').zw) : attribute('_layer', 'vec4').zw, 'vKind').setInterpolation('flat') : null;   // (x: its glow is `live`; y: how much of a metal it is)
       const tint = varying(attribute('color', 'vec4').mul(vec4(2, 2, 2, 1)), 'vTint');   // (stored halved, so a tint may brighten)
@@ -650,7 +643,7 @@
     /* ---------- shapes ---------- */
     const shapes = new Map();                        // part name -> [lod0, lod1, lod2], each [{ geometry, set }], until they are joined
     const batches = new Map(), kinds = [];           // part -> { part, id, lods: [{ level, pieces, n }], size, far, d1, d2, ... }; the same in a row
-    let info = null, joined = null, list = null, pack = null, meshes = [];   // info: kit.json
+    let info = null, joined = null, list = null, pack = null, meshes = [], first = null;   // info: kit.json; first: see layDown()
     function standIn(p) {                            // until its shape is in the kit: a block of its size
       const [w, h, d] = p.size, g = new THREE.BoxGeometry(w, h, d); g.translate(0, p.hangs ? -h / 2 : h / 2, 0);
       const n = g.attributes.position.count, color = new Float32Array(n * 4).fill(.31); for (let i = 0; i < n; i++) color[i * 4 + 3] = 0;
@@ -749,7 +742,7 @@
       const room = tier.room; let out; meshes = [];
       if (webgpu) out = new Float32Array(room * 8);
       else {
-        table = Math.ceil(pieces * 2 / TEXELS) * TEXELS; const rows = Math.ceil((table + room * 2) / TEXELS), data = new Float32Array(rows * TEXELS * 4);
+        table = Math.ceil((pieces * 2 + FIRSTS) / TEXELS) * TEXELS; const rows = Math.ceil((table + room * 2) / TEXELS), data = new Float32Array(rows * TEXELS * 4);
         out = data.subarray(table * 4, (table + room * 2) * 4);
         things = new THREE.DataTexture(data, TEXELS, rows, THREE.RGBAFormat, THREE.FloatType); things.magFilter = things.minFilter = THREE.NearestFilter; things.generateMipmaps = false; things.needsUpdate = true;
       }
@@ -767,8 +760,14 @@
         const m = new Batch(g, mats[set][how], pile, own); m.name = NAME + '-' + set + '-' + ['near', 'far', 'macro'][how]; m.castShadow = tier.shadows && own.length > 0; m.things = mine; m.wears = [set, how];
         m.seen.table = at; at += pile.length; m.cast.table = at; at += own.length; m.draw(m.seen);
         if (!webgpu) m._multiDrawBytesPerElement = joined.index.array.BYTES_PER_ELEMENT;
+        m.renderOrder = .5;                           // (after what moves: a monster close by hides a good piece of street)
         group.add(m); meshes.push(m);
       });
+      const g = new THREE.InstancedBufferGeometry(); for (const k of ['position', '_layer']) g.setAttribute(k, joined.attributes[k]); g.setIndex(joined.index); g.instanceCount = 1; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); let mine = null;
+      if (webgpu) { mine = new THREE.InstancedInterleavedBuffer(new Float32Array(FIRSTS * 8), 8, 1); g.setAttribute('iA', new THREE.InterleavedBufferAttribute(mine, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(mine, 4, 4)); }
+      first = new Batch(g, behindIt(), new Array(FIRSTS), []); first.name = NAME + '-first'; first.castShadow = first.receiveShadow = false; first.renderOrder = -30; first.things = mine; first.seen.table = at; first.draw(first.seen);
+      if (!webgpu) first._multiDrawBytesPerElement = joined.index.array.BYTES_PER_ELEMENT;
+      group.add(first);
     }
     // Two pictures of four channels made into one of four and one of two, before they go to the GPU: how rough a surface is
     // moves into the colours' empty fourth channel, and the normals keep only their x and y (a quarter less memory, and
@@ -792,7 +791,7 @@
     async function load() {
       if (loading) return loading;
       return loading = (async () => {
-        const old = { meshes, pictures, lamps, alone }; pictures = [];
+        const old = { meshes: first ? [...meshes, first] : meshes, pictures, lamps, alone }; pictures = [];
         const base = new URL('../models/' + NAME + '/', SCRIPT || location.href);
         let gltf = null;
         try {
@@ -1096,7 +1095,7 @@
       if (ones) { gather.from = gather.end = aloneAt; holder.fill(-1); }
       for (let k = 0; k < meshes.length; k++) {
         const m = meshes[k], s = m.seen, c = m.cast, cs = m.casts, F = list.flip, to = webgpu ? m.things.array : null; let a = 0, b = 0, at = 0, cb = 0, one = -1;
-        const many = inTurns(m, singly), turn = m.turns;
+        const many = m.many = inTurns(m, singly), turn = m.turns;
         for (let i = 0; i < many; i++) {
           const { p, from, n: seen, d } = turn[i]; tris += seen * p.count;
           if (ones && seen === 1 && !(singly && d < CLOSE && p.wide > WIDE) && join1(p, from)) continue;
@@ -1116,10 +1115,32 @@
         if (ones && gather.end > gather.from) { if (b === 0 && first > 0) { c.starts[0] = nil; c.counts[0] = 3; c.many[b++] = first; } at = together(to, c, at, b++); cd++; }
         s.n = a; c.n = b; m.draw(s); if (webgpu && at > 0) send(m.things, at * THING);
       }
+      layDown(unit, T);
       if (ones) { const x = joined.index; x.updateRanges.length = 0; if (gather.end > aloneAt) { x.addUpdateRange(aloneAt, gather.end - aloneAt); x.needsUpdate = true; stats.bytes += (gather.end - aloneAt) * 4; } alone.needsUpdate = true; stats.bytes += alone.image.data.byteLength; }
       for (const bt of kinds) for (let l = 0; l < bt.lods.length; l++) { const g = bt.first + l; bt.lods[l].n = n0[g] + n1[g]; }
       if (!webgpu) { things.needsUpdate = true; stats.bytes += things.image.data.byteLength; }
       stats.draws = draws; stats.triangles = Math.round(tris / 3); stats.shadowDraws = cd; stats.shadowTriangles = Math.round(ct / 3); stats.objects = meshes.length + 1;
+    }
+    // Before anything is painted, what is big and near says how far away it is (`first`: no colours, no light, one short
+    // shader). Whatever lies behind it, the ground, the sky, a monster or the far side of the same house, then costs nothing.
+    // Only what can hide a good part of the picture is worth its corners twice over. AHEAD: metres off; BROAD: half its width; FIRSTS: how many things.
+    const AHEAD = 25, BROAD = 1, FIRSTS = 96;
+    function layDown(unit, T) {
+      const s = first.seen, to = webgpu ? first.things.array : null; let a = 0, at = 0, left = tier.most * 3 / 4;
+      for (let k = 0; k < meshes.length; k++) {
+        const m = meshes[k], turn = m.turns; if (m.wears[1] === 2) continue;
+        for (let i = 0; i < m.many; i++) {
+          const { p, from, n } = turn[i]; if (p.wide <= BROAD) continue; let next = -1;
+          for (let j = from; j < from + n; j++) {
+            if (list.away[j] > AHEAD || at === FIRSTS || left < p.count) continue; left -= p.count;
+            if (webgpu) copy(to, at, j, 1); at++; if (j === next) { s.many[a - 1]++; next++; continue; }
+            if (webgpu && next >= 0) { s.many[a - 1]++; continue; }                // (they lie one after the other in its own list, whatever stands between them in the common one)
+            if (!webgpu) T[(s.table + a) * 4] = j;
+            s.starts[a] = p.start * unit; s.counts[a] = p.count; s.many[a++] = 1; next = j + 1;
+          }
+        }
+      }
+      s.n = a; first.draw(s); stats.first = at; stats.firstTriangles = Math.round((tier.most * 3 / 4 - left) / 3); if (webgpu && at > 0) send(first.things, at * THING);
     }
     let moved = true;
     // The local origin: the 1024 m window's corner nearest the survivor. Everything is measured from it.
@@ -1202,11 +1223,11 @@
     let gone = false;
     function free() {
       gone = true; if (maker && !maker.dead) maker.end(); world = null; if (loading && !loaded) return;
-      for (const m of [...meshes, lamps && lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
+      for (const m of [...meshes, first, lamps && lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
       for (const m of made) m.dispose();
       for (const t of [...pictures, maskA, maskB, ...patch, lightA, lightB, ...(spot || []), things && things.isTexture ? things : null, alone]) if (t) t.dispose();
       if (field) { group.remove(field); field.dispose(); } if (group.parent) group.parent.remove(group);
-      meshes = []; pictures = []; lamps = joined = list = null; kinds.length = 0; batches.clear(); shapes.clear(); active = []; activeN = 0; seat.fill(null); painted.fill(null); lit.fill(null); loaded = false;
+      meshes = []; pictures = []; first = lamps = joined = list = null; kinds.length = 0; batches.clear(); shapes.clear(); active = []; activeN = 0; seat.fill(null); painted.fill(null); lit.fill(null); loaded = false;
     }
     function memory() {
       const mb = v => +(v / 1048576).toFixed(1), tex = t => t.image.width * t.image.height * (t.image.depth || 1) * (t.format === THREE.RGFormat ? 2 : 4) * (t.generateMipmaps ? 4 / 3 : 1); let shapesB = 0;

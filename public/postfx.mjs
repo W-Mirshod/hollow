@@ -6,8 +6,8 @@
 // The grade is the art direction's (looks.js): lift/gamma/gain, split tone, black crush and a saturation that spares reds.
 // All of it is uniforms: changing the look, the level or the moon never compiles a shader.
 import { RenderPipeline, RenderTarget, HalfFloatType, DataTexture, RGBAFormat, RGFormat, RedFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping, RepeatWrapping,
-  Vector2, Vector3, Vector4, Matrix3, Matrix4, AgXToneMapping, NeutralToneMapping, NodeUpdateType, Color, NodeMaterial, QuadMesh, RendererUtils } from 'three/webgpu';
-import { Fn, If, Loop, PassNode, float, vec2, vec3, vec4, uvec2, ivec2, uniform, uv, texture, textureLoad, textureSize, screenCoordinate, mix, smoothstep,
+  Vector2, Vector3, Vector4, Matrix3, Matrix4, AgXToneMapping, NeutralToneMapping, NodeUpdateType, Color, NodeMaterial, QuadMesh, RendererUtils, Mesh, BufferGeometry, BufferAttribute, MeshBasicNodeMaterial, AlwaysDepth } from 'three/webgpu';
+import { Fn, If, Loop, Discard, PassNode, screenUV, positionGeometry, float, vec2, vec3, vec4, uvec2, ivec2, uniform, uv, texture, textureLoad, textureSize, screenCoordinate, mix, smoothstep,
   clamp, max, min, dot, cross, length, normalize, select, sin, acos, sqrt, inverseSqrt, floor, exp, step, hash, abs, uniformArray, rtt, interleavedGradientNoise, acesFilmicToneMapping,
   agxToneMapping, neutralToneMapping, sRGBTransferOETF, pow } from 'three/tsl';
 
@@ -27,14 +27,61 @@ const SHUTTER = 1 / 110, CUT_ANGLE = 0.5, BLUR_MAX = 0.045, BLUR_NONE = 0.0015, 
 const TONEMAPS = { aces: acesFilmicToneMapping, agx: agxToneMapping, neutral: neutralToneMapping };
 const LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-// World pass that also draws the first-person viewmodel into the same HDR target after clearing only depth:
-// exactly the direct path (render world, clearDepth, render fpScene) but feeding one texture into the post chain.
-// split: the viewmodel goes into its own target (cleared transparent) so the world's depth stays whole for GTAO;
-// the chain composites it over the world. Without split it is drawn over the world in the same target after clearing depth.
+// The gun and the hands cover a tenth of the picture and more, so they are drawn before the world, and what they hide is never
+// painted. In the depth buffer they get the nearest hundredth for themselves (nothing in the world comes that near: it would
+// have to be within half a millimetre of the lens), so that no wall one stands against cuts into them, just as if depth had
+// been cleared for them. Their glass, flashes and red dot are seen through and go on after the world.
+const SLICE = 0.01;
+function squashed(renderer, camera, draw) {
+  if (camera.coordinateSystem !== renderer.coordinateSystem) { camera.coordinateSystem = renderer.coordinateSystem; camera.updateProjectionMatrix(); }
+  const e = camera.projectionMatrix.elements, webgl = !(renderer.backend && renderer.backend.isWebGPUBackend), a = e[2], b = e[6], c = e[10], d = e[14];
+  for (let i = 2; i < 16; i += 4) e[i] = webgl ? e[i] * SLICE + e[i + 1] * (SLICE - 1) : e[i] * SLICE;     // (depth runs from 0 to 1 there, from -1 to 1 here)
+  try { draw(); } finally { e[2] = a; e[6] = b; e[10] = c; e[14] = d; }
+}
+// Whether that can be done: not with a sky that is painted as a backdrop, over whatever is there already.
+const canLead = (r, scene) => !r.reversedDepthBuffer && !scene.backgroundNode && (!scene.background || scene.background.isColor === true);
+// How many things of one kind ('opaque', 'transparent') the last picture of a scene was made of; 1 if there is no telling.
+const drawnOf = (r, scene, camera, kind) => { const l = r._renderLists && r._renderLists.get(scene, camera, r.lighting); return l && l[kind] ? l[kind].length : 1; };
+// Draws fpScene, world() and what of fpScene is seen through, into the target that is set (never straight to the screen: what
+// the engine does to a picture on its way there is itself something opaque, and would be left out with the last of them).
+function gunFirst(r, scene, fpScene, camera, world) {
+  const ac = r.autoClear, acc = r.autoClearColor, acd = r.autoClearDepth, acs = r.autoClearStencil, opaque = r.opaque, transparent = r.transparent, backdrop = fpScene.background;
+  try {
+    r.autoClear = r.autoClearColor = r.autoClearDepth = r.autoClearStencil = true; r.transparent = false; fpScene.background = scene.background;
+    squashed(r, camera, () => r.render(fpScene, camera));
+    fpScene.background = backdrop; r.transparent = transparent; const glass = drawnOf(r, fpScene, camera, 'transparent') > 0;
+    r.autoClear = false; world();
+    if (glass) { r.autoClear = false; r.opaque = false; squashed(r, camera, () => r.render(fpScene, camera)); }
+  } finally { fpScene.background = backdrop; r.autoClear = ac; r.autoClearColor = acc; r.autoClearDepth = acd; r.autoClearStencil = acs; r.opaque = opaque; r.transparent = transparent; }
+}
+
+// On high the gun has a picture of its own, and the world's is read a little past its edge too, by the lens's colour fringes and
+// the blurs. So there a sheet right before the lens, cut out along the gun but as much narrower as those reach (I.gunMargin),
+// keeps the world from being painted behind it. A pixel is covered if the gun is solid there and on three rings around it.
+const RINGS = [1, 0.62, 0.3], SPOKES = 8, SOLID = 0.995;
+function gunSheet(renderer, gun, margin) {
+  const m = new MeshBasicNodeMaterial({ fog: false }), solid = q => gun.sample(q).level(0).a; m.name = 'behind-gun';
+  m.colorWrite = false; m.depthFunc = AlwaysDepth;
+  m.vertexNode = vec4(positionGeometry.xy, renderer.backend && renderer.backend.isWebGPUBackend ? 0 : -1, 1);
+  m.fragmentNode = Fn(() => {
+    const at = screenUV.toVar(), least = solid(at).toVar();
+    If(least.greaterThan(SOLID), () => {
+      RINGS.forEach((far, k) => { for (let i = 0; i < SPOKES; i++) { const a = (i + k / RINGS.length) / SPOKES * Math.PI * 2; least.assign(min(least, solid(at.add(vec2(Math.cos(a) * far, Math.sin(a) * far).mul(margin))))); } });
+    });
+    Discard(least.lessThanEqual(SOLID)); return vec4(0);
+  })();
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  const sheet = new Mesh(g, m); sheet.name = 'behind-gun'; sheet.frustumCulled = false; sheet.matrixAutoUpdate = false; sheet.renderOrder = -1000; sheet.raycast = () => {}; sheet.visible = false; return sheet;
+}
+
+// World pass that also draws the first-person viewmodel into the same HDR target, as the direct path does (gunFirst), but
+// feeding one texture into the post chain.
+// split: the viewmodel goes into its own target (cleared transparent), so that neither blur smears it and the world's depth
+// stays whole for GTAO but for what the gun hides; the chain composites it over the world.
 class ViewmodelPassNode extends PassNode {
   static get type() { return 'ViewmodelPassNode'; }
-  constructor(scene, fpScene, camera, options, split) {
-    super(PassNode.COLOR, scene, camera, options); this.fpScene = fpScene || null;
+  constructor(scene, fpScene, camera, options, split, margin) {
+    super(PassNode.COLOR, scene, camera, options); this.fpScene = fpScene || null; this.margin = margin; this.sheet = null;
     this.fpTarget = split && this.fpScene ? new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true }) : null;
     if (this.fpTarget) this.fpTarget.texture.name = 'viewmodel';
   }
@@ -43,27 +90,36 @@ class ViewmodelPassNode extends PassNode {
     if (this.fpTarget) this.fpTarget.setSize(this.renderTarget.width, this.renderTarget.height);
   }
   updateBefore(frame) {
-    super.updateBefore(frame);
-    if (!this.fpScene) return;
+    if (!this.fpScene) { super.updateBefore(frame); return; }
     const r = frame.renderer, rt = r.getRenderTarget(), mrt = r.getMRT();
-    const ac = r.autoClear, acc = r.autoClearColor, acd = r.autoClearDepth, acs = r.autoClearStencil;
-    r.setMRT(null);
+    const ac = r.autoClear, acc = r.autoClearColor, acd = r.autoClearDepth, acs = r.autoClearStencil, lead = canLead(r, this.scene);
+    r.getDrawingBufferSize(_size); this.setSize(_size.x, _size.y); r.setMRT(null);
     if (this.fpTarget) {
       const alpha = r.getClearAlpha(); r.getClearColor(_clear);
       r.setClearColor(0x000000, 0); r.setRenderTarget(this.fpTarget);
       r.autoClear = true; r.autoClearColor = true; r.autoClearDepth = true; r.autoClearStencil = true;
       r.render(this.fpScene, this.camera);
-      r.setClearColor(_clear, alpha);
-    } else {
+      r.setClearColor(_clear, alpha); r.setRenderTarget(rt); r.setMRT(mrt);
+      if (!this.sheet) this.scene.add(this.sheet = gunSheet(r, texture(this.fpTarget.texture), this.margin));
+      this.sheet.visible = lead && this.margin.value.x >= 0 && drawnOf(r, this.fpScene, this.camera, 'opaque') > 0;
+      try { super.updateBefore(frame); } finally { this.sheet.visible = false; }
+    } else if (lead) {
       r.setRenderTarget(this.renderTarget);
+      gunFirst(r, this.scene, this.fpScene, this.camera, () => { this.autoClear = false; try { super.updateBefore(frame); } finally { this.autoClear = true; } });
+    } else {
+      super.updateBefore(frame); r.setRenderTarget(this.renderTarget);
       r.autoClear = true; r.autoClearColor = false; r.autoClearDepth = true; r.autoClearStencil = true;
       r.render(this.fpScene, this.camera);
     }
     r.setRenderTarget(rt); r.setMRT(mrt);
     r.autoClear = ac; r.autoClearColor = acc; r.autoClearDepth = acd; r.autoClearStencil = acs;
   }
-  dispose() { super.dispose(); if (this.fpTarget) this.fpTarget.dispose(); }
+  dispose() {
+    super.dispose(); if (this.fpTarget) this.fpTarget.dispose();
+    if (this.sheet) { this.scene.remove(this.sheet); this.sheet.geometry.dispose(); this.sheet.material.dispose(); this.sheet = null; }
+  }
 }
+const _size = new Vector2();
 const _clear = new Color();
 
 // three refreshes passes once per animation frame (its own rAF tick); refresh them once per fx.render() call instead,
@@ -160,11 +216,11 @@ const occlusion = (depthTex, I) => Fn(() => {
         for (const s of steps) {
           const move = along.mul(s).toVar(), v = vd.mul(s).toVar(), e = Rd.mul(s).mul(2).toVar(), ss = s.mul(s).add(1e-12).toVar();
           for (const side of ['x', 'y']) {
-            // outside the picture and on the pixel itself nothing is seen
+            // outside the picture, on the pixel itself and behind the gun (g0: a depth of 0) nothing is seen
             const one = side === 'x', o = ivec2(one ? from.add(move) : from.sub(move)).toVar(), g = g1.mul(textureLoad(depthTex.value, o).x).add(g0).toVar(), r = float(1).sub(g).toVar();
             const h = RR.mul(g), len2 = g.mul(one ? h.add(e) : h.sub(e)).add(ss).toVar(), root = inverseSqrt(len2.mul(r).mul(r)).toVar(), ratio = len2.mul(root).toVar();
             const l = RL.mul(g), cosine = (one ? l.add(v) : l.sub(v)).mul(root).mul(r).negate(), fade = clamp(float(1).sub(ratio.mul(ratio).mul(near2)), 0, 1);
-            const seen = o.notEqual(p).any().and(uvec2(o).lessThan(uvec2(size)).all()).and(abs(g).lessThan(r.mul(thick)));
+            const seen = o.notEqual(p).any().and(uvec2(o).lessThan(uvec2(size)).all()).and(abs(g).lessThan(r.mul(thick))).and(g.greaterThan(g0));
             high[side].addAssign(max(cosine.sub(high[side]), 0).mul(select(seen, fade, float(0))));
           }
         }
@@ -318,10 +374,10 @@ function buildChain(ctx, tierName) {
   const tier = ctx.tiers[tierName], { renderer, scene, fpScene, camera, U, I, D } = ctx;
   const c01 = n => clamp(n, 0, 1), one = float(1), exposure = D.exposure;
 
-  const scenePass = oncePerRender(new ViewmodelPassNode(scene, fpScene, camera, { samples: 0 }, !!tier.ao), ctx);
+  const scenePass = oncePerRender(new ViewmodelPassNode(scene, fpScene, camera, { samples: 0 }, !!tier.ao, I.gunMargin), ctx);
   const sceneTex = scenePass.getTextureNode('output');
 
-  // High: GTAO on the world (its depth is whole: the viewmodel has its own target), blurred 3x3 with depth weights.
+  // High: GTAO on the world (its depth is whole but for what the gun hides: the viewmodel has its own target), blurred 3x3 with depth weights.
   let aoRaw = null, aoBlur = null;
   if (tier.ao) {
     aoRaw = between(occlusion(scenePass.getTextureNode('depth'), I), ctx, { resolutionScale: tier.aoScale, format: RGFormat, type: HalfFloatType });
@@ -480,7 +536,7 @@ function create(opts = {}) {
     shadowTint: uniform(new Vector3(0.92, 0.98, 1.08)), highlightTint: uniform(new Vector3(1.08, 1.0, 0.86)),
     lift: uniform(new Vector3(0, 0, 0)), gamma: uniform(new Vector3(1, 1, 1)), gain: uniform(new Vector3(1, 1, 1)), balance: uniform(0),
     keepReds: uniform(0), toe: uniform(0), sharpness: uniform(0.55), motionBlur: uniform(1),
-    turn: uniform(new Matrix3()), tanHalf: uniform(new Vector2(1, 1)), blurOn: uniform(0) };
+    turn: uniform(new Matrix3()), tanHalf: uniform(new Vector2(1, 1)), blurOn: uniform(0), gunMargin: uniform(new Vector2(0, 0)) };
   let dirtTex = null, noiseTex = null, chain = null, quality = 'low', disposed = false, lastTime = 0, failure = null, compileTail = Promise.resolve();
   const tiers = {};
   for (const k of Object.keys(TIERS)) tiers[k] = Object.assign({}, TIERS[k], opts.tiers && opts.tiers[k]);
@@ -513,18 +569,35 @@ function create(opts = {}) {
   const backend = () => renderer.backend && renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   const normalize = level => level === 'low' || level === 'medium' || level === 'high' ? level : level === 'auto' ? 'high' : 'medium';
 
-  // Same result as "clear, render world, clearDepth, render fpScene" but with render-pass clears (explicit clear() calls
-  // proved unreliable on WebGPU when rendering through an output render target). The world goes straight into the renderer's
-  // own HDR frame buffer, where it ends up anyway: told to draw it to the screen, the engine would tone map the whole picture
-  // once without the gun, for nobody to see, and once more with it.
+  // Without a chain: gun, world and what is seen through, or in the old order (world, clear depth, gun) where that cannot be,
+  // with render-pass clears (explicit clear() calls proved unreliable on WebGPU when rendering through an output render target).
+  // They go straight into the renderer's own HDR frame buffer, where they end up anyway: told to draw one of them to the
+  // screen, the engine would tone map a picture that is not finished, for nobody to see.
   function direct() {
     const ac = renderer.autoClear, acc = renderer.autoClearColor, acd = renderer.autoClearDepth, rt = renderer.getRenderTarget();
     const hdr = fpScene && rt === null && renderer.needsFrameBufferTarget && typeof renderer._getFrameBufferTarget === 'function' ? renderer._getFrameBufferTarget() : null;
+    if (hdr && canLead(renderer, scene) && typeof renderer._renderOutput === 'function') {
+      renderer.setRenderTarget(hdr);
+      try { gunFirst(renderer, scene, fpScene, camera, () => renderer.render(scene, camera)); } finally { renderer.setRenderTarget(rt); }
+      renderer._renderOutput(hdr); return;
+    }
     renderer.autoClear = true; renderer.autoClearColor = true; renderer.autoClearDepth = true;
     if (hdr) renderer.setRenderTarget(hdr);
     try { renderer.render(scene, camera); } finally { if (hdr) renderer.setRenderTarget(rt); }
     if (fpScene) { renderer.autoClearColor = false; renderer.render(fpScene, camera); }
     renderer.autoClear = ac; renderer.autoClearColor = acc; renderer.autoClearDepth = acd;
+  }
+  // How far from a pixel its colour may be read out of the world's picture (as parts of the picture): colour fringes, slow motion,
+  // aim focus and the smear of a turn, which is strongest in a corner; and five pixels, for the corner shading, which is made and blurred at half size. -1: too far to be
+  // worth a sheet behind the gun.
+  const FARTHEST = 0.03, ray = new Vector3();
+  function gunMargin() {
+    let far = Math.max(D.ca.value / 2, D.slow.value > 0.004 ? 3 * D.slowReach.value : 0, 0.007 * D.aim.value);
+    if (chain.blurTaps && I.blurOn.value > 0) for (let i = 0; i < 4; i++) {
+      const x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1, t = I.tanHalf.value; ray.set(x * t.x, y * t.y, -1).applyMatrix3(I.turn.value); const z = Math.max(1e-3, -ray.z);
+      far = Math.max(far, 0.58 * Math.min(BLUR_MAX, Math.hypot(x - ray.x / z / t.x, y - ray.y / z / t.y) / 2 * I.blurOn.value));
+    }
+    if (far > FARTHEST) I.gunMargin.value.set(-1, -1); else I.gunMargin.value.set(far + 5 / size.x, far + 5 / size.y);
   }
   function teardown() {
     try { if (chain) chain.dispose(); } catch (e) { /* lost device: nothing left to free */ }
@@ -602,7 +675,7 @@ function create(opts = {}) {
       I.near.value = camera.near; I.far.value = camera.far;
       const tanY = Math.tan((camera.fov || 70) * Math.PI / 360) / (camera.zoom || 1); I.tanHalf.value.set(tanY * (camera.aspect || 1), tanY);
       if (chain.blurTaps) shutter(dt);
-      sumUp(D, U, I, size);
+      sumUp(D, U, I, size); if (chain.scenePass.fpTarget) gunMargin();
       ctx.serial++;
       // Shapes being prepared in the background (compile, compileObject) leave the engine pointed at the pass's own picture
       // between two frames: this one goes to the screen all the same, and they go on where they were.
