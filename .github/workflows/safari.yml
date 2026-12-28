@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [xcode-27]
         turn: [1, 2]
-        game: [before, fix, all]
+        game: [fix, all]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -40,7 +40,15 @@ jobs:
         run: |
           sudo safaridriver --enable || true
           caffeinate -dimsu &
+          mkdir -p out
+          (while true; do date -u +%T; ps -Ao pid,rss,%cpu,comm | grep -i 'webkit\|safari' | grep -v grep | awk '{print $1,int($2/1024)" MB",$3,$4}'; vm_stat | grep -i 'free\|compressor\|swapouts'; sysctl vm.swapusage; sleep 5; done) > out/memory.txt 2>&1 &
           node .github/safari/look.mjs auto
+      - name: What fell over
+        if: always()
+        run: |
+          mkdir -p out/reports; sleep 5
+          cp -R ~/Library/Logs/DiagnosticReports/. out/reports/ 2>/dev/null || true; sudo cp -R /Library/Logs/DiagnosticReports/. out/reports/ 2>/dev/null || true; sudo chmod -R a+r out/reports; ls -la out/reports
+          log show --last 12m --style compact --predicate '(eventMessage CONTAINS[c] "jetsam") OR (eventMessage CONTAINS[c] "terminat" AND process CONTAINS[c] "Safari") OR (eventMessage CONTAINS[c] "memory limit") OR (eventMessage CONTAINS[c] "didBecomeUnresponsive") OR (eventMessage CONTAINS[c] "processDidTerminate") OR (eventMessage CONTAINS[c] "GPU restart") OR (eventMessage CONTAINS[c] "command buffer") ' > out/system.txt 2>&1 || true; grep -v "^Filtering" out/system.txt | tail -n 60 | cut -c1-300; tail -n 40 out/memory.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
