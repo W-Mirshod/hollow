@@ -25,8 +25,7 @@
   //   ammo     part of the ammunition boxes laid out     rounds   what a box gives, times this
   //   refill   The Eclipse's night: seconds until a box taken is there again (0: never)
   //   lasers   part of the laser charges laid out
-  //   purse    points for the store (store.js) when a run is started here, on a level it would have come to by itself
-  //   armor    what armour costs there: nothing else that is for sale keeps one alive, so it grows dearer
+  // (No price: what the store asks is the same on every level, store.js.)
   // What each level's own module does with it:
   //   most     how many may be about at once (through crowd())     tempo    how fast new ones come: divide the seconds between them
   //   health   a creature's health, times this
@@ -37,16 +36,16 @@
   //   calm     seconds of rest after a peak (tide)                 tricks   which of the level's tricks are awake (0 to 3)
   const make = o => Object.freeze(o);
   // The game as it was before levels had a difficulty: what a level module falls back on when it is told nothing.
-  const PLAIN = make({ place: 0, name: '', hurt: 1, mates: 0, breath: 1.05, speed: 1, grace: 10, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1, refill: 40, lasers: 1, purse: 2500, armor: 1500,
+  const PLAIN = make({ place: 0, name: '', hurt: 1, mates: 0, breath: 1.05, speed: 1, grace: 10, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1, refill: 40, lasers: 1,
     most: 0, tempo: 1, health: 1, boss: null, rests: 1, senses: 1, react: 1, sides: 1, group: 1, calm: 0, tricks: 0 });
   const TIERS = Object.freeze([
-    make({ place: 1, name: 'Easy', hurt: .7, mates: 0, breath: 1.35, speed: .92, grace: 14, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1.25, refill: 30, lasers: 1, purse: 0, armor: 1000,
+    make({ place: 1, name: 'Easy', hurt: .7, mates: 0, breath: 1.35, speed: .92, grace: 14, packs: 1, heal: 45, back: 20, ammo: 1, rounds: 1.25, refill: 30, lasers: 1,
       most: 8, tempo: .75, health: .9, boss: make({ hp: 60, blow: 28 }), rests: 1.3, senses: .8, react: 1.3, sides: 1, group: 1, calm: 16, tricks: 0 }),
-    make({ place: 2, name: 'Advanced', hurt: 1, mates: .3, breath: 1.05, speed: 1, grace: 10, packs: .65, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1, purse: 4500, armor: 1500,
-      most: 10, tempo: 1, health: 1, boss: make({ hp: 90, blow: 42 }), rests: 1, senses: 1, react: 1, sides: 2, group: 2, calm: 10, tricks: 1 }),
-    make({ place: 3, name: 'Hard', hurt: 1.25, mates: .5, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7, purse: 5000, armor: 2500,
-      most: 13, tempo: 1.25, health: 1.05, boss: make({ hp: 140, blow: 58 }), rests: .8, senses: 1.15, react: .85, sides: 3, group: 3, calm: 6, tricks: 2 }),
-    make({ place: 4, name: 'Nearly impossible', hurt: 1.6, mates: 0, breath: .85, speed: 1.1, grace: 6, packs: .35, heal: 35, back: 0, ammo: .6, rounds: .8, refill: 0, lasers: .5, purse: 9500, armor: 4000,
+    make({ place: 2, name: 'Advanced', hurt: .8, mates: .3, breath: 1.05, speed: 1, grace: 10, packs: .65, heal: 40, back: 45, ammo: .85, rounds: 1, refill: 50, lasers: 1,
+      most: 9, tempo: .8, health: .92, boss: make({ hp: 75, blow: 36 }), rests: 1, senses: 1, react: 1, sides: 2, group: 2, calm: 10, tricks: 1 }),
+    make({ place: 3, name: 'Hard', hurt: 1.1, mates: .5, breath: .95, speed: 1.05, grace: 8, packs: .5, heal: 40, back: 60, ammo: .75, rounds: .9, refill: 70, lasers: .7,
+      most: 12, tempo: 1.1, health: 1.05, boss: make({ hp: 140, blow: 58 }), rests: .8, senses: 1.15, react: .85, sides: 3, group: 3, calm: 6, tricks: 2 }),
+    make({ place: 4, name: 'Nearly impossible', hurt: 1.6, mates: 0, breath: .85, speed: 1.1, grace: 6, packs: .35, heal: 35, back: 0, ammo: .6, rounds: .8, refill: 0, lasers: .5,
       most: 16, tempo: 1.55, health: 1.1, boss: make({ hp: 250, blow: 80 }), rests: .6, senses: 1.3, react: .7, sides: 4, group: 5, calm: 3, tricks: 3 })
   ]);
   function at(place) { const n = Math.round(Number(place)); return TIERS[Math.max(1, Math.min(TIERS.length, Number.isFinite(n) ? n : 1)) - 1]; }

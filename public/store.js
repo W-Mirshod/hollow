@@ -1,7 +1,7 @@
 /* The score store. Nothing useful lies about on any map: a run starts with the sidearm, which never runs dry, and every
    creature pays for its death by how hard it is, the bosses by far the most. B opens the store over the running game, see
-   through like the map, and those points buy guns and their rounds, grenades, armour, cars and helicopters. Health is not
-   for sale: it comes back when a boss is on its way.
+   through like the map, and those points buy guns and their rounds, grenades, health, armour, cars and helicopters. Health
+   also comes back by itself, for nothing, when a boss is on its way.
      BOUNTY, bounty(kind, again)   what a creature pays; again: a boss that had got up once more
      MONSTERS[level], nameOf(kind) who walks a level, [kind, name], the easiest first
      COLUMNS, ITEMS                what is for sale, as it stands in the store
@@ -50,61 +50,65 @@
   }
 
   /* ---------- what is for sale ---------- */
-  // sort: gun | grenade | armor | laser | decoy | ride. most: how many of it one can carry.
+  // sort: gun | grenade | health | armor | laser | decoy | ride. most: how many of it one can carry.
   // A gun comes with a full magazine and `rounds` to spare, and from then on its place in the store sells another `rounds`
-  // for `ammo`. The prices follow what a gun does in a minute of shooting; a box of rounds costs about a sixth of what the
-  // creatures it kills will pay.
+  // for `ammo`.
+  // A price is the same on every level, and it is meant for many runs: money and guns stay with a player for good. So what one
+  // keeps is dear (a won run pays about 25,000), the more so the more a gun does in a minute of shooting, and what is used up
+  // costs what a few minutes of fighting bring in: a box of rounds a quarter or so of what the creatures it kills will pay.
   const gun = (name, price, rounds, ammo, say) => ({ sort: 'gun', name, price, rounds, ammo, say });
   const thing = (sort, name, price, most, say) => ({ sort, name, price, most, say });
   const ITEMS = Object.freeze({
-    flare: gun('Flare pistol', 300, 8, 100, 'Sets one alight and draws the rest to it'),
-    magnum: gun('Revolver', 500, 36, 200, 'Six heavy rounds. Slow and sure'),
-    nailgun: gun('Nail gun', 700, 180, 200, 'Quiet and quick, for close work'),
-    smg: gun('Submachine gun', 1000, 192, 250, 'Light and very fast. Fits a driver\'s hand'),
-    coach: gun('Coach gun', 900, 24, 250, 'Two barrels at once, from very near'),
-    shotgun: gun('Pump shotgun', 1200, 30, 250, 'Clears whatever stands before you'),
-    auto: gun('Auto shotgun', 4500, 48, 450, 'Twelve shells as fast as you hold it'),
-    crossbow: gun('Crossbow', 800, 20, 200, 'Without a sound. Take your bolts back'),
-    rifle: gun('Carbine', 1500, 150, 300, 'Good at any distance'),
-    marksman: gun('Marksman rifle', 1800, 25, 300, 'One round each, from far away'),
-    barrett: gun('Anti-materiel rifle', 4000, 20, 500, 'Goes through three of them in a row'),
-    flamer: gun('Flamethrower', 3500, 270, 400, 'Nine metres of burning fuel'),
-    lmg: gun('Light machine gun', 4000, 300, 450, 'A hundred rounds before it needs you'),
-    launcher: gun('Grenade launcher', 5000, 18, 600, 'Six shells that burst where they land'),
-    rpg: gun('Rocket launcher', 5500, 6, 700, 'One rocket. Stand well back'),
-    minigun: gun('Minigun', 8000, 450, 700, 'Six barrels. Heavy to carry'),
-    smoke: thing('grenade', 'Smoke', 100, 3, 'They lose you inside it'),
-    flash: thing('grenade', 'Flashbang', 150, 3, 'Whatever sees it stands blind'),
-    frag: thing('grenade', 'Frag grenade', 200, 4, 'Two seconds, then six metres of it'),
-    fire: thing('grenade', 'Incendiary', 250, 3, 'The ground burns for nine seconds'),
-    sticky: thing('grenade', 'Sticky bomb', 300, 3, 'Holds on to what it hits'),
-    holy: thing('grenade', 'Saint\'s light', 500, 2, 'They cannot stand in it'),
-    decoy: thing('decoy', 'Decoy', 100, 5, 'Makes a noise somewhere else'),
-    laser: thing('laser', 'Laser burst', 750, 5, 'Everything within eight metres, once'),
-    armor: thing('armor', 'Armour', 1000, 100, 'Takes the next hundred for you'),
-    pickup: thing('ride', 'Pickup truck', 1500, 0, 'Four seats, set down beside you'),
-    scout: thing('ride', 'Scout helicopter', 3500, 0, 'Four seats and a door gun'),
-    gunship: thing('ride', 'Gunship', 7000, 0, 'Nose gun and eight rockets')
+    flare: gun('Flare pistol', 800, 8, 150, 'Sets one alight and draws the rest to it'),
+    magnum: gun('Revolver', 1500, 36, 300, 'Six heavy rounds. Slow and sure'),
+    nailgun: gun('Nail gun', 2000, 180, 300, 'Quiet and quick, for close work'),
+    smg: gun('Submachine gun', 3000, 192, 400, 'Light and very fast. Fits a driver\'s hand'),
+    coach: gun('Coach gun', 3000, 24, 400, 'Two barrels at once, from very near'),
+    shotgun: gun('Pump shotgun', 3500, 30, 400, 'Clears whatever stands before you'),
+    auto: gun('Auto shotgun', 22000, 48, 800, 'Twelve shells as fast as you hold it'),
+    crossbow: gun('Crossbow', 2500, 20, 300, 'Without a sound. Take your bolts back'),
+    rifle: gun('Carbine', 4500, 150, 500, 'Good at any distance'),
+    marksman: gun('Marksman rifle', 6000, 25, 500, 'One round each, from far away'),
+    barrett: gun('Anti-materiel rifle', 20000, 20, 900, 'Goes through three of them in a row'),
+    flamer: gun('Flamethrower', 16000, 270, 700, 'Nine metres of burning fuel'),
+    lmg: gun('Light machine gun', 20000, 300, 800, 'A hundred rounds before it needs you'),
+    launcher: gun('Grenade launcher', 25000, 18, 1000, 'Six shells that burst where they land'),
+    rpg: gun('Rocket launcher', 30000, 6, 1200, 'One rocket. Stand well back'),
+    minigun: gun('Minigun', 45000, 450, 1200, 'Six barrels. Heavy to carry'),
+    smoke: thing('grenade', 'Smoke', 200, 3, 'They lose you inside it'),
+    flash: thing('grenade', 'Flashbang', 300, 3, 'Whatever sees it stands blind'),
+    frag: thing('grenade', 'Frag grenade', 400, 4, 'Two seconds, then six metres of it'),
+    fire: thing('grenade', 'Incendiary', 500, 3, 'The ground burns for nine seconds'),
+    sticky: thing('grenade', 'Sticky bomb', 600, 3, 'Holds on to what it hits'),
+    holy: thing('grenade', 'Saint\'s light', 1000, 2, 'They cannot stand in it'),
+    laser: thing('laser', 'Laser burst', 1500, 5, 'Everything within eight metres, once'),
+    health: thing('health', 'Health', 1500, 100, 'Back to a hundred, at once'),
+    armor: thing('armor', 'Armour', 2000, 100, 'Takes the next hundred for you'),
+    decoy: thing('decoy', 'Decoy', 200, 5, 'Makes a noise somewhere else'),
+    pickup: thing('ride', 'Pickup truck', 3000, 0, 'Four seats, set down beside you'),
+    scout: thing('ride', 'Scout helicopter', 7000, 0, 'Four seats and a door gun'),
+    gunship: thing('ride', 'Gunship', 15000, 0, 'Nose gun and eight rockets')
   });
   for (const id of Object.keys(ITEMS)) { ITEMS[id].id = id; Object.freeze(ITEMS[id]); }
-  // Six columns of at most six, the cheapest first: 1 to 6 picks a column, the next number the thing in it.
+  // Six columns of at most six, the cheapest first, but for the last: what is wanted in a hurry stands on top there. 1 to 6 picks
+  // a column, the next number the thing in it.
   const COLUMNS = Object.freeze([
     Object.freeze({ name: 'Small arms', ids: Object.freeze(['flare', 'magnum', 'nailgun', 'smg']) }),
     Object.freeze({ name: 'Shotguns', ids: Object.freeze(['coach', 'shotgun', 'auto']) }),
     Object.freeze({ name: 'Rifles', ids: Object.freeze(['crossbow', 'rifle', 'marksman', 'barrett']) }),
-    Object.freeze({ name: 'Heavy', ids: Object.freeze(['flamer', 'lmg', 'launcher', 'rpg', 'minigun']) }),
+    Object.freeze({ name: 'Heavy', ids: Object.freeze(['laser', 'flamer', 'lmg', 'launcher', 'rpg', 'minigun']) }),
     Object.freeze({ name: 'Grenades', ids: Object.freeze(['smoke', 'flash', 'frag', 'fire', 'sticky', 'holy']) }),
-    Object.freeze({ name: 'Kit and rides', ids: Object.freeze(['decoy', 'laser', 'armor', 'pickup', 'scout', 'gunship']) })
+    Object.freeze({ name: 'Kit and rides', ids: Object.freeze(['health', 'armor', 'decoy', 'pickup', 'scout', 'gunship']) })
   ]);
   const FULL = 2;      // boxes of spare rounds from which a gun takes no more
 
-  // have: { purse, owned(id), spare(id) (rounds besides the magazine), count(id) (grenades, charges, decoys, armour),
-  // plate: what armour costs on this level (difficulty.js `armor`), ride(id): '' or why that one cannot be set down here }.
+  // have: { purse, owned(id), spare(id) (rounds besides the magazine), count(id) (grenades, charges, decoys; health and
+  // armour: how much of a hundred), ride(id): '' or why that one cannot be set down here }.
   // Writes into `out` and returns it:
   //   does   buy | rounds | full | no        price        need   points still missing (0: it can be had)
   function offer(id, have, out = {}) {
     const it = ITEMS[id]; out.id = id; out.does = 'buy'; out.price = 0; out.need = 0; out.why = ''; if (!it) { out.does = 'no'; return out; }
-    out.price = id === 'armor' && have.plate || it.price;
+    out.price = it.price;
     if (it.sort === 'gun' && have.owned(id)) { out.price = it.ammo; out.does = have.spare(id) >= it.rounds * FULL ? 'full' : 'rounds'; }
     else if (it.sort === 'ride') { out.why = have.ride(id); if (out.why) out.does = 'no'; }
     else if (it.most && have.count(id) >= it.most) out.does = 'full';
@@ -121,20 +125,20 @@
   // The mouse stays the game's own (locked to its canvas): while the store is open it moves a pointer of the store's (move,
   // press), and what lies under it is found from places measured when the store opened. A free mouse and a finger press the
   // things themselves. root: an empty element; guns: ids in the order of their pictures (textures/hud/guns.webp).
-  const PICTURES = Object.freeze(['smoke', 'flash', 'frag', 'fire', 'sticky', 'holy', 'decoy', 'laser', 'armor', 'pickup', 'scout', 'gunship']);   // (scripts/hud/things.mjs)
+  const PICTURES = Object.freeze(['smoke', 'flash', 'frag', 'fire', 'sticky', 'holy', 'decoy', 'laser', 'armor', 'pickup', 'scout', 'gunship', 'health']);   // (scripts/hud/things.mjs)
   const count = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+$)/g, ',');
   function create({ root, guns, onBuy, onClose }) {
     const doc = root.ownerDocument, view = doc.defaultView, offerNow = {}, tiles = new Map(), columns = [];
     const make = (tag, cls, parent, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; parent.appendChild(e); return e; };
     const button = (cls, parent, text) => { const b = make('button', cls, parent, text); b.type = 'button'; b.tabIndex = -1; return b; };
     const say = make('p', 'store-say', root), purse = make('span', 'store-purse', say), sayName = make('b', '', say), sayText = make('span', '', say);
-    make('small', '', purse, 'Score'); const balance = make('b', '', purse, '0');
+    make('small', '', purse, 'Money'); const balance = make('b', '', purse, '0');
     const sides = [make('div', 'store-side', root), make('div', 'store-side store-right', root)];
     COLUMNS.forEach((c, i) => {
       const box = make('section', 'store-column', sides[i < COLUMNS.length / 2 ? 0 : 1]), head = make('h3', '', box);
       make('kbd', '', head, String(i + 1)); make('span', '', head, c.name); columns.push(box);
       c.ids.forEach((id, n) => {
-        const el = button('store-tile', box), pic = make('i', 'store-pic', el), k = guns.indexOf(id), of = k < 0 ? 2 : 4, at = k < 0 ? PICTURES.indexOf(id) : k;
+        const el = button('store-tile', box), pic = make('i', 'store-pic', el), k = guns.indexOf(id), of = k < 0 ? 3 : 4, at = k < 0 ? PICTURES.indexOf(id) : k;
         el.dataset.id = id; if (k < 0) pic.classList.add('store-thing');
         pic.style.backgroundPosition = `${(at % 4) / 3 * 100}% ${Math.floor(at / 4) / of * 100}%`;
         make('kbd', '', el, String(n + 1)); make('span', 'store-name', el, ITEMS[id].name);
@@ -145,10 +149,10 @@
     const pointer = make('i', 'store-pointer', root); pointer.hidden = true;
     let open = false, level = '', score = NaN, hot = null, column = -1, x = 0, y = 0;
 
-    // What a thing under the pointer (or the last one pressed) is, and what is missing for it; without one, where health comes from.
+    // What a thing under the pointer (or the last one pressed) is, and what is missing for it; without one, when health costs nothing.
     function tell() {
       const t = hot && tiles.get(hot), it = t && ITEMS[hot], o = t && t.offer;
-      const name = t ? it.name : 'No medicine for sale', text = !t ? 'You are healed when a boss is on its way' : o && o.need ? count(o.need) + ' more points' : o && o.why || (o && o.does === 'rounds' ? '+' + it.rounds + ' rounds' : it.say);
+      const name = t ? it.name : 'Free health', text = !t ? 'when a boss is on its way' : o && o.need ? count(o.need) + ' more needed' : o && o.why || (o && o.does === 'rounds' ? '+' + it.rounds + ' rounds' : it.say);
       if (sayName.textContent !== name) sayName.textContent = name; if (sayText.textContent !== text) sayText.textContent = text;
       say.classList.toggle('is-short', !!(o && (o.need || o.why)));
     }
@@ -167,7 +171,7 @@
         const key = o.does + o.price + '/' + o.need + '/' + carried + owned + o.why; if (t.key === key) continue;
         t.key = key; t.offer = { does: o.does, price: o.price, need: o.need, why: o.why }; changed = true;
         t.price.textContent = o.does === 'full' ? 'Full' : count(o.price);
-        t.note.textContent = o.does === 'no' ? o.why : owned ? '+' + it.rounds + ' rounds' : carried ? (t.id === 'armor' ? Math.ceil(carried) + '%' : carried + ' of ' + it.most) : '';
+        t.note.textContent = o.does === 'no' ? o.why : owned ? '+' + it.rounds + ' rounds' : carried ? (it.most === 100 ? Math.ceil(carried) + '%' : carried + ' of ' + it.most) : '';
         t.el.classList.toggle('is-off', o.does === 'full' || o.does === 'no'); t.el.classList.toggle('is-dear', o.need > 0); t.el.classList.toggle('is-owned', owned);
       }
       if (changed) tell();

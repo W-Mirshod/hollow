@@ -21,7 +21,7 @@
   background: rgba(7, 10, 9, .5); box-shadow: inset 0 0 0 1px rgba(236, 231, 219, .13); font: inherit; color: inherit; text-shadow: 0 1px 3px #000; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 .store-pic { position: absolute; left: 0; bottom: 1px; height: 64%; aspect-ratio: 384 / 168; background: url("textures/hud/guns.webp") 0 0 / 400% 500% no-repeat; }
-.store-pic.store-thing { background-image: url("textures/hud/things.webp"); background-size: 400% 300%; }
+.store-pic.store-thing { background-image: url("textures/hud/things.webp"); background-size: 400% 400%; }
 .store-name, .store-price, .store-note { position: absolute; right: 8px; white-space: nowrap; }
 .store-name { left: 8px; top: 5px; padding-bottom: 2px; overflow: hidden; text-overflow: ellipsis; }   /* (the padding: a g is cut off below without it) */
 .store-price { bottom: 5px; font-size: 18px; font-variant-numeric: tabular-nums; color: #f3c98b; }

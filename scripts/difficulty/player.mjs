@@ -36,6 +36,7 @@ const MIDDLING = Object.freeze({
   burst: 5,            // and before it spends a laser burst
   yields: .6,          // with the store: the part of a gun's own power it gets out of it, in a fight
   head: .25,           // part of its kills that are head shots
+  poor: 35,            // and under which it pays for health while it still saves for its first gun
   shop: 2.5,           // seconds a purchase takes it, in which it does not shoot
   aware: .75           // part of the dangers of the place itself (fire, falling stone) that it steps round
 });
@@ -45,8 +46,8 @@ export const SKILLS = Object.freeze({ middling: MIDDLING, expert: EXPERT }), SKI
 
 export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 'me', x = 0, z = 0, armor = 0, skill = SKILL, boxes = [], lasers = [], tins = [], arms = 1, kit = null, many = 1 } = {}) {
   let s = (seed * 2654435761 + 97 * id.length + 7919 * (id.charCodeAt(1) || 0)) >>> 0; const rnd = () => { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((s ^ s >>> 13) >>> 0) / 4294967296; };
-  const hurt = D.hurt ? D.hurt(tier, many) : tier.hurt, taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0, stuck: 0, kills: 0, plates: 0, earned: 0, paid: 0, worth: 0 }, late = [];
-  // kit: what it carries from the level before (p.kit), in place of the points somebody is given who starts here.
+  const hurt = D.hurt ? D.hurt(tier, many) : tier.hurt, taken = new Map(), count = { blows: 0, damage: 0, healed: 0, tins: 0, boxes: 0, shots: 0, dry: 0, spent: 0, downs: 0, burst: 0, bursts: 0, stuck: 0, kills: 0, plates: 0, cures: 0, earned: 0, paid: 0, worth: 0 }, late = [];
+  // kit: what it has from the levels and the tries before (p.kit); without one it begins with nothing.
   const streak = STORE && streaks(), guns = new Map(kit?.guns), plan = PLANS[(seed + (id.charCodeAt(1) || 0)) % PLANS.length], best = () => { let g = null; for (const [k, r] of guns) if (r > 0 && (!g || GUNS.get(k).power > g.power)) g = GUNS.get(k); return g; };
   const gone = e => !!e.dead || e.state === 'dead' || e.state === 'down' || e.hp <= 0;
   const p = {
@@ -56,19 +57,21 @@ export function player({ tier = D.PLAIN, seed = 1, hash = HASH, some = .5, id = 
     // Whether it stays where the fight is, or has to go and look for something first.
     get settled() { return !!STORE || p.rounds > 20 && !p.wants(); },
     get kit() { return { guns: [...guns], purse: p.purse, armor: p.armor, lasers: p.lasers }; },
-    get purse() { return (kit ? kit.purse : WHATIF.purse ?? tier.purse) + streak.snapshot().points - count.paid; },
+    get purse() { return (kit ? kit.purse : WHATIF.purse ?? tier.purse ?? 0) + streak.snapshot().points - count.paid; },
     // Whatever it was that it has just killed pays (game.js dopaKill); a boss pays everybody (party's chief).
     earn(kind, away = 0) { count.kills++; if (STORE && !STORE.BOSSES.includes(kind)) count.earned += streak.kill(p.t, { headshot: rnd() < skill.head, worth: STORE.bounty(kind), distance: away }).points; },
     paid(points) { streak.add(points); count.earned += points; },
     pays(price) { if (p.purse < price) return false; count.paid += price; p.fire = Math.max(p.fire, skill.shop); return true; },
-    // One thing at a time, what is needed most first: rounds for the gun in hand, armour once it is hurt (nothing else mends it), the
-    // next gun of its plan, and when it has them all, armour and a laser charge.
+    // One thing at a time, what is needed most first: rounds for the gun in hand, health or armour once it is hurt (whichever gives
+    // more for the money), armour when that is little against what it has, the next gun of its plan, and at last a laser charge.
     shop() {
-      const it = STORE.ITEMS, plate = WHATIF.armor ?? tier.armor, g = best(), low = k => (guns.get(k) || 0) < it[k].rounds * GUNS.get(k).round * .35, next = plan.find(k => !guns.has(k)), top = [...guns.keys()].pop();
+      const it = STORE.ITEMS, plate = tier.armor ?? it.armor.price, cure = it.health?.price ?? Infinity, g = best(), low = k => (guns.get(k) || 0) < it[k].rounds * GUNS.get(k).round * .35, next = plan.find(k => !guns.has(k)), top = [...guns.keys()].sort((a, b) => GUNS.get(b).power - GUNS.get(a).power)[0];
       if (top && low(top) && p.pays(it[top].ammo)) { guns.set(top, (guns.get(top) || 0) + it[top].rounds * GUNS.get(top).round); count.boxes++; return; }
-      if (g && p.health + p.armor < 75 && p.armor < 30 && p.pays(plate)) { p.armor = 100; count.plates++; return; }
+      const heal = () => p.pays(cure) && (p.health = 100, count.cures++, DOWNED.heal?.(p.rec), true), dress = () => p.pays(plate) && (p.armor = 100, count.plates++, true);
+      if (!g) { if (p.health < skill.poor && heal()) return; } else if (p.health < skill.hurry || p.health + p.armor < 75) { const first = (100 - p.health) / cure > (100 - p.armor) / plate ? heal : dress; if (first() || p.health < skill.hurry && heal() || p.armor < 30 && dress()) return; }
+      if (g && p.armor < 30 && p.purse > plate * 4 && dress()) return;
       if (next && p.purse >= it[next].price + (g ? it[next].ammo : 0) && p.pays(it[next].price)) { guns.set(next, (it[next].rounds + GUNS.get(next).mag) * GUNS.get(next).round); count.worth += it[next].price; return; }
-      if (!next && p.armor < 30 && p.pays(plate)) { p.armor = 100; count.plates++; return; } if (!next && !p.lasers && p.pays(it.laser.price)) p.lasers++;
+      if (!next && p.armor < 30 && dress()) return; if ((!next || p.purse > it.laser.price * 6) && !p.lasers && p.pays(it.laser.price)) p.lasers++;
     },
     // Once a frame, before anything else.
     step(dt) { p.t += dt; p.breath = Math.max(0, p.breath - dt); p.fire = Math.max(0, p.fire - dt); p.blast = Math.max(0, (p.blast || 0) - dt); while (late.length && late[0][0] < p.t - 3) late.shift(); },

@@ -155,9 +155,10 @@ const STORE=window.HollowStore&&new URLSearchParams(location.search).get('store'
 const QA_PAGE=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('qa')==='1';
 let shop=null;document.body.classList.toggle('has-store',!!STORE);
 if(STORE)window.HollowPlain?.bare?.();
-// How often each boss has fallen on this level, when health last came back because one was on its way, and whether somebody
+// How often each boss has fallen on this level, when health last came back because one was on its way, when it last did at all
+// (that or the store: the bar shows it), and whether somebody
 // who was down at that moment is still to get theirs (bossComes, bossFalls).
-const bossFallen=new Map();let bossHealAt=-99,bossWhole=false;
+const bossFallen=new Map();let bossHealAt=-99,healedAt=-99,bossWhole=false;
 let bought=[];   // the cars and helicopters this survivor bought on this level: [{id, kind (its place in VEH.ORDER), x, z, yaw}]
 const GKINDS=ORD?ORD.ORDER:['frag','fire','flash','sticky','smoke','holy'];
 const freshGrenades=()=>({frag:STORE?0:2,fire:0,flash:0,sticky:0,smoke:0,holy:0});
@@ -1442,7 +1443,7 @@ function clearRooms(){
   if(window.HollowVisuals)oldDecorations.forEach(o=>HollowVisuals.disposeGroup(o));
   dynamicWorld.traverse(o=>{if(o.userData.own){if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}}});
   if(vehicles)vehicles.clear();if(ride){ride=null;stopEngine();}
-  dynamicWorld.clear();roomDoors=[];roomProps=[];roomLoot=[];roomLights.length=0;fuses=0;exitPowered=false;exitRelease=0;exitOpen=false;alarmT=0;decoys=STORE?0:3;decoyEvents=[];hideTime=0;bossFallen.clear();bossHealAt=-99;bossWhole=false;bought=[];
+  dynamicWorld.clear();roomDoors=[];roomProps=[];roomLoot=[];roomLights.length=0;fuses=0;exitPowered=false;exitRelease=0;exitOpen=false;alarmT=0;decoys=STORE?0:3;decoyEvents=[];hideTime=0;bossFallen.clear();bossHealAt=healedAt=-99;bossWhole=false;bought=[];
     horror=HollowHorror.create(worldSeed);caseNotes=[];readNotes=new Set();captionText='';captionT=0;simulationTime=0;wakeBannerT=wakeStingT=-99;
 }
 function buildRooms(){
@@ -2699,7 +2700,7 @@ function descend(){
   if(state!=='play'||NET.inGame||to<0)return;
   LEVELS.remember(floor,snapshotLevel());ownPause();
   scoreBase=runScore();const kit=currentKit(),next=FLOOR_LIST[to],from=FLOOR().exit;
-  if(STORE)kit.health=100;   // (no medicine lies about to mend it with)
+  if(STORE)kit.health=100;
   sThud(P.pos.x,1,P.pos.z,.7,50);
   transition(next.code,next.name,`${wayText(next)} Everything you carry comes with you.`,()=>enterFloor(to,kit));
 }
@@ -4533,13 +4534,13 @@ function hitMonster(m,dmg,from,headshot,strength,info){
 // phone, opens the store over the running game; its screen is store.js, what a purchase does is here.
 const storeLevel=()=>isEclipse()?'eclipse':isCity()?'city':isOssuary()?'ossuary':isHeart()?'heart':'ward';
 const creatureName=m=>STORE.nameOf(m===nem?'follower':m.type||m.kind,storeLevel());
-// A boss is on its way (its level says so, on every machine): the one time health is given. Everybody is whole again, and whoever
+// A boss is on its way (its level says so, on every machine): the one time health is given for nothing. Everybody is whole again, and whoever
 // is down gets up whole.
 function bossComes(){
   if(!STORE||Math.abs(simulationTime-bossHealAt)<20)return;bossHealAt=simulationTime;
   if(!localInDanger())return;
   if(downRec)DWN.heal(downRec);
-  if(downRec&&downRec.down)bossWhole=true;else P.health=100;
+  healedAt=simulationTime;if(downRec&&downRec.down)bossWhole=true;else P.health=100;
   sPickup('medical');showMsg('Health restored',3);
 }
 // A boss has fallen: it pays in full once, and a fifth each time it had got up again.
@@ -4590,8 +4591,8 @@ function ownReplace(){
   showScore();updateHUD();if(shopOpen())shopSync();
 }
 const gunAt=id=>weaponDefs.findIndex(w=>w.id===id);
-const storeHas={purse:0,plate:0,ride:id=>rideWhy(id),owned:id=>!!owned[gunAt(id)],spare:id=>{const i=gunAt(id);return i===weaponIndex?reserve:weapons[i].reserve;},
-  count:id=>id==='decoy'?decoys:id==='laser'?lasers:id==='armor'?P.armor:grenades[id]||0};
+const storeHas={purse:0,ride:id=>rideWhy(id),owned:id=>!!owned[gunAt(id)],spare:id=>{const i=gunAt(id);return i===weaponIndex?reserve:weapons[i].reserve;},
+  count:id=>id==='decoy'?decoys:id==='laser'?lasers:id==='armor'?P.armor:id==='health'?P.health:grenades[id]||0};
 let shopT=0,shopLooks=true,shopKnown=false,shopHintAt=-99;
 try{shopKnown=localStorage.getItem('hollow.store.known')==='1';}catch(e){}
 function shopOpen(){return !!shop&&shop.open;}
@@ -4600,7 +4601,7 @@ function shopMake(){
   if(shop||!STORE)return;
   shop=STORE.create({root:$('store'),guns:weaponDefs.map(w=>w.id),onBuy:storeBuy,onClose:()=>shopToggle(false)});shopSync();
 }
-const shopHas=()=>{storeHas.purse=purse();storeHas.plate=tier().armor;return storeHas;};
+const shopHas=()=>{storeHas.purse=purse();return storeHas;};
 function shopSync(){shop.sync(shopHas(),storeLevel());}
 function shopToggle(on=!shopOpen()){
   if(!STORE||on===shopOpen())return;
@@ -4619,7 +4620,7 @@ function shopStep(dt){
   if(!shopOpen()){
     // Once, when the first gun can be paid for and nobody here has opened the store yet: which key it is.
     if(!shopKnown&&shopHintAt<0&&state==='play'&&!cinematic()&&purse()>=STORE.CHEAPEST){shopHintAt=simulationTime;
-      hud.banner((controls?controls.touch:IS_TOUCH)?'TAP YOUR SCORE':'PRESS B',{tone:'objective',kicker:'Your points buy guns',duration:5});}
+      hud.banner((controls?controls.touch:IS_TOUCH)?'TAP YOUR SCORE':'PRESS B',{tone:'objective',kicker:'Your money buys guns and health',duration:5});}
     return;
   }
   if(state!=='play'||cinematic()||downRec&&downRec.down){shopToggle(false);return;}
@@ -4638,7 +4639,8 @@ function storeBuy(id){
       if(it.sort==='grenade'){grenades[id]=(grenades[id]||0)+1;if(!(grenades[grenadeKind]>0)||grenadeCount()===1)grenadeKind=id;}
       else if(it.sort==='decoy')decoys++;else if(it.sort==='laser')lasers=Math.min(LZ.max,lasers+1);
       else if(it.sort==='armor'){P.armor=100;P.armorUsed=true;}
-      if(it.sort!=='ride')sPickup(it.sort==='laser'?'laser':undefined);
+      else if(it.sort==='health'){P.health=100;healedAt=simulationTime;if(downRec)DWN.heal(downRec);}
+      if(it.sort!=='ride')sPickup(it.sort==='laser'?'laser':it.sort==='health'?'medical':undefined);
     }
     showScore();updateHUD();ownNote(true);
   }else sDry();
@@ -5652,7 +5654,7 @@ function updateHUD(){
   put($('stamBar'),'width',(P.stamina*100).toFixed(1)+'%');put($('stamBar'),'background',P.exhausted?'var(--hp-bad)':'');
   // Contextual vitals: stamina while it is being spent or refilled, the torch once it runs low, the car's health while in one.
   vital($('stamRow'),P.stamina>.985&&!P.exhausted);vital($('batRow'),!TORCH||battery>.35);
-  const healed=simulationTime-bossHealAt<3.5;vital($('healthRow'),P.health>=100&&P.armor<=0&&!healed);
+  const healed=simulationTime-healedAt<3.5;vital($('healthRow'),P.health>=100&&P.armor<=0&&!healed);
   if($('healthRow')._healed!==healed){$('healthRow')._healed=healed;$('healthRow').classList.toggle('healed',healed);}
   // Health reads green, then amber under 60, red under 35: the bar, the number and the heart all take the colour.
   {const hp=P.health<35?'var(--hp-bad)':P.health<60?'var(--hp-warn)':'var(--hp-good)';put($('healthBar'),'width',P.health+'%');put($('healthBar'),'background',hp);put($('healthText'),'text',Math.ceil(P.health)+'%');put($('healthText'),'color',hp);const heart=$('healthText').closest('.vital');if(heart.dataset.tone!==hp){heart.dataset.tone=hp;heart.style.color=hp;}}

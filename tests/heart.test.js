@@ -271,7 +271,7 @@ test('each place in the run sends more, and never more than there may be, nor to
     assert.ok(most <= l.it.cap(), `${most} at once at tier ${tier.place}`); assert.ok(least > 13, `one came up ${least.toFixed(1)} m away`); return { came: came / 4, most, cap: l.it.cap() };
   });
   const high = D.TIERS.map(t => come(t, false)), low = D.TIERS.map(t => come(t, true));
-  assert.deepEqual(high.map(r => r.cap), [8, 10, 13, 16]); assert.deepEqual(low.map(r => r.cap), [6, 6, 6, 6]);
+  assert.deepEqual(high.map(r => r.cap), D.TIERS.map(t => t.most)); assert.deepEqual(low.map(r => r.cap), [6, 6, 6, 6]);
   for (const list of [high, low]) { const n = list.map(r => r.came), all = n.join(' '); assert.ok(n[1] > n[0] * 1.2 && n[2] > n[1] * 1.2 && n[3] >= n[2] * .9, all); }
 });
 

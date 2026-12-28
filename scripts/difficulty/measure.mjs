@@ -5,10 +5,12 @@
 //   --players 1,2,4  one line for each number of survivors    --skill both   middling (as it is without), expert, or both
 //   --runs 40        seeds a line (default 24)                --low          a phone's caps
 //   --run            the whole run, level after level: what one carries on is what one arrives with, and a level that is lost
-//                    is tried again from its start, as in the game (won: part of the tries)
+//                    is tried again with what one has left, as in the game (won: part of the tries)
+//   --careers 3      with --run: the same survivor through that many runs, one after the other, with the money and guns it has by then
+//   --tries 6        with --run: how often it tries a level before it goes on without having won it
 //   --kits <file>    with --run: writes down what everybody carried into each level; without it: a level is played with that
 //   --old            without the score store (?store=0): guns, rounds and medicine lying about, as before it
-//   --what-if '{"armor":1500,"shade":80,"purse":4000,"3":{"tempo":1.5}}'   other prices, bounties, points to start with, or
+//   --what-if '{"armor":1500,"shade":80,"purse":4000,"3":{"tempo":1.5}}'   other prices, bounties, money to start with, or
 //                    numbers of a tier (difficulty.js), by its place
 //   --ref <branch>   another branch's public/, fetched into a folder of its own        --json     --where   where they fall
 // A map's own file, scripts/difficulty/<map>.mjs, exports
@@ -24,13 +26,13 @@ if (!isMainThread) {
   // One run at a time, each with a dice of its own: the same seed is the same run, whoever plays it.
   const { SKILLS } = await import('./player.mjs'), { D } = await import('./game.mjs'), dice = Math.random;
   const other = JSON.parse(process.env.HOLLOW_WHATIF || '{}'), tierAt = place => Object.freeze({ ...(place ? D.at(place) : D.PLAIN), ...other[place] });
-  parentPort.on('message', async ({ n, map, place, seed, players, low, skill, whole, kit = null }) => {
+  parentPort.on('message', async ({ n, map, place, seed, players, low, skill, whole, careers = 1, most = 6, kit = null }) => {
     let s = seed * 48271; Math.random = () => (s = s * 48271 % 2147483647) / 2147483647;
     if (whole) try {
       const tries = [];
-      for (let k = 0; k < ORDER.length; k++) for (let t = 0; ; t++) {
-        const { run } = await import(`./${ORDER[k]}.mjs`), r = await run({ tier: tierAt(k + 1), seed: seed + t * 1000, players, low, skill: SKILLS[skill], kit }), b = r.bots[0], next = b.kit, guns = kit ? kit.guns.map(g => g[0]) : [];
-        tries.push({ map: ORDER[k], won: r.won, kit, came: guns, purse: kit ? kit.purse : 0, armor: kit ? kit.armor : 0, earned: b.count.earned, seconds: r.seconds, kills: b.count.kills, plates: b.count.plates, boxes: b.count.boxes, bursts: b.count.bursts, damage: b.count.damage, got: r.won ? '' : `${r.got} (${b.by || 'time'})` }); if (r.won || t > 5) { kit = next; break; }
+      for (let c = 0; c < careers; c++) for (let k = 0; k < ORDER.length; k++) for (let t = 0; ; t++) {
+        const { run } = await import(`./${ORDER[k]}.mjs`), r = await run({ tier: tierAt(k + 1), seed: seed + t * 1000 + c * 7000, players, low, skill: SKILLS[skill], kit }), b = r.bots[0], next = b.kit, guns = kit ? kit.guns.map(g => g[0]) : [];
+        tries.push({ career: c, first: !t, map: ORDER[k], won: r.won, kit, came: guns, purse: kit ? kit.purse : 0, armor: kit ? kit.armor : 0, earned: b.count.earned, seconds: r.seconds, kills: b.count.kills, plates: b.count.plates, cures: b.count.cures, boxes: b.count.boxes, bursts: b.count.bursts, damage: b.count.damage, got: r.won ? '' : `${r.got} (${b.by || 'time'})` }); kit = next; if (r.won || t + 1 >= most) break;
       }
       parentPort.postMessage({ n, r: { tries } }); return;
     } catch (error) { parentPort.postMessage({ n, error: `run ${seed}: ${error.stack}` }); return; } finally { Math.random = dice; }
@@ -53,7 +55,7 @@ if (!isMainThread) {
     if (!existsSync(path.join(here, map + '.mjs'))) { console.error(`${map}: not measured yet`); continue; }
     for (const place of flag('tiers') ? [0, 1, 2, 3, 4] : flag('plain') ? [0] : [Number(value('tier', ORDER.indexOf(map) + 1))])
       for (const players of value('players', '1').split(',').map(Number)) for (const skill of value('skill', 'middling') === 'both' ? ['middling', 'expert'] : [value('skill', 'middling')]) {
-        const line = { map, place, players, skill, all: [] }; lines.push(line); for (let seed = 1; seed <= runs; seed++) jobs.push({ line, map, place, players, low, skill, seed, whole, kit: kits[map]?.[(seed - 1) % kits[map].length] });
+        const line = { map, place, players, skill, all: [] }; lines.push(line); for (let seed = 1; seed <= runs; seed++) jobs.push({ line, map, place, players, low, skill, seed, whole, careers: Number(value('careers', 1)), most: Number(value('tries', 6)), kit: kits[map]?.[(seed - 1) % kits[map].length] });
       }
   }
   // (the long ones first, so that the last machine is not left alone with one)
@@ -63,10 +65,10 @@ if (!isMainThread) {
     w.on('message', ({ n, r, error }) => { if (error) { failed++; if (failed < 4) console.error(error); } else jobs[n].line.all[jobs[n].seed - 1] = r; give(); }); w.on('error', fail); give();
   })));
   if (whole && book) writeFileSync(book, JSON.stringify(Object.fromEntries(ORDER.slice(1).map(m => [m, lines[0].all.filter(Boolean).map(r => r.tries.find(t => t.map === m)?.kit).filter(Boolean)]))));
-  if (whole) for (const { players, skill, all } of lines) console.table(ORDER.map((map, k) => {
-    const tries = all.filter(Boolean).flatMap(r => r.tries.filter(t => t.map === map)), first = all.filter(Boolean).map(r => r.tries.find(t => t.map === map)).filter(Boolean), mean = (l, f) => Math.round(l.reduce((t, r) => t + f(r), 0) / Math.max(1, l.length)), names = {};
+  if (whole) for (const { players, skill, all } of lines) for (let c = 0; c < Number(value('careers', 1)); c++) console.table(ORDER.map((map, k) => {
+    const mine = all.filter(Boolean).map(r => r.tries.filter(t => t.map === map && t.career === c)), tries = mine.flat(), first = mine.map(l => l[0]).filter(Boolean), won = tries.filter(t => t.won), mean = (l, f) => Math.round(l.reduce((t, r) => t + f(r), 0) / Math.max(1, l.length)), each = (l, f) => +(l.reduce((t, r) => t + f(r), 0) / Math.max(1, l.length)).toFixed(1), names = {};
     for (const t of first) for (const g of t.came) names[g] = (names[g] || 0) + 1;
-    return { map, level: k + 1, players, skill, tries: tries.length, 'won %': mean(tries, t => t.won ? 100 : 0), 'at once %': mean(first, t => t.won ? 100 : 0), minutes: +(mean(tries, t => t.seconds) / 60).toFixed(1), 'purse on arrival': mean(first, t => t.purse), armor: mean(first, t => t.armor), earned: mean(tries.filter(t => t.won), t => t.earned), kills: mean(tries.filter(t => t.won), t => t.kills), armours: +(tries.filter(t => t.won).reduce((n, t) => n + t.plates, 0) / Math.max(1, tries.filter(t => t.won).length)).toFixed(1), boxes: mean(tries.filter(t => t.won), t => t.boxes), damage: mean(tries.filter(t => t.won), t => t.damage), guns: Object.entries(names).map(([g, n]) => `${g} ${Math.round(100 * n / first.length)}%`).join(' ') };
+    return { run: c + 1, map, level: k + 1, players, skill, tries: tries.length, 'won %': mean(tries, t => t.won ? 100 : 0), 'at once %': mean(first, t => t.won ? 100 : 0), minutes: each(tries, t => t.seconds / 60), 'money on arrival': mean(first, t => t.purse), armor: mean(first, t => t.armor), 'earned a try': mean(tries, t => t.earned), 'when won': mean(won, t => t.earned), kills: mean(won, t => t.kills), healths: each(tries, t => t.cures), armours: each(tries, t => t.plates), boxes: each(tries, t => t.boxes), damage: mean(won, t => t.damage), guns: Object.entries(names).map(([g, n]) => `${g} ${Math.round(100 * n / first.length)}%`).join(' ') };
   }));
   const rows = whole ? [] : lines.map(({ map, place, players, skill, all }) => {
     all = all.filter(Boolean); const mean = f => all.reduce((t, r) => t + f(r), 0) / Math.max(1, all.length), min = mean(r => r.seconds) / 60, fights = all.filter(r => r.fightT > 5), felled = all.filter(r => r.boss), lost = all.filter(r => !r.won), round = (v, k = 0) => +v.toFixed(k);
