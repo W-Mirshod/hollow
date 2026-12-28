@@ -56,27 +56,43 @@ How often the middling survivor gets through, alone, in % (the whole table befor
 Known and open: four survivors have it easier than one on The Hollow Heart (about 55 %) and a phone's caps make place 2 easier on Blood Eclipse;
 the town is not winnable at place 4 and the Heart was only tuned for places 2 to 4. That matters when a map moves.
 
-### With the score store, 2026-12-27
+### With the score store, first prices, 2026-12-27
 
-Guns, rounds, armour, cars and helicopters come from the store (`public/store.js`) and are paid with what the dead of a level are worth, so a level is as
-hard as what one can buy by then. The table keeps the level's part of it: `purse` (points for a run that starts there), `armor` (its price there) and
-`mates` (blows land harder with partners, because everybody earns and whoever falls is helped up). How often the middling survivor gets through, in %:
+Everything came from the store and was paid with what a run had earned; armour cost 1,000 to 4,000 by the level, and health was not for sale. The middling
+survivor alone got through in 95, 61 to 68, 48 to 65 and 16 to 33 % of tries, a very good one in 98, 69, 100 and 75 %.
 
-| level | alone | two | four | a phone's caps | started there | a very good player (`--skill expert`) |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 The Eclipse | 95 | 92 | 88 | 94 | 95 | 98 |
-| 2 The night town | 61 to 68 | 80 | 70 | 88 | 60 | 69 |
-| 3 Blood Eclipse | 48 to 65 | 67 | 100 | 50 | 46 | 100 |
-| 4 The Hollow Heart | 16 to 33 | 8 | 10 | 15 | 25 | 75 |
+### Money that stays, 2026-12-28
 
-A won level pays about 5,600, 3,100, 7,600 and 9,300 points. Ten to forty runs a number, so any of them can be ten points off.
+Boss: health in the store, one price on every level, and much higher prices, because money and guns now stay with a player (README, "Names and money"). So how
+hard a level is depends on what somebody owns by then. The goals above are for a **new player's first run**: nothing but the sidearm at the start, and after a
+lost try the same level again with what is left. `--run --runs 12 --tries 4`, in % of tries:
 
-Known and open: four survivors, and a very good one alone, never lose Blood Eclipse, and the very good one wins the Heart more often than without the
-store (about 44 %). Tried on the Heart, 12 to 36 runs each: monsters with 30 % more health, harder blows, a faster stream, more of them standing at once, a
-Mother with 420 health or shorter pauses. None took the very good one below 65 %, and more of them at once left the middling one 6 %. Armour for 5,000 or
-7,000 does the same (8 and 6 % against 69 and 64 %). Seven of the very good one's nine losses (36 runs) were to the Mother, so she is where to look next.
+| level | goal | new player's first run | arrives with |
+| --- | --- | --- | --- |
+| 1 The Eclipse | 95 | 86 of 14 tries; 100 of 32 played by itself | the sidearm |
+| 2 The night town | 65 to 85 | 80 | a first gun, about 1,800 |
+| 3 Blood Eclipse | 35 to 55 | 42 | the same gun, about 2,800 |
+| 4 The Hollow Heart | 8 to 22 | 10 | the same gun, about 2,500 |
 
-The survivor comes with what it carried out of the level before. `measure.mjs --run --kits kits.json` plays whole runs and writes that down,
+(Level 1's 86 % was measured with blows of .65 and a tempo of .7, which did not help and were not kept.)
+Two of them together, with the same things, 8 runs each: 75, 50 and 13 % on levels 2 to 4; four: 63, 100 and 0 %.
+
+What a level is like with better things, 12 runs each, before levels 2 and 3 were made milder and at dearer prices for health (2,000) and armour (3,000):
+
+| owns | level 2 | level 3 | level 4 |
+| --- | --- | --- | --- |
+| the sidearm | 8 | 0 | 0 |
+| submachine gun | 42 | 25 | 0 |
+| carbine, armour | 67 | 50 | 0 |
+| light machine gun, armour | 67 | 100 | 17 |
+| all of the big ones, 20,000 to spend | 92 | 100 | 100 |
+
+- A first try at prices ten times as high left new players stuck: 17 % on level 2 and none on level 3. First guns must be within reach of what level 1 pays
+  (about 5,300); then a level's own numbers do the rest. That is why the first guns cost about three times what they did and the big ones five.
+- A won run pays about 25,000. Rounds, health and armour take most of what a level pays while somebody is still weak, so a big gun takes several runs.
+- Known and open: whoever owns every big gun walks through level 4. Four survivors never lose Blood Eclipse and hardly win the Heart. Not measured on real people.
+
+The survivor comes with what it owns by then. `--careers 3` follows one through three runs. `measure.mjs --run --kits kits.json` plays whole runs and writes that down,
 `--kits kits.json` with a level's name plays that level with it. `--what-if '{"armor":1500,"shade":80,"3":{"mates":0.5}}'` tries other prices, bounties or
 numbers of a tier without touching a file, `--old` plays without the store.
 
