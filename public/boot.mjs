@@ -37,6 +37,11 @@ async function createRenderer({ forceWebGL = false, canvas = document.getElement
     powerPreference: 'high-performance', forceWebGL
   });
   await renderer.init();
+  // Metal takes a flat value from a triangle's first corner, WebGL from its last: Safari and Chrome on a Mac write every
+  // list of corners anew for that, one for each piece of it that is drawn, and in a town of thousands of shapes that came to
+  // gigabytes, until Safari closed the page. Here all corners of a triangle carry the same flat value: the first will do.
+  const corner = renderer.backend.gl?.getExtension('WEBGL_provoking_vertex');
+  if (corner) corner.provokingVertexWEBGL(corner.FIRST_VERTEX_CONVENTION_WEBGL);
   return renderer;
 }
 
