@@ -123,7 +123,8 @@ test('level pictures pick the level, and the two pickers and their pictures stay
 
 for(const source of ['shared','local fallback']){
   test('populated '+source+' leaderboard and long player name stay responsive',async({page})=>{
-    const name='WWWWWWWWWWWWWWWWWW',uid='menu_qa_player';
+    // A name of its own for each: a name belongs to the browser that took it, and every test is a new browser on one server.
+    const name='WWWWWWWWWWWWWWWWW'+(source==='shared'?'W':'M'),uid='menu_qa_player';
     const scores=Array.from({length:12},(_,i)=>({
       name:i===11?name:'Runner '+(i+1),time:60+i*10,kills:i%13,at:1700000000000+i,
       uid:i===11?uid:'menu_runner_'+i

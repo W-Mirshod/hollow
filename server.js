@@ -9,6 +9,7 @@ const { promisify } = require('node:util');
 const { isIP } = require('node:net');
 const { randomBytes, createHash, createHmac } = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
+const players = require('./players');
 
 const ROOM_RE = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
 const EVENT_RE = /^[a-z][a-z0-9_-]{0,15}$/;
@@ -69,6 +70,24 @@ function compareRuns(a, b) {
 // share a browser and both co-op partners each keep their own entry.
 function recordKey(run) {
   return run.uid + '|' + run.mode + '|' + run.name.toLowerCase();
+}
+
+// What the public board says in place of a run's uid. The uid is what a browser claims its older names with (players.js), so
+// it is nobody else's to read; its owner's browser makes the same mark to find its own runs. (public/game.js has the same.)
+function boardMark(uid) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < uid.length; i++) h = Math.imul(h ^ uid.charCodeAt(i), 0x01000193) >>> 0;
+  return 'b' + h.toString(36);
+}
+
+// The key that says which names are this browser's (players.js): sent back to the server by itself, unseen by any script.
+const KEY_COOKIE = 'hollow_key', KEY_DAYS = 400;
+function browserKey(req) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0 && part.slice(0, at).trim() === KEY_COOKIE) { const key = part.slice(at + 1).trim(); return players.KEY_RE.test(key) ? key : ''; }
+  }
+  return '';
 }
 
 // A run as submitted or saved; missing fields describe the original solo escape. Returns null if invalid.
@@ -220,6 +239,11 @@ function createGameServer(options = {}) {
   const logError = options.logError || (error => console.error('[hollow]', error.message));
   const scores = Object.create(null);
   const lastPost = new Map();
+  // Every name's money and items. Who has played under a name, by the scoreboard, comes first to it.
+  const names = players.create({
+    dir: path.join(dataDir, 'players'), logError, now: options.now, namesPerHour: options.namesPerHour, callsPerMinute: options.callsPerMinute,
+    holders: key => Object.values(scores).filter(run => players.nameKey(run.name) === key)
+  });
   const bootReportTimes = new Map();
   let bootReportsSize = null;
   const rooms = new Map();
@@ -282,7 +306,7 @@ function createGameServer(options = {}) {
   let board = null;
   function boardResponse() {
     if (!board) {
-      const body = Buffer.from(JSON.stringify(topScores()));
+      const body = Buffer.from(JSON.stringify(topScores().map(run => ({ ...run, uid: boardMark(run.uid) }))));
       board = { body, etag: '"' + hashOf(body) + '"', gz: body.length >= 1024 ? zlib.gzipSync(body, { level: 6 }) : null };
     }
     return board;
@@ -567,6 +591,10 @@ function createGameServer(options = {}) {
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError(400, 'invalid score');
         const run = cleanRun(typeof body.uid === 'string' ? body.uid : '', body, now);
         if (!run) throw new RequestError(400, 'invalid score');
+        // A name that somebody has claimed takes runs from its own browsers only, all of them into one entry.
+        const owner = await names.owns(run.name, browserKey(req));
+        if (!owner.ok) return json(req, res, 403, { error: 'name taken' });
+        if (UID_RE.test(owner.uid)) run.uid = owner.uid;
         const id = recordKey(run);
         const current = scores[id];
         const improved = !current || compareRuns(run, current) < 0;
@@ -576,6 +604,19 @@ function createGameServer(options = {}) {
         scheduleSave();
         const best = scores[id];
         return json(req, res, 200, { ok: true, improved, best: { escaped: best.escaped, time: best.time, score: best.score, kills: best.kills } });
+      }
+      // One player's money and items (players.js): { do: 'look' | 'take' | 'save', name, ... }.
+      if (pathname === '/api/player') {
+        if (req.method !== 'POST') return json(req, res, 405, { error: 'method not allowed' }, { Allow: 'POST' });
+        let body;
+        try { body = JSON.parse(await readBody(req, 8192)); }
+        catch (error) { throw error instanceof RequestError ? error : new RequestError(400, 'bad request'); }
+        if (!body || typeof body !== 'object' || Array.isArray(body) || !['look', 'take', 'save'].includes(body.do)) throw new RequestError(400, 'bad request');
+        const had = browserKey(req), key = had || players.newKey(), answer = await names[body.do]({ ...body, key, ip: requestIP(req) });
+        // Set again on every visit, so that it lasts from the last one.
+        const headers = answer.status === 200 && body.do !== 'save' ? { 'Set-Cookie': `${KEY_COOKIE}=${key}; Path=/; Max-Age=${KEY_DAYS * 86400}; HttpOnly; SameSite=Strict` +
+          (trustProxy && req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '') } : undefined;
+        return json(req, res, answer.status, answer.body, headers);
       }
       if (pathname === '/api/boot-report') {
         if (req.method !== 'POST') return json(req, res, 405, { error: 'method not allowed' }, { Allow: 'POST' });
@@ -748,6 +789,7 @@ function createGameServer(options = {}) {
         ]);
         // A request already in flight may have submitted a score while closing.
         await persistScores();
+        await names.idle();
       } finally { clearTimeout(deadline); }
     })();
     return closePromise;
@@ -773,4 +815,4 @@ if (require.main === module) {
   process.once('SIGINT', shutdown);
 }
 
-module.exports = { createGameServer };
+module.exports = { createGameServer, boardMark };

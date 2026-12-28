@@ -72,7 +72,7 @@
         slot(arcs, node, { arc: make('i', 'hfx-dmg-arc', node), angle: 0, amount: 0 });
       }
       scoreBox = make('div', 'hfx-score', fx);
-      make('span', 'hfx-score-cap', scoreBox).textContent = 'Score';
+      make('span', 'hfx-score-cap', scoreBox).textContent = o.caption || 'Score';
       scoreValue = make('b', 'hfx-score-value', scoreBox);
       scoreBox.hidden = true;
       for (let i = 0; i < POOL.banners; i++) {

@@ -137,10 +137,23 @@ Nothing useful lies about on any map: no guns, ammunition, medicine, laser charg
 - **Points.** Every creature has its price by how hard it is, from 60 for a Hollowed or a Shade to 200 for a Choir. A head shot pays half again as much, a distant one a little more, and kills in quick succession more and more. Bosses pay by far the most, and pay everybody who is there: the Congregation 1,500, the Butcher 2,000, the Eclipsed 3,000, the Hollow Mother 5,000; one that gets up and falls again pays a fifth. What each creature of the level pays stands along the bottom of the open store.
 - **B** opens the store over the running game (on a phone, tap the score in the top corner). It is see-through and the middle stays open, because nothing stops for it: they keep coming, and you can keep walking. Click a thing, or press two numbers: its column, then the thing. **B**, the right mouse button or a click on nothing closes it.
 - **For sale:** the sixteen other guns, each with a full magazine and spare rounds, and more rounds for a gun you own; six kinds of grenade; decoys; laser bursts; armour, dearer on each level; a pickup truck, a scout helicopter and a gunship, which are set down out of the sky on open ground close by and crush what stands under them.
-- **The score on the board never falls.** The number by the health bar is what you have left to spend. What you buy goes along from level to level; cars stay where they are.
+- **The score on the board never falls.** The number in the top corner is the money you have left to spend.
+- **Money and what you own stay with your name:** see [Names and money](#names-and-money). Cars and helicopters are the exception: they stay on the level where they were bought.
 - **Health is not for sale.** It comes back when a boss is on its way: everybody is whole again, and whoever is down gets up whole. Each level is also begun with full health.
 - In co-op everybody has their own points and buys for themselves; a car that one of them buys stands there for all. More hands earn more, so on levels 2 and 3 every blow lands harder when there are partners (`mates` in `public/difficulty.js`).
 - A run started on a later level begins with about the points a survivor would have brought there (`purse` in `public/difficulty.js`). `?store=0` plays the old rules: guns, ammunition, medicine and cars lying about, and no store. QA: `HollowTest.store('open' | 'close' | 'buy' | 'points' | 'boss', …)`.
+
+## Names and money
+
+What a player owns is kept on the server under their name (`players.js` there, `public/wallet.js` in the browser): their money, guns with their rounds, grenades, decoys, laser charges and armour. It is there in the next game, on every level, in every co-op room, and after a death or a retry. A new player has nothing but the sidearm.
+
+- **A name belongs to one player.** The first browser to type a free name gets it. The server gives that browser a secret key in a cookie the page's scripts cannot read, and keeps only the key's hash. Capital letters, spaces at the ends and the like do not make another name.
+- **Typing somebody's name is not enough.** Anyone else is told that the name is taken. Its owner gets in on another device with the name's code, shown on the menu under **Code**. Wrong codes are limited to 12 an hour for an address and 100 an hour for a name.
+- **Names from before.** Nothing in `scores.json` was changed. A name that stands on the scoreboard and that nobody has claimed waits 90 days for the browser it was played in. That browser proves it with its id, so the public board shows a one-way mark in place of ids. A name that was typed once and never played with is free again after a week.
+- **One game at a time counts.** The last game begun under a name is the one that saves, so two open tabs cannot spend the same money twice, and a late save changes nothing.
+- **When the server cannot be reached,** the browser plays on with its own copy and sends it later.
+- The game itself runs in the browser, so somebody who knows how can give *themselves* money, as they can a score. They cannot reach what another name owns.
+- Tests: `tests/wallet.test.js`, `tests/wallet.spec.js`. QA pages (`?qa=1`) keep nothing unless they are opened with `&wallet=1`.
 
 You can fire at any time, standing, walking or sprinting; the shot goes as soon as the trigger is pressed (reloading still takes its time).
 
@@ -282,7 +295,7 @@ pm2 save
 pm2 startup
 ```
 
-Run the startup command printed by PM2. Keep `DATA_DIR` on persistent storage and back up `scores.json`. Both SIGINT and SIGTERM flush pending scores before exit.
+Run the startup command printed by PM2. Keep `DATA_DIR` on persistent storage and back up `scores.json` and the folder `players/` (names, money and what players own). Both SIGINT and SIGTERM flush pending scores before exit.
 
 For a dedicated domain, point DNS to the server and proxy through nginx:
 
@@ -329,7 +342,7 @@ The co-op relay (`coturn` service, host networking) reads `TURN_SECRET`, `TURN_P
 |---|---|---|
 | `PORT` | `3077` | HTTP and WebSocket listening port |
 | `HOST` | `127.0.0.1` | Bind address; `0.0.0.0` allows LAN/container access |
-| `DATA_DIR` | `./data` | Directory containing persistent `scores.json` |
+| `DATA_DIR` | `./data` | Directory containing persistent `scores.json` and `players/` |
 | `TRUST_PROXY` | unset | Set to `1` only behind a trusted proxy that overwrites `X-Forwarded-For` |
 | `TURN_SECRET` | unset | Shared secret of the co-op TURN relay (coturn `static-auth-secret`); keep it in the untracked `.env`. Unset: `/ice` offers public STUN only |
 | `TURN_HOST` | unset | Host name players reach the relay at (`horror.wmirshod.uz` in `docker-compose.yml`) |
@@ -350,4 +363,4 @@ A reverse proxy should pass `Content-Encoding` and `Cache-Control` through uncha
 
 Every finished run is submitted: solo or co-op, escaped or fallen, with its kill-streak score, time and kills. `data/scores.json` keeps one best run per browser identity, mode (solo or co-op) and player name, so players sharing a browser and both co-op partners each keep their own entries. Escapes rank above runs that ended in the ward, then higher score, then the faster escape (or the longer survival); the public board shows the top 100, and the menu lists the top ten plus the player's own best solo and co-op runs. Names are sanitized, escapes are bounded to 15–7,200 seconds and fallen runs to 0–7,200, scores to 0–1,000,000, kills to 0–12, request bodies are limited, and submissions have a three-second per-IP cooldown (the game retries when two co-op partners share a network). Files from older versions load as solo escapes. Scores are written through serialized temporary-file renames and flushed during graceful shutdown.
 
-These checks prevent malformed data; they do **not** prove a run was legitimate. Scores and co-op state are reported by clients, identities are not authenticated, and deliberate cheating is possible. Do not use this board for prizes or security-sensitive rankings. To remove an entry, stop the server, back up the score file, edit that record, and restart. Clearing browser storage or changing browsers creates a new local identity.
+These checks prevent malformed data; they do **not** prove a run was legitimate. Scores and co-op state are reported by clients, scores are not verified, and deliberate cheating is possible. Do not use this board for prizes or security-sensitive rankings. To remove an entry, stop the server, back up the score file, edit that record, and restart. A claimed name's runs are taken only from its owner, whichever device they play on.
