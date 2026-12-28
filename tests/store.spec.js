@@ -53,7 +53,7 @@ test('a run starts with an endless pistol and nothing lying about; every kill pa
   }
   expect(STORE.bounty('zombie')).toBeLessThan(STORE.bounty('burnt'));expect(STORE.bounty('burnt')).toBeLessThan(STORE.bounty('maw'));expect(STORE.bounty('maw')).toBeLessThan(STORE.bounty('colossus'));
   // Health is bought when some is missing, for the price on its tile; for nothing it comes with the boss and at no other time.
-  expect(await page.evaluate(()=>{const T=HollowTest;T.store('points',HollowStore.ITEMS.health.price+5);T.health(100);const whole=T.store('buy','health').sold;T.health(35);const sold=T.store('buy','health').sold,s=T.store();T.health(35);const poor=T.store('buy','health').sold;
+  expect(await page.evaluate(()=>{const T=HollowTest;T.store('points',HollowStore.ITEMS.health.price+5-T.store().purse);T.health(100);const whole=T.store('buy','health').sold;T.health(35);const sold=T.store('buy','health').sold,s=T.store();T.health(35);const poor=T.store('buy','health').sold;
     return [whole.sold,whole.does,sold.sold,s.health,s.purse,poor.sold,poor.does,poor.need];})).toEqual([false,'full',true,100,5,false,'buy',STORE.ITEMS.health.price-5]);
   await page.evaluate(()=>{HollowTest.pose({x:0,z:2.6,yaw:0});HollowTest.eclipse().activate();HollowTest.health(35);});
   let boss=false;
@@ -117,7 +117,7 @@ test.describe('on a phone',()=>{
     await tap(tile('smg'));await expect.poll(async()=>(await now(page)).gun,{timeout:20000}).toBe('smg');expect((await now(page)).purse).toBe(money-smg.price);
     await tap(tile('smg'));await expect.poll(async()=>(await now(page)).purse,{timeout:20000}).toBe(money-smg.price-smg.ammo);
     // Hurt, a tap on Health makes one whole; a second one costs nothing.
-    await page.evaluate(()=>HollowTest.health(28));await expect(page.locator(tile('health')+' .store-price')).toHaveText('2,000');await shot(page,'store-3-phone-hurt');
+    await page.evaluate(()=>HollowTest.health(28));await expect(page.locator(tile('health')+' .store-price')).toHaveText('1,500');await shot(page,'store-3-phone-hurt');
     await tap(tile('health'));await expect.poll(async()=>(await now(page)).health,{timeout:20000}).toBe(100);expect((await now(page)).purse).toBe(50);
     await expect(page.locator(tile('health')+' .store-price')).toHaveText('Full');await tap(tile('health'));expect((await now(page)).purse).toBe(50);
     await tap(tile('minigun'));await expect(page.locator('.store-say')).toContainText('more needed');expect((await now(page)).gun).toBe('smg');await shot(page,'store-3-phone');
