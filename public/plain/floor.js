@@ -115,22 +115,27 @@
       t.onUpdate = () => { t.image.data = null; t.onUpdate = null; };        // (it lies on the GPU now: some forty megabytes given back)
       return t;
     };
-    return { color: make(color, size, true, '/c'), detail: make(detail, D, false, '/n') };
+    return { size, color: make(color, size, true, '/c'), detail: make(detail, D, false, '/n') };
   }
   // The two array textures of a ground, at the size a quality wants: each read once, handed over when it has arrived.
   function wardrobe(THREE, layers, name, aniso = 8) {
-    const sizes = new Map(), blank = v => { const t = new THREE.DataArrayTexture(new Uint8Array(layers.length * 4).map((_, i) => v[i % 4]), 1, 1, layers.length); t.needsUpdate = true; return t; };
-    const self = {
-      color: blank([90, 80, 60, 128]), detail: blank([128, 128, 230, 255]), samplers: [],      // samplers: every node that reads them, to hand them another size
+    let worn = 0; const sizes = new Map(), blank = v => { const t = new THREE.DataArrayTexture(new Uint8Array(layers.length * 4).map((_, i) => v[i % 4]), 1, 1, layers.length); t.needsUpdate = true; return t; };
+    const bare = () => ({ size: 0, color: blank([90, 80, 60, 128]), detail: blank([128, 128, 230, 255]) }), self = {
+      ...bare(), samplers: [],      // samplers: every node that reads them, to hand them another size
       get(size) { if (!sizes.has(size)) sizes.set(size, surfaces(THREE, layers, size, name, aniso).catch(e => { console.warn('[The Hollow] a ground without surfaces:', name, e.message || e); return null; })); return sizes.get(size); },
       wear(arr) {
         if (!arr || arr.color === self.color) return; const was = [self.color, self.detail];
         for (const t of self.samplers) t.value = t.value === self.color ? arr.color : arr.detail;
-        self.color = arr.color; self.detail = arr.detail; for (const t of was) t.dispose();
+        self.color = arr.color; self.detail = arr.detail; worn = arr.size; for (const t of was) t.dispose();
         for (const [size, job] of sizes) job.then(a => { if (a !== arr) sizes.delete(size); });      // (fetched again if it is ever wanted back)
       },
-      free() { self.color.dispose(); self.detail.dispose(); for (const job of sizes.values()) job.then(a => { if (a) { a.color.dispose(); a.detail.dispose(); } }); sizes.clear(); }
+      free() { off(); self.color.dispose(); self.detail.dispose(); for (const job of sizes.values()) job.then(a => { if (a) { a.color.dispose(); a.detail.dispose(); } }); sizes.clear(); }
     };
+    // (the card dropped them, and nothing of them is in memory: read once more)
+    const off = Plain.anew(async () => {
+      if (self.color.image.data && self.detail.image.data) return; const size = worn; sizes.delete(size);
+      const arr = await self.get(size); if (worn === size) self.wear(arr || bare());
+    });
     return self;
   }
 

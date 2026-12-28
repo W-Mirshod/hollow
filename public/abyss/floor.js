@@ -134,12 +134,13 @@
           t.onUpdate = () => { t.image.data = null; t.onUpdate = null; };      // (it lies on the GPU now: some forty megabytes given back)
           return t;
         };
-        return { color: make(color, size, true, 'abyss-floor/c'), detail: make(detail, fine, false, 'abyss-floor/n') };
+        return { size, color: make(color, size, true, 'abyss-floor/c'), detail: make(detail, fine, false, 'abyss-floor/n') };
       })().catch(e => { console.warn('[The Hollow] the ground of the Heart has no surfaces:', e.message || e); return null; });
       jobs.set(size, job); return job;
     }
     const blank = (v, srgb) => { const t = new THREE.DataArrayTexture(new Uint8Array(N * 4).map((_, i) => v[i % 4]), 1, 1, N); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
-    let arrColor = blank([72, 76, 78, 128], true), arrDetail = blank([128, 128, 190, 255]); const samplers = [];   // every node that reads them, to hand them another size
+    const bare = () => ({ size: 0, color: blank([72, 76, 78, 128], true), detail: blank([128, 128, 190, 255]) });
+    let { color: arrColor, detail: arrDetail } = bare(), worn = 0; const samplers = [];   // every node that reads them, to hand them another size
 
     /* ---------- the ground ---------- */
     // What stands in it: below 0 the ground is above it. The hollows of the lie fill first.
@@ -284,13 +285,18 @@
     function handOver(arr) {
       if (!arr || arr.color === arrColor) return; const was = [arrColor, arrDetail];
       for (const t of samplers) t.value = t.value === arrColor ? arr.color : arr.detail;
-      arrColor = arr.color; arrDetail = arr.detail; for (const t of was) t.dispose();
+      arrColor = arr.color; arrDetail = arr.detail; worn = arr.size; for (const t of was) t.dispose();
       for (const [key, job] of jobs) job.then(a => { if (a !== arr) jobs.delete(key); });       // (fetched again if it is ever wanted back)
     }
-    function load() { return loading || (loading = surfaces(quality).then(arr => { if (arr) { arrColor = arr.color; arrDetail = arr.detail; } wear(quality); corner.x = 1e9; ground.visible = true; ready = true; })); }
+    function load() { return loading || (loading = surfaces(quality).then(arr => { if (arr) { arrColor = arr.color; arrDetail = arr.detail; worn = arr.size; } wear(quality); corner.x = 1e9; ground.visible = true; ready = true; })); }
+    // (the card dropped them, and nothing of them is in memory: read once more)
+    const off = P.anew(async () => {
+      if (arrColor.image.data && arrDetail.image.data) return; const size = worn; jobs.delete(size);
+      const arr = await surfaces(Object.keys(TIERS).find(q => TIERS[q].size === size)); if (worn === size) handOver(arr || bare());
+    });
     // Another tier: its material is built the first time only; sharper surfaces follow when they have arrived.
     function setQuality(q) { if (!TIERS[q] || q === quality) return; if (!ready) { quality = q; return; } wear(q); surfaces(q).then(arr => { if (keyOf(quality) === keyOf(q)) handOver(arr); }); }
-    function free() { ready = false; scene.remove(group); group.removeFromParent(); ground.geometry.dispose(); for (const m of mats) if (m) m.dispose(); for (const t of [arrColor, arrDetail, LIE]) t.dispose(); }
+    function free() { ready = false; off(); scene.remove(group); group.removeFromParent(); ground.geometry.dispose(); for (const m of mats) if (m) m.dispose(); for (const t of [arrColor, arrDetail, LIE]) t.dispose(); }
     return { group, load, use() { drain(0, 0, 1, 0); }, update, setQuality, drain, free, stats, uniforms: U };
   };
   return P;

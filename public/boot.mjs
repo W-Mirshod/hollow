@@ -29,11 +29,11 @@ async function softwareAdapter() {
   } catch { return false; }
 }
 
-// Also used by game.js to rebuild the renderer after a lost GPU device or WebGL context.
-async function createRenderer({ forceWebGL = false } = {}) {
+// Also used by game.js to rebuild the renderer after a lost GPU device or WebGL context (then maybe on another canvas).
+async function createRenderer({ forceWebGL = false, canvas = document.getElementById('game') } = {}) {
   forceWebGL = forceWebGL || query.get('renderer') === 'webgl';
   const renderer = new THREE.WebGPURenderer({
-    canvas: document.getElementById('game'), antialias: !IS_TOUCH && (forceWebGL || !(await softwareAdapter())), alpha: false,
+    canvas, antialias: !IS_TOUCH && (forceWebGL || !(await softwareAdapter())), alpha: false,
     powerPreference: 'high-performance', forceWebGL
   });
   await renderer.init();
