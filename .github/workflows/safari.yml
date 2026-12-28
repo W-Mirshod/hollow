@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, xcode-27]
-        way: [auto, webgl]
+        game: [before, fix, all]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -24,6 +24,11 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
+      - name: The game as it was
+        if: matrix.game != 'all'
+        run: |
+          git fetch --depth 1 origin ${{ matrix.game == 'before' && 'decfe19b4b273504c576c16097b452d461c84ea3' || 'main' }}
+          git checkout FETCH_HEAD -- public
       - name: The machine
         run: |
           sw_vers
@@ -34,9 +39,9 @@ jobs:
         run: |
           sudo safaridriver --enable || true
           caffeinate -dimsu &
-          node .github/safari/look.mjs ${{ matrix.way }}
+          node .github/safari/look.mjs auto
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.os }}-${{ matrix.way }}
+          name: ${{ matrix.os }}-${{ matrix.game }}
           path: out

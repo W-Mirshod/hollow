@@ -15,7 +15,16 @@ function early() {
   for (const k of ['log', 'warn', 'error', 'info']) { const f = console[k]; console[k] = (...a) => { put(k, a); f.apply(console, a); }; }
   addEventListener('error', e => put('PAGE', [e.message, e.filename, e.lineno])); addEventListener('unhandledrejection', e => put('REJECT', [e.reason]));
   const H = window.__H = { frames: 0, grab: null, lost: [] }, raf = window.requestAnimationFrame.bind(window);
-  window.requestAnimationFrame = cb => raf(t => { try { cb(t); } finally { H.frames++; if (H.grab) { const g = H.grab; H.grab = null; try { g((window.HollowRenderer ? HollowRenderer.domElement : document.getElementById('game')).toDataURL('image/png')); } catch (e) { g('ERR ' + e); } } } });
+  window.requestAnimationFrame = cb => raf(t => { const drawn = () => { try { return HollowGame.snapshot().performance.frames; } catch { return 0; } }, had = H.grab ? drawn() : 0; try { cb(t); } finally { H.frames++; if (H.grab && drawn() > had) { const g = H.grab; H.grab = null; try {
+    // (these Macs give nothing back for a canvas or a screenshot: the pixels are asked of the graphics library itself)
+    const gl = window.HollowRenderer && HollowRenderer.backend.gl; if (!gl) { g('ERR no WebGL'); } else {
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, p = new Uint8Array(w * h * 4), was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.readBuffer(gl.BACK); gl.getError(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, p); const err = gl.getError();
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+      const sum = [0, 0, 0]; for (let i = 0; i < p.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += p[i + k];
+      const half = 2, W = w / half | 0, H2 = h / half | 0; let raw = ''; for (let y = H2 - 1; y >= 0; y--) for (let x = 0; x < W; x++) { const i = (y * half * w + x * half) * 4; raw += String.fromCharCode(p[i], p[i + 1], p[i + 2]); }
+      g({ mean: sum.map(v => +(v / w / h).toFixed(1)), err, size: [W, H2], raw: btoa(raw) });
+    } } catch (e) { g('ERR ' + e); } } } });
   if (window.GPUAdapter) { const was = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function (...a) { const i = this.info || {}; H.adapter = { vendor: i.vendor, architecture: i.architecture, device: i.device, description: i.description, features: [...this.features].join(' ') }; const d = await was.apply(this, a); H.device = d; d.lost.then(l => { H.lost.push('device ' + l.reason + ' ' + l.message); put('LOST', [l.reason, l.message]); }); d.addEventListener('uncapturederror', e => put('GPU', [e.error && e.error.message])); return d; }; }
   addEventListener('webglcontextlost', e => { H.lost.push('context ' + (e.statusMessage || '')); put('LOST', ['webgl', e.statusMessage]); }, true);
   addEventListener('webglcontextrestored', () => put('BACK', ['webgl']), true);
@@ -38,34 +47,13 @@ const STATE = 'const s=window.HollowGame&&HollowGame.snapshot(),w=window.HollowT
 async function until(what, code, limit = 150) { const from = Date.now(); let told = from; for (;;) { const v = await js(code); if (Date.now() - told > 10000) { told = Date.now(); say('waiting for', what, await js(STATE)); await news('meanwhile'); } if (v) { say('ok', what, ((Date.now() - from) / 1000).toFixed(1) + ' s'); return v; } if (Date.now() - from > limit * 1000) throw new Error('gave up waiting for ' + what); await sleep(400); } }
 const news = async tag => { const l = await js('const l=window.__log.splice(0);return l;'); const seen = new Set(l || []); if (seen.size) say('console', tag, [...seen].slice(0, 25)); return l; };
 
-const PROBE = `const size=args[0],out={},opts={premultiplyAlpha:'none',colorSpaceConversion:'none'},pic=async n=>createImageBitmap(await(await fetch('/textures/sky/town-'+n+'-'+size+'.webp')).blob(),opts);
-const sum=async b=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(b,0,0,32,32);const d=x.getImageData(0,0,32,32).data,s=[0,0,0];for(let i=0;i<d.length;i+=4)for(let k=0;k<3;k++)s[k]+=d[i+k];return s.map(v=>Math.round(v/1024));};
-const make=(kind,ctx)=>{const c=kind==='off'?new OffscreenCanvas(size,size):Object.assign(document.createElement('canvas'),{width:size,height:size});return[c,c.getContext('2d',ctx)];};
-const lay=async(kind,ctx)=>{const[a,b]=await Promise.all([pic('roofs'),pic('glow')]),[c,x]=make(kind,ctx),[d,y]=make(kind,ctx);for(const[q,p,own]of[[x,a,'#f00'],[y,b,'#0f0']]){q.drawImage(p,0,0,size,size);q.globalCompositeOperation='multiply';q.fillStyle=own;q.fillRect(0,0,size,size);p.close();}x.globalCompositeOperation='lighter';x.drawImage(d,0,0);return[c,d,x];};
-const run=async(name,f)=>{const t=performance.now();try{out[name]=[await f(),Math.round(performance.now()-t)+' ms'];}catch(e){out[name]=['ERR '+e.name+' '+e.message,Math.round(performance.now()-t)+' ms'];}};
-await run('as it is',async()=>{const[c,d]=await lay('off',{alpha:false});d.width=d.height=1;return sum(await createImageBitmap(c,opts));});
-await run('as it is, second not shrunk',async()=>{const[c]=await lay('off',{alpha:false});return sum(await createImageBitmap(c,opts));});
-await run('no options',async()=>{const[c]=await lay('off',{alpha:false});return sum(await createImageBitmap(c));});
-await run('with alpha',async()=>{const[c]=await lay('off',{});return sum(await createImageBitmap(c,opts));});
-await run('kept in memory',async()=>{const[c]=await lay('off',{alpha:false,willReadFrequently:true});return sum(await createImageBitmap(c,opts));});
-await run('page canvas',async()=>{const[c]=await lay('page',{alpha:false});return sum(await createImageBitmap(c,opts));});
-await run('page canvas in memory',async()=>{const[c]=await lay('page',{alpha:false,willReadFrequently:true});return sum(await createImageBitmap(c,opts));});
-await run('transferToImageBitmap',async()=>{const[c]=await lay('off',{alpha:false});return sum(c.transferToImageBitmap());});
-await run('numbers',async()=>{const[c,d,x]=await lay('off',{alpha:false});const n=x.getImageData(0,0,size,size);return sum(await createImageBitmap(n,opts));});
-await run('numbers in memory',async()=>{const[c,d,x]=await lay('off',{alpha:false,willReadFrequently:true});const n=x.getImageData(0,0,size,size);return sum(await createImageBitmap(n,opts));});
-await run('the canvas itself',async()=>{const[c]=await lay('off',{alpha:false});return sum(c);});
-await run('an empty one',async()=>{const[c]=make('off',{alpha:false});return sum(await createImageBitmap(c,opts));});
-return out;`;
 async function look(name, view) {
   if (view) await js('HollowTest.guard&&HollowTest.guard();HollowTest.silence();HollowTest.pose({x:arguments[0].x,y:0,z:arguments[0].z,yaw:arguments[0].yaw,pitch:0});', view);
   const from = await js('return __H.frames'), t = Date.now(); while (await js('return __H.frames') < from + 12 && Date.now() - t < 40000) await sleep(200);
   const url = await wait('return new Promise(r=>{__H.grab=r;setTimeout(()=>r("ERR no frame"),15000);});');
-  if (typeof url === 'string' && url.startsWith('data:')) fs.writeFileSync(`${OUT}/${name}-canvas.png`, Buffer.from(url.split(',')[1], 'base64')); else say('no canvas', String(url).slice(0, 200));
-  try { fs.writeFileSync(`${OUT}/${name}-page.png`, Buffer.from(await wd('GET', '/screenshot'), 'base64')); } catch (e) { say('no page picture', e.message.slice(0, 200)); }
-  try { execFileSync('screencapture', ['-x', `${OUT}/${name}-screen.png`], { timeout: 20000 }); } catch (e) { say('no screen picture', e.message.slice(0, 200)); }
-  // (measured on the page itself: the canvas's picture, made small, its mean red, green and blue)
-  const mean = typeof url === 'string' && url.startsWith('data:') ? await wait('const i=new Image();i.src=args[0];await i.decode();const c=document.createElement("canvas");c.width=64;c.height=36;const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(i,0,0,64,36);const d=x.getImageData(0,0,64,36).data,s=[0,0,0];for(let k=0;k<d.length;k+=4)for(let j=0;j<3;j++)s[j]+=d[k+j];return s.map(v=>+(v/2304).toFixed(1));', url) : null;
-  const p = await js('return HollowGame.snapshot().performance'); say('LOOK', name, 'mean', mean, { fps: p.fps, quality: p.quality, renderScale: p.renderScale, draws: p.drawCalls }, 'lost', await js('return __H.lost'));
+  if (url && url.raw) { const [w, h] = url.size; fs.writeFileSync(`${OUT}/${name}.ppm`, Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), Buffer.from(url.raw, 'base64')])); }
+  const mean = url && url.mean ? url.mean : url, err = url && url.err;
+  const p = await js('return HollowGame.snapshot().performance'); say('LOOK', name, 'mean', mean, { err,  fps: p.fps, quality: p.quality, renderScale: p.renderScale, draws: p.drawCalls }, 'lost', await js('return __H.lost'));
   await news(name);
 }
 
@@ -83,21 +71,21 @@ try {
   await wd('POST', '/url', { url: base + '/styles.css' });
   // Which ways of making one picture out of two this Safari can do (town/sky.js, both()).
   say('rAF', await wait('let n=0;const t=performance.now();await new Promise(r=>{const f=()=>{n++;if(performance.now()-t>1500)r();else requestAnimationFrame(f);};requestAnimationFrame(f);setTimeout(r,4000);});return {n,hidden:document.hidden,focus:document.hasFocus()}'));
-  for (const size of [1024, 2048]) say('two pictures in one', size, await wait(PROBE, size));
-  await js('localStorage.setItem("hollow.playerName","QA");localStorage.setItem("hollow.settings",JSON.stringify({motion:false,volume:0}));');
+  await js('localStorage.setItem("hollow.playerName","QA");localStorage.setItem("hollow.settings",JSON.stringify({quality:"medium",motion:false,volume:0}));');
   await wd('POST', '/url', { url: `${base}/?qa=1&bloodmoon=off&follower=0${way === 'webgl' ? '&renderer=webgl' : ''}` });
   await until('the game', 'return !!window.HollowReady&&!!(window.HollowTest&&HollowTest.advance)');
   say('page', await js('return {secure:isSecureContext,gpu:!!navigator.gpu,backend:window.HollowBackend,adapter:__H.adapter,dpr:devicePixelRatio,size:[innerWidth,innerHeight],ua:navigator.userAgent,gl:HollowRenderer.backend.gl?(g=>{const x=g.getExtension("WEBGL_debug_renderer_info");return [g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER),!!g.getExtension("WEBGL_provoking_vertex")];})(HollowRenderer.backend.gl):null}'));
-  await js('document.getElementById("startDarkBtn").click()'); await until('play', 'return HollowGame.snapshot().state==="play"'); await news('start'); await sleep(5000); say('playing', await js(STATE));
+  await js('document.getElementById("startDarkBtn").click()'); await until('play', 'return HollowGame.snapshot().state==="play"'); await news('start');
+  // A real run: The Eclipse is there and has been drawn for a while before one leaves it for the town.
+  await until('The Eclipse', 'const s=HollowGame.snapshot();return s.floor===HollowTest.route().route[0]&&!document.getElementById("curtain").classList.contains("down")', 240);
+  await js('HollowTest.silence();HollowTest.weather&&(HollowTest.weather.force("calm"),HollowTest.weather.freeze(true));'); await look('0-eclipse');
   await js('HollowTest.silence();HollowTest.floor(6,7);');
   await until('the town', 'const w=HollowTest.city();return !!w&&w.loaded===true&&!document.getElementById("curtain").classList.contains("down")&&HollowGame.snapshot().state==="play"', 240);
   await js('HollowTest.silence();HollowTest.weather&&(HollowTest.weather.force("calm"),HollowTest.weather.freeze(true));const C=HollowTest.city();C.cheat&&C.cheat("calm");for(const e of (C.bodies&&C.bodies())||[]){e.state="dead";e.deadT=99;}'); await news('town');
-  await look('1-arrival'); await look('2-start', { x: 0, z: 178, yaw: 0 }); await look('3-market', { x: 6, z: 38, yaw: .25 }); await look('4-corner', { x: 126, z: 4, yaw: .9 });
-  if (await js('return !!document.getElementById("game")')) {
-    say('taking the graphics away');
-    await wait('const r=HollowRenderer,gl=r.backend.gl;if(gl){const x=gl.getExtension("WEBGL_lose_context");x.loseContext();await new Promise(f=>setTimeout(f,400));x.restoreContext();}else{__H.device.destroy();r.onDeviceLost({api:"WebGPU",message:"test",reason:"unknown"});}for(let i=0;i<120&&HollowRenderer===r;i++)await new Promise(f=>setTimeout(f,250));await new Promise(f=>setTimeout(f,3000));');
-    say('after', await js('return [HollowBackend,HollowGame.snapshot().state]')); await until('the curtain', 'return !document.getElementById("curtain").classList.contains("down")', 240);
-    await js('const b=document.getElementById("resumeBtn");b&&b.click();'); await sleep(1500); await look('5-start-again', { x: 0, z: 178, yaw: 0 }); await look('6-market-again', { x: 6, z: 38, yaw: .25 });
+  await look('1-arrival'); await look('2-start', { x: 0, z: 178, yaw: 0 }); await look('3-market', { x: 6, z: 38, yaw: .25 }); 
+  for (const [n, i, w] of [['5-blood', 2, 'ossuary'], ['6-heart', 3, 'heart']]) {
+    await js('HollowTest.silence();HollowTest.floor(HollowTest.route().route[arguments[0]],7);', i); await sleep(2500);
+    await until(n, `const s=HollowGame.snapshot();return s.floor===HollowTest.route().route[${i}]&&s.state==="play"&&!document.getElementById("curtain").classList.contains("down")`, 240); await js('HollowTest.silence();'); await look(n);
   }
 } catch (e) { bad = 1; say('FAILED', e.stack || e.message); try { await news('end'); fs.writeFileSync(OUT + '/end-page.png', Buffer.from(await wd('GET', '/screenshot'), 'base64')); } catch (x) { say(x.message.slice(0, 300)); } try { execFileSync('screencapture', ['-x', OUT + '/end-screen.png'], { timeout: 20000 }); } catch {} }
 if (session) await wd('DELETE', '').catch(() => {});
