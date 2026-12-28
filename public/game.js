@@ -151,6 +151,7 @@ skipHidden(scene);for(const name of ['vehicles','ordnance','arsenal'])skipHidden
 // The score store (store.js): creatures pay for their deaths, B opens it over the running game, and nothing useful lies about
 // on any map. ?store=0 keeps the old rules: guns, ammunition, medicine and cars lying about, and no store.
 const STORE=window.HollowStore&&new URLSearchParams(location.search).get('store')!=='0'?window.HollowStore:null;
+const QA_PAGE=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('qa')==='1';
 let shop=null;document.body.classList.toggle('has-store',!!STORE);
 if(STORE)window.HollowPlain?.bare?.();
 // How often each boss has fallen on this level, when health last came back because one was on its way, when it last did at all
@@ -1257,7 +1258,7 @@ function heartHarm(damage,cause,x,z){
 function heartDeath(cause){
   mouseDown=false;stopAudio();
   if(NET.inGame){coopLocalDone('dead');return;}
-  state='dead';hideMonsters();heartWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
+  ownNote(true);state='dead';hideMonsters();heartWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
   const lasted=Math.round(elapsed*10)/10,m=Math.floor(lasted/60),s=Math.floor(lasted%60),own=runScore();
   $('deadText').textContent=`${HEART_DEATHS[cause]||HEART_DEATHS.buried} You lasted ${m}:${String(s).padStart(2,'0')} in the dark, down to ${FLOOR().code} · ${FLOOR().name}.`;
   $('retryDark').textContent=resumable(checkpoint)?`Retry ${FLOOR().code}`:'Retry';
@@ -2452,9 +2453,10 @@ const infiniteAmmo=()=>weaponDefs[weaponIndex].id==='pistol';
 // Things carried from one level to the next (the kit's items): short ids such as 'eclipse-shard'. No level hands one
 // out at the moment; the kit keeps the slot so saves and co-op carry whatever a level gives.
 let carried=[];
-// Points this survivor has had from the run besides its score: what the store took. The score itself never falls; the store takes what is left of it (purse).
+// The run's score less the money there is: what the store took, and (below zero) what the player brought along from earlier
+// games (wallet.js). The score itself never falls; money is score minus spent (purse).
 let spent=0;
-const cleanSpent=v=>Math.floor(finiteNumber(v,0,-1e6,1e6)),purse=()=>runScore().points-spent;
+const cleanSpent=v=>Math.floor(finiteNumber(v,0,-1.1e9,1.1e9)),purse=()=>runScore().points-spent;
 function showScore(){if(STORE)hud.score(Math.max(0,purse()));else if(scoreBase.points>0||streak.snapshot().points>0)hud.score(runScore().points);}
 const cleanItems=v=>Array.isArray(v)?[...new Set(v.filter(i=>typeof i==='string'&&/^[a-z0-9-]{1,32}$/.test(i)))].slice(0,8):[];
 const carries=id=>carried.includes(id);
@@ -2478,7 +2480,7 @@ function resetSurvivor(kit){
   gun=weaponModels[weaponIndex];gunMag=gun.userData.magazine;muzzleFlash=gun.userData.muzzleFlash;decoys=kit.decoys;battery=kit.battery;carried=cleanItems(kit.items);spent=cleanSpent(kit.spent);
   lasers=Math.floor(finiteNumber(kit.lasers,LZ.start,0,LZ.max));laserBlasts=[];laserCD=laserFlashT=0;laserFX.clear();
   if(arsenal)arsenal.clear();burning.length=0;meleeT=meleeCD=0;
-  if(ordnance)ordnance.clear();foeBurn.length=0;grenades=cleanGrenades(kit.grenades);grenadeCD=0;grenadeHeld=-1;jumpHeld=false;spinT=0;gunshipT=gunshipHeat=0;
+  if(ordnance)ordnance.clear();foeBurn.length=0;grenades=cleanGrenades(kit.grenades);if(!(grenades[grenadeKind]>0))grenadeKind=GKINDS.find(k=>grenades[k]>0)||grenadeKind;grenadeCD=0;grenadeHeld=-1;jumpHeld=false;spinT=0;gunshipT=gunshipHeat=0;
   if(ride){ride=null;stopEngine();}
   stowedGun=-1;thrown.length=0;
   mag=weapons[weaponIndex].mag;reserve=weapons[weaponIndex].reserve;reloadT=0;fireT=.3;gunKick=0;mouseDown=false;fireQueued=false;flashT=0;hitMarkerT=0;setLight(muzzleLight,0);setLight(fpFlash,0);
@@ -2510,7 +2512,7 @@ function dropWeapon(){
   sMetal(0,180,.12);showMsg(w.name.split(' · ')[0]+' dropped',1.6);
 }
 function newGame(){
-  if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
+  ownPause();if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
   // A dark run started from the title starts on the route's first level, reusing the world the menu prebuilt and
   // warmed (warmPlayPipelines) when there is one.
   floor=START_FLOOR;scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();dramaSeen.clear();nemesisNewRun();
@@ -2518,8 +2520,8 @@ function newGame(){
   prebuiltSeed=0;startFloor(freshKit());
   if(droneGain)droneGain.gain.value=0.07;
 }
-// A run started on a later floor (the level picker): the starting kit plus every gun the floors before it hold; with the
-// score store the starting kit alone.
+// A run started on a later floor (the level picker): the starting kit plus every gun the floors before it hold. With the store
+// it is what the player owns (wearOwned) and nothing more: money given for a start could be fetched again and again.
 function startKit(index){
   const kit=freshKit();
   if(STORE)return kit;
@@ -2542,7 +2544,7 @@ fillFloorPickers();
 // Play: the first level, or straight onto the picked floor with the guns found above it.
 function newGameAt(index){
   if(index===START_FLOOR||!ROUTE.includes(index)&&index!==CITY_INDEX){newGame();return;}
-  if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;prebuiltSeed=0;
+  ownPause();if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;prebuiltSeed=0;
   scoreBase={points:0,kills:0};elapsed=0;LEVELS.clear();dramaSeen.clear();nemesisNewRun();
   enterFloor(index,startKit(index));
   if(droneGain)droneGain.gain.value=0.07;
@@ -2550,7 +2552,7 @@ function newGameAt(index){
 // Everything after a floor's world is built: the kit, the survivor at the lobby pedestal, the creatures, a checkpoint.
 // arrive: 'start' (at the entrance, as ever) or 'back' (come back up from the level after, just inside the way on).
 function startFloor(kit,arrive='start'){
-  settleQuality();resetSurvivor(kit);
+  settleQuality();resetSurvivor(wearOwned(kit,scoreBase.points));ownBegin();
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
   danger=0;ambientT=14;$('flash').style.opacity=0;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
   visited=new Uint8Array(W*W);
@@ -2653,7 +2655,7 @@ function goBack(){
   const to=prevFloor(floor);
   if(state!=='play'||to<0)return;
   if(NET.inGame){coopLocalDone('back');return;}
-  LEVELS.remember(floor,snapshotLevel());
+  LEVELS.remember(floor,snapshotLevel());ownPause();
   scoreBase=runScore();const kit=currentKit(),prev=FLOOR_LIST[to];
   sThud(P.pos.x,1,P.pos.z,.7,50);
   transition(prev.code,prev.name,`${backText(prev)} Everything you carry comes with you.`,()=>enterFloor(to,kit,0,'back'),'Going back');
@@ -2695,15 +2697,16 @@ function wayText(next){
 function descend(){
   const to=nextFloor(floor);
   if(state!=='play'||NET.inGame||to<0)return;
-  LEVELS.remember(floor,snapshotLevel());
+  LEVELS.remember(floor,snapshotLevel());ownPause();
   scoreBase=runScore();const kit=currentKit(),next=FLOOR_LIST[to],from=FLOOR().exit;
   if(STORE)kit.health=100;
   sThud(P.pos.x,1,P.pos.z,.7,50);
   transition(next.code,next.name,`${wayText(next)} Everything you carry comes with you.`,()=>enterFloor(to,kit));
 }
-// Death below B1 goes back to the start of the floor with what the survivor carried down.
+// Death below B1 goes back to the start of the floor with what the survivor carried down; money and things bought are the player's
+// own and stay as they are.
 function retryFloor(c){
-  if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
+  ownPause();if(NET.g)leaveRoom();NET.inGame=false;rigLights(false);runToken++;
   floor=c.floor;scoreBase={...c.score};elapsed=c.elapsed;const f=FLOOR();LEVELS.load(c.levels);nemesisResume();
   const back=c.arrive==='back';
   transition(f.code,f.name,back?'Back to where you came up onto this level, with what you carried.':'Back to the start of the floor, with what you carried down.',()=>enterFloor(c.floor,copyKit(c.kit),0,back?'back':'start'));
@@ -2937,15 +2940,25 @@ $('importForm').addEventListener('submit',async e=>{e.preventDefault();
   const msg=$('importMsg'),r=decodeResult($('importCode').value);
   if(!r){msg.textContent='That code isn’t valid. Ask the player to copy it again, all of it.';return;}
   const id='n_'+fnv(r.name.toLowerCase())+(r.mode==='coop'?'_coop':'');
-  const cur=sharedRows&&sharedRows.find(x=>x.uid===id&&x.mode===r.mode);
+  const cur=sharedRows&&sharedRows.find(x=>isRunOf(x,id)&&x.mode===r.mode);
   if(cur&&compareRuns(cur,r)<=0){msg.textContent=`${r.name} already has a better run on the board (${runSummary(cur)}).`;return;}
   try{await scoresCol.doc(id).set({name:r.name,time:r.time,kills:r.kills,score:r.score,mode:r.mode,partner:r.partner,escaped:r.escaped,at:r.at,uid:id,imported:true});
     msg.textContent=`Added ${r.name} — ${runSummary(r)}.`;$('importCode').value='';}
   catch(err){msg.textContent='The board didn’t accept it. Try again in a moment.';}});
-$('nameForm').addEventListener('submit',e=>{e.preventDefault();
+$('nameForm').addEventListener('submit',async e=>{e.preventDefault();if($('nameSave').disabled)return;
   const v=$('playerName').value.replace(/\s+/g,' ').trim();
   if(v.length<2){$('nameErr').textContent='Use at least 2 characters.';$('playerName').focus();return;}
-  setName(v.slice(0,18));$('nameErr').textContent='';openMenu();});
+  let name=v.slice(0,18);
+  if(WALLET){
+    const typed=$('nameCodeRow').hidden||HollowWallet.keyOf(name)!==HollowWallet.keyOf(WALLET.name)?'':$('nameCode').value.trim();
+    $('nameSave').disabled=true;const r=await ownEnter(name,typed);$('nameSave').disabled=false;
+    if(!r.ok){
+      if(r.taken)askCode();else $('nameErr').textContent=r.wrong?'That is not its code.':r.slow?'Too many tries. Wait a while.':'That name can\u2019t be used. Try another.';
+      $(r.taken||r.wrong?'nameCode':'playerName').focus();return;
+    }
+    name=WALLET.name;
+  }
+  setName(name);$('nameErr').textContent='';openMenu();});
 $('resumeBtn')?.addEventListener('click',resume);
 $('pauseMenuBtn')?.addEventListener('click',async()=>{if(NET.g)await leaveRoom();hideMonsters();gunOut=false;weaponModels.forEach(g=>g.visible=false);torch.visible=false;openMenu();});
 $('retryDark').addEventListener('click',e=>{e.stopPropagation();initAudio();if(resumable(checkpoint)){retryFloor(checkpoint);lock();return;}newGame();showScreen(null);lock();});
@@ -4501,6 +4514,47 @@ function bossFalls(type){
   const n=bossFallen.get(type)||0,pays=STORE.bounty(type,n>0);bossFallen.set(type,n+1);
   streak.add(pays);hud.kill({points:pays,label:'BOSS DOWN',kind:STORE.nameOf(type),count:1,flash:.9});showScore();
 }
+/* What the player owns (wallet.js): the same money, guns, rounds and things in every room and on every level, kept under their name.
+   While a run is played it lives in the game's own variables and is noted here once a second and whenever something is bought;
+   a run, a level or a room starts by putting it on (wearOwned). `owning`: those variables are the player's own right now. It
+   is off between the moment a run's numbers are taken apart (ownPause) and the start of the next level (ownBegin). */
+const WALLET=STORE&&window.HollowWallet&&(!QA_PAGE||new URLSearchParams(location.search).get('wallet')==='1')?HollowWallet.create({...HollowWallet.web(new URL('api/player',document.baseURI).href),
+  storage:{getItem:k=>lsGet(k),setItem:(k,v)=>lsSet(k,v)},uid:lsGet('hollow.uid')||'',onReplace:()=>ownReplace(),onChange:()=>whoShow(),
+  onElsewhere:()=>hud.banner('PLAYING ELSEWHERE',{tone:'danger',kicker:'What you earn here is not kept',duration:6}),
+  onTaken:()=>{if(state==='menu')nameTaken();else hud.banner('NAME TAKEN',{tone:'danger',kicker:'What you earn here is not kept',duration:6});}}):null;
+let owning=false,ownT=0;
+function ownedIn(kit){
+  const guns={},bag={...kit.grenades,decoy:kit.decoys,laser:kit.lasers,armor:Math.ceil(kit.armor||0)};
+  weaponDefs.forEach((w,i)=>{if(kit.owned[i])guns[w.id]=[kit.weapons[i].mag,kit.weapons[i].reserve];});
+  for(const id in bag)if(!(bag[id]>0))delete bag[id];
+  return {guns,bag,hand:weaponDefs[kit.weapon]?.id||''};
+}
+function ownNote(urgent=false){if(WALLET&&owning)WALLET.set(purse(),ownedIn(currentKit()),urgent);}
+function ownPause(){ownNote();owning=false;}
+function ownBegin(){if(!WALLET)return;owning=true;WALLET.begin();}
+function ownEnd(){ownPause();WALLET?.end();}
+// Puts what the player owns on a kit, in place of what it held. points: the run's score where this kit starts.
+function wearOwned(kit,points){
+  if(!WALLET||WALLET.status==='none')return kit;
+  const {guns,bag,hand}=WALLET.items,n=(id,most)=>Math.floor(finiteNumber(bag[id],0,0,most));
+  weaponDefs.forEach((w,i)=>{
+    const has=Array.isArray(guns[w.id])?guns[w.id]:null,first=RULES.STARTING_WEAPONS.includes(w.id);kit.owned[i]=!!has||first;
+    kit.weapons[i]=has?{mag:Math.floor(finiteNumber(has[0],0,0,w.capacity)),reserve:Math.floor(finiteNumber(has[1],0,0,99999))}:first?{mag:w.capacity,reserve:w.reserve}:{mag:0,reserve:0};
+  });
+  const held=gunAt(hand);kit.weapon=held>=0&&kit.owned[held]?held:Math.max(0,kit.owned.indexOf(true));
+  kit.grenades={};for(const id in ORD.GRENADES)kit.grenades[id]=n(id,ORD.GRENADES[id].max);
+  kit.decoys=n('decoy',5);kit.lasers=n('laser',LZ.max);kit.armor=n('armor',100);kit.armorUsed=kit.armor>0;kit.spent=points-WALLET.money;
+  return kit;
+}
+// The server knew better than this page: another game had gone on under the name since the page asked. Its things are put on in play.
+function ownReplace(){
+  if(!owning)return;
+  const kit=wearOwned(currentKit(),runScore().points);
+  owned=kit.owned;weapons=kit.weapons;decoys=kit.decoys;lasers=kit.lasers;grenades=cleanGrenades(kit.grenades);P.armor=kit.armor;P.armorUsed=kit.armorUsed;spent=kit.spent;
+  mag=weapons[weaponIndex].mag;reserve=weapons[weaponIndex].reserve;
+  if(!ride&&weaponIndex!==kit.weapon)selectWeapon(kit.weapon,1,true);
+  showScore();updateHUD();if(shopOpen())shopSync();
+}
 const gunAt=id=>weaponDefs.findIndex(w=>w.id===id);
 const storeHas={purse:0,ride:id=>rideWhy(id),owned:id=>!!owned[gunAt(id)],spare:id=>{const i=gunAt(id);return i===weaponIndex?reserve:weapons[i].reserve;},
   count:id=>id==='decoy'?decoys:id==='laser'?lasers:id==='armor'?P.armor:id==='health'?P.health:grenades[id]||0};
@@ -4527,6 +4581,7 @@ function shopToggle(on=!shopOpen()){
 // While it is open: what may be had is looked over a few times a second, and it closes by itself when the game takes over.
 function shopStep(dt){
   if(!STORE)return;
+  ownT-=dt;if(ownT<=0){ownT=1;ownNote();}
   if(!shopOpen()){
     // Once, when the first gun can be paid for and nobody here has opened the store yet: which key it is.
     if(!shopKnown&&shopHintAt<0&&state==='play'&&!cinematic()&&purse()>=STORE.CHEAPEST){shopHintAt=simulationTime;
@@ -4552,7 +4607,7 @@ function storeBuy(id){
       else if(it.sort==='health'){P.health=100;healedAt=simulationTime;if(downRec)DWN.heal(downRec);}
       if(it.sort!=='ride')sPickup(it.sort==='laser'?'laser':it.sort==='health'?'medical':undefined);
     }
-    showScore();updateHUD();
+    showScore();updateHUD();ownNote(true);
   }else sDry();
   if(shop){shop.answer(id,sold,preferences.motion!==false);if(shop.open)shopSync();}
   return {...o,sold};
@@ -5229,7 +5284,7 @@ function updateCaught(dt,force){
   $('flash').style.opacity=0;danger=1;
   if(!p.done)return;
   if(NET.inGame){killEnd();coopLocalDone('dead');return;}
-  state='dead';hideMonsters();eclipseWorld?.clearEnemies();ossuaryWorld?.clearEnemies();heartWorld?.clearEnemies();cityWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
+  ownNote(true);state='dead';hideMonsters();eclipseWorld?.clearEnemies();ossuaryWorld?.clearEnemies();heartWorld?.clearEnemies();cityWorld?.clearEnemies();setLight(spot,0);$('flash').style.opacity=0;gun.visible=false;
   const lasted=Math.round(elapsed*10)/10,m=Math.floor(lasted/60),s=Math.floor(lasted%60),own=runScore();
   $('deadText').textContent=`${caughtBy?.deathLine?caughtBy.deathLine:caughtBy?.heart?`${caughtBy.stats.name} took you under the heart of the cathedral.`:caughtBy?.ossuary?`${caughtBy.stats.name} took you in the white city, under the black sun.`:caughtBy?.eclipse?`${caughtBy.stats.name} dragged you down among the graves.`:p.line} You lasted ${m}:${String(s).padStart(2,'0')} in the dark${floor?`, ${FLOOR().outdoor?'out in':'down to'} ${FLOOR().code} · ${FLOOR().name}`:''}. ${isOssuary()?'The city is quiet again.':FLOOR().outdoor?'The night is quiet again.':'The corridors are quiet again.'}`;
   $('retryDark').textContent=resumable(checkpoint)?`Retry ${FLOOR().code}`:'Retry';
@@ -6371,6 +6426,7 @@ async function joinRoom(code,role){
   return true;
 }
 async function leaveRoom(){
+  ownEnd();
   rememberRoom(true);saveCoop(null);
   NET.joinToken++;NET.joining=false;clearTimeout(NET.hostCheckT);NET.hostCheckT=null;$('coopCreate').disabled=false;$('coopJoinForm').querySelector('button').disabled=false;
   voiceChat?.detach();
@@ -6605,7 +6661,7 @@ function coopAdvance(dir=1){
 }
 // arrive: 'start' at the entrance, or 'back' just inside the way on (the group came back from the level after).
 function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
-  initAudio();settleQuality();
+  initAudio();settleQuality();ownPause();
   NET.gen=gen;NET.seed=seed;NET.inGame=true;NET.over=false;NET.pendingAdvance=null;NET.myAl=true;NET.myOut=false;NET.myWay=1;NET.recorded=false;NET.shots=0;NET.nk=0;NET.nkSeen={};NET.ff={};NET.tk=[];NET.lk=[];NET.lb=[0,0,0,0];NET.dm=new Array(MAX_MON).fill(0);
   runToken++;$('ceRank').textContent='';
   rigLights(true);
@@ -6619,7 +6675,7 @@ function startCoopRound(seed,gen,fl=0,carry=null,arrive='start'){
   if(!carry||carry.fresh)nemesisNewRun();
   NET.arrive=arrive==='back'?'back':'start';
   scoreBase=carry?{...carry.score}:{points:0,kills:0};NET.carry=null;checkpoint=null;sleepHint=false;wakeBannerT=wakeStingT=howlAt=-99;
-  worldSeed=seed;worldArrive=arriveMode(NET.arrive);buildMazeSeeded(seed);resetSurvivor(carry?carry.kit:null);
+  worldSeed=seed;worldArrive=arriveMode(NET.arrive);buildMazeSeeded(seed);resetSurvivor(wearOwned(carry?carry.kit:freshKit(),scoreBase.points));ownBegin();
   P.vel.set(0,0,0);P.velY=0;P.onGround=true;P.stamina=1;P.exhausted=false;camFX.reset();hitsReset();
   if(!carry){battery=1;elapsed=0;}else if(Number.isFinite(carry.elapsed))elapsed=carry.elapsed;danger=0;ambientT=14;$('flash').style.opacity=0;
   visited=new Uint8Array(W*W);
@@ -6658,7 +6714,7 @@ function coopRecord(){
 function coopLocalDone(how){
   const cause=heartCause;heartCause='';
   if(how==='dead'&&state!=='caught'&&tryGoDown(cause||'hurt'))return;
-  downDone(how);
+  downDone(how);ownNote(true);
   NET.myAl=how!=='dead';NET.myOut=how==='out'||how==='back';NET.myWay=how==='back'?-1:1;
   mouseDown=false;setLight(spot,0);setLight(bounce,0);setLight(fpTorchLight,0);setLight(muzzleLight,0);
   torch.visible=false;gun.visible=false;gunOut=false;$('flash').style.opacity=0;
@@ -6693,7 +6749,7 @@ function coopFinish(){
   coopShowEnd(title,text,false);
 }
 function coopShowEnd(title,text,hostGone){
-  state='coopEnd';NET.over=true;stopAudio();coopRecord();
+  state='coopEnd';NET.over=true;stopAudio();ownNote(true);coopRecord();
   if(droneGain)fadeTo(droneGain,0,2);
   $('ceTitle').textContent=title;$('ceTitle').className='title'+(title.startsWith('It found')||title.startsWith('Left')?' red':'');
   $('ceText').textContent=text;
@@ -6916,16 +6972,41 @@ $('ceAgain').addEventListener('click',()=>{if(anyPartner())hostStart();else $('c
 $('ceLeave').addEventListener('click',async()=>{await leaveRoom();openMenu();});
 
 /* ---------- player name + scoreboard ---------- */
-const LS_NAME='hollow.playerName',LS_SCORES='hollow.scores';
+const LS_NAME='hollow.playerName',LS_MOVED='hollow.wallet.moved',LS_SCORES='hollow.scores';
 function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
 function cookieGet(k){try{const m=document.cookie.match(new RegExp('(?:^|; )'+k.replace(/\./g,'\\.')+'=([^;]*)'));return m?decodeURIComponent(m[1]):null;}catch(e){return null;}}
 function cookieSet(k,v){try{document.cookie=k+'='+encodeURIComponent(v)+';max-age=31536000;path=/;SameSite=None;Secure';}catch(e){}}
 let playerName=lsGet(LS_NAME)||cookieGet(LS_NAME)||'';
-function setName(v){playerName=v;lsSet(LS_NAME,v);cookieSet(LS_NAME,v);$('whoName').textContent=v;renderBoards();}
+function setName(v){playerName=v;lsSet(LS_NAME,v);cookieSet(LS_NAME,v);$('whoName').textContent=v;whoShow();renderBoards();}
+// Whose row on the board is ours: a name keeps the identity of the browser that claimed it, on every device.
+// The shared board names nobody's browser: it gives a mark made from its id (boardMark in server.js), and this one makes the same.
+const boardId=()=>WALLET&&WALLET.uid||myId,isRunOf=(r,id)=>!!id&&(r.uid===id||r.uid==='b'+fnv(id));
 function fmtTime(sec){const m=Math.floor(sec/60),s=sec-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1);}
-function openNameScreen(){state='menu';$('playerName').value=playerName;$('nameErr').textContent='';showScreen('name');setTimeout(()=>$('playerName').focus(),30);}
-function openMenu(){state='menu';$('whoName').textContent=playerName||'Guest';showScreen('menu');renderBoards();updateContinue();}
+function openNameScreen(){state='menu';$('playerName').value=playerName;$('nameErr').textContent='';$('nameCodeRow').hidden=true;$('nameCode').value='';showScreen('name');setTimeout(()=>$('playerName').focus(),30);}
+function openMenu(){ownEnd();if(WALLET&&WALLET.status==='taken'){nameTaken();return;}WALLET?.refresh();state='menu';$('whoName').textContent=playerName||'Guest';showScreen('menu');renderBoards();updateContinue();}
+
+// Beside the name in the menu: the money it has, and the code that opens it on another device.
+function whoShow(){
+  const money=$('whoMoney'),on=!!WALLET&&!!playerName&&['mine','local'].includes(WALLET.status);
+  put(money,'hidden',!on);if(on)put(money,'text',fmtScore(WALLET.money));
+  const code=on&&WALLET.status==='mine'?WALLET.code:'';put($('whoCode'),'hidden',!code);if(!code)$('codeCard').hidden=true;put($('codeText'),'text',code.slice(0,4)+' '+code.slice(4));
+}
+function nameTaken(typed=playerName){openNameScreen();$('playerName').value=typed;askCode();}
+function askCode(){$('nameErr').textContent='That name is taken. If it is yours, type its code. You find it in the menu where you played before.';$('nameCodeRow').hidden=false;}
+// Who is playing. The first time a name is claimed here, what a run saved before names were kept still carried goes with it.
+async function ownEnter(name,code){
+  const r=await WALLET.enter(name,code);
+  if(r.ok&&!r.offline&&!lsGet(LS_MOVED)){
+    const s=WALLET.fresh&&!WALLET.playing?savedCampaign():null;lsSet(LS_MOVED,'1');
+    if(s){WALLET.set(Math.max(0,s.score.points-s.kit.spent),ownedIn(s.kit));WALLET.refresh();}
+  }
+  return r;
+}
+$('whoCode').addEventListener('click',()=>{const card=$('codeCard');card.hidden=!card.hidden;});
+$('codeCopy').addEventListener('click',()=>{const b=$('codeCopy');try{navigator.clipboard.writeText(WALLET.code).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500);},()=>{});}catch(e){}});
+addEventListener('pagehide',()=>{ownNote();WALLET?.leave();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){ownNote();WALLET?.leave();}else if(state==='menu')WALLET?.refresh();});
 
 let localScores=[];try{localScores=JSON.parse(lsGet(LS_SCORES)||'[]');if(!Array.isArray(localScores))localScores=[];}catch(e){localScores=[];}
 localScores=localScores.map(cleanRow).filter(Boolean);
@@ -6937,7 +7018,7 @@ let sharedRows=null,sharedState='loading',myId=null,canPost=null,lastMine=null,s
 // hitstop-scaled simulation dt), dopaShotBegin/dopaShotHit/dopaShotEnd (fire), dopaHurt (damagePlayer), dopaSnapshot.
 // The streak gets the live effects preference with every kill (a creation-time option would pin it).
 const chaos=HollowChaos.create(worldSeed),streak=HollowChaos.createStreak();
-const hud=HollowHUDFX.create({root:$('hud'),document,motion:preferences.motion,effects:preferences.effects,touch:dopaTouch()});
+const hud=HollowHUDFX.create({root:$('hud'),document,motion:preferences.motion,effects:preferences.effects,touch:dopaTouch(),caption:STORE?'Money':'Score'});
 const HITSTOP_SCALE=.08,EMERGENCY_RED=lin(0xff2414),SPARK_DOWN=new THREE.Vector3(0,-1,0),SPARK_CLEAR=2.2,coneTint=new THREE.Color();
 let hitstopT=0,chaosLive=false;
 // chaos.beacon(0..1), refreshed every simulation step. The atmosphere beacons read chaos.beacon(i) in updateAtmosphere.
@@ -7784,7 +7865,7 @@ function renderBoards(){
   const shared=sharedRows!==null;
   const all=(shared?sharedRows:localScores.map(cleanRow).filter(Boolean)).slice().sort(compareRuns);
   const me=nameKey(playerName);
-  const isMine=r=>!!me&&nameKey(r.name)===me&&(!shared||(!!myId&&r.uid===myId)||r.imported);
+  const isMine=r=>!!me&&nameKey(r.name)===me&&(!shared||isRunOf(r,boardId())||r.imported);
   // The player's best solo and best co-op runs are marked, and still listed when they fall outside the top ten.
   const mineAt=['solo','coop'].map(mode=>all.findIndex(r=>r.mode===mode&&isMine(r))).filter(i=>i>=0).sort((a,b)=>a-b);
   const myIdx=mineAt.length?mineAt[0]:-1;
@@ -7848,7 +7929,7 @@ async function recordRun(run,noteId){
   let text='';
   if(scoresCol&&myId&&canPost!==false){
     try{
-      const cur=sharedRows&&sharedRows.find(r=>r.uid===myId&&r.mode===row.mode&&nameKey(r.name)===nameKey(row.name)),kept=!!cur&&compareRuns(cur,row)<=0;
+      const cur=sharedRows&&sharedRows.find(r=>isRunOf(r,boardId())&&r.mode===row.mode&&nameKey(r.name)===nameKey(row.name)),kept=!!cur&&compareRuns(cur,row)<=0;
       let best=kept?cur:null;
       if(!kept||cur.name!==row.name){
         const send=kept?cur:row;
@@ -7918,7 +7999,7 @@ function snapshot(){return {
 window.HollowGame=Object.freeze({snapshot});
 // For liveupdate.js: whether a reload now would interrupt anything.
 window.HollowLive=Object.freeze({state:()=>state,inRoom:()=>!!(NET.g||NET.inGame||NET.joining)});
-if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('qa')==='1'){
+if(QA_PAGE){
   // Scripted scares stay off in QA sessions (they would move creatures under a test's feet) unless a test asks.
   scareAuto=false;dramaAuto=new URLSearchParams(location.search).get('drama')==='1';
   window.HollowTest=Object.freeze({
@@ -7953,11 +8034,11 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
       mag=weapons[k].mag;reserve=weapons[k].reserve;reloadT=0;fireT=.3;gunKick=0;flashT=0;semiFired=false;stowOwnedWeapons();
       return weaponDefs.filter((w,j)=>owned[j]).map(w=>w.id);},
     // Jumps straight onto floor `index` (a new layout, or `seed`'s), carrying the current kit.
-    floor:(index,seed)=>{if(NET.inGame)return;scoreBase=runScore();enterFloor(index,currentKit(),seed);showScreen(null);return floor;},
+    floor:(index,seed)=>{if(NET.inGame)return;ownPause();scoreBase=runScore();enterFloor(index,currentKit(),seed);showScreen(null);return floor;},
     // Connected levels, without the title card: onward through the way on, or back through the way in (the level left
     // is remembered, as in play). Return the floor arrived on.
-    onward:()=>{const to=nextFloor(floor);if(NET.inGame||to<0)return floor;LEVELS.remember(floor,snapshotLevel());scoreBase=runScore();enterFloor(to,currentKit(),0,'start');showScreen(null);return floor;},
-    back:()=>{const to=prevFloor(floor);if(NET.inGame||to<0)return floor;LEVELS.remember(floor,snapshotLevel());scoreBase=runScore();enterFloor(to,currentKit(),0,'back');showScreen(null);return floor;},
+    onward:()=>{const to=nextFloor(floor);if(NET.inGame||to<0)return floor;LEVELS.remember(floor,snapshotLevel());ownPause();scoreBase=runScore();enterFloor(to,currentKit(),0,'start');showScreen(null);return floor;},
+    back:()=>{const to=prevFloor(floor);if(NET.inGame||to<0)return floor;LEVELS.remember(floor,snapshotLevel());ownPause();scoreBase=runScore();enterFloor(to,currentKit(),0,'back');showScreen(null);return floor;},
     levels:()=>LEVELS.save(),
     // The Follower (nemesis.js): its state and what it has learned; follower('summon') brings it out now near the
     // survivor, follower('reset') forgets everything, follower('teach', tactic) counts a tactic as having worked,
@@ -7997,7 +8078,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchP
       if(cmd==='open'||cmd==='close')shopToggle(cmd==='open');else if(cmd==='buy')sold=storeBuy(arg);else if(cmd==='points'){streak.add(arg);showScore();}
       else if(cmd==='boss'){if(arg==='comes')bossComes();else bossFalls(kind);}
       shopHas();const offers={};for(const id in STORE.ITEMS)offers[id]={...STORE.offer(id,storeHas)};
-      return {open:shopOpen(),made:!!shop,hot:shop&&shop.hot,column:shop?shop.column:-1,purse:purse(),spent,score:runScore().points,offers,sold,bought:bought.map(b=>({...b})),spots:{...rideSpots},health:P.health,armor:P.armor};},
+      return {open:shopOpen(),made:!!shop,hot:shop&&shop.hot,column:shop?shop.column:-1,purse:purse(),wallet:WALLET&&{name:WALLET.name,money:WALLET.money,items:WALLET.items,status:WALLET.status,saved:WALLET.saved,code:WALLET.code},spent,score:runScore().points,offers,sold,bought:bought.map(b=>({...b})),spots:{...rideSpots},health:P.health,armor:P.armor};},
     // Feed the auto-quality governor `count` frames of `ms` each, starting a fresh window with no settle time.
     autoQualityFrames:(ms,count)=>{const n=finiteNumber(count,0,0,2000),dt=finiteNumber(ms,16,1,1000)/1000;autoMs=autoFrames=autoSettle=0;for(let i=0;i<n;i++)autoQuality(dt);return {quality:qualityLevel,renderScale,wardDetail:wardDetail.value,autoBest};},
     health:value=>{P.health=finiteNumber(value,100,0,100);damageT=0;},torch:value=>{torchOn=value;},
@@ -8075,7 +8156,7 @@ hall.traverse(o=>{if(o.isMesh){o.updateMatrix();o.matrixAutoUpdate=false;}});hal
 floor=0;resetSurvivor(freshKit());setHell();P.pos.set(PED.x-.85,0,PED.z);P.yaw=Math.PI/2;P.pitch=0;
 hideMonsters();state='menu';$('msg').style.opacity=0;msgTimer=0;
 applyQuality(qualityLevel);if(autoStart)applyQuality(autoStart[0],autoStart[1]);
-if(playerName){$('whoName').textContent=playerName;openMenu();}else openNameScreen();
+if(playerName){$('whoName').textContent=playerName;if(WALLET)ownEnter(playerName).then(r=>{if(r.taken&&state==='menu')nameTaken();});openMenu();}else openNameScreen();
 // The room this tab is in (sessionStorage): a refresh puts the survivor straight back.
 const LS_COOP='hollow.coop';
 function saveCoop(code,role){try{if(code)sessionStorage.setItem(LS_COOP,JSON.stringify({code,role}));else sessionStorage.removeItem(LS_COOP);}catch(e){}}

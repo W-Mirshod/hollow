@@ -47,6 +47,7 @@
   <link rel="preload" href="systems.js" as="script">
   <link rel="preload" href="difficulty.js" as="script">
   <link rel="preload" href="store.js" as="script">
+  <link rel="preload" href="wallet.js" as="script">
   <link rel="preload" href="creatures.js" as="script">
   <link rel="preload" href="plain/world.js" as="script">
   <link rel="preload" href="plain/light.js" as="script">
@@ -192,6 +193,7 @@
   </h1>
   <form id="nameForm" class="name-form" novalidate>
     <input id="playerName" class="line-input" name="playerName" maxlength="18" autocomplete="nickname" spellcheck="false" placeholder="Name" aria-label="Name" aria-describedby="nameErr">
+    <div id="nameCodeRow" hidden><input id="nameCode" class="line-input" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code" aria-label="The name's code" aria-describedby="nameErr"></div>
     <p class="err" id="nameErr" aria-live="polite"></p>
     <div class="big-list"><button type="submit" class="primary" id="nameSave">OK</button></div>
   </form>
@@ -229,7 +231,8 @@
     </form>
   </aside>
   <footer class="menu-foot">
-    <p class="who"><button type="button" class="link" id="changeName" aria-label="Change player name"><b id="whoName">Guest</b></button></p>
+    <p class="who"><button type="button" class="link" id="changeName" aria-label="Change player name"><b id="whoName">Guest</b></button><span id="whoMoney" title="Money" hidden></span><button type="button" class="link" id="whoCode" aria-controls="codeCard" hidden>Code</button></p>
+    <div class="code-card" id="codeCard" hidden><div><b id="codeText"></b><button type="button" class="plain" id="codeCopy">Copy</button></div><p>Type your name and this code on another device, and your money and guns are there too. Keep it to yourself.</p></div>
   </footer>
 </div>
 
