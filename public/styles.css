@@ -29,6 +29,8 @@ button { cursor: pointer; }
 button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--ember); outline-offset: 4px; }
 input, code { -webkit-user-select: text; user-select: text; }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: none; transition: filter 1s; touch-action: none; }
+/* The picture's own canvas after some losses of the graphics card (game.js, anotherView): behind #game, which keeps the pointer. */
+.view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; transition: filter 1s; pointer-events: none; }
 #grain { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .025; mix-blend-mode: screen; transition: opacity 4s; }
 #vignette { position: fixed; inset: 0; pointer-events: none; opacity: .28; transition: opacity 4s; background: radial-gradient(ellipse at center, transparent 42%, rgba(0, 0, 0, .38) 80%, rgba(0, 0, 0, .7) 100%); }
 #floorTint { position: fixed; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: color; }

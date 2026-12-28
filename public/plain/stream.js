@@ -243,14 +243,14 @@
 
   const tiersOf = P => P.limits ? Object.freeze(Object.fromEntries(Object.entries(TIERS).map(([k, t]) => [k, Object.freeze({ ...t, ...P.limits[k] })]))) : TIERS;
   function stream(P, env) {
-    const { THREE, TSL, renderer, scene, land, live = null } = env, TIER = P.TIERS, NAME = P.id;
+    const { THREE, TSL, scene, land, live = null } = env, TIER = P.TIERS, NAME = P.id;
     const { Fn, attribute, positionGeometry, normalLocal, positionLocal, uv, vec2, vec3, vec4, ivec2, float, int, mix, sin, cos, smoothstep, texture, textureLoad, varying, uniform, time, length, exp, output, fract, floor, instanceIndex, drawIndex } = TSL;
     const group = new THREE.Group(); group.name = NAME;
     let quality = TIER[env.quality] ? env.quality : 'high', tier = TIER[quality], world = null, loaded = false, loading = null;
     const origin = new THREE.Vector3();              // the local origin all instances are measured from (whole kilometres and a bit)
     const eyeU = uniform(new THREE.Vector3()), night = uniform(0);
     const wrap = uniform(new THREE.Vector2());       // the local origin inside the 1024 m window the masks and ground repeat in (always 0: it moves by whole windows)
-    let webgpu = true;                               // set once the renderer is up (load)
+    let renderer = env.renderer, webgpu = true;      // (webgpu: set once the renderer is up, load(); another renderer: P.anew, below)
 
     // The sun's shadow for such a world (light.shadow.filterNode): three looks for a pixel in place of the engine's five, on a
     // triangle turned for each pixel by one angle. null: the engine's own.
@@ -644,12 +644,14 @@
     // being written it is not told that this is a batch (tell()).
     let telling = { on: true };
     function tell() {
-      const proto = THREE.NodeMaterial.prototype; if (proto.setupPosition.plain) { telling = proto.setupPosition.plain; return; }
+      teach(); const proto = THREE.NodeMaterial.prototype; if (proto.setupPosition.plain) { telling = proto.setupPosition.plain; return; }
       const was = proto.setupPosition, state = { on: true };
       proto.setupPosition = function (builder) { if (!builder.object || !builder.object.isPlainBatch) return was.call(this, builder); state.on = false; try { return was.call(this, builder); } finally { state.on = true; } };
       proto.setupPosition.plain = telling = state;
-      // WebGL2: the same call with a count of instances for each draw (three only knows one instance a draw), or, where the
-      // extension is missing, one plain instanced draw after the other.
+    }
+    // WebGL2: the same call with a count of instances for each draw (three only knows one instance a draw), or, where the
+    // extension is missing, one plain instanced draw after the other. (every renderer has to be told)
+    function teach() {
       const B = renderer.backend.bufferRenderer;
       if (B && B.renderMultiDraw && !B.plain) {
         B.plain = true; const multi = B.renderMultiDraw, single = B.render;
@@ -1263,10 +1265,18 @@
     // Things of the kit that something else moves (the gate's leaves): [{ part, x, z, y, yaw, s }], all within 500 m of the
     // first. Call it again when one has moved: it costs what a refill costs, a fifth of a millisecond.
     function move(list) { movers = list || []; moverPack = null; dirty = true; }
+    // The browser dropped the graphics card and the game has another renderer. The masks' and the lamps' windows were filled
+    // whole only once and then changed on the card alone (lay()), so everything round the survivor is laid once more; and
+    // what was made for the one kind of card is no use to the other.
+    const done = P.anew(async r => {
+      renderer = r; if (loading) await loading; if (!loaded || gone) return; teach();
+      if (webgpu !== (r.backend.isWebGPUBackend === true)) { loading = null; await load(); }
+      const laid = !fresh; if (world && loaded) use(world); if (world && loaded && laid) fill({ x: see.x, y: see.y, z: see.z }, { x: see.fx, y: see.fy, z: see.fz });
+    });
     // The level is left: every buffer and picture of the world goes, and the worker with it.
     let gone = false;
     function free() {
-      gone = true; if (maker && !maker.dead) maker.end(); world = null; if (loading && !loaded) return;
+      gone = true; done(); if (maker && !maker.dead) maker.end(); world = null; if (loading && !loaded) return;
       for (const m of [...meshes, first, lamps && lamps.mesh]) if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
       for (const m of made) m.dispose();
       for (const t of [...pictures, maskA, maskB, ...patch, lightA, lightB, ...(spot || []), things && things.isTexture ? things : null, alone]) if (t) t.dispose();

@@ -45,6 +45,7 @@ if(autoStart){qualityLevel=autoStart[0];renderScale=autoStart[1];}
 
 /* ---------- renderer ---------- */
 const canvas=$('game');
+let view=canvas;   // the canvas the picture is on: another one after some losses of the graphics card (anotherView)
 // boot.mjs creates and initialises the WebGPURenderer (WebGPU, or its WebGL2 backend) before this script runs.
 let renderer=window.HollowRenderer;
 function configureRenderer(){
@@ -2367,7 +2368,7 @@ function setHell(){
   if(isCity())cityLevel().show();else cityWorld?.hide();
   leaveWorlds();weatherArrive();
   if(ownWorld()){levelWarmUntil=0;curtain=!!openLevel();setTimeout(warmLevel,0);}else curtain=false;
-  canvas.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
+  view.style.filter='none';$('grain').style.opacity=preferences.effects?.027:0;$('vignette').style.opacity=.6;
   if(blackout)blackout.reset();
   torchOn=TORCH&&!openLevel();torch.visible=false;gunOut=true;gun.visible=true;
 }
@@ -2969,28 +2970,62 @@ function pauseReadout(){
 }
 function pause(){if(state==='pause')return;if(!NET.inGame)settleQuality();audioPause();prevState=state;state='pause';gateSound();releaseInput();$('pauseLede').textContent=NET.inGame?(partners().length>1?'Your partners’ game continues. Shelter before pausing.':'Your partner’s game continues. Shelter before pausing.'):'Take a breath. The world is paused.';$('pauseRoom').hidden=!NET.g;$('pauseRoomCode').textContent=NET.g?NET.code:'';{const n=partners().length,d=NET.g&&NET.g.direct?NET.g.direct():0,rl=NET.g&&NET.g.relayed?NET.g.relayed():0,el=$('pauseLink');el.textContent=!NET.g||!n?'':d>=n?(rl?'Relay link (UDP)':'Direct link'):'Through the server';el.classList.toggle('slow',!!n&&d<n);}pauseReadout();showScreen('pause');if(document.pointerLockElement)try{document.exitPointerLock();}catch(e){}}
 addEventListener('resize',()=>{renderRequested=true;renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
-// A lost GPU device (WebGPU) or WebGL context pauses play; the renderer is rebuilt on the same canvas once the
-// device is back, because WebGPURenderer cannot restore a lost backend itself.
-let graphicsDown=false;
-function graphicsLost(){if(graphicsDown)return;graphicsDown=true;if(['play','spect'].includes(state))pause();showMsg('…',6);}
+// A browser may drop all that a page has on the graphics card: its driver starts again, the computer wakes up, or, in
+// Safari on a Mac, the browser's own graphics process is late or ends. Play pauses, an open world goes behind its curtain
+// and another renderer takes over, because WebGPURenderer cannot restore a lost backend itself. What is in memory goes to
+// the card again by itself; what lay there alone is had again by whoever let it go (HollowPlain.renew). Nothing is drawn
+// until all of it is back, so the picture is the one from before.
+let graphicsDown=false,graphicsBack=null,lossTimer=0;
+function graphicsLost(){
+  if(graphicsDown)return;graphicsDown=true;if(['play','spect'].includes(state))pause();showMsg('…',6);
+  if(ownWorld()&&state!=='menu')curtain=!!openLevel();
+  // (a WebGL context that the browser does not give back by itself: a new canvas gets a new one)
+  if(!renderer.backend.isWebGPUBackend)lossTimer=setTimeout(()=>restoreGraphics(true),8000);
+}
 // Replaces three's default handler (a console error, then no more renders): the game pauses and recovers instead.
 function watchDevice(r){r.onDeviceLost=info=>{r._isDeviceLost=true;if(r!==renderer)return;console.warn('[The Hollow] Graphics device lost:',info&&info.message);graphicsLost();if(info&&info.api==='WebGPU')restoreGraphics();};}
-async function restoreGraphics(){
-  if(!graphicsDown||typeof window.HollowCreateRenderer!=='function')return;
-  const old=renderer;
-  try{
-    const next=await window.HollowCreateRenderer({forceWebGL:!old.backend.isWebGPUBackend});
-    renderer=window.HollowRenderer=next;window.HollowBackend=next.backend.isWebGPUBackend?'webgpu':'webgl2';
-    configureRenderer();watchDevice(next);graphicsDown=false;renderRequested=true;
-    if(fx){try{fx.dispose();}catch(e){}createPostFX();}if(atm)atm.prewarm();
-    // A restored WebGL context is shared with the new renderer and the old objects died with it: only a lost
-    // WebGPU device is released explicitly.
-    old.setAnimationLoop(null);if(old.backend.isWebGPUBackend)old.dispose().catch(()=>{});
-  }catch(error){console.warn('[The Hollow] Graphics could not be restored:',error);showMsg('↻',8);}
+// Another canvas to draw on, right behind the first, which keeps the pointer and the clicks: a canvas stays with the kind
+// of graphics it began with.
+function anotherView(){
+  const c=document.createElement('canvas');c.setAttribute('aria-hidden','true');c.className='view';canvas.before(c);
+  if(view===canvas)canvas.style.opacity=0;else view.remove();watchContext(c);return view=c;
 }
-watchDevice(renderer);
-canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();graphicsLost();});
-canvas.addEventListener('webglcontextrestored',()=>{restoreGraphics();});
+function watchContext(c){
+  c.addEventListener('webglcontextlost',event=>{event.preventDefault();if(c===view)graphicsLost();});
+  c.addEventListener('webglcontextrestored',()=>{if(c===view)restoreGraphics();});
+}
+const pauseFor=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// Safari gives a page no WebGPU any more once its graphics process has ended, only WebGL. (A browser that is just starting
+// that process again needs a moment.)
+async function anyWebGPU(){for(let i=0;i<4;i++){if(i)await pauseFor(500);try{if(await navigator.gpu.requestAdapter({powerPreference:'high-performance'}))return true;}catch(e){}}return false;}
+function restoreGraphics(fresh=false){
+  if(!graphicsDown||typeof window.HollowCreateRenderer!=='function')return null;
+  return graphicsBack=graphicsBack||bringBack(fresh).catch(error=>{
+    console.warn('[The Hollow] Graphics could not be restored:',error);showMsg('↻',8);
+    if(!fresh)lossTimer=setTimeout(()=>restoreGraphics(true),3000);
+  }).finally(()=>{graphicsBack=null;});
+}
+async function bringBack(fresh){
+  clearTimeout(lossTimer);
+  const old=renderer,webgpu=!!old.backend.isWebGPUBackend&&await anyWebGPU();
+  if(fresh||webgpu!==!!old.backend.isWebGPUBackend)anotherView();
+  const next=await window.HollowCreateRenderer({forceWebGL:!webgpu,canvas:view});
+  // A restored WebGL context is shared with the new renderer and the old objects died with it: only a lost
+  // WebGPU device is released explicitly.
+  old.setAnimationLoop(null);if(old.backend.isWebGPUBackend)await Promise.race([old.dispose().catch(()=>{}),pauseFor(1000)]);
+  // The worlds were handed the old one when they were made: what they still ask it, the new one answers.
+  for(const k of ['getDrawingBufferSize','getMaxAnisotropy','copyTextureToTexture','compileAsync','initTexture'])old[k]=(...a)=>next[k](...a);
+  Object.defineProperty(old,'domElement',{configurable:true,get:()=>next.domElement});
+  renderer=window.HollowRenderer=next;window.HollowBackend=next.backend.isWebGPUBackend?'webgpu':'webgl2';
+  configureRenderer();watchDevice(next);levelWarmToken++;warmEnd?.();curtainBusy=false;
+  await window.HollowPlain?.renew?.(next);
+  if(fx){try{fx.dispose();}catch(e){}}createPostFX();
+  scene.traverse(o=>{if(o.isLight&&o.castShadow&&o.shadow)o.shadow.needsUpdate=true;});
+  graphicsDown=false;renderRequested=true;if(state==='menu')warmed=false;
+  // (as on the way into the level: all that may be drawn is made ready behind the curtain, which opens then)
+  if(state!=='menu'&&ownWorld())await warmLevel();else if(atm)atm.prewarm();
+}
+watchDevice(renderer);watchContext(canvas);
 // scale: an auto-quality render scale; without it (a settings change, or startup) auto starts again from the top rung.
 function applyQuality(level,scale){
   if(!Object.prototype.hasOwnProperty.call(qualityProfiles,level))return;renderRequested=true;const profile=qualityProfiles[level];renderScale=scale||profile.ratio;
@@ -5268,16 +5303,16 @@ function killPost(u){
 // Without the post pipeline the kill grades the canvas itself: drained, hardened, blurred, and warped by a scream.
 function killCss(f){
   const a=preferences.effects&&preferences.motion?Math.min(1,f.aberr):0,b=Math.min(1,f.blur)*(preferences.motion?1:.3);
-  canvas.style.filter=`saturate(${(1-.8*f.desat).toFixed(3)}) contrast(${(1+.25*f.red).toFixed(3)})${b>.02?` blur(${(b*2.5).toFixed(2)}px)`:''}`;
-  canvas.style.transform=a>.02?`scale(${(1+.05*a).toFixed(3)}) skew(${(a*1.6*Math.sin(t*41)).toFixed(2)}deg,${(a*.9*Math.sin(t*33)).toFixed(2)}deg)`:'';
+  view.style.filter=`saturate(${(1-.8*f.desat).toFixed(3)}) contrast(${(1+.25*f.red).toFixed(3)})${b>.02?` blur(${(b*2.5).toFixed(2)}px)`:''}`;
+  view.style.transform=a>.02?`scale(${(1+.05*a).toFixed(3)}) skew(${(a*1.6*Math.sin(t*41)).toFixed(2)}deg,${(a*.9*Math.sin(t*33)).toFixed(2)}deg)`:'';
 }
 function killEnd(){
   if(!kill.on)return;
   kill.on=false;kill.hold=false;kill.faceSeen=false;killCam.stop();
   for(const o of kill.shadows)o.castShadow=true;kill.shadows.length=0;
   if(killFX)killFX.stop();if(killAudio)killAudio.stop(.35);
-  if(!(fx&&fx.enabled))canvas.style.filter='none';
-  canvas.style.transform='';
+  if(!(fx&&fx.enabled))view.style.filter='none';
+  view.style.transform='';
 }
 function killSkip(){if(state==='caught'&&kill.on&&killCam.skip())killEvents(killCam.pose);}
 addEventListener('pointerdown',()=>{if(state==='caught')killSkip();});
@@ -5422,7 +5457,7 @@ async function warmPlayPipelines(){
 // On arriving at the Eclipse, Blood Eclipse, Heart or City (once its models are in): one background compile of
 // everything the level may draw, under its own lights and exact postfx render target, without stalling frames while
 // models download.
-let levelWarmToken=0,levelWarmUntil=0;
+let levelWarmToken=0,levelWarmUntil=0,warmEnd=null;   // (warmEnd: puts away what the pass has set out, even if the pass itself never ends)
 // The Eclipse opens behind a curtain (#curtain, styles.css) until its world is there and two frames of everything it may
 // draw are done, so that no shape, shader or picture arrives late, in the middle of a fight.
 let curtain=false,curtainDown=false,curtainFrames=0,curtainDone=null,curtainBusy=false;
@@ -5433,7 +5468,7 @@ function stepCurtain(){
 }
 // Behind it only the pictures asked for here are drawn, each once the graphics chip is done with the one before: drawn
 // all the time while the world loads, they pile up on a slow chip, which then shows nothing for minutes.
-const behindCurtain=n=>new Promise(resolve=>{const over=setTimeout(()=>{curtainDone=null;resolve();},20000);curtainFrames=n;curtainDone=()=>{clearTimeout(over);resolve();};});
+const behindCurtain=n=>new Promise(resolve=>{const done=()=>{clearTimeout(over);resolve();},over=setTimeout(()=>{if(curtainDone===done)curtainDone=null;resolve();},20000);curtainFrames=n;curtainDone=done;});
 function curtainDrawn(){
   const queue=renderer.backend?.device?.queue;curtainFrames--;
   if(queue?.onSubmittedWorkDone){curtainBusy=true;Promise.resolve().then(()=>queue.onSubmittedWorkDone()).catch(()=>{}).then(()=>{curtainBusy=false;});}   // (asked once this picture is sent, right after this frame)
@@ -5461,9 +5496,10 @@ async function warmLevel(){
     const undo=typeof world.prewarm==='function'?world.prewarm():null,loot=openLevel()?showLoot():null;
     if(weather)weather.prewarm(true);
     const covered=curtainDown,effects=on=>{gore.prewarm(on);laserFX.prewarm(on);gunFx?.prewarm?.(on);if(on&&atm)atm.prewarm();};if(covered)effects(true);
+    let out=true;const end=warmEnd=()=>{if(!out)return;out=false;if(undo)undo();if(loot)loot();if(weather)weather.prewarm(false);if(covered)effects(false);renderRequested=true;};
     try{scene.updateMatrixWorld(true);levelWarmUntil=Math.max(levelWarmUntil,performance.now()+600);if(fx&&typeof fx.compile==='function')await fx.compile();else await renderer.compileAsync(scene,camera);
       await uploadPictures(token);levelWarmUntil=0;if(token===levelWarmToken&&curtainDown){if(atm)atm.prewarm();await behindCurtain(3);}}
-    finally{if(undo)undo();if(loot)loot();if(weather)weather.prewarm(false);if(covered)effects(false);renderRequested=true;}
+    finally{end();}
   }catch(e){console.warn('[The Hollow] level warm-up skipped:',e);}
   finally{if(token===levelWarmToken){levelWarmUntil=0;curtain=false;}}
 }
@@ -5482,7 +5518,7 @@ function updateAtmosphere(dt){
 // (#healthVignette stays the CSS injury frame).
 function hideCssPostOverlays(){
   for(const id of ['grain','vignette','danger','flash']){const s=$(id).style;if(s.opacity!=='0')s.opacity=0;}
-  if(canvas.style.filter!=='none')canvas.style.filter='none';
+  if(view.style.filter!=='none')view.style.filter='none';
 }
 function updatePostFX(dt){
   if(!fx)return;
@@ -5972,7 +6008,7 @@ function loop(){
   // The title screens are opaque. Nothing is drawn behind them until the warm-up has compiled the play pipelines
   // without blocking (it then asks for one frame); an earlier frame would compile them all while the menu froze.
   if(state==='menu'&&(warming||!warmed))return;
-  if(levelWarmUntil&&performance.now()<levelWarmUntil)return;
+  if(graphicsDown||levelWarmUntil&&performance.now()<levelWarmUntil)return;
   if(curtainDown){if(!curtainDone||curtainBusy||curtainFrames<=0)return;curtainDrawn();renderRequested=true;}
   if(['menu','pause','dead','win','coopEnd'].includes(state)&&!renderRequested&&lastRenderedState===state)return;
   renderRequested=false;lastRenderedState=state;

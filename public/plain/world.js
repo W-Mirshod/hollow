@@ -91,6 +91,13 @@
     const s = script(); if (rules && s && !SHARED.includes(s)) { SHARED.push(s); for (const P of REALMS.values()) P.FILES.splice(SHARED.length - 1, 0, s); }
     TOOLS.push(make); for (const P of REALMS.values()) Object.assign(P, make(P));
   }
+  // A browser may drop everything a page has on the graphics card, and the game then makes another renderer (game.js,
+  // restoreGraphics). What is in memory goes over to it by itself. Whoever lets something go once it lies on the card, or
+  // changes it there alone, says here how to have it again: anew(fn) -> what takes that back; renew(renderer) resolves when
+  // all of them have it.
+  const KEEPERS = new Set(), anew = fn => { KEEPERS.add(fn); return () => KEEPERS.delete(fn); };
+  TOOLS.push(() => ({ anew }));
+  const renew = renderer => Promise.all([...KEEPERS].map(async fn => { try { await fn(renderer); } catch (e) { console.warn('[The Hollow] could not be had again:', e); } }));
 
   /* ================================================================ a realm: one world and all that is particular to it */
   // def:
@@ -710,7 +717,7 @@
     }
   });
   Object.assign(plain, {
-    realm, realms: REALMS, tool, bare() { caches = false; }, SIZE: 10240, CENTRE: Object.freeze({ x: 0, z: 0 }) /* the altar */, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
+    realm, realms: REALMS, tool, anew, renew, bare() { caches = false; }, SIZE: 10240, CENTRE: Object.freeze({ x: 0, z: 0 }) /* the altar */, START: Object.freeze({ x: 0, z: 128, yaw: 0 }), GATE, CROWN, CROWN_LENGTH: CROWN_RING.length,
     crownDepth: CROWN_RING.depth, crownNormal: CROWN_RING.normal, crownAt: CROWN_RING.at
   });
 
