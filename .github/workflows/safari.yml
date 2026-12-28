@@ -55,3 +55,4 @@ jobs:
         with:
           name: ${{ matrix.pictures }}-${{ matrix.turn }}
           path: out
+# (now with flat values taken from the first corner)
