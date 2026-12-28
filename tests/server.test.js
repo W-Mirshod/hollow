@@ -9,7 +9,7 @@ const http = require('node:http');
 const zlib = require('node:zlib');
 const { once } = require('node:events');
 const { WebSocket } = require('ws');
-const { createGameServer } = require('../server');
+const { createGameServer, boardMark } = require('../server');
 
 async function fixture(t, options = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'hollow-server-test-'));
@@ -287,7 +287,7 @@ test('the scoreboard answers unchanged polls with 304 and a new ETag after every
   const changed = await fetchRaw(f, '/api/scores', { 'If-None-Match': first.headers.etag });
   assert.equal(changed.status, 200);
   assert.notEqual(changed.headers.etag, plain.headers.etag);
-  assert.ok(JSON.parse(changed.body).some(run => run.uid === 'newcomer_01'));
+  assert.ok(JSON.parse(changed.body).some(run => run.uid === boardMark('newcomer_01')));
 });
 
 test('rejects traversal, escaping symlinks, hidden files and malformed URLs without crashing', async t => {
@@ -366,11 +366,11 @@ test('scoreboard sanitizes names, keeps the best time and supports twelve kills'
   await f.score({ ...validScore, name: 'Alice Pilot', time: 55.11, kills: 100 });
   await f.score({ ...validScore, uid: 'player_002', time: 40, kills: -3 });
   records = (await f.request('/api/scores')).json();
-  assert.deepEqual(records.map(record => [record.uid, record.time, record.kills]), [['player_002', 40, 0], ['player_001', 55.1, 12]]);
+  assert.deepEqual(records.map(record => [record.uid, record.time, record.kills]), [[boardMark('player_002'), 40, 0], [boardMark('player_001'), 55.1, 12]]);
   // Another name on the same browser is another player and keeps its own entry.
   await f.score({ ...validScore, name: 'Sibling', time: 300, kills: 1 });
   records = (await f.request('/api/scores')).json();
-  assert.deepEqual(records.map(record => [record.uid, record.name, record.time]), [['player_002', 'Explorer', 40], ['player_001', 'Alice Pilot', 55.1], ['player_001', 'Sibling', 300]]);
+  assert.deepEqual(records.map(record => [record.uid, record.name, record.time]), [[boardMark('player_002'), 'Explorer', 40], [boardMark('player_001'), 'Alice Pilot', 55.1], [boardMark('player_001'), 'Sibling', 300]]);
 });
 
 test('runs that end in the ward and co-op runs are recorded for every player', async t => {
@@ -424,7 +424,7 @@ test('prototype-like player IDs are ordinary, isolated records', async t => {
   assert.equal((await f.score({ ...validScore, uid: '__proto__' })).status, 200);
   assert.equal((await f.score({ ...validScore, uid: 'constructor', time: 110 })).status, 200);
   const records = (await f.request('/api/scores')).json();
-  assert.deepEqual(records.map(record => record.uid), ['constructor', '__proto__']);
+  assert.deepEqual(records.map(record => record.uid), ['constructor', '__proto__'].map(boardMark));
   assert.equal({}.time, undefined);
 });
 
@@ -481,8 +481,8 @@ test('older per-browser score files load as solo escapes alongside newer records
   } });
   const records = (await f.request('/api/scores')).json();
   assert.deepEqual(records, [
-    { uid: 'player_001', name: 'Veteran', mode: 'solo', partner: '', escaped: true, time: 50, kills: 3, score: 0, at: 1 },
-    { uid: 'player_002', name: 'Guest', mode: 'coop', partner: 'Host', escaped: false, time: 20, kills: 1, score: 120, at: 2 }
+    { uid: boardMark('player_001'), name: 'Veteran', mode: 'solo', partner: '', escaped: true, time: 50, kills: 3, score: 0, at: 1 },
+    { uid: boardMark('player_002'), name: 'Guest', mode: 'coop', partner: 'Host', escaped: false, time: 20, kills: 1, score: 120, at: 2 }
   ]);
   await f.score({ uid: 'player_001', name: 'Veteran', time: 45, kills: 4, score: 150 });
   await f.app.close();

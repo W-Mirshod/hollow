@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {boardMark}=require('../server');
 
 // Every finished run reaches the shared scoreboard on the main screen: solo and co-op, escaped or fallen, with its score.
 test.setTimeout(300000);
@@ -33,7 +34,7 @@ const summary=r=>[(r.escaped?'escaped in ':'lasted ')+fmtTime(r.time),r.score?fm
 
 // A board lists what the server ranks: the top ten, then the player's own best runs below a gap.
 async function expectBoard(board,api,uid){
-  const ranked=api.map((r,i)=>({...r,rank:i+1})),mine=ranked.filter(r=>r.uid===uid);
+  const ranked=api.map((r,i)=>({...r,rank:i+1})),mine=ranked.filter(r=>r.uid===boardMark(uid));
   const listed=[...ranked.slice(0,10),...mine.filter(r=>r.rank>10)],rows=board.locator('.boardList li:not(.gap)');
   await expect(board.locator('.boardScope')).toHaveText('All players');
   await expect(rows.locator('.rk')).toHaveText(listed.map(r=>String(r.rank)));
@@ -76,7 +77,7 @@ test('a solo run that ends in the ward goes on the main-screen scoreboard with i
   await soloDeath(page);
   await expect(page.locator('#dead')).toBeVisible();
   await expect(page.locator('#deadRank')).toHaveText(`Score ${fmtScore(kill.points)}. New personal best, posted to the board.`);
-  const api=await scores(page),best=api.find(r=>r.uid===uid);
+  const api=await scores(page),best=api.find(r=>r.uid===boardMark(uid));
   expect(best).toMatchObject({name,mode:'solo',partner:'',escaped:false,score:kill.points,kills:1});
   expect(best.time).toBeGreaterThan(0);
   await expectBoard(page.locator('#dead .board'),api,uid);
@@ -89,7 +90,7 @@ test('a solo run that ends in the ward goes on the main-screen scoreboard with i
   await soloDeath(page);
   await expect(page.locator('#deadRank')).toHaveText(`Score 0. Your best run is still: ${summary(best)}.`);
   const after=await scores(page);
-  expect(after.find(r=>r.uid===uid)).toEqual(best);
+  expect(after.find(r=>r.uid===boardMark(uid))).toEqual(best);
   await expectBoard(page.locator('#dead .board'),after,uid);
 });
 
@@ -148,8 +149,8 @@ test('both co-op partners’ runs go on the scoreboard, marked co-op with each o
       await expect(page.locator('#ceRank')).toHaveText(`Score ${fmtScore(score)}. New personal best, posted to the board.`);
     }
     const api=await scores(hostPage);
-    expect(api.find(r=>r.uid===host.uid)).toMatchObject({name:host.name,mode:'coop',partner:guest.name,escaped:false,score:streak.points,kills:1});
-    expect(api.find(r=>r.uid===guest.uid)).toMatchObject({name:guest.name,mode:'coop',partner:host.name,escaped:false,score:0,kills:0});
+    expect(api.find(r=>r.uid===boardMark(host.uid))).toMatchObject({name:host.name,mode:'coop',partner:guest.name,escaped:false,score:streak.points,kills:1});
+    expect(api.find(r=>r.uid===boardMark(guest.uid))).toMatchObject({name:guest.name,mode:'coop',partner:host.name,escaped:false,score:0,kills:0});
     for(const [page,player] of [[hostPage,host],[guestPage,guest]]){
       await expectBoard(page.locator('#coopEnd .board'),api,player.uid);
       await page.locator('#ceLeave').click();await expect(page.locator('#menu')).toBeVisible();

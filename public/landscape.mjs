@@ -284,11 +284,9 @@ export function create(o = {}) {
       // r: half the box across the sun; tall: half its height (by default r). Ground within r of the point covers
       // only r * sin(elevation) of the height seen from a low sun, so a low sun needs far less than r (sharper texels).
       set(mapSize, r, tall = r) {
-        if (mapSize !== size) {
-          light.shadow.mapSize.set(mapSize, mapSize);
-          if (light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; }
-          size = mapSize;
-        }
+        // (The picture itself stays the light's: it takes its new size when it is next drawn. All levels share one light, and the
+        // surfaces of the next one ask for that picture: take it away here and they are built without any light at all.)
+        if (mapSize !== size) { light.shadow.mapSize.set(mapSize, mapSize); light.shadow.needsUpdate = true; size = mapSize; }
         range = r; height = tall; cam.left = -r; cam.right = r; cam.top = tall; cam.bottom = -tall;
         cam.near = opts.near ?? 1; cam.far = opts.far ?? 420; cam.updateProjectionMatrix();
       },

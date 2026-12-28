@@ -451,7 +451,7 @@
       node.setupShadow(builder); const { shadow } = sun, by = node.shadowNode, placed = by.setupShadowPosition, one = float(1);
       if (!by.brisk) { by.brisk = true; by.setupShadowPosition = function (b) { if (!b.material.receivedShadowNode) placed.call(this, b); }; }
       m.receivedShadowNode = () => {
-        const at = place().toVar(), open = shadow.filterNode({ depthTexture: shadow.map.depthTexture, shadowCoord: at, shadow }), inside = at.x.greaterThanEqual(0).and(at.x.lessThanEqual(1)).and(at.y.greaterThanEqual(0)).and(at.y.lessThanEqual(1)).and(at.z.lessThanEqual(1));
+        const at = place().toVar(), open = shadow.filterNode({ depthTexture: by.shadowMap.depthTexture, shadowCoord: at, shadow }), inside = at.x.greaterThanEqual(0).and(at.x.lessThanEqual(1)).and(at.y.greaterThanEqual(0)).and(at.y.lessThanEqual(1)).and(at.z.lessThanEqual(1));
         return mix(one, inside.select(open, one), TSL.reference('intensity', 'float', shadow).setGroup(TSL.renderGroup));
       };
       return by;
