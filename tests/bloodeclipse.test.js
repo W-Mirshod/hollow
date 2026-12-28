@@ -253,7 +253,7 @@ test('its shadow slows the lens from tier 3 on, until it falls; at tier 4 it com
 
 test('a partner is shown its call and its second blow, and knows its health', () => {
   const tier = D.at(3), L = duel(tier, { at: [0, 202.2] }), told = [], g = B.play({ moment: ev => told.push(ev), tier: () => tier }), seen = new Set(); g.build(5, 'start', field()); g.guest(true); let n = 0, ts = 0; const show = () => { if (++n % 3 === 0) g.apply(JSON.parse(JSON.stringify(L.it.frame())), ts += .1); g.update(DT, { targets: [L.me], authoritative: false, tier }); if (g.boss) seen.add(g.boss.state); };
-  L.go(1, show); assert.equal(g.boss.max, tier.boss.hp); assert.equal(g.boss.stats.damage * tier.hurt, tier.boss.blow); L.it.hit(L.e, L.e.max * .6); L.go(9, show); L.me.z -= 6; L.e.state = 'hunt'; L.e.rushT = L.e.cool = 0; L.go(3, show); for (const s of ['attack', 'call', 'again', 'rush']) assert.ok(seen.has(s), s); assert.ok(told.some(v => v.type === 'boss' && v.what === 'call')); assert.ok(g.boss.attackN >= 2);
+  L.go(1, show); assert.equal(g.boss.max, tier.boss.hp); assert.ok(Math.abs(g.boss.stats.damage * tier.hurt - tier.boss.blow) < 1e-9); L.it.hit(L.e, L.e.max * .6); L.go(9, show); L.me.z -= 6; L.e.state = 'hunt'; L.e.rushT = L.e.cool = 0; L.go(3, show); for (const s of ['attack', 'call', 'again', 'rush']) assert.ok(seen.has(s), s); assert.ok(told.some(v => v.type === 'boss' && v.what === 'call')); assert.ok(g.boss.attackN >= 2);
   // Whoever takes the level over in the middle of a call goes on with it.
   L.e.raged = false; L.e.hp = L.e.max * .4; L.e.state = 'hunt'; L.go(.3, show); assert.equal(g.boss.state, 'call'); g.adopt(); for (let t = 0; t < 4; t += DT) g.update(DT, { targets: [L.me], tier }); assert.notEqual(g.boss.state, 'call');
 });

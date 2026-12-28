@@ -204,7 +204,7 @@ test('from the third level no light lasts: who stays long in one house loses its
 
 // A street to stand in, and what came and from where while one stood there.
 async function held(tier, seconds, more = {}) {
-  let seed = 4321; const random = Math.random; Math.random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  let seed = more.dice || 4321; const random = Math.random; Math.random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
   try {
     const m = await machine('me', { x: 0, y: 0, z: 60, yaw: 0 }, tier, !more.awake), { c } = m, met = new Map(); m.quality = more.quality || 'high'; close(m); more.start?.(m); let most = 0, near = 99;
     m.go(seconds, k => { let n = 0; for (const e of c.bodies()) { if (e.state === 'dead') continue; n++; if (!met.has(e.id) && e.type !== 'mimic') { met.set(e.id, { t: k / 30, x: e.pos.x - m.at.x, z: e.pos.z - m.at.z }); near = Math.min(near, Math.hypot(e.pos.x - m.at.x, e.pos.z - m.at.z)); } } most = Math.max(most, n); if (more.shoot && k % 45 === 0) { const e = c.enemies()[0]; if (e) c.hit(e, 99); } });
@@ -217,7 +217,10 @@ test('at the mast they come one by one on the first level and together on the la
   // (what the fuses called comes first: that is over after ten seconds)
   const runs = []; for (const t of T) runs.push(await held(t, 60, { start: calling, shoot: true })); for (const r of runs) assert.ok(r.met.length > 2, `only ${r.met.length} came`);
   for (const [i, r] of runs.entries()) { assert.ok(r.most <= T[i].most + 2, `${r.most} at once at ${i + 1}`); assert.ok(r.near > 10, `one ${r.near.toFixed(1)} m away`); }
-  const pairs = r => r.met.filter((a, i) => a.t > 10 && r.met.some((b, j) => j !== i && Math.abs(a.t - b.t) < .05)).length; const n = runs.map(pairs); assert.ok(n[0] === 0 && n.slice(1).every(v => v > 1), String(n));
+  const pairs = r => r.met.filter((a, i) => a.t > 10 && r.met.some((b, j) => j !== i && Math.abs(a.t - b.t) < .05)).length; const n = runs.map(pairs);
+  // (a minute holds only a few groups: three more nights of the later levels, thrown with other dice)
+  for (const dice of [11, 222, 3333]) for (let i = 1; i < T.length; i++) n[i] += pairs(await held(T[i], 60, { start: calling, shoot: true, dice }));
+  assert.ok(n[0] === 0 && n.slice(1).every(v => v > 1), String(n));
 });
 
 test('on the way there are half as many as in a big fight', async () => {

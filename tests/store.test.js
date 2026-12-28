@@ -29,18 +29,17 @@ test('a kill pays its price, more for the head, a long shot and a chain; a boss 
   const before = s.snapshot().points; s.add(1500); assert.equal(s.snapshot().points, before + 1500); assert.equal(s.snapshot().kills, 4, 'and is no kill of anybody');
 });
 
-test('every gun but the sidearm is for sale, once, and nothing heals', () => {
+test('every gun but the sidearm is for sale, once', () => {
   assert.deepEqual(guns.map(g => g.id).sort(), WEAPONS.map(w => w.id).filter(id => id !== 'pistol').sort());
   const sold = S.COLUMNS.flatMap(c => c.ids); assert.deepEqual([...sold].sort(), Object.keys(S.ITEMS).sort()); assert.equal(new Set(sold).size, sold.length); for (const c of S.COLUMNS) assert.ok(c.ids.length <= 6 && c.ids.length > 0, 'two digits reach everything');
-  for (const c of S.COLUMNS.slice(0, 4)) { const p = c.ids.map(id => S.ITEMS[id].price); assert.deepEqual(p, [...p].sort((a, b) => a - b), c.name); }
-  assert.ok(!Object.values(S.ITEMS).some(i => /health|medic|bandage/i.test(i.name + i.sort)));
+  for (const c of S.COLUMNS.slice(0, 5)) { const p = c.ids.map(id => S.ITEMS[id].price); assert.deepEqual(p, [...p].sort((a, b) => a - b), c.name); }
   for (const g of guns) { assert.ok(g.ammo < g.price && g.rounds > 0); assert.ok(g.say.length > 5); }
   assert.equal(S.CHEAPEST, Math.min(...guns.map(g => g.price)));
 });
 
 test('what one can carry is what the game lets one carry', () => {
   for (const [id, g] of Object.entries(ORD.GRENADES)) assert.equal(S.ITEMS[id].most, g.max, id);
-  assert.equal(S.ITEMS.laser.most, LASER.max); assert.equal(S.ITEMS.armor.most, LEVELS.eclipse.ARMOR);
+  assert.equal(S.ITEMS.laser.most, LASER.max); assert.equal(S.ITEMS.armor.most, LEVELS.eclipse.ARMOR); assert.equal(S.ITEMS.health.most, 100);
   assert.deepEqual(Object.values(S.ITEMS).filter(i => i.sort === 'ride').map(i => i.id).sort(), Object.keys(VEH.KINDS).sort());
   assert.deepEqual([...S.PICTURES].sort(), Object.values(S.ITEMS).filter(i => i.sort !== 'gun').map(i => i.id).sort(), 'each has its picture');
 });
@@ -54,13 +53,22 @@ test('what a press does: a gun, then its rounds, until it takes no more; never o
   o = S.offer('pickup', have({ purse: 5000, ride: id => id === 'pickup' ? 'No room here' : '' })); assert.equal(o.does, 'no'); assert.equal(o.why, 'No room here'); assert.ok(!S.sells(o)); assert.equal(S.offer('scout', have({ purse: 5000, ride: id => id === 'pickup' ? 'No room here' : '' })).does, 'buy'); assert.equal(S.offer('nothing', have()).does, 'no');
 });
 
-test('armour costs what the level asks, more on each', () => {
-  const costs = D.TIERS.map(t => S.offer('armor', have({ purse: 9000, plate: t.armor })).price); assert.deepEqual(costs, D.TIERS.map(t => t.armor)); for (let i = 1; i < 4; i++) assert.ok(costs[i] > costs[i - 1]);
-  assert.equal(S.offer('armor', have()).price, S.ITEMS.armor.price); assert.equal(S.offer('smg', have({ plate: 9 })).price, S.ITEMS.smg.price);
+test('health is for sale: whole again for one price, however little is missing; nothing when nothing is missing', () => {
+  const { health, armor } = S.ITEMS, hurt = n => have({ purse: health.price, count: id => id === 'health' ? n : 0 });
+  for (const n of [1, 40, 99.5]) { const o = S.offer('health', hurt(n)); assert.equal(o.does, 'buy'); assert.equal(o.price, health.price); assert.ok(S.sells(o)); }
+  assert.equal(S.offer('health', hurt(100)).does, 'full'); assert.ok(!S.sells(S.offer('health', hurt(100))));
+  assert.equal(S.offer('health', have({ purse: health.price - 1 })).need, 1); assert.ok(health.price < armor.price, 'it gives back what is missing, armour always a hundred');
   assert.equal(S.offer('armor', have({ purse: 9000, count: () => 40 })).does, 'buy', 'a cracked one is made whole');
+  assert.equal(S.COLUMNS.at(-1).ids[0], 'health', 'on top of its column');
 });
 
-test('whoever starts at the first level has nothing, later ones can buy a gun at once', () => {
-  assert.equal(D.TIERS[0].purse, 0); for (const t of [...D.TIERS.slice(1), D.PLAIN]) assert.ok(t.purse >= 1500 && t.purse % 100 === 0);
-  assert.ok(S.ITEMS.pickup.price <= S.bounty('colossus'), 'the way out of The Eclipse is a long one: its boss pays for a truck');
+test('a price is the same on every level: neither the store nor the table of levels has another', () => {
+  for (const t of [...D.TIERS, D.PLAIN]) assert.ok(!('armor' in t) && !('purse' in t), 'no level has a price or money of its own');
+  for (const id of Object.keys(S.ITEMS)) assert.equal(S.offer(id, have({ tier: 4, plate: 9, place: 4 })).price, S.ITEMS[id].price);
+});
+
+test('what one keeps takes many levels, what is used up a few minutes', () => {
+  const pays = l => S.MONSTERS[l].reduce((n, [k]) => Math.max(n, S.bounty(k)), 0), boss = pays('eclipse');
+  assert.ok(S.CHEAPEST <= boss, 'the first boss pays for the first gun'); assert.ok(S.ITEMS.minigun.price > 10 * boss);
+  for (const g of guns) assert.ok(g.ammo * 5 <= g.price, g.id);
 });

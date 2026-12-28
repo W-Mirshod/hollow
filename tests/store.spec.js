@@ -29,7 +29,7 @@ const line=page=>page.evaluate(()=>{
   const $=s=>document.querySelector(s),[,name,text]=$('.store-say').children,was=[name.textContent,text.textContent],goal=$('#objectiveText'),said=goal.textContent,on=new Set(),tops=new Set();
   const words=e=>{const out=[],walk=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);while(getComputedStyle(e).visibility!=='hidden'&&walk.nextNode()){const r=document.createRange();r.selectNode(walk.currentNode);out.push(...r.getClientRects());}return out.filter(b=>b.width>1);};
   goal.textContent='1/10 · Take the map from the bus · 10 m';
-  for(const [a,b] of [['No medicine for sale','You are healed when a boss is on its way'],...Object.values(HollowStore.ITEMS).flatMap(i=>[[i.name,i.say],[i.name,'12,000 more points']])]){
+  for(const [a,b] of [['Free health','when a boss is on its way'],...Object.values(HollowStore.ITEMS).flatMap(i=>[[i.name,i.say],[i.name,'80,000 more needed']])]){
     name.textContent=a;text.textContent=b;const mine=words($('.store-say'));tops.add($('.store-side').getBoundingClientRect().top);
     for(const e of [...document.querySelectorAll('.store-column h3, .store-tile'),$('.store-shut'),goal,$('#floorText')])
       if((e.matches('.store-tile')?[e.getBoundingClientRect()]:words(e)).some(r=>mine.some(m=>Math.min(m.right,r.right)-Math.max(m.left,r.left)>1&&Math.min(m.bottom,r.bottom)-Math.max(m.top,r.top)>1)))on.add(e.dataset.id||e.textContent);
@@ -37,7 +37,7 @@ const line=page=>page.evaluate(()=>{
   [name.textContent,text.textContent]=was;goal.textContent=said;return {on:[...on],tops:tops.size};
 });
 
-test('a run starts with an endless pistol and nothing lying about; every kill pays by its kind, a boss heals and pays; what was bought goes along',async({page})=>{
+test('a run starts with an endless pistol and nothing lying about; every kill pays by its kind, a boss heals and pays, the store heals for money; what was bought goes along',async({page})=>{
   test.setTimeout(420000);
   await ready(page,'Buyer');await start(page);
   const at=await now(page);expect(at).toMatchObject({score:0,purse:0,health:100,armor:0,gun:'pistol',floor:'L1',cars:[]});
@@ -46,13 +46,15 @@ test('a run starts with an endless pistol and nothing lying about; every kill pa
   // One of each kind close by, caught in a laser burst from the store: the easy one pays least, the big one most.
   for(const kind of ['zombie','burnt','maw']){
     const [dead,pays]=await page.evaluate(kind=>{
-      const T=HollowTest,E=T.eclipse();T.pose({x:0,z:6.5,yaw:0});T.store('points',750);T.store('buy','laser');
+      const T=HollowTest,E=T.eclipse();T.pose({x:0,z:6.5,yaw:0});T.store('points',HollowStore.ITEMS.laser.price);T.store('buy','laser');
       const e=E.debug.riser(kind,{x:0,z:6.5,yaw:0},3,5);T.advance(6);e.pos.x=0;e.pos.z=3;if(e.pos.y>2)e.pos.y=1;
       const was=T.store().score;T.action('laser',true);T.advance(1);return [!!e.dead,T.store().score-was];},kind);
     expect(dead,kind+' falls').toBe(true);expect(pays,kind+' pays').toBe(STORE.bounty(kind));
   }
   expect(STORE.bounty('zombie')).toBeLessThan(STORE.bounty('burnt'));expect(STORE.bounty('burnt')).toBeLessThan(STORE.bounty('maw'));expect(STORE.bounty('maw')).toBeLessThan(STORE.bounty('colossus'));
-  // Health comes with the boss and at no other time.
+  // Health is bought when some is missing, for the price on its tile; for nothing it comes with the boss and at no other time.
+  expect(await page.evaluate(()=>{const T=HollowTest;T.store('points',HollowStore.ITEMS.health.price+5);T.health(100);const whole=T.store('buy','health').sold;T.health(35);const sold=T.store('buy','health').sold,s=T.store();T.health(35);const poor=T.store('buy','health').sold;
+    return [whole.sold,whole.does,sold.sold,s.health,s.purse,poor.sold,poor.does,poor.need];})).toEqual([false,'full',true,100,5,false,'buy',STORE.ITEMS.health.price-5]);
   await page.evaluate(()=>{HollowTest.pose({x:0,z:2.6,yaw:0});HollowTest.eclipse().activate();HollowTest.health(35);});
   let boss=false;
   for(let i=0;i<90&&!boss;i++){
@@ -63,7 +65,7 @@ test('a run starts with an endless pistol and nothing lying about; every kill pa
   expect(boss,'The Congregation comes').toBe(true);await shot(page,'store-1-boss');
   expect(await page.evaluate(()=>{const T=HollowTest,E=T.eclipse(),was=T.store().score;E.hit([...E.enemies()].find(e=>!e.dead&&e.type==='colossus'),9999,null);T.advance(1);return T.store().score-was;})).toBe(STORE.bounty('colossus'));
   // On to the next level: the gun, the armour and what is left of the points go along, and it starts with full health.
-  await points(page,3000);const had=await page.evaluate(()=>{const T=HollowTest;for(const id of ['smg','armor','frag'])if(!T.store('buy',id).sold)throw new Error('not sold: '+id);T.health(20);return T.store().purse;});
+  await points(page,STORE.ITEMS.smg.price+STORE.ITEMS.armor.price+STORE.ITEMS.frag.price+700);const had=await page.evaluate(()=>{const T=HollowTest;for(const id of ['smg','armor','frag'])if(!T.store('buy',id).sold)throw new Error('not sold: '+id);T.health(20);return T.store().purse;});
   await page.evaluate(()=>{const g=HollowEclipse.GATE;HollowTest.eclipse().settle();HollowTest.pose({x:g.x,z:g.z-8});});
   await page.waitForFunction(()=>HollowGame.snapshot().floorCode==='L2',null,{timeout:150000});await playing(page);
   const there={floor:'L2',gun:'smg',armor:100,health:100,purse:had,frags:1};expect(await now(page)).toMatchObject(there);
@@ -74,19 +76,19 @@ test('a run starts with an endless pistol and nothing lying about; every kill pa
 
 test('B opens the store over the running game: the pointer and two digits buy, the survivor can walk, B and Pause close it',async({page})=>{
   test.setTimeout(240000);
-  await ready(page,'Buyer');await start(page);await points(page,2500);
+  await ready(page,'Buyer');await start(page);const money=STORE.ITEMS.shotgun.price+STORE.ITEMS.frag.price+700,comma=n=>String(n).replace(/\B(?=(\d{3})+$)/g,',');await points(page,money);
   await expect(page.locator('#store')).toBeHidden();
   await page.mouse.click(500,300);await page.waitForFunction(()=>document.pointerLockElement===document.getElementById('game'),null,{timeout:20000});
   await page.keyboard.press('b');await expect(page.locator('#store')).toHaveClass(/on/);
   // Nothing of the world behind it is blurred or stopped, and what it costs shows on every tile.
   expect(await page.evaluate(()=>[getComputedStyle(document.getElementById('store')).backdropFilter,HollowGame.snapshot().state])).toEqual(['none','play']);
-  await expect(page.locator(tile('shotgun')+' .store-price')).toHaveText('1,200');await expect(page.locator(tile('minigun'))).toHaveClass(/is-dear/);
+  await expect(page.locator(tile('shotgun')+' .store-price')).toHaveText(comma(STORE.ITEMS.shotgun.price));await expect(page.locator(tile('minigun'))).toHaveClass(/is-dear/);
   const from=await page.evaluate(()=>HollowGame.snapshot().simulationTime??HollowGame.snapshot().time);
   const box=await page.locator(tile('shotgun')).boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2,{steps:6});
   await expect.poll(()=>page.evaluate(()=>HollowTest.store().hot),{timeout:20000}).toBe('shotgun');await page.mouse.down();await page.mouse.up();
-  await expect.poll(async()=>(await now(page)).gun,{timeout:20000}).toBe('shotgun');expect((await now(page)).purse).toBe(1300);
+  await expect.poll(async()=>(await now(page)).gun,{timeout:20000}).toBe('shotgun');expect((await now(page)).purse).toBe(money-STORE.ITEMS.shotgun.price);
   // 5: the grenades; 3 there: a frag. Now it sells rounds for the shotgun, and the minigun says how much is missing.
-  await page.keyboard.press('5');await page.keyboard.press('3');await expect.poll(async()=>(await now(page)).purse,{timeout:20000}).toBe(1100);expect((await now(page)).frags).toBe(1);
+  await page.keyboard.press('5');await page.keyboard.press('3');await expect.poll(async()=>(await now(page)).purse,{timeout:20000}).toBe(700);expect((await now(page)).frags).toBe(1);
   await expect(page.locator(tile('shotgun')+' .store-note')).toContainText('rounds');await shot(page,'store-2-open');
   // In windows of every kind, a phone's and a tablet's too, the line at the top lies on none of what stands below it.
   const window0=page.viewportSize();
@@ -101,7 +103,7 @@ test('B opens the store over the running game: the pointer and two digits buy, t
   await page.keyboard.press('b');await expect(page.locator('#store')).toBeHidden();
   await page.keyboard.press('b');await expect(page.locator('#store')).toHaveClass(/on/);await page.evaluate(()=>HollowTest.pause());await expect(page.locator('#store')).toBeHidden();
   // A car is set down where there is room, out in front of whoever pays.
-  await page.locator('#resumeBtn').click();await playing(page);await points(page,4000);
+  await page.locator('#resumeBtn').click();await playing(page);await points(page,STORE.ITEMS.pickup.price);
   expect(await page.evaluate(()=>{HollowTest.pose({x:2,z:110,yaw:0});return HollowTest.store('buy','pickup').sold.sold;})).toBe(true);expect((await now(page)).cars).toEqual(['pickup']);
 });
 
@@ -109,12 +111,16 @@ test.describe('on a phone',()=>{
   test.use({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
   test('a tap on the score opens it, a tap on a gun buys it, a tap beside it closes it',async({page})=>{
     test.setTimeout(240000);
-    await ready(page,'Tapper');await start(page);await points(page,2500);
+    await ready(page,'Tapper');await start(page);const {smg,health}=STORE.ITEMS,money=smg.price+smg.ammo+health.price+50;await points(page,money);
     const tap=async selector=>{const r=await page.locator(selector).boundingBox();await page.touchscreen.tap(r.x+r.width/2,r.y+r.height/2);};
     await tap('.touch-store');await expect(page.locator('#store')).toHaveClass(/on/);await expect(page.locator('#touchControls')).toBeHidden();
-    await tap(tile('smg'));await expect.poll(async()=>(await now(page)).gun,{timeout:20000}).toBe('smg');expect((await now(page)).purse).toBe(2500-STORE.ITEMS.smg.price);
-    await tap(tile('smg'));await expect.poll(async()=>(await now(page)).purse,{timeout:20000}).toBe(2500-STORE.ITEMS.smg.price-STORE.ITEMS.smg.ammo);
-    await tap(tile('minigun'));await expect(page.locator('.store-say')).toContainText('more points');expect((await now(page)).gun).toBe('smg');await shot(page,'store-3-phone');
+    await tap(tile('smg'));await expect.poll(async()=>(await now(page)).gun,{timeout:20000}).toBe('smg');expect((await now(page)).purse).toBe(money-smg.price);
+    await tap(tile('smg'));await expect.poll(async()=>(await now(page)).purse,{timeout:20000}).toBe(money-smg.price-smg.ammo);
+    // Hurt, a tap on Health makes one whole; a second one costs nothing.
+    await page.evaluate(()=>HollowTest.health(28));await expect(page.locator(tile('health')+' .store-price')).toHaveText('2,000');await shot(page,'store-3-phone-hurt');
+    await tap(tile('health'));await expect.poll(async()=>(await now(page)).health,{timeout:20000}).toBe(100);expect((await now(page)).purse).toBe(50);
+    await expect(page.locator(tile('health')+' .store-price')).toHaveText('Full');await tap(tile('health'));expect((await now(page)).purse).toBe(50);
+    await tap(tile('minigun'));await expect(page.locator('.store-say')).toContainText('more needed');expect((await now(page)).gun).toBe('smg');await shot(page,'store-3-phone');
     await page.touchscreen.tap(422,260);await expect(page.locator('#store')).toBeHidden();await expect(page.locator('#touchControls')).toBeVisible();
   });
 });
@@ -131,7 +137,7 @@ test('co-op: each has points of their own, a car one buys stands there for both,
     await expect(page.locator('#coopStart')).toBeEnabled({timeout:30000});await page.click('#coopStart');
     for(const p of [page,mate]){await playing(p);await p.evaluate(()=>{HollowTest.silence();HollowTest.guard();});}
     await page.evaluate(()=>HollowTest.pose({x:2,z:110,yaw:0}));await mate.evaluate(()=>HollowTest.pose({x:-6,z:110,yaw:0}));
-    await points(mate,4000);expect((await now(page)).purse,'the host has none of them').toBe(0);
+    await points(mate,STORE.ITEMS.pickup.price);expect((await now(page)).purse,'the host has none of them').toBe(0);
     expect(await mate.evaluate(()=>HollowTest.store('buy','pickup').sold.sold)).toBe(true);
     await page.waitForFunction(()=>HollowTest.vehicles().length===1,null,{timeout:30000});
     const [mine,theirs]=await Promise.all([page,mate].map(p=>p.evaluate(()=>{const v=HollowTest.vehicles()[0];return [v.id,v.kind,Math.round(v.x),Math.round(v.z)];})));expect(theirs).toEqual(mine);

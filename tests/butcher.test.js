@@ -48,7 +48,7 @@ test('level 2: a pair comes with him, not from his side, and he gets up for whoe
   assert.ok(m.c.said.includes('HE CALLS THE OTHERS')); assert.equal(m.pack().length, 0, 'they were there before he howled'); m.go(1.4); const pack = m.pack(); assert.ok(pack.length > 0 && pack.length <= 2);
   for (const o of pack) { assert.ok(gap(o.pos, m.at) > 14, `one ${gap(o.pos, m.at).toFixed(0)} m off`); assert.ok(Math.cos(Math.atan2(o.pos.z - m.at.z, o.pos.x - m.at.x) - side) < .5, 'one came from his own side'); }
   // Shot while he howls, he goes on howling; brought down, he comes for the same one again, and calls nobody more.
-  assert.equal(e.state, 'call'); m.c.hit(e, 1); assert.equal(e.state, 'call'); m.go(1); assert.equal(e.state, 'hunt'); m.c.hit(e, 999); const from = gap(e.pos, m.at); m.go(K.down + 3.5); assert.equal(e.hp, Math.round(90 * .45)); assert.ok(e.state === 'hunt' || e.state === 'attack', e.state); m.go(3); assert.ok(gap(e.pos, m.at) < Math.max(3, from), 'he forgot them'); assert.ok(!states(m, 20).includes('call'));
+  assert.equal(e.state, 'call'); m.c.hit(e, 1); assert.equal(e.state, 'call'); m.go(1); assert.equal(e.state, 'hunt'); m.c.hit(e, 999); const from = gap(e.pos, m.at); m.go(K.down + 3.5); assert.equal(e.hp, Math.round(D.at(2).boss.hp * .45)); assert.ok(e.state === 'hunt' || e.state === 'attack', e.state); m.go(3); assert.ok(gap(e.pos, m.at) < Math.max(3, from), 'he forgot them'); assert.ok(!states(m, 20).includes('call'));
 });
 
 test('his blow: both chops count on who stands still, and who steps back from the first is out of the second', async () => {
@@ -90,6 +90,6 @@ test('level 4: at the mast he calls again and again, and never more than the tow
 
 test('a partner is shown it all, and carries it on when the host leaves', async () => {
   const host = await market(2, { others: 1 }), guest = await market(2, { others: 1, host: false, id: 'g1' }); let ts = 0; const both = (s, f) => { for (let k = 0; k < s * 10; k++) { if (f && f() === false) return true; host.go(.1); ts += .1; guest.c.apply(JSON.parse(JSON.stringify(host.c.frame())), ts); guest.go(.1); } return false; };
-  call(host); both(1); assert.ok(both(60, () => host.boss()?.state !== 'call')); both(.3); const e = host.boss(), g = guest.boss(); assert.equal(e.max, 126); assert.equal(g.state, 'call'); assert.equal(g.max, 126); assert.ok(guest.c.said.includes('THE BUTCHER') && guest.c.said.includes('HE CALLS THE OTHERS')); both(3);
+  call(host); both(1); assert.ok(both(60, () => host.boss()?.state !== 'call')); both(.3); const e = host.boss(), g = guest.boss(); const two = Math.round(D.at(2).boss.hp * 1.4); assert.equal(e.max, two); assert.equal(g.state, 'call'); assert.equal(g.max, two); assert.ok(guest.c.said.includes('THE BUTCHER') && guest.c.said.includes('HE CALLS THE OTHERS')); both(3);
   guest.host = true; guest.c.adopt('g1'); guest.list.shift(); guest.list[0].id = guest.id = 'me'; assert.equal(guest.c.bodies().filter(b => b.boss).length, 1); guest.go(5); assert.equal(guest.c.bodies().filter(b => b.boss).length, 1); assert.notEqual(guest.boss().state, 'call', 'the pair comes twice');
 });

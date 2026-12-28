@@ -11,18 +11,17 @@ The table is `public/difficulty.js`. Order now: 1 The Eclipse, 2 the night town,
 
 | | 1 Easy | 2 Advanced | 3 Hard | 4 Nearly impossible |
 | --- | --- | --- | --- | --- |
-| monsters out at once (more for each partner) | 8 | 10 | 13 | 16 |
+| monsters out at once (more for each partner) | 8 | 9 | 12 | 16 |
 | on a phone (never more than today) | 8 | 6 | 8 | 6, but the next come sooner |
 | how they come | one at a time, from one side | in pairs, front and back | groups of three, three sides | groups of up to five, all round |
 | rest after a big fight | 16 s | 10 s | 6 s | 3 s |
-| a hit takes, against today | 0.7 | 1 | 1.25 | 1.6 |
+| a hit takes, against the game before the levels | 0.7 | 0.8 | 1.1 | 1.6 |
 | and so much more with one, two, three partners | - | 30, 40, 45 % | 50, 67, 75 % | - |
-| armour in the store costs | 1,000 | 1,500 | 2,500 | 4,000 |
-| points for whoever starts a run there | none | 4,500 | 5,000 | 9,500 |
-| the boss: health, and one blow (of 100) | 60, 28 | 90, 42 | 140, 58 | 250, 80 |
+| the boss: health, and one blow (of 100) | 60, 28 | 75, 36 | 140, 58 | 250, 80 |
 | what the boss does | comes alone and slowly, gives you time | comes back for you, with a pair at its side | calls a group at half health, gets up sooner | calls groups again and again, hunts you to the way out |
 
-Health is not for sale and nothing that heals lies about: everybody is whole again as a level begins and as its boss comes, and at no other time.
+No price is in this table: whatever the store sells costs the same on every level (boss, 2026-12-28). A level is made harder or easier with the numbers above, never with a price.
+Health is for sale; nothing that heals lies about, and everybody is whole again, for nothing, as a level begins and as its boss comes.
 Rounds come from the store too; the pistol never runs out. (The older rules, `?store=0`, still lay out medicine and ammunition by `packs`, `heal`, `ammo` and `rounds`.)
 
 "Out at once" is for the big fights of a level (a ritual, the lens, the mast, a wave of the night). On the way between them a map keeps to about half of it.
