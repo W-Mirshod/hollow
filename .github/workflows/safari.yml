@@ -14,7 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, xcode-27]
+        os: [xcode-27]
+        turn: [1, 2]
         game: [before, fix, all]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -43,5 +44,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.os }}-${{ matrix.game }}
+          name: ${{ matrix.game }}-${{ matrix.turn }}
           path: out

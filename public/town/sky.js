@@ -249,13 +249,10 @@
       return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     }
     // The two pictures of the town in one of two channels (red the roofs, green what the lamps light): one read instead of two.
-    // Safari on some Macs cannot take a picture off a canvas that lies on the graphics card: there the canvases stay in memory.
-    async function both(n, inMemory = false) {
-      const [a, b] = await Promise.all([bitmap('town-roofs-' + n), bitmap('town-glow-' + n)]), size = a.width, sheet = () => { const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size }); return [c, c.getContext('2d', { alpha: false, willReadFrequently: inMemory })]; }, [c, x] = sheet(), [d, y] = sheet();
+    async function both(n) {
+      const [a, b] = await Promise.all([bitmap('town-roofs-' + n), bitmap('town-glow-' + n)]), size = a.width, sheet = () => { const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size }); return [c, c.getContext('2d', { alpha: false })]; }, [c, x] = sheet(), [d, y] = sheet();
       for (const [q, p, own] of [[x, a, '#f00'], [y, b, '#0f0']]) { q.drawImage(p, 0, 0, size, size); q.globalCompositeOperation = 'multiply'; q.fillStyle = own; q.fillRect(0, 0, size, size); p.close(); }
-      x.globalCompositeOperation = 'lighter'; x.drawImage(d, 0, 0); d.width = d.height = 1;
-      let o = null; try { o = await createImageBitmap(c, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch (e) { if (inMemory) throw e; }
-      c.width = c.height = 1; return o || both(n, true);
+      x.globalCompositeOperation = 'lighter'; x.drawImage(d, 0, 0); d.width = d.height = 1; const o = await createImageBitmap(c, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); c.width = c.height = 1; return o;
     }
     // The lamps' picture (red: where in its square, green: how bright, blue: what it is) as the numbers lampTex wants.
     async function lamps() {

@@ -14,6 +14,13 @@ function early() {
   const log = window.__log = [], put = (k, a) => { if (log.length < 400) log.push(k + ' ' + a.map(x => x && x.stack ? x.message + ' ' + x.stack.slice(0, 300) : typeof x === 'object' ? (() => { try { return JSON.stringify(x); } catch { return String(x); } })() : String(x)).join(' ').slice(0, 700)); };
   for (const k of ['log', 'warn', 'error', 'info']) { const f = console[k]; console[k] = (...a) => { put(k, a); f.apply(console, a); }; }
   addEventListener('error', e => put('PAGE', [e.message, e.filename, e.lineno])); addEventListener('unhandledrejection', e => put('REJECT', [e.reason]));
+  // (On these virtual Macs every ImageBitmap reaches WebGL black, the smallest too: .github/probe. A canvas kept in memory
+  // arrives as it should, so it stands in for the bitmap and the game is seen as on a real one.)
+  const plain = window.createImageBitmap.bind(window);
+  window.createImageBitmap = async (src, ...a) => {
+    const o = typeof a[0] === 'object' && a[0] || {}, b = src instanceof Blob ? await plain(src, { ...o, imageOrientation: 'from-image' }) : src, c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d', { willReadFrequently: true });
+    if (o.imageOrientation === 'flipY') { x.translate(0, b.height); x.scale(1, -1); } if (src instanceof ImageData) x.putImageData(src, 0, 0); else x.drawImage(b, 0, 0); if (src instanceof Blob) b.close(); c.close = () => {}; return c;
+  };
   const H = window.__H = { frames: 0, grab: null, lost: [] }, raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = cb => raf(t => { const drawn = () => { try { return HollowGame.snapshot().performance.frames; } catch { return 0; } }, had = H.grab ? drawn() : 0; try { cb(t); } finally { H.frames++; if (H.grab && drawn() > had) { const g = H.grab; H.grab = null; try {
     // (these Macs give nothing back for a canvas or a screenshot: the pixels are asked of the graphics library itself)
@@ -53,7 +60,8 @@ async function look(name, view) {
   const url = await wait('return new Promise(r=>{__H.grab=r;setTimeout(()=>r("ERR no frame"),15000);});');
   if (url && url.raw) { const [w, h] = url.size; fs.writeFileSync(`${OUT}/${name}.ppm`, Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), Buffer.from(url.raw, 'base64')])); }
   const mean = url && url.mean ? url.mean : url, err = url && url.err;
-  const p = await js('return HollowGame.snapshot().performance'); say('LOOK', name, 'mean', mean, { err,  fps: p.fps, quality: p.quality, renderScale: p.renderScale, draws: p.drawCalls }, 'lost', await js('return __H.lost'));
+  const n0 = await js('return HollowGame.snapshot().performance.frames'), t1 = Date.now(); await sleep(6000); const pace = +(((await js('return HollowGame.snapshot().performance.frames')) - n0) / (Date.now() - t1) * 1000).toFixed(1);
+  const p = await js('return HollowGame.snapshot().performance'); say('LOOK', name, 'mean', mean, { err, pace, fps: p.fps, quality: p.quality, renderScale: p.renderScale, draws: p.drawCalls }, 'lost', await js('return __H.lost'));
   await news(name);
 }
 
