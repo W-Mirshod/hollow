@@ -17,7 +17,7 @@ function early() {
   // (On these virtual Macs every ImageBitmap reaches WebGL black, the smallest too: .github/probe. A canvas kept in memory
   // arrives as it should, so it stands in for the bitmap and the game is seen as on a real one.)
   const plain = window.createImageBitmap.bind(window);
-  window.createImageBitmap = async (src, ...a) => {
+  if (SHIM) window.createImageBitmap = async (src, ...a) => {
     const o = typeof a[0] === 'object' && a[0] || {}, b = src instanceof Blob ? await plain(src, { ...o, imageOrientation: 'from-image' }) : src, c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d', { willReadFrequently: true });
     if (o.imageOrientation === 'flipY') { x.translate(0, b.height); x.scale(1, -1); } if (src instanceof ImageData) x.putImageData(src, 0, 0); else x.drawImage(b, 0, 0); if (src instanceof Blob) b.close(); c.close = () => {}; return c;
   };
@@ -39,7 +39,7 @@ function early() {
 const front = http.createServer((q, r) => {
   const up = http.request({ host: '127.0.0.1', port: GAME, path: q.url, method: q.method, headers: { ...q.headers, 'accept-encoding': 'identity' } }, a => {
     const h = { ...a.headers }; delete h['content-security-policy']; if (!/text\/html/.test(h['content-type'] || '')) { r.writeHead(a.statusCode, h); a.pipe(r); return; }
-    const parts = []; a.on('data', d => parts.push(d)); a.on('end', () => { const s = Buffer.concat(parts).toString('utf8').replace(/<head>/i, m => m + `<script>(${early})()</script>`); delete h['content-length']; delete h.etag; r.writeHead(a.statusCode, h); r.end(s); });
+    const parts = []; a.on('data', d => parts.push(d)); a.on('end', () => { const s = Buffer.concat(parts).toString('utf8').replace(/<head>/i, m => m + `<script>{const SHIM=${way !== 'bitmap'};(${early})()}</script>`); delete h['content-length']; delete h.etag; r.writeHead(a.statusCode, h); r.end(s); });
   }); up.on('error', e => { r.writeHead(502); r.end(String(e)); }); q.pipe(up);
 });
 
