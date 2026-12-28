@@ -33,6 +33,7 @@ jobs:
       - name: Look
         run: |
           sudo safaridriver --enable || true
+          caffeinate -dimsu &
           node .github/safari/look.mjs ${{ matrix.way }}
       - uses: actions/upload-artifact@v4
         if: always()

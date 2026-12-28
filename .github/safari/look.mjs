@@ -34,9 +34,28 @@ async function wd(method, path, body) {
 }
 const js = (code, ...args) => wd('POST', '/execute/sync', { script: code, args });
 const wait = (code, ...args) => wd('POST', '/execute/async', { script: `const done=arguments[arguments.length-1];(async(...args)=>{${code}})(...[...arguments].slice(0,-1)).then(v=>done(v===undefined?null:v),e=>done('ERR '+(e.stack||e)));`, args });
-async function until(what, code, limit = 240) { const from = Date.now(); for (;;) { const v = await js(code); if (v) { say('ok', what, ((Date.now() - from) / 1000).toFixed(1) + ' s'); return v; } if (Date.now() - from > limit * 1000) throw new Error('gave up waiting for ' + what); await sleep(400); } }
+const STATE = 'const s=window.HollowGame&&HollowGame.snapshot(),w=window.HollowTest&&HollowTest.city&&HollowTest.city();return {frames:__H.frames,state:s&&s.state,fps:s&&s.performance.fps,drawn:s&&s.performance.frames,hidden:document.hidden,focus:document.hasFocus(),curtain:document.getElementById("curtain")&&document.getElementById("curtain").className,loaded:w&&w.snapshot?w.snapshot().loaded:null,screens:[...document.querySelectorAll(".screen")].filter(e=>!e.hidden).map(e=>e.id).join()}';
+async function until(what, code, limit = 150) { const from = Date.now(); let told = from; for (;;) { const v = await js(code); if (Date.now() - told > 10000) { told = Date.now(); say('waiting for', what, await js(STATE)); await news('meanwhile'); } if (v) { say('ok', what, ((Date.now() - from) / 1000).toFixed(1) + ' s'); return v; } if (Date.now() - from > limit * 1000) throw new Error('gave up waiting for ' + what); await sleep(400); } }
 const news = async tag => { const l = await js('const l=window.__log.splice(0);return l;'); const seen = new Set(l || []); if (seen.size) say('console', tag, [...seen].slice(0, 25)); return l; };
 
+const PROBE = `const size=args[0],out={},opts={premultiplyAlpha:'none',colorSpaceConversion:'none'},pic=async n=>createImageBitmap(await(await fetch('/textures/sky/town-'+n+'-'+size+'.webp')).blob(),opts);
+const sum=async b=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(b,0,0,32,32);const d=x.getImageData(0,0,32,32).data,s=[0,0,0];for(let i=0;i<d.length;i+=4)for(let k=0;k<3;k++)s[k]+=d[i+k];return s.map(v=>Math.round(v/1024));};
+const make=(kind,ctx)=>{const c=kind==='off'?new OffscreenCanvas(size,size):Object.assign(document.createElement('canvas'),{width:size,height:size});return[c,c.getContext('2d',ctx)];};
+const lay=async(kind,ctx)=>{const[a,b]=await Promise.all([pic('roofs'),pic('glow')]),[c,x]=make(kind,ctx),[d,y]=make(kind,ctx);for(const[q,p,own]of[[x,a,'#f00'],[y,b,'#0f0']]){q.drawImage(p,0,0,size,size);q.globalCompositeOperation='multiply';q.fillStyle=own;q.fillRect(0,0,size,size);p.close();}x.globalCompositeOperation='lighter';x.drawImage(d,0,0);return[c,d,x];};
+const run=async(name,f)=>{const t=performance.now();try{out[name]=[await f(),Math.round(performance.now()-t)+' ms'];}catch(e){out[name]=['ERR '+e.name+' '+e.message,Math.round(performance.now()-t)+' ms'];}};
+await run('as it is',async()=>{const[c,d]=await lay('off',{alpha:false});d.width=d.height=1;return sum(await createImageBitmap(c,opts));});
+await run('as it is, second not shrunk',async()=>{const[c]=await lay('off',{alpha:false});return sum(await createImageBitmap(c,opts));});
+await run('no options',async()=>{const[c]=await lay('off',{alpha:false});return sum(await createImageBitmap(c));});
+await run('with alpha',async()=>{const[c]=await lay('off',{});return sum(await createImageBitmap(c,opts));});
+await run('kept in memory',async()=>{const[c]=await lay('off',{alpha:false,willReadFrequently:true});return sum(await createImageBitmap(c,opts));});
+await run('page canvas',async()=>{const[c]=await lay('page',{alpha:false});return sum(await createImageBitmap(c,opts));});
+await run('page canvas in memory',async()=>{const[c]=await lay('page',{alpha:false,willReadFrequently:true});return sum(await createImageBitmap(c,opts));});
+await run('transferToImageBitmap',async()=>{const[c]=await lay('off',{alpha:false});return sum(c.transferToImageBitmap());});
+await run('numbers',async()=>{const[c,d,x]=await lay('off',{alpha:false});const n=x.getImageData(0,0,size,size);return sum(await createImageBitmap(n,opts));});
+await run('numbers in memory',async()=>{const[c,d,x]=await lay('off',{alpha:false,willReadFrequently:true});const n=x.getImageData(0,0,size,size);return sum(await createImageBitmap(n,opts));});
+await run('the canvas itself',async()=>{const[c]=await lay('off',{alpha:false});return sum(c);});
+await run('an empty one',async()=>{const[c]=make('off',{alpha:false});return sum(await createImageBitmap(c,opts));});
+return out;`;
 async function look(name, view) {
   if (view) await js('HollowTest.guard&&HollowTest.guard();HollowTest.silence();HollowTest.pose({x:arguments[0].x,y:0,z:arguments[0].z,yaw:arguments[0].yaw,pitch:0});', view);
   const from = await js('return __H.frames'), t = Date.now(); while (await js('return __H.frames') < from + 12 && Date.now() - t < 40000) await sleep(200);
@@ -62,13 +81,16 @@ try {
   await wd('POST', '/timeouts', { script: 300000, pageLoad: 120000 }); await wd('POST', '/window/rect', { x: 0, y: 25, width: 1280, height: 800 }).catch(e => say(e.message));
   const base = `http://localhost:${FRONT}`;
   await wd('POST', '/url', { url: base + '/styles.css' });
+  // Which ways of making one picture out of two this Safari can do (town/sky.js, both()).
+  say('rAF', await wait('let n=0;const t=performance.now();await new Promise(r=>{const f=()=>{n++;if(performance.now()-t>1500)r();else requestAnimationFrame(f);};requestAnimationFrame(f);setTimeout(r,4000);});return {n,hidden:document.hidden,focus:document.hasFocus()}'));
+  for (const size of [1024, 2048]) say('two pictures in one', size, await wait(PROBE, size));
   await js('localStorage.setItem("hollow.playerName","QA");localStorage.setItem("hollow.settings",JSON.stringify({motion:false,volume:0}));');
   await wd('POST', '/url', { url: `${base}/?qa=1&bloodmoon=off&follower=0${way === 'webgl' ? '&renderer=webgl' : ''}` });
   await until('the game', 'return !!window.HollowReady&&!!(window.HollowTest&&HollowTest.advance)');
   say('page', await js('return {secure:isSecureContext,gpu:!!navigator.gpu,backend:window.HollowBackend,adapter:__H.adapter,dpr:devicePixelRatio,size:[innerWidth,innerHeight],ua:navigator.userAgent,gl:HollowRenderer.backend.gl?(g=>{const x=g.getExtension("WEBGL_debug_renderer_info");return [g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER),!!g.getExtension("WEBGL_provoking_vertex")];})(HollowRenderer.backend.gl):null}'));
-  await js('document.getElementById("startDarkBtn").click()'); await until('play', 'return HollowGame.snapshot().state==="play"'); await news('start');
+  await js('document.getElementById("startDarkBtn").click()'); await until('play', 'return HollowGame.snapshot().state==="play"'); await news('start'); await sleep(5000); say('playing', await js(STATE));
   await js('HollowTest.silence();HollowTest.floor(6,7);');
-  await until('the town', 'const w=HollowTest.city();return !!(w&&w.snapshot&&w.snapshot().loaded)&&!document.getElementById("curtain").classList.contains("down")&&HollowGame.snapshot().state==="play"', 600);
+  await until('the town', 'const w=HollowTest.city();return !!(w&&w.snapshot&&w.snapshot().loaded)&&!document.getElementById("curtain").classList.contains("down")&&HollowGame.snapshot().state==="play"', 240);
   await js('HollowTest.silence();HollowTest.weather&&(HollowTest.weather.force("calm"),HollowTest.weather.freeze(true));const C=HollowTest.city();C.cheat&&C.cheat("calm");for(const e of (C.bodies&&C.bodies())||[]){e.state="dead";e.deadT=99;}'); await news('town');
   await look('1-arrival'); await look('2-start', { x: 0, z: 178, yaw: 0 }); await look('3-market', { x: 6, z: 38, yaw: .25 }); await look('4-corner', { x: 126, z: 4, yaw: .9 });
   if (await js('return !!document.getElementById("game")')) {
